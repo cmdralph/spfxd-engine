@@ -6,7 +6,7 @@ label = "Mesh"
 doc = "A 3D model."
 
 [component.mesh.fields]
-mesh = { type = "asset<mesh>", net = true, sheet = "{entity} model", doc = "The model to draw.", says = "Looks like {}" }
+mesh = { type = "asset<mesh>", label = "Model", net = true, sheet = "{entity} model", doc = "The model to draw.", says = "Looks like {}" }
 materials = { type = "asset<material>", count = 8, doc = "Replaces the model's own materials; empty slots keep them.", says = "Uses these materials instead of its own: {}" }
 color = { type = "color", default = [1, 1, 1, 1], net = true, sheet = "{entity} color", doc = "Multiplied with the materials.", says = "Is tinted {}" }
 hidden = { type = "bool", net = true, sheet = "{entity} model is hidden", doc = "Keep the model but do not draw it.", says = "Is hidden: {}" }
