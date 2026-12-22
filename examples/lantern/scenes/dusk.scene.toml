@@ -1,0 +1,298 @@
+spfx = "scene 1"
+id = "4d0s5p8q3t1b"
+
+[entity.1a2s3d4f5g6h] # Camera
+name = "Camera"
+transform.position = [-2.0, 2.6, 10.0]
+camera.projection = "orthographic"
+camera.height = 9.0
+camera.background = "#1d1c3d"
+script.camera.source = "@8c5r0h3j8n6w scripts/camera.luau"
+script.camera.leftmost = -2.0
+script.camera.rightmost = 22.0
+
+[entity.2q4w6e8r0t1y] # Sky
+name = "Sky"
+parent = "1a2s3d4f5g6h"
+transform.position = [0.0, 0.4, -20.0]
+sprite.image = "@6s4y9w2x7a5h art/sky.png"
+sprite.layer = -30
+sprite.size = [28.0, 14.0]
+sprite.unlit = true
+
+[entity.3z5x7c9v1b2n] # Hills
+name = "Hills"
+transform.position = [0.0, 1.7, -15.0]
+sprite.image = "@7h5s0x3y8b6j art/hills.png"
+sprite.layer = -20
+sprite.size = [32.0, 6.0]
+sprite.unlit = true
+script.parallax.source = "@0d2f4h6j8k1m scripts/parallax.luau"
+
+[entity.4m6n8b0v2c3x] # Night
+name = "Night"
+environment.ambient = "#595e82"
+environment.ambient_2d = "#74769e"
+
+[entity.7r9e1w3q5a6s] # Level
+name = "Level"
+
+[entity.8d0f2g4h6j7k] # Ground
+name = "Ground"
+parent = "7r9e1w3q5a6s"
+transform.position = [10.0, -0.5, 0.0]
+tags = ["solid"]
+script.solid.source = "@7s4d9g2h7m5v scripts/solid.luau"
+script.solid.width = 44.0
+
+[entity.1ga5r7t9w3x0] # Grass 1
+name = "Grass 1"
+parent = "8d0f2g4h6j7k"
+transform.position = [-22.0, -1.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
+[entity.1gb5r7t9w3x1] # Grass 2
+name = "Grass 2"
+parent = "8d0f2g4h6j7k"
+transform.position = [-18.0, -1.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
+[entity.1gc5r7t9w3x2] # Grass 3
+name = "Grass 3"
+parent = "8d0f2g4h6j7k"
+transform.position = [-14.0, -1.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
+[entity.1gd5r7t9w3x3] # Grass 4
+name = "Grass 4"
+parent = "8d0f2g4h6j7k"
+transform.position = [-10.0, -1.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
+[entity.1ge5r7t9w3x4] # Grass 5
+name = "Grass 5"
+parent = "8d0f2g4h6j7k"
+transform.position = [-6.0, -1.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
+[entity.1gf5r7t9w3x5] # Grass 6
+name = "Grass 6"
+parent = "8d0f2g4h6j7k"
+transform.position = [-2.0, -1.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
+[entity.1gg5r7t9w3x6] # Grass 7
+name = "Grass 7"
+parent = "8d0f2g4h6j7k"
+transform.position = [2.0, -1.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
+[entity.1gh5r7t9w3x7] # Grass 8
+name = "Grass 8"
+parent = "8d0f2g4h6j7k"
+transform.position = [6.0, -1.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
+[entity.1gj5r7t9w3x8] # Grass 9
+name = "Grass 9"
+parent = "8d0f2g4h6j7k"
+transform.position = [10.0, -1.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
+[entity.1gk5r7t9w3x9] # Grass 10
+name = "Grass 10"
+parent = "8d0f2g4h6j7k"
+transform.position = [14.0, -1.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
+[entity.1gm5r7t9w3x0] # Grass 11
+name = "Grass 11"
+parent = "8d0f2g4h6j7k"
+transform.position = [18.0, -1.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
+[entity.1gn5r7t9w3x1] # Grass 12
+name = "Grass 12"
+parent = "8d0f2g4h6j7k"
+transform.position = [22.0, -1.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
+[entity.9z1x3c5v7b8n] # Low ledge
+name = "Low ledge"
+parent = "7r9e1w3q5a6s"
+transform.position = [-1.0, 1.75, 0.0]
+tags = ["solid"]
+script.solid.source = "@7s4d9g2h7m5v scripts/solid.luau"
+script.solid.width = 3.0
+script.solid.height = 0.5
+sprite.image = "@5e3d8v1w6z4g art/ledge.png"
+sprite.layer = 2
+sprite.offset = [0.0, -0.03]
+
+[entity.1q3a5z7w9s0x] # High ledge
+name = "High ledge"
+parent = "7r9e1w3q5a6s"
+transform.position = [3.0, 3.75, 0.0]
+tags = ["solid"]
+script.solid.source = "@7s4d9g2h7m5v scripts/solid.luau"
+script.solid.width = 3.0
+script.solid.height = 0.5
+sprite.image = "@5e3d8v1w6z4g art/ledge.png"
+sprite.layer = 2
+sprite.offset = [0.0, -0.03]
+
+[entity.2e4d6c8r0f1v] # West edge
+name = "West edge"
+parent = "7r9e1w3q5a6s"
+transform.position = [-10.5, 4.0, 0.0]
+tags = ["solid"]
+script.solid.source = "@7s4d9g2h7m5v scripts/solid.luau"
+script.solid.height = 10.0
+
+[entity.3t5g7b9y1h2n] # East edge
+name = "East edge"
+parent = "7r9e1w3q5a6s"
+transform.position = [30.5, 4.0, 0.0]
+tags = ["solid"]
+script.solid.source = "@7s4d9g2h7m5v scripts/solid.luau"
+script.solid.height = 10.0
+
+[entity.6z8a0b2c4d5e] # Arch
+name = "Arch"
+parent = "7r9e1w3q5a6s"
+transform.position = [12.0, 0.0, 0.0]
+transform.rotation = [0.0, 20.0, 0.0]
+mesh.mesh = "@3a0h5c8d3g1q:mesh/arch models/arch.glb"
+
+[entity.4j6m8k0p2q3r] # Gate
+name = "Gate"
+parent = "7r9e1w3q5a6s"
+transform.position = [12.0, 1.5, 0.0]
+tags = ["solid"]
+script.solid.source = "@7s4d9g2h7m5v scripts/solid.luau"
+script.solid.width = 1.2
+script.solid.height = 3.0
+script.gate.source = "@2g8e3m6n1r9z sheets/gate.sheet.toml"
+
+[entity.5s7t9v1w3x4y] # Bars
+name = "Bars"
+parent = "4j6m8k0p2q3r"
+transform.position = [0.0, -1.5, 0.0]
+transform.rotation = [0.0, 20.0, 0.0]
+mesh.mesh = "@2g9e4b7c2f0p:mesh/gate models/gate.glb"
+
+[entity.7f9g1h3j5k6m] # Well
+name = "Well"
+parent = "7r9e1w3q5a6s"
+transform.position = [-8.0, 0.0, -0.6]
+transform.rotation = [0.0, 30.0, 0.0]
+mesh.mesh = "@4w8s6d9e4h2r:mesh/well models/well.glb"
+
+[entity.8n0p2r4s6t7v] # Old tree
+name = "Old tree"
+parent = "7r9e1w3q5a6s"
+transform.position = [5.5, 2.0, 0.0]
+sprite.image = "@8t6e1y4z9c7k art/tree.png"
+sprite.layer = -5
+
+[entity.9w1x3y5z7a8b] # Bent tree
+name = "Bent tree"
+parent = "7r9e1w3q5a6s"
+transform.position = [19.0, 2.0, 0.0]
+sprite.image = "@8t6e1y4z9c7k art/tree.png"
+sprite.layer = -5
+sprite.flip_x = true
+
+# Deliberately wrong, so that there is one problem to find and fix: "colour" is spelled "color" here.
+[entity.1c3e5g7j9m0n] # Signpost
+name = "Signpost"
+parent = "7r9e1w3q5a6s"
+transform.position = [-3.5, 0.5, 0.0]
+sprite.image = "@9s7g2z5a0d8m art/sign.png"
+sprite.layer = 1
+sprite.colour = "#ffffff"
+
+[entity.2d4f6h8k0p1q] # Fox
+name = "Fox"
+tags = ["player"]
+transform.position = [-6.0, 0.0, 0.0]
+sprite.image = "@1f0x4h7m2q9c art/fox.png"
+sprite.layer = 10
+sprite.region = [0.0, 0.0, 192.0, 192.0]
+sprite.offset = [0.0, 0.75]
+script.fox.source = "@6f3x8f1g6k4t scripts/fox.luau"
+
+[entity.3r5s7t9v1w2x] # Lantern
+name = "Lantern"
+parent = "2d4f6h8k0p1q"
+transform.position = [0.44, 0.4, 1.1]
+light.color = "#ffce8f"
+light.energy = 1.5
+light.range = 8.0
+script.lantern.source = "@9k6n1j4k9p7x scripts/lantern.luau"
+
+[entity.4y6z8a0b2c3d] # Flame
+name = "Flame"
+parent = "3r5s7t9v1w2x"
+sprite.image = "@3g1w6r9t4x2e art/glow.png"
+sprite.layer = 9
+sprite.unlit = true
+
+[entity.5e7f9g1h3j4k] # Coins
+name = "Coins"
+
+[entity.6m8n0p2q4r5s] # Ledge coin
+name = "Ledge coin"
+parent = "5e7f9g1h3j4k"
+tags = ["coin"]
+transform.position = [-1.0, 2.7, 0.0]
+sprite.image = "@2c0n5p8s3w1d art/coin.png"
+sprite.layer = 11
+sprite.region = [0.0, 0.0, 64.0, 64.0]
+sprite.unlit = true
+script.coin.source = "@1c7n2k5m0q8y sheets/coin.sheet.toml"
+
+[entity.7t9v1w3x5y6z] # High coin
+name = "High coin"
+parent = "5e7f9g1h3j4k"
+tags = ["coin"]
+transform.position = [3.0, 4.7, 0.0]
+sprite.image = "@2c0n5p8s3w1d art/coin.png"
+sprite.layer = 11
+sprite.region = [0.0, 0.0, 64.0, 64.0]
+sprite.unlit = true
+script.coin.source = "@1c7n2k5m0q8y sheets/coin.sheet.toml"
+
+[entity.8a0b2c4d6e7f] # Path coin
+name = "Path coin"
+parent = "5e7f9g1h3j4k"
+tags = ["coin"]
+transform.position = [7.0, 0.7, 0.0]
+sprite.image = "@2c0n5p8s3w1d art/coin.png"
+sprite.layer = 11
+sprite.region = [0.0, 0.0, 64.0, 64.0]
+sprite.unlit = true
+script.coin.source = "@1c7n2k5m0q8y sheets/coin.sheet.toml"
+
+[entity.9g1h3j5k7m8n] # Far coin
+name = "Far coin"
+parent = "5e7f9g1h3j4k"
+tags = ["coin"]
+transform.position = [16.0, 0.7, 0.0]
+sprite.image = "@2c0n5p8s3w1d art/coin.png"
+sprite.layer = 11
+sprite.region = [0.0, 0.0, 64.0, 64.0]
+sprite.unlit = true
+script.coin.source = "@1c7n2k5m0q8y sheets/coin.sheet.toml"
