@@ -160,7 +160,7 @@ A choice between them is a choice of structure. If someone can turn one into ano
 
 Under a minute, without a tour, a tip bubble or a tutorial. If a step needs explaining, the step is wrong.
 
-**What this screen does better than Godot and Unity.** Claims until measured side by side with their current versions.
+**What this screen does better than Godot and Unity.** Claims from what their documentation says, not measured side by side.
 
 * Changes made while playing can be kept one by one, or all, as one undoable step. In Unity they are lost on Stop.
 * The game runs in place, with the selection, the view and the properties where they were.

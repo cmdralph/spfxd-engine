@@ -476,7 +476,7 @@ until the measurement asks, because two copies of one value is a bug class.
 
 ## 23. Against Godot and Unity
 
-From general knowledge and a quick look at their docs; the phase-end comparisons must confirm them.
+From general knowledge and a quick look at their docs; not measured side by side.
 
 | What people feel | Godot and Unity | Here |
 |---|---|---|

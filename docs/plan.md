@@ -116,5 +116,7 @@ Measured under sustained load on a fanless M5 MacBook Air. A change needs a meas
 * Fixed scenes render offscreen and are compared with approved images and between backends.
 * A gallery shows every widget in every state, theme and scale, and is part of the image tests.
 * The editor is driven from the command line: run commands, simulate input, dump the UI tree, take screenshots.
-* Each phase ends with common tasks timed in this editor and in current Godot, reporting losses as plainly as wins.
+* Each phase ends with common tasks timed in this editor against its budgets, reporting misses as plainly as hits. No
+  other editor is downloaded or installed to compare with. What is said about others comes from their public
+  documentation and is marked as read, not measured.
 * CI runs only on pull requests, one short job per platform, on software drivers.

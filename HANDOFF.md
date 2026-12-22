@@ -37,7 +37,6 @@ at. The game alone: `./dev build example_lantern && build/dev/bin/lantern exampl
 * A bundled font with several weights (recommended). It costs a download and makes programs larger.
 * A public way in SDL to draw straight from upload memory. It would save about 30 MB in games where things move.
 * Whether GitHub may keep a Windows build as a download, so that the check on the PC needs no compiler.
-* Whether Godot may be downloaded for the comparison that ends each phase. It has not been made yet.
 
 ## Not tested by anyone
 

@@ -455,8 +455,8 @@ Project text (entity names, strings from packs) is data: no markup, no `##`, no 
 
 One toolkit for editor and game rather than several; text that is sharp on 1x screens and right in every
 script; menus that work on a gamepad with no setup; a HUD from C in thirty lines with nothing to invalidate; an
-editor that uses no processor when nothing happens; and a UI that tests and tools can read and drive. Each phase
-times common tasks against Godot, and these claims count only once measured.
+editor that uses no processor when nothing happens; and a UI that tests and tools can read and drive. These
+are aims: our own side is measured, the others are known only from their documentation.
 
 ## 17. Unverified
 
