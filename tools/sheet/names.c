@@ -100,7 +100,8 @@ sht_type sht_type_of(spfx_kind kind) {
       [SPFX_KIND_RECT] = SHT_ANY,      [SPFX_KIND_ENUM] = SHT_TEXT,   [SPFX_KIND_STRING] = SHT_TEXT,
       [SPFX_KIND_ENTITY] = SHT_ENTITY, [SPFX_KIND_ASSET] = SHT_ASSET,
   };
-  return (sht_type){.kind = (int)kind < BAS_COUNT(kinds) ? kinds[kind] : SHT_ANY};
+  return (sht_type){.kind = (int)kind < BAS_COUNT(kinds) ? kinds[kind] : SHT_ANY,
+                    .nobody = kind == SPFX_KIND_ENTITY};
 }
 
 const char *sht_component(const sht_names *names, const char *name) {
