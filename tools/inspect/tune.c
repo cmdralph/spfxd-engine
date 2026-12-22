@@ -63,12 +63,86 @@ void ins_change_remove(spfx_inspector *inspector, size_t index) {
   ins_change *change = inspector->changes.items[index];
   free_text(inspector, change->before);
   free_text(inspector, change->now);
+  free_text(inspector, change->was);
   bas_free(inspector->allocator, change->written, ins_field_bytes(&change->info));
   bas_arena_free(&change->memory);
   BAS_DELETE(inspector->allocator, change);
   inspector->changes.count--;
   memmove(&inspector->changes.items[index], &inspector->changes.items[index + 1],
           ((size_t)inspector->changes.count - index) * sizeof(inspector->changes.items[0]));
+  if (!inspector->changes.count) ins_tune_listen(inspector, false);
+}
+
+// ---- Edits by hand ----
+
+// Whether an edit of a scene object is one of the property a change is waiting on.
+static bool edits(const spfx_store *store, const ins_change *change, const spfx_doc_edit *edit) {
+  spfx_id script = ins_script_of(change->type_name);
+  if (!script.value) return !strcmp(edit->key, change->property.key);
+  // The object names its slots itself, and the script in one can be taken out or put in.
+  const char *field = strrchr(edit->key, '.');
+  if (strncmp(edit->key, "script.", 7) != 0 || !field) return false;
+  if (!strcmp(field, ".source")) {
+    char id[SPFX_ID_TEXT_SIZE + 1] = "@";
+    spfx_id_format(script, id + 1);
+    return (edit->before && strstr(edit->before, id)) || (edit->after && strstr(edit->after, id));
+  }
+  char source[256];
+  snprintf(source, sizeof(source), "%.*s.source", (int)(field - edit->key), edit->key);
+  spfx_ref ref;
+  return !strcmp(field + 1, change->info.name) && spfx_doc_get_ref(store, edit->at, source, &ref) &&
+         ref.asset.value == script.value;
+}
+
+// Whether two texts say the same value. A file that was renamed has its new path written beside the same ID,
+// which changes nothing about what is referred to.
+static bool same_value(const char *a, const char *b) {
+  if (!a || !b) return a == b;
+  if (strncmp(a, "\"@", 2) != 0) return !strcmp(a, b);
+  size_t length = 1 + strcspn(a + 1, " \"");
+  return !strncmp(a, b, length) && (b[length] == ' ' || b[length] == '"');
+}
+
+// A value set in the documents, by hand, by undo or by another program, replaces the one that waits to be
+// decided on. It is judged when the step ends, so that a change which is given up leaves it.
+static void heard(void *user, const spfx_doc_edit *edit, spfx_doc_origin origin) {
+  (void)origin;
+  spfx_inspector *inspector = user;
+  const spfx_store *store = spfx_project_store(inspector->project);
+  if (edit) {
+    if (edit->kind != SPFX_DOC_EDIT_SET || !edit->key[0] || same_value(edit->before, edit->after)) return;
+    spfx_id stable = spfx_id_derive(edit->at.doc, edit->at.object);
+    for (int i = 0; i < inspector->changes.count; i++) {
+      ins_change *change = inspector->changes.items[i];
+      if (change->edited || change->stable.value != stable.value || !edits(store, change, edit)) continue;
+      change->edited = true;
+      change->at = edit->at;
+      snprintf(change->key, sizeof(change->key), "%s", edit->key);
+      if (edit->before) set_text(inspector, &change->was, edit->before);
+    }
+    return;
+  }
+  for (int i = inspector->changes.count - 1; i >= 0; i--) {
+    ins_change *change = inspector->changes.items[i];
+    if (!change->edited) continue;
+    const char *now = spfx_doc_get(store, change->at, change->key);
+    bool same = same_value(change->was, now);
+    change->edited = false;
+    free_text(inspector, change->was);
+    change->was = NULL;
+    if (!same) ins_change_remove(inspector, (size_t)i);
+  }
+}
+
+void ins_tune_listen(spfx_inspector *inspector, bool on) {
+  if (!inspector->project) return;
+  spfx_store *store = spfx_project_store(inspector->project);
+  if (on && !inspector->listening && inspector->changes.count) {
+    inspector->listening = spfx_store_listen(store, heard, inspector);
+  } else if (!on && inspector->listening) {
+    spfx_store_unlisten(store, inspector->listening);
+    inspector->listening = 0;
+  }
 }
 
 static ins_change *add_change(spfx_inspector *inspector, const spfx_world *world, spfx_entity entity,
@@ -82,6 +156,7 @@ static ins_change *add_change(spfx_inspector *inspector, const spfx_world *world
   ins_property_copy(&change->memory, property, &change->property, &change->info);
   change->written = bas_alloc(inspector->allocator, ins_field_bytes(&change->info));
   BAS_PUSH(inspector->allocator, &inspector->changes, change);
+  ins_tune_listen(inspector, true);
   return change;
 }
 

@@ -232,7 +232,7 @@ typedef struct ses_trail {
     spfx_vec3 at;
   } *points; // NULL until it moves.
 } ses_trail;
-typedef SES_LIST(ses_trail) ses_trails;
+typedef SES_LIST(ses_trail) ses_trails; // Sorted by what they follow: the lasting ID, else the entity.
 
 typedef struct ses_game {
   ses_play state;
@@ -255,8 +255,12 @@ typedef struct ses_known { // A problem as it is kept.
   spfx_severity severity;
   double time;
   char *code, *what, *hint, *path;
+  // A problem is about one file, one thing in it (object) and one field of that, which it goes and is fixed
+  // with.
+  char *field; // The field's key, or "script.<slot>". NULL: the thing as a whole.
   int count, line;
-  ses_item item;
+  ses_item item; // Of a game's problem, and `scene` is the one that was played.
+  spfx_id scene;
   spfx_id file, object;
   uint64_t seen; // How often the project's events had been taken in when it was last said.
   // A missing file may have a likely replacement.
@@ -273,9 +277,12 @@ void ses_say(ses_session *ses, spfx_severity severity, const char *code, const c
 void ses_problems_clear(ses_session *ses, ses_origin origin);
 // Forgets what a project said about a thing that an edit changes, because it is about to be looked at again.
 void ses_problems_forget(ses_session *ses, const spfx_doc_edit *edit);
-// The same for a whole file, which has been read or cooked again. What was said since the last events stays.
+// The same for a whole file that has been read again, or cooked again. What was said since the last events
+// stays.
 void ses_problems_forget_file(ses_session *ses, spfx_id file);
+void ses_problems_forget_cooked(ses_session *ses, spfx_id file);
 void ses_problems_forget_code(ses_session *ses, const char *code);
+void ses_problems_locate(ses_session *ses);  // Finds the field of what only names a line, after a check.
 void ses_problems_place(ses_session *ses);   // A scene was opened: finds the things its problems are about.
 void ses_problems_refresh(ses_session *ses); // Files came or went, so other ones may be the fix.
 void ses_problems_free(ses_session *ses);
@@ -387,5 +394,7 @@ bool ses_set_vec3(ses_session *ses, spfx_id object, const char *key, spfx_vec3 v
 // Starts another program without a shell. argv ends with NULL. (outside_*.c)
 bool ses_start_program(const char *const *argv);
 bool ses_open_with_system(const char *path);
+// Whether a word means only itself in quotes on the line of a batch file, which cmd.exe reads once more.
+bool ses_batch_can_take(const char *word);
 
 #endif

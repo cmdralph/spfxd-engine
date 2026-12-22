@@ -21,6 +21,11 @@ typedef struct ins_change {
   unsigned char *written; // The bytes last written, to see whether the game put others there.
   bool replaced;          // The running game has put another value there.
   bool gone;              // The type or the field no longer takes it.
+  // A step that is still open has edited its place in the documents, which held `was` (NULL: nothing).
+  bool edited;
+  spfx_at at;
+  char key[256];
+  char *was;
 } ins_change;
 
 typedef struct ins_documents {
@@ -46,6 +51,7 @@ struct spfx_inspector {
   bas_arena listing; // Strings and field copies of the last spfx_inspect.
   BAS_ARRAY(ins_change *) changes;
   ins_documents documents;
+  uint32_t listening; // For edits of what waits to be decided on. Zero: nothing does.
 };
 
 // ---- documents.c: where an entity's values are kept ----
@@ -75,6 +81,8 @@ void ins_property_copy(bas_arena *arena, const spfx_property *from, spfx_propert
 int ins_change_find(const spfx_inspector *inspector, const spfx_world *world, spfx_entity entity,
                     const spfx_property *property);
 void ins_change_remove(spfx_inspector *inspector, size_t index);
+// Listens to the documents while there are changes; `on` false stops it, for writing them.
+void ins_tune_listen(spfx_inspector *inspector, bool on);
 
 // ---- keep.c ----
 

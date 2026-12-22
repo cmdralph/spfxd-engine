@@ -177,6 +177,7 @@ bool ins_keep(spfx_inspector *inspector, size_t index, bool save) {
 
   bool ok = true;
   if (values.count) {
+    ins_tune_listen(inspector, false); // What is written here is not somebody else's value.
     spfx_store *store = spfx_project_store(inspector->project);
     // The name of the step, as the editor shows it beside undo.
     char name[160];
@@ -208,5 +209,6 @@ bool ins_keep(spfx_inspector *inspector, size_t index, bool save) {
     doc_text_free(&values.items[i].text);
   }
   BAS_ARRAY_FREE(inspector->allocator, &values);
+  ins_tune_listen(inspector, true);
   return ok;
 }

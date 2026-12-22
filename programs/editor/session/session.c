@@ -43,6 +43,7 @@ static void check_references(ses_session *ses) {
   ses->unchecked = false;
   for (int i = 0; i < 3; i++) ses_problems_forget_code(ses, codes[i]);
   spfx_project_check(ses->project);
+  ses_problems_locate(ses);
 }
 
 // ---- Opening and closing ----
@@ -169,8 +170,8 @@ static void take_events(ses_session *ses) {
   bool any = false;
   while (spfx_project_next_event(ses->project, &event)) {
     any = true;
-    if (event.type == SPFX_PROJECT_COOKED || event.type == SPFX_PROJECT_RELOADED)
-      ses_problems_forget_file(ses, event.asset);
+    if (event.type == SPFX_PROJECT_COOKED) ses_problems_forget_cooked(ses, event.asset);
+    if (event.type == SPFX_PROJECT_RELOADED) ses_problems_forget_file(ses, event.asset);
     ses->unchecked |= event.type == SPFX_PROJECT_RELOADED || event.type == SPFX_PROJECT_REMOVED;
     if (ses->edit && event.asset.value == ses->scene.value) take_scene_event(ses, event.type);
   }
@@ -242,21 +243,28 @@ bool ses_unsaved(const ses_session *shared) {
 bool ses_save(ses_session *ses) {
   ses_settle(ses);
   ses->unsaved_known = false;
-  return spfx_project_save(ses->project);
+  if (!spfx_project_save(ses->project)) return false;
+  ses_problems_forget_code(ses, "document.conflict"); // What is on disk now is what was chosen here.
+  return true;
 }
 
 // ---- Undo ----
 
+// Only steps of the scene that is open, which a person can see go back. A zero ID would mean every document.
+static bool has_history(const ses_session *ses) {
+  return !ses_playing(ses) && ses->scene.value;
+}
+
 const char *ses_undo_label(const ses_session *ses) {
-  return ses_playing(ses) ? NULL : spfx_doc_undo_label(ses->store, (spfx_id){0});
+  return has_history(ses) ? spfx_doc_undo_label(ses->store, ses->scene) : NULL;
 }
 
 const char *ses_redo_label(const ses_session *ses) {
-  return ses_playing(ses) ? NULL : spfx_doc_redo_label(ses->store, (spfx_id){0});
+  return has_history(ses) ? spfx_doc_redo_label(ses->store, ses->scene) : NULL;
 }
 
 static bool step(ses_session *ses, bool (*take)(spfx_store *store, spfx_id focus)) {
-  if (ses_playing(ses)) return false;
+  if (!has_history(ses)) return false;
   // In the middle of a change, that change is what goes back.
   if (ses->held.hold == SES_HOLD_MOVE) return ses_view_cancel(ses);
   if (ses->live.on) {
@@ -267,7 +275,7 @@ static bool step(ses_session *ses, bool (*take)(spfx_store *store, spfx_id focus
   ses_settle(ses);
   ses->returned.count = 0;
   ses->gathering = true;
-  bool good = take(ses->store, (spfx_id){0});
+  bool good = take(ses->store, ses->scene);
   ses->gathering = false;
   ses_selection_update(ses);
   // What came back is what the person wants to see, without what lies below it.

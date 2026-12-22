@@ -269,7 +269,136 @@ TEST(values_changed_in_the_game_are_kept_or_discarded) {
   rig_end(&r);
 }
 
+// ---- A value typed by hand replaces a tuned one ----
+
+static size_t waiting(rig *r) {
+  return spfx_tune_list(ses_inspector(r->ses), NULL, 0);
+}
+
+// Tunes the fox's speed in a game of its own and leaves it undecided.
+static void tune_in_a_game(rig *r, double value) {
+  spfx_property p;
+  play(r);
+  CHECK(property_of(r, "script.walker.speed", &p));
+  CHECK(set_number(r, &p, value, SES_EDIT_DONE));
+  ses_play_stop(r->ses);
+  rig_frames(r, 2);
+  CHECK_INT(waiting(r), 1);
+}
+
+TEST(a_value_typed_by_hand_replaces_the_tuned_one) {
+  rig r;
+  start(&r, "tune-typed");
+  select_only(&r, FOX);
+  spfx_property p, other;
+  tune_in_a_game(&r, 12);
+  // Another property, and a change that is given up, leave it waiting.
+  CHECK(property_of(&r, "transform.position", &other));
+  CHECK(ses_property_set(r.ses, &other, &SPFX_VEC3(1, 0, 0), SES_EDIT_DONE));
+  CHECK(property_of(&r, "script.walker.speed", &p));
+  CHECK(set_number(&r, &p, 7, SES_EDIT_LIVE));
+  CHECK(ses_property_set(r.ses, &p, NULL, SES_EDIT_CANCEL));
+  CHECK_INT(waiting(&r), 1);
+  CHECK(set_number(&r, &p, 5, SES_EDIT_DONE));
+  CHECK_INT(waiting(&r), 0);
+  play(&r);
+  CHECK(property_of(&r, "script.walker.speed", &p));
+  CHECK_NEAR(shown_number(&r, &p), 5, 0);
+  ses_play_stop(r.ses);
+  tune_in_a_game(&r, 9);
+  CHECK(ses_undo(r.ses)); // The typed 5 goes back.
+  CHECK_INT(waiting(&r), 0);
+  tune_in_a_game(&r, 9);
+  CHECK(ses_redo(r.ses));
+  CHECK_INT(waiting(&r), 0);
+  tune_in_a_game(&r, 9);
+  CHECK(ses_save(r.ses)); // And a file changed by another program.
+  char *text = scene_text(&r), changed[4096];
+  char *speed = strstr(text, "script.walker.speed = 5.0");
+  CHECK(speed != NULL);
+  if (speed) {
+    snprintf(changed, sizeof(changed), "%.*sscript.walker.speed = 6.0%s", (int)(speed - text), text,
+             speed + strlen("script.walker.speed = 5.0"));
+    rig_write(&r, "scenes/one.scene.toml", changed);
+    for (Uint64 end = SDL_GetTicks() + 20000; waiting(&r) && SDL_GetTicks() < end; SDL_Delay(5))
+      ses_update(r.ses, 0.01f);
+  }
+  CHECK_INT(waiting(&r), 0);
+  free(text);
+  rig_end(&r);
+}
+
+TEST(keeping_a_value_in_the_game_asks_for_no_restart) {
+  rig r;
+  start(&r, "keep-playing");
+  select_only(&r, FOX);
+  play(&r);
+  spfx_property p;
+  CHECK(property_of(&r, "script.walker.speed", &p));
+  CHECK(set_number(&r, &p, 12, SES_EDIT_DONE));
+  CHECK(ses_tune_keep(r.ses, SPFX_TUNED_ALL));
+  // Long enough for the scene to be cooked again and for the app to notice.
+  for (Uint64 end = SDL_GetTicks() + 3000; SDL_GetTicks() < end; SDL_Delay(5)) rig_frames(&r, 1);
+  CHECK_INT(problems_with(&r, "changed while the game is running", NULL), 0);
+  rig_end(&r);
+}
+
 // ---- Trails ----
+
+static void push(rig *r, const spfx_entity *things, int count) {
+  for (int i = 0; i < count; i++)
+    if (things[i].id) spfx_transform_edit(spfx_app_world(r->app), things[i])->position.x += 0.5f;
+}
+
+static size_t trail_length(rig *r, spfx_entity thing) {
+  ses_select_item(r->ses, (ses_item){.entity = thing}, SES_SELECT_ONLY);
+  return ses_view_trail(r->ses, 0, NULL, 0);
+}
+
+TEST(things_made_late_in_a_game_still_get_a_trail) {
+  rig r;
+  start(&r, "trail-late");
+  play(&r);
+  spfx_world *world = spfx_app_world(r.app);
+  static spfx_entity bullet[1100];
+  for (int i = 0; i < 1100; i++) bullet[i] = spfx_spawn(world, &(spfx_spawn_desc){.name = "Bullet"});
+  rig_frames(&r, 2);
+  push(&r, bullet, 1100);
+  rig_frames(&r, 2);
+  for (int i = 0; i < 1100; i++) spfx_despawn(world, bullet[i]);
+  rig_frames(&r, 2);
+  spfx_entity boss = spfx_spawn(world, &(spfx_spawn_desc){.name = "Boss"});
+  for (int i = 0; i < 30; i++) {
+    push(&r, &boss, 1);
+    rig_frames(&r, 1);
+  }
+  CHECK(trail_length(&r, boss) > 20);
+  rig_end(&r);
+}
+
+TEST(trails_stay_with_their_things_in_a_crowd) {
+  rig r;
+  start(&r, "trail-crowd");
+  play(&r);
+  spfx_world *world = spfx_app_world(r.app);
+  static spfx_entity thing[1500];
+  for (int i = 0; i < 1500; i++) thing[i] = spfx_spawn(world, &(spfx_spawn_desc){.name = "Sheep"});
+  rig_frames(&r, 2);
+  for (int i = 0; i < 20; i++) {
+    push(&r, thing, 1500);
+    rig_frames(&r, 1);
+    if (i == 10) { // What comes and goes early in the tree changes the place of everything after it.
+      spfx_despawn(world, thing[0]);
+      thing[0] = (spfx_entity){0};
+      spfx_spawn(world, &(spfx_spawn_desc){.name = "Lamb"});
+    }
+  }
+  size_t length = trail_length(&r, thing[1]);
+  CHECK(length >= 18);
+  CHECK_INT(trail_length(&r, thing[900]), length);
+  CHECK_INT(trail_length(&r, thing[1499]), 0); // There is no room for all of them.
+  rig_end(&r);
+}
 
 TEST(trails_show_this_play_and_the_last) {
   rig r;
@@ -378,5 +507,20 @@ TEST(without_an_app_or_a_good_scene_it_says_why) {
   CHECK(!ses_attach(r.ses, NULL));
   rig_play(&r);
   CHECK(!ses_attach(r.ses, r.app)); // Only once.
+  rig_end(&r);
+}
+
+TEST(a_scene_that_cannot_be_read_does_not_start) {
+  rig r;
+  rig_start_with(&r, "play-broken", "\n[entity." FOX "]\nname = \"Fox\"\nsprite.image = [\n");
+  CHECK_INT(ses_scene(r.ses).value, id_of(SCENE).value);
+  rig_play(&r);
+  CHECK(ses_play_start(r.ses)); // Only loading tells.
+  for (Uint64 end = SDL_GetTicks() + 20000; ses_play_state(r.ses) == SES_STARTING && SDL_GetTicks() < end;
+       SDL_Delay(1))
+    rig_frames(&r, 1);
+  CHECK_INT(ses_play_state(r.ses), SES_EDITING);
+  CHECK_INT(problems_with(&r, "could not be started", NULL), 1);
+  CHECK(problems_with(&r, "can't be read", NULL) >= 1);
   rig_end(&r);
 }

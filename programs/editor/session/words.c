@@ -25,14 +25,18 @@ bool ses_run(ses_session *ses, const char *line, void (*print)(void *user, const
   spfx_id *selection = ses_arena_alloc(ses->frame, count * sizeof(*selection));
   for (size_t i = 0; i < count; i++)
     if (items[i].id.value) selection[named++] = items[i].id;
+  // Without an open scene, undo and redo get one that no step touched: zero would mean every document.
+  bool history = command && (!strcmp(command->name, "undo") || !strcmp(command->name, "redo"));
+  spfx_id focus = history && !ses->scene.value ? (spfx_id){UINT64_MAX} : ses->scene;
   bool good = spfx_command_run(ses->commands,
                                &(spfx_command_context){.project = ses->project,
-                                                       .focus = ses->scene,
+                                                       .focus = focus,
                                                        .selection = selection,
                                                        .selection_count = named,
                                                        .print = print,
                                                        .print_user = user},
                                line);
+  ses_problems_locate(ses); // A command may have checked the project again.
   ses_selection_update(ses);
   return good;
 }
@@ -102,8 +106,8 @@ size_t ses_sheet(ses_session *ses, spfx_id sheet, ses_sheet_line *out, size_t ma
 
 #define MOST_WORDS 32
 
-// A word of SPFX_EDITOR with the path and the line in their places. Neither is looked at again, so a file may be
-// called "{line}.luau".
+// A word of SPFX_EDITOR with the path and the line in their places. Neither is looked at again, so a file may
+// be called "{line}.luau".
 static const char *fill_in(ses_session *ses, const char *word, const char *path, const char *line) {
   const char *out = "";
   while (*word) {
@@ -118,6 +122,14 @@ static const char *fill_in(ses_session *ses, const char *word, const char *path,
     word += plain;
   }
   return out;
+}
+
+// Inside quotes cmd.exe leaves everything alone but variables, the quote itself and the end of a line. A file
+// in a project may be named by anyone, so a word with one of these is not handed to it.
+bool ses_batch_can_take(const char *word) {
+  for (; *word; word++)
+    if (*word == '%' || *word == '!' || *word == '"' || (unsigned char)*word < 32) return false;
+  return true;
 }
 
 bool ses_open_outside(ses_session *ses, spfx_id file, int line) {
