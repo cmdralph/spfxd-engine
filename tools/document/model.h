@@ -14,11 +14,12 @@
 
 // ---- Limits ----
 
-// Checked before anything is allocated or handed to tomlc17. The last three are tomlc17's own.
+// Checked before anything is allocated or handed to tomlc17. Items, nesting and key parts are tomlc17's own.
 #define DOC_MAX_FILE      ((size_t)64 << 20)
 #define DOC_MAX_BLOCK     ((size_t)1 << 20) // Bytes of one object, or of the head.
-#define DOC_MAX_ITEMS     16384             // Items in one array, keys in one table, fields of one object.
-#define DOC_MAX_NESTING   30                // Brackets and braces are counted separately.
+#define DOC_MAX_ITEMS     16384             // In one array.
+#define DOC_MAX_FIELDS    1024 // In one object or inline table. tomlc17 compares each with all others.
+#define DOC_MAX_NESTING   30   // Brackets and braces are counted separately.
 #define DOC_MAX_KEY_PARTS 10
 
 #define DOC_FORMAT     1   // The format number this build writes and the newest it can edit.
@@ -75,8 +76,8 @@ typedef struct doc_object {
 // One document. Objects have stable addresses.
 typedef struct doc_tree {
   spfx_allocator allocator;
-  bas_arena arena; // Strings of the file as it was read. Later ones are freed one by one.
-  char *path, *type;
+  bas_arena arena;         // Strings of the file as it was read. Later ones are freed one by one.
+  const char *path, *type; // In the arena.
   spfx_id id;
   bool id_written; // The file itself says its ID.
   spfx_doc_state state;
@@ -84,6 +85,7 @@ typedef struct doc_tree {
   const char *eol; // "\n" or "\r\n", after the first line of the file.
   bool script;     // Luau or Slang: the root has the single entry "text", a TOML string.
   bool bom;        // The file began with a byte order mark, which is written again.
+  bool unfinished; // The last line had no line ending. It has one here, and writing leaves the last one off.
   bool altered;    // Reading gave objects IDs or changed their order, so writing gives other bytes than were
                    // read.
   doc_object root;
@@ -117,6 +119,15 @@ void doc_object_free(const doc_tree *tree, doc_object *object);
 void doc_entry_free(const doc_tree *tree, doc_entry *entry);
 void doc_tree_free(doc_tree *tree);
 
+// An entry holding its own copies of these strings. A value without a pointer makes a group.
+doc_entry doc_entry_make(const doc_tree *tree, spfx_str key, spfx_str above, spfx_str lead, spfx_str value,
+                         spfx_str tail);
+// Gives an object its own copies of these strings and frees the ones it had.
+void doc_object_make_header(const doc_tree *tree, doc_object *object, spfx_str kind, spfx_str above,
+                            spfx_str header);
+// Copies a string with a NUL to *at and moves *at past it.
+spfx_str doc_store_str(char **at, spfx_str text);
+
 // Index of an entry, or -1.
 int doc_entry_find(const doc_object *object, const char *key);
 // Puts an entry at an index and takes over its strings.
@@ -124,7 +135,7 @@ void doc_entry_insert(const doc_tree *tree, doc_object *object, int index, doc_e
 // Takes an entry out. The caller frees it.
 doc_entry doc_entry_take(doc_object *object, int index);
 
-// ---- Reading (parse.c) ----
+// ---- Reading (parse.c, piece.c, key.c) ----
 
 // Reads a file. A tree always comes back unless the text is no project file (reported), when it is NULL; its
 // state says whether it may be written. unwritten_id is the document's ID if the file has none; not zero. The
@@ -148,13 +159,24 @@ bool doc_entry_parse(const doc_context *context, const doc_tree *tree, const doc
 // Checks a key and appends its one normal spelling: parts joined by dots, quoted only where they must be.
 bool doc_key_normalize(spfx_str key, doc_text *out);
 // Length of the component at the start of a normal key: light.range gives light, script.rules.speed gives
-// script.rules, inside.<id>.light.range gives inside.<id>.light. Zero for name and other plain fields.
+// script.rules, inside.<id>.light.range gives inside.<id>.light. Zero for keys of a single part, so for name,
+// but also for the marker of an empty component.
 size_t doc_key_component(const char *key);
+// Length of the part at the start of a normal key. It ends at a "." or at the NUL.
+size_t doc_key_part(const char *key);
+// Name of the [group] that a line at this index of an object falls in, or empty.
+spfx_str doc_group_at(const doc_object *object, int index);
+bool doc_key_in_group(spfx_str key, spfx_str group);
+// Appends "key = " as it is spelled inside a group, or outside any if group is empty.
+void doc_key_add_lead(doc_text *out, spfx_str key, spfx_str group);
 // Index of an entry that cannot stand beside key because one is a table holding the other, or -1.
 int doc_key_conflict(const doc_object *object, const char *key);
 
 // ---- Schema ----
 
+// Whether this build can create documents of a type: scene, prefab, project, sheet, material or asset. Files
+// of other types are still read and kept. Scripts are told by their path instead.
+bool doc_type_known(const char *type);
 // The rule for a field, reserved keys (name, parent, prefab, spfx, id) included. False for unknown fields.
 // The document's own fields have the kind "".
 bool doc_rule(const spfx_doc_schema *schema, const char *type, const char *kind, const char *key,
