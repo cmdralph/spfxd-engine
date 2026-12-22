@@ -481,9 +481,15 @@ TEST(takes_in_changes_from_outside_even_during_a_drag) {
   press(&r, 400, 300);
   move(&r, 432, 300);
   replace_in_scene(&r, "name = \"Elm\"", "name = \"Beech\"");
-  CHECK(wait_until_named(&r, ELM, "Beech"));
+  for (int i = 0; i < 100; i++) {
+    ses_update(r.ses, 0.01f);
+    SDL_Delay(5);
+  }
+  CHECK_STR(name_of(&r, item_of(ELM)), "Elm"); // The project waits until nobody holds anything.
   move(&r, 464, 300);
+  CHECK_VEC3(world_of(&r, FOX), 2, 0, 0, 1e-4);
   release(&r, 464, 300);
+  CHECK(wait_until_named(&r, ELM, "Beech"));
   CHECK_VEC3(world_of(&r, FOX), 2, 0, 0, 1e-4);
   CHECK_FRESH(&r, "a change during a drag");
   CHECK_STR(ses_undo_label(r.ses), "Move Fox");

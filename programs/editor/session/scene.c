@@ -62,6 +62,7 @@ bool ses_open_scene(ses_session *ses, spfx_id scene) {
   ses->scene_name = ses_copy(ses->allocator, ses_file_stem(ses, info.path));
   ses_trails_free(ses, &ses->game.runs[0]);
   ses_trails_free(ses, &ses->game.runs[1]);
+  ses_problems_place(ses);
   ses_camera_reset(ses);
   return true;
 }

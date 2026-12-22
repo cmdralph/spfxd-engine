@@ -225,34 +225,31 @@ void ses_camera_update(ses_session *ses, float dt) {
 // ---- Bringing things into view ----
 
 // The world box around the given things, or around everything there is to see.
-static bool box_of(ses_session *ses, const ses_item *items, size_t count, spfx_vec3 *min, spfx_vec3 *max) {
+static ses_box box_of(ses_session *ses, const ses_item *items, size_t count) {
   ses_lens lens = ses_lens_edit(ses);
-  if (!count) return ses_bounds(ses, (spfx_entity){0}, &lens, min, max);
-  bool any = false;
+  ses_box box = {0};
+  if (!count) ses_bounds(ses, (spfx_entity){0}, &lens, &box);
   for (size_t i = 0; i < count; i++) {
-    spfx_vec3 lo, hi;
     spfx_entity entity = spfx_find_stable(ses->edit, ses_stable(ses, items[i].id));
-    if (!entity.id || !ses_bounds(ses, entity, &lens, &lo, &hi)) continue;
-    ses_body box = {.centre = spfx_vec3_lerp(lo, hi, 0.5f), .axes = 1};
-    box.half[0] = spfx_vec3_scale(spfx_vec3_sub(hi, lo), 0.5f);
-    ses_box_add(&box, &any, min, max);
+    if (entity.id) ses_bounds(ses, entity, &lens, &box);
   }
-  return any;
+  return box;
 }
 
 void ses_camera_orbit_begin(ses_session *ses) {
   size_t count;
-  spfx_vec3 min, max;
   ses_item *items = ses_chosen(ses, &count);
-  bool any = count && box_of(ses, items, count, &min, &max);
-  ses->view.pivot = any ? spfx_vec3_lerp(min, max, 0.5f) : ses->view.pose.focus;
+  ses_box box = {0};
+  if (count) box = box_of(ses, items, count);
+  ses->view.pivot = box.any ? spfx_vec3_lerp(box.min, box.max, 0.5f) : ses->view.pose.focus;
 }
 
-static bool seen_at(const ses_lens *lens, spfx_vec3 min, spfx_vec3 max, spfx_rect *out) {
+static bool seen_at(const ses_lens *lens, const ses_box *box, spfx_rect *out) {
   float x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
   for (int i = 0; i < 8; i++) {
     spfx_vec2 p;
-    spfx_vec3 corner = {i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z};
+    spfx_vec3 corner = {i & 1 ? box->max.x : box->min.x, i & 2 ? box->max.y : box->min.y,
+                        i & 4 ? box->max.z : box->min.z};
     if (!ses_lens_to_pixel(lens, corner, &p)) return false;
     x0 = spfx_min(x0, p.x);
     y0 = spfx_min(y0, p.y);
@@ -270,7 +267,32 @@ static float shift_into(float at, float size, float free_at, float free_size) {
   return at + size > free_at + free_size ? free_at + free_size - (at + size) : 0;
 }
 
-static ses_pose framed(ses_session *ses, spfx_rect free, bool zoom, spfx_vec3 min, spfx_vec3 max) {
+// 2D layers in a 3D view look down -Z from wherever the camera is, so it goes above their middle.
+static void frame_layers(ses_session *ses, ses_pose *to, const ses_box *box, spfx_rect room, spfx_vec2 off,
+                         bool zoom) {
+  const ses_view *v = &ses->view;
+  ses_lens turned = lens_of(ses, to), lens = ses_lens_of_layers(&turned);
+  spfx_vec3 size = spfx_vec3_sub(box->max, box->min), middle = spfx_vec3_lerp(box->min, box->max, 0.5f);
+  if (zoom) {
+    float w = fabsf(lens.right.x) * size.x + fabsf(lens.right.y) * size.y;
+    float h = fabsf(lens.up.x) * size.x + fabsf(lens.up.y) * size.y;
+    float least = 1 / pixels_per_unit(ses, spfx_min(v->feel.frame_zoom, v->feel.zoom_max));
+    float unit = spfx_max(least, spfx_max(w / spfx_max(room.w, 1), h / spfx_max(room.h, 1)));
+    to->distance = spfx_clamp(unit * lens.rect.h / (2 * tan_half(ses)), v->feel.distance_min,
+                              v->feel.distance_max);
+    turned = lens_of(ses, to);
+    lens = ses_lens_of_layers(&turned);
+  }
+  float unit = lens.height / lens.rect.h;
+  spfx_vec3 by = spfx_vec3_sub(middle, lens.position);
+  by = spfx_vec3_add(by, spfx_vec3_scale(lens.right, -off.x * unit));
+  by = spfx_vec3_add(by, spfx_vec3_scale(lens.up, off.y * unit));
+  to->focus.x += by.x;
+  to->focus.y += by.y;
+}
+
+static ses_pose framed(ses_session *ses, spfx_rect free, bool zoom, const ses_box *box) {
+  spfx_vec3 min = box->min, max = box->max;
   const ses_view *v = &ses->view;
   ses_pose to = v->pose;
   float margin = v->feel.frame_margin * v->scale;
@@ -281,8 +303,9 @@ static ses_pose framed(ses_session *ses, spfx_rect free, bool zoom, spfx_vec3 mi
                    room.y + room.h * 0.5f - (v->rect.y + v->rect.h * 0.5f)};
   if (!zoom) {
     ses_lens lens = ses_lens_edit(ses);
+    if (box->layers) lens = ses_lens_of_layers(&lens);
     spfx_rect seen;
-    bool visible = seen_at(&lens, min, max, &seen);
+    bool visible = seen_at(&lens, box, &seen);
     bool inside = visible && seen.x >= free.x && seen.y >= free.y && seen.x + seen.w <= free.x + free.w &&
                   seen.y + seen.h <= free.y + free.h;
     if (inside) return to;
@@ -306,6 +329,10 @@ static ses_pose framed(ses_session *ses, spfx_rect free, bool zoom, spfx_vec3 mi
     to.center = SPFX_VEC2(middle.x - off.x * unit, middle.y + off.y * unit);
     return to;
   }
+  if (box->layers) {
+    frame_layers(ses, &to, box, room, off, zoom);
+    return to;
+  }
   if (zoom) {
     float radius = spfx_max(spfx_vec3_distance(min, max) * 0.5f, 0.5f);
     float part = spfx_max(spfx_min(room.w, room.h), 1) / usable(v->rect).h; // Of the height that is free.
@@ -325,9 +352,9 @@ void ses_view_frame(ses_session *ses, spfx_rect free, bool zoom, float seconds) 
   if (free.w < 1 || free.h < 1) return;
   size_t count;
   ses_item *items = ses_chosen(ses, &count);
-  spfx_vec3 min, max;
-  if (!box_of(ses, items, count, &min, &max)) return;
-  ses_pose to = framed(ses, free, zoom, min, max);
+  ses_box box = box_of(ses, items, count);
+  if (!box.any) return;
+  ses_pose to = framed(ses, free, zoom, &box);
   ses_camera_stop(ses);
   ses_view *v = &ses->view;
   if (!(seconds > 0)) {
@@ -371,8 +398,8 @@ void ses_camera_reset(ses_session *ses) {
 static void show_all(ses_session *ses) {
   ses_view *v = &ses->view;
   if (v->shown || !ses->edit || v->rect.w < 1 || v->rect.h < 1) return;
-  spfx_vec3 min, max;
-  if (box_of(ses, NULL, 0, &min, &max)) v->pose = framed(ses, v->rect, true, min, max);
+  ses_box box = box_of(ses, NULL, 0);
+  if (box.any) v->pose = framed(ses, v->rect, true, &box);
   v->shown = !ses->waiting;
 }
 

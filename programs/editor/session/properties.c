@@ -138,7 +138,7 @@ static bool finish_live(ses_session *ses, bool keep) {
 void ses_settle(ses_session *ses) {
   finish_live(ses, true);
   ses_held *held = &ses->held;
-  if (held->hold == SES_HOLD_MOVE) ses_finish(ses);
+  if (held->hold == SES_HOLD_MOVE) ses_finish_drag(ses);
   held->hold = SES_HOLD_NONE;
   held->grab = SES_GRAB_NONE;
 }
@@ -180,6 +180,17 @@ static const void *value_for(ses_session *ses, const spfx_property *p, size_t i,
     if (memcmp(&was, &wanted[k], sizeof(was)) != 0) mine[k] = wanted[k];
   }
   return mine;
+}
+
+// Whether everything is back at the value it had when the change began.
+static bool back_at_start(ses_session *ses, const spfx_property *p) {
+  const ses_live *live = &ses->live;
+  for (size_t i = 0; i < live->items.count; i++) {
+    spfx_entity entity = ses_entity(ses, live->items.items[i].item);
+    const void *now = entity.id ? spfx_property_get(ses->edit, entity, p) : NULL;
+    if (!now || memcmp(now, live->bytes.items + live->items.items[i].offset, bytes_of(p)) != 0) return false;
+  }
+  return true;
 }
 
 bool ses_property_set(ses_session *ses, const spfx_property *property, const void *value, ses_edit edit) {
@@ -224,7 +235,9 @@ bool ses_property_set(ses_session *ses, const spfx_property *property, const voi
     finish_live(ses, false);
     return false;
   }
-  return edit == SES_EDIT_LIVE || finish_live(ses, true);
+  if (edit == SES_EDIT_LIVE) return true;
+  // A slider that was moved and put back is no step, so that undo never does nothing.
+  return finish_live(ses, !same || live->playing || !back_at_start(ses, property));
 }
 
 bool ses_property_reset(ses_session *ses, const spfx_property *property) {

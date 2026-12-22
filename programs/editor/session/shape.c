@@ -310,38 +310,41 @@ bool ses_shape(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_o
   return shape_below(ses, world, entity, lens, false, out) || ses_body_shape(ses, &body, lens, out);
 }
 
-void ses_box_add(const ses_body *body, bool *any, spfx_vec3 *min, spfx_vec3 *max) {
+void ses_box_add(ses_box *box, const ses_body *body) {
   spfx_vec3 r = {0};
   for (int k = 0; k < body->axes; k++)
     r = spfx_vec3_add(r,
                       SPFX_VEC3(fabsf(body->half[k].x), fabsf(body->half[k].y), fabsf(body->half[k].z)));
   spfx_vec3 lo = spfx_vec3_sub(body->centre, r), hi = spfx_vec3_add(body->centre, r);
-  *min = *any ? SPFX_VEC3(spfx_min(min->x, lo.x), spfx_min(min->y, lo.y), spfx_min(min->z, lo.z)) : lo;
-  *max = *any ? SPFX_VEC3(spfx_max(max->x, hi.x), spfx_max(max->y, hi.y), spfx_max(max->z, hi.z)) : hi;
-  *any = true;
+  if (box->any) {
+    lo = SPFX_VEC3(spfx_min(box->min.x, lo.x), spfx_min(box->min.y, lo.y), spfx_min(box->min.z, lo.z));
+    hi = SPFX_VEC3(spfx_max(box->max.x, hi.x), spfx_max(box->max.y, hi.y), spfx_max(box->max.z, hi.z));
+  }
+  *box = (ses_box){true, body->layer && (!box->any || box->layers), lo, hi};
 }
 
-static void add_below(ses_session *ses, spfx_entity entity, const ses_lens *lens, bool places, bool *any,
-                      spfx_vec3 *min, spfx_vec3 *max) {
+static void add_below(ses_session *ses, spfx_entity entity, const ses_lens *lens, bool places, ses_box *box) {
   ses_body body;
-  if (ses_body_of(ses, ses->edit, entity, lens, &body) && (body.axes != 0) != places)
-    ses_box_add(&body, any, min, max);
+  if (ses_body_of(ses, ses->edit, entity, lens, &body) && (body.axes != 0) != places) ses_box_add(box, &body);
   for (spfx_entity c = spfx_first_child(ses->edit, entity); c.id; c = spfx_next_sibling(ses->edit, c))
-    if (c.id != ses->view.camera.id) add_below(ses, c, lens, places, any, min, max);
+    if (c.id != ses->view.camera.id) add_below(ses, c, lens, places, box);
 }
 
-bool ses_bounds(ses_session *ses, spfx_entity entity, const ses_lens *lens, spfx_vec3 *min, spfx_vec3 *max) {
-  bool any = false;
+void ses_bounds(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_box *box) {
+  ses_box own = {0};
   // Lights, cameras and empty things count only if there's nothing to see.
-  for (int places = 0; places < 2 && !any; places++) {
+  for (int places = 0; places < 2 && !own.any; places++) {
     if (entity.id) {
-      add_below(ses, entity, lens, places, &any, min, max);
+      add_below(ses, entity, lens, places, &own);
       continue;
     }
     for (spfx_entity e = spfx_first_child(ses->edit, entity); e.id; e = spfx_next_sibling(ses->edit, e))
-      if (e.id != ses->view.camera.id) add_below(ses, e, lens, places, &any, min, max);
+      if (e.id != ses->view.camera.id) add_below(ses, e, lens, places, &own);
   }
-  return any;
+  if (!own.any) return;
+  ses_body all = {.centre = spfx_vec3_lerp(own.min, own.max, 0.5f), .axes = 1, .layer = own.layers};
+  all.half[0] = spfx_vec3_scale(spfx_vec3_sub(own.max, own.min), 0.5f);
+  ses_box_add(box, &all);
 }
 
 size_t ses_view_shapes(ses_session *ses, ses_outline_shape *out, size_t max) {

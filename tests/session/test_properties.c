@@ -237,3 +237,21 @@ TEST(components_are_added_and_removed) {
   free(before);
   rig_end(&r);
 }
+
+TEST(a_value_put_back_is_no_step) {
+  rig r;
+  rig_start(&r, "put-back");
+  char *before = scene_text(&r);
+  select_only(&r, FOX);
+  spfx_property p;
+  CHECK(property_of(&r, "transform.position", &p));
+  CHECK(ses_property_set(r.ses, &p, &SPFX_VEC3(4, 0, 0), SES_EDIT_LIVE));
+  CHECK(ses_property_set(r.ses, &p, &SPFX_VEC3(0, 0, 0), SES_EDIT_DONE));
+  CHECK(ses_undo_label(r.ses) == NULL);
+  CHECK(!spfx_doc_step_open(r.ses->store));
+  char *after = scene_text(&r);
+  CHECK_STR(after, before);
+  free(after);
+  free(before);
+  rig_end(&r);
+}

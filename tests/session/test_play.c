@@ -101,6 +101,7 @@ TEST(play_stop_and_undo_in_any_order) {
   ses_play_pause(r.ses, true);
   ses_play_step(r.ses);
   CHECK_INT(ses_play_state(r.ses), SES_EDITING);
+  select_only(&r, FOX);
   for (int round = 0; round < 6; round++) {
     char *before = scene_text(&r);
     // A drag that is still going on becomes part of what is played.
@@ -113,7 +114,7 @@ TEST(play_stop_and_undo_in_any_order) {
     if (round == 5) play(&r);
     ses_play_stop(r.ses);
     if (round & 1) rig_frames(&r, 3);
-    if (ses_undo_label(r.ses) && !strcmp(ses_undo_label(r.ses), "Move Fox")) CHECK(ses_undo(r.ses));
+    if (ses_undo_label(r.ses) && !strncmp(ses_undo_label(r.ses), "Move ", 5)) CHECK(ses_undo(r.ses));
     char *after = scene_text(&r);
     CHECK_STR(after, before);
     free(after);
@@ -202,10 +203,13 @@ TEST(what_the_game_makes_is_there_only_while_it_runs) {
 
 static double shown_number(rig *r, const spfx_property *p) {
   const void *value = ses_property_get(r->ses, p, NULL);
-  double out = NAN;
-  float small;
+  double out = -1;
+  float small = 0;
   if (value && p->info->kind == SPFX_KIND_F64) memcpy(&out, value, sizeof(out));
-  if (value && p->info->kind == SPFX_KIND_F32) memcpy(&small, value, sizeof(small)), out = (double)small;
+  if (value && p->info->kind == SPFX_KIND_F32) {
+    memcpy(&small, value, sizeof(small));
+    out = (double)small;
+  }
   return out;
 }
 
@@ -296,6 +300,66 @@ TEST(trails_show_this_play_and_the_last) {
   rig_frames(&r, 600); // Only the last four seconds.
   count = ses_view_trail(r.ses, 0, now, SES_TRAIL_POINTS);
   CHECK(count >= 235 && count <= 245);
+  rig_end(&r);
+}
+
+// ---- An app that draws only when asked to ----
+
+typedef struct editor { // As the real one does it: the session is updated once for each picture.
+  ses_session *ses;
+  int frames;
+} editor;
+
+static void editor_frame(spfx_app *app, void *state, float dt) {
+  (void)app;
+  editor *e = *(editor **)state;
+  if (e->ses) ses_update(e->ses, dt);
+  e->frames++;
+}
+
+static int frames_of(rig *r, editor *e, int updates) {
+  int before = e->frames;
+  for (int i = 0; i < updates; i++) spfx_app_update(r->app, 1.0 / 60);
+  return e->frames - before;
+}
+
+TEST(pictures_go_on_while_the_game_runs_and_rest_otherwise) {
+  rig r;
+  rig_start(&r, "on-demand"); // Nothing in this scene moves by itself.
+  editor e = {.ses = r.ses};
+  editor *state = &e;
+  r.app = spfx_app_create(&(spfx_app_desc){.assets = ses_assets(r.ses),
+                                           .scene = "",
+                                           .diag = ses_diag(r.ses),
+                                           .user = &state,
+                                           .frame = editor_frame,
+                                           .manual_views = true,
+                                           .on_demand = true,
+                                           .headless = true,
+                                           .workers = -1});
+  CHECK(r.app != NULL && ses_attach(r.ses, r.app));
+  frames_of(&r, &e, 50);
+  CHECK_INT(frames_of(&r, &e, 50), 0); // Editing, with nobody doing anything.
+  CHECK(ses_rename(r.ses, item_of(FOX), "Vixen"));
+  CHECK(frames_of(&r, &e, 5) >= 1);
+  frames_of(&r, &e, 50);
+  CHECK_INT(frames_of(&r, &e, 50), 0);
+  ses_pointer p = at_pixel(400, 300);
+  p.command = true;
+  ses_view_scroll(r.ses, &p, SPFX_VEC2(0, 200), 0); // A zoom that glides needs every picture until it's done.
+  spfx_app_redraw(r.app);
+  frames_of(&r, &e, 60);
+  CHECK(!ses_busy(r.ses));
+  CHECK_NEAR(ses_view_zoom(r.ses), 2, 0.02);
+  CHECK(ses_play_start(r.ses));
+  spfx_app_redraw(r.app);
+  for (int i = 0; i < 2000 && ses_play_state(r.ses) != SES_PLAYING; i++) frames_of(&r, &e, 1);
+  CHECK_INT(ses_play_state(r.ses), SES_PLAYING);
+  CHECK_INT(frames_of(&r, &e, 50), 50);
+  ses_play_stop(r.ses);
+  frames_of(&r, &e, 50);
+  CHECK_INT(frames_of(&r, &e, 50), 0);
+  e.ses = NULL;
   rig_end(&r);
 }
 

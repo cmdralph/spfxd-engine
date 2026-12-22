@@ -161,9 +161,10 @@ TEST(framing_shows_the_selection_beside_the_panels) {
     ses_view_set_mode(r.ses, (ses_view_mode)mode);
     select_only(&r, OAK);
     ses_view_frame(r.ses, room, true, 0);
-    CHECK_PIXEL(pixel_of(&r, SPFX_VEC3(5, 2, 0)), 350, 200, 0.5);
     ses_outline_shape shape = {0};
     CHECK_INT(ses_view_shapes(r.ses, &shape, 1), 1);
+    CHECK_NEAR(shape.bounds.x + shape.bounds.w / 2, 350, 0.5); // Where it is seen: 2D layers have their own view.
+    CHECK_NEAR(shape.bounds.y + shape.bounds.h / 2, 200, 0.5);
     CHECK(shape.bounds.x >= room.x && shape.bounds.x + shape.bounds.w <= room.x + room.w);
     CHECK(shape.bounds.y >= room.y && shape.bounds.y + shape.bounds.h <= room.y + room.h);
     float zoom = ses_view_zoom(r.ses);
@@ -177,6 +178,13 @@ TEST(framing_shows_the_selection_beside_the_panels) {
     spfx_vec2 sun = pixel_of(&r, SPFX_VEC3(0, 6, 0));
     CHECK(sun.x >= room.x && sun.x <= room.x + room.w && sun.y >= room.y && sun.y <= room.y + room.h);
   }
+  // A model stands in the 3D world itself.
+  CHECK(ses_create(r.ses, "@" KNIGHT, (ses_item){0}, NULL));
+  ses_view_frame(r.ses, room, true, 0);
+  ses_outline_shape knight = {0};
+  CHECK_INT(ses_view_shapes(r.ses, &knight, 1), 1);
+  CHECK(knight.bounds.x >= room.x && knight.bounds.x + knight.bounds.w <= room.x + room.w);
+  CHECK(knight.bounds.y >= room.y && knight.bounds.y + knight.bounds.h <= room.y + room.h);
   // Nothing selected: everything.
   ses_view_set_mode(r.ses, SES_VIEW_2D);
   ses_select_none(r.ses);

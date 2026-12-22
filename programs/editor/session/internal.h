@@ -140,10 +140,16 @@ spfx_entity ses_pick(ses_session *ses, spfx_vec2 pixel, spfx_vec3 *point);
 bool ses_body_shape(ses_session *ses, const ses_body *body, const ses_lens *lens, ses_outline_shape *out);
 // Its place on the screen, with that of its children if it shows nothing itself.
 bool ses_shape(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_outline_shape *out);
+typedef struct ses_box { // Around several bodies.
+  bool any;
+  bool layers; // Only 2D layers are in it, which are seen through a lens of their own.
+  spfx_vec3 min, max;
+} ses_box;
+
 // Widens a box to hold a body.
-void ses_box_add(const ses_body *body, bool *any, spfx_vec3 *min, spfx_vec3 *max);
-// The box around an entity of the edited world (zero: the whole scene) and everything below it.
-bool ses_bounds(ses_session *ses, spfx_entity entity, const ses_lens *lens, spfx_vec3 *min, spfx_vec3 *max);
+void ses_box_add(ses_box *box, const ses_body *body);
+// Widens a box to hold an entity of the edited world (zero: the whole scene) and everything below it.
+void ses_bounds(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_box *box);
 
 // ---- Changes that are not finished ----
 
@@ -247,6 +253,7 @@ void ses_problems_forget(ses_session *ses, const spfx_doc_edit *edit);
 // The same for a whole file, which has been read or cooked again. What was said since the last events stays.
 void ses_problems_forget_file(ses_session *ses, spfx_id file);
 void ses_problems_forget_code(ses_session *ses, const char *code);
+void ses_problems_place(ses_session *ses);   // A scene was opened: finds the things its problems are about.
 void ses_problems_refresh(ses_session *ses); // Files came or went, so other ones may be the fix.
 void ses_problems_free(ses_session *ses);
 int ses_problems_of(const ses_session *ses, ses_item item);
@@ -306,6 +313,7 @@ struct ses_session {
 void ses_settle(ses_session *ses);
 bool ses_can_edit(ses_session *ses); // Settles. False while playing.
 bool ses_finish(ses_session *ses);   // Commits the open step.
+void ses_finish_drag(ses_session *ses); // The same for one that moves things, or gives it up if nothing moved.
 
 spfx_world *ses_world(const ses_session *ses); // The edited one, or the running game while playing.
 bool ses_playing(const ses_session *ses);      // Not SES_EDITING.

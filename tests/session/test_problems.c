@@ -187,7 +187,10 @@ TEST(a_warning_goes_when_its_line_is_repaired) {
   rig r;
   rig_start_with(&r, "repair",
                  "\n[entity." FOX "]\nname = \"Fox\"\nlight.energy = -4.0\ncamera.height = 5.0\n");
-  CHECK_INT(problems_with(&r, "light.energy", NULL), 1);
+  ses_problem bad = {0};
+  CHECK_INT(problems_with(&r, "light.energy", &bad), 1);
+  CHECK_STR(bad.where, "one, Fox");
+  CHECK(bad.line > 0);
   spfx_property p;
   select_only(&r, FOX);
   CHECK(property_of(&r, "camera.height", &p));

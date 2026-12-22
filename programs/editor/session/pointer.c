@@ -139,6 +139,22 @@ static bool begin_drag(ses_session *ses) {
   return true;
 }
 
+// Back where everything began is no step, so that undo never does nothing.
+void ses_finish_drag(ses_session *ses) {
+  bool moved = false;
+  for (size_t i = 0; i < ses->held.things.count; i++) {
+    const ses_dragged *thing = &ses->held.things.items[i];
+    spfx_entity entity = spfx_find_stable(ses->edit, ses_stable(ses, thing->object));
+    const spfx_transform *now = entity.id ? spfx_transform_get(ses->edit, entity) : NULL;
+    moved = moved || !now || now->position.x != thing->local.x || now->position.y != thing->local.y ||
+            now->position.z != thing->local.z;
+  }
+  if (moved)
+    ses_finish(ses);
+  else
+    spfx_doc_cancel(ses->store);
+}
+
 static void to_grid(float *by, float from, float snap) {
   *by = roundf((from + *by) / snap) * snap - from;
 }
@@ -421,7 +437,7 @@ void ses_view_release(ses_session *ses, const ses_pointer *p) {
   ses_hold hold = held->hold;
   let_go(held);
   if (hold == SES_HOLD_MOVE) {
-    ses_finish(ses);
+    ses_finish_drag(ses);
   } else if (held->far) {
     if (hold == SES_HOLD_BOX) select_box(ses);
   } else if (held->on_click || (held->empty && held->item.id.value)) {
@@ -469,7 +485,7 @@ void ses_view_nudge(ses_session *ses, int x, int y, bool ten) {
   for (size_t i = 0; i < count; i++) key = (key * 0x100000001b3u) ^ items[i].id.value;
   spfx_doc_merge_key(ses->store, ses_text(ses->frame, "nudge:%llx", (unsigned long long)key));
   if (move_dragged(ses, by, step * 1e-4f))
-    ses_finish(ses);
+    ses_finish_drag(ses);
   else
     spfx_doc_cancel(ses->store);
 }

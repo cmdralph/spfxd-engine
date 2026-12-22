@@ -2,6 +2,9 @@
 // session shows, and undoing it all gives back the first text.
 #include "support.h"
 
+#include <spfx/camera.h>
+#include <spfx/light.h>
+#include <spfx/sprite.h>
 #include <stdlib.h>
 
 #define MOST_THINGS 64
@@ -52,9 +55,9 @@ static void change_property(rig *r, uint64_t *seed) {
 }
 
 static void do_something(rig *r, uint64_t *seed, ses_pointer *held) {
-  static const char *const kinds[] = {"empty", "sprite", "light", "sun", "camera", "@" STONE, "@" KNIGHT};
+  static const char *const kinds[] = {"empty", "sprite", "light", "sun", "camera", ("@" STONE), ("@" KNIGHT)};
   static const char *const names[] = {"Fox", "Oak 2", "A \"b\"", "x"};
-  static const char *const components[] = {"light", "sprite", "camera", "script:" WALKER};
+  static const char *const components[] = {"light", "sprite", "camera", ("script:" WALKER)};
   static const spfx_type types[] = {SPFX_TYPE_LIGHT, SPFX_TYPE_SPRITE, SPFX_TYPE_CAMERA};
   ses_session *ses = r->ses;
   ses_item items[MOST_THINGS + 1] = {0};
@@ -140,11 +143,12 @@ static void run(uint64_t seed) {
   CHECK_STR(opened, last);
   free(opened);
   rig_close(&other);
-  while (ses_undo_label(r.ses)) CHECK(ses_undo(r.ses));
+  int steps = 0; // What had been undone before stays undone below.
+  for (; ses_undo_label(r.ses); steps++) CHECK(ses_undo(r.ses));
   char *back = scene_text(&r);
   CHECK_STR(back, first);
   CHECK_FRESH(&r, "undoing everything");
-  while (ses_redo_label(r.ses)) CHECK(ses_redo(r.ses));
+  for (; steps; steps--) CHECK(ses_redo(r.ses));
   free(back);
   back = scene_text(&r);
   CHECK_STR(back, last);

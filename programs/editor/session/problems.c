@@ -51,7 +51,30 @@ static int repeats_of(const spfx_diag *d) {
   return d->message && sscanf(d->message, "The same thing happened %d more time", &more) == 1 ? more : 0;
 }
 
+// The first quoted words of a sentence, with their quotes.
+static size_t quote_in(const char *text, const char **out) {
+  const char *from = text ? strchr(text, '"') : NULL, *to = from ? strchr(from + 1, '"') : NULL;
+  *out = from;
+  return to ? (size_t)(to - from) + 1 : 0;
+}
+
+// A bad value is noticed twice: when the document is read, which knows the line, and when it is made into a scene.
+static bool said_with_line(const ses_session *ses, const spfx_diag *d) {
+  if (!d->message || !d->code || strcmp(d->code, "import.scene-value") != 0) return false;
+  for (size_t i = 0; i < ses->problems.count; i++) {
+    const ses_known *p = &ses->problems.items[i];
+    const char *key;
+    if (p->object.value != d->object.value || !p->code || strcmp(p->code, "document.value") != 0) continue;
+    size_t size = quote_in(p->what, &key);
+    if (!size) continue;
+    for (const char *at = d->message; (at = strchr(at, '"')); at++)
+      if (!strncmp(at, key, size)) return true;
+  }
+  return false;
+}
+
 void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *d) {
+  if (origin == SES_FROM_PROJECT && said_with_line(ses, d)) return;
   bool printed = d->severity == SPFX_NOTE;
   uint64_t key = mix(0xcbf29ce484222325u, &origin, sizeof(origin));
   key = mix(key, &d->severity, sizeof(d->severity));
@@ -133,10 +156,15 @@ void ses_problems_clear(ses_session *ses, ses_origin origin) {
     if (ses->problems.items[i].origin == origin) drop(ses, i);
 }
 
-// Whether a sentence about an object is about the component that a key belongs to. Those of a scene quote it.
+// What is said about a value of a scene quotes its key.
+static bool quotes_key(const char *code) {
+  return code && (!strncmp(code, "import.scene-", 13) || !strcmp(code, "document.value"));
+}
+
+// Whether a sentence about an object is about the component that a key belongs to.
 static bool is_about(const ses_known *p, const char *key) {
   char quoted[160];
-  if (!p->code || strncmp(p->code, "import.scene-", 13) != 0) return true;
+  if (!quotes_key(p->code)) return true;
   const char *dot = strrchr(key, '.');
   snprintf(quoted, sizeof(quoted), "\"%.*s", (int)(dot ? (size_t)(dot - key) : strlen(key)), key);
   return strstr(p->what, quoted) != NULL;
@@ -164,6 +192,16 @@ void ses_problems_forget_code(ses_session *ses, const char *code) {
     const ses_known *p = &ses->problems.items[i];
     if (p->origin == SES_FROM_PROJECT && p->code && !strcmp(p->code, code)) drop(ses, i);
   }
+}
+
+// Those of a scene that was still being opened didn't belong to a thing yet.
+void ses_problems_place(ses_session *ses) {
+  for (size_t i = 0; i < ses->problems.count; i++) {
+    ses_known *p = &ses->problems.items[i];
+    if (p->origin == SES_FROM_PROJECT && p->object.value && p->file.value == ses->scene.value)
+      p->item = (ses_item){.id = p->object};
+  }
+  ses->outline++;
 }
 
 void ses_problems_refresh(ses_session *ses) {
