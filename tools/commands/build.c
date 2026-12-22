@@ -48,6 +48,29 @@ static const char *file_name(const char *path) {
 
 // ---- new ----
 
+#define START_SCENE "scenes/main.scene.toml"
+
+// Opened like any other project, so the scene is written the way every later change is.
+static bool add_start_scene(spfx_call *call, const char *folder) {
+  spfx_project *project = spfx_project_open(
+      &(spfx_project_desc){.root = folder, .diag = call->store->context.diag, .workers = 0});
+  if (!project) return false;
+  spfx_store *store = spfx_project_store(project);
+  spfx_id settings = spfx_project_find(project, "project.toml");
+  spfx_id scene = spfx_store_new(store, "scene", START_SCENE);
+  bool ok = settings.value && scene.value && spfx_doc_begin(store, "New Project");
+  if (ok) {
+    ok = cmd_fill_scene(store, scene) && spfx_doc_set_ref(store, (spfx_at){settings, {0}}, "start_scene",
+                                                          &(spfx_ref){.asset = scene}, START_SCENE);
+    if (ok)
+      ok = spfx_doc_commit(store) && spfx_project_save(project);
+    else
+      spfx_doc_cancel(store);
+  }
+  spfx_project_close(project);
+  return ok;
+}
+
 static bool run_new(spfx_call *call) {
   const char *folder = spfx_call_string(call, "folder"), *name = spfx_call_string(call, "name");
   if (!name) {
@@ -59,6 +82,9 @@ static bool run_new(spfx_call *call) {
   if (!*name || strcmp(name, ".") == 0 || strcmp(name, "..") == 0 || strcmp(name, "/") == 0)
     return fail(call, "Add a name, such as: spfx new . \"My Game\"", "A new project needs a name.");
   if (!spfx_project_create(folder, name, call->store->context.diag)) return false;
+  if (!add_start_scene(call, folder))
+    return fail(call, "Delete the folder and make the project again.",
+                "The project was made, but its start scene could not be written.");
   say(call, "Made the project %s in %s.", name, folder);
   return true;
 }
@@ -230,7 +256,7 @@ static bool run_redo(spfx_call *call) {
 static const spfx_command new_command = {
     .name = "new",
     .title = "New Project",
-    .summary = "Creates an empty project in a folder.",
+    .summary = "Creates a project with a start scene in a folder.",
     .example = "\"My Game\"",
     .params = {{"folder", SPFX_PARAM_FILE, false, "Where to make it. It is created if it isn't there."},
                {"name", SPFX_PARAM_STRING, true, "What the game is called. Left out: the folder's name."}},
@@ -321,6 +347,6 @@ static const spfx_command redo_command = {
 
 const spfx_command *const cmd_build_commands[] = {
     &new_command,    &check_command, &id_command,   &cook_command, &pack_command,
-    &export_command, &run_command,   &undo_command, &redo_command,
+    &export_command, &run_command,   &undo_command, &redo_command, &cmd_scene_new_command,
 };
 const int cmd_build_command_count = BAS_COUNT(cmd_build_commands);

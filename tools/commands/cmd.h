@@ -55,6 +55,12 @@ bool cmd_run(spfx_commands *commands, const spfx_command_context *context, spfx_
 
 // ---- The built-in commands ----
 
+// ---- scene.c ----
+
+// Puts a camera, a light and a square into an empty scene. False if the store refused.
+bool cmd_fill_scene(spfx_store *store, spfx_id scene);
+extern const spfx_command cmd_scene_new_command;
+
 // The ones that change documents: builtin.c.
 extern const spfx_command *const cmd_document_commands[];
 extern const int cmd_document_command_count;
