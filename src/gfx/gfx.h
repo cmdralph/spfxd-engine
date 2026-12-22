@@ -81,7 +81,7 @@ typedef struct gfx_caps {
 typedef struct gfx_stats {
   uint32_t passes, draws, instances;
   uint32_t pipelines_created; // Above 0 during play means a possible hitch.
-  uint64_t uploaded_bytes;
+  uint64_t uploaded_bytes; // What a stream repeats from the last frame may not count, as nothing is copied.
   float gpu_wait_ms;
 } gfx_stats;
 

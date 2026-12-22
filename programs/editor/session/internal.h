@@ -318,6 +318,7 @@ struct ses_session {
   float window_shape;       // Width over height of the window the project asks for.
   SES_LIST(ses_size) sizes; // Sorted by ID.
   bool waiting;             // For some of them.
+  uint64_t reading;         // The update after the one in which ses_choices last found a file unread.
 
   ses_live live;
   ses_held held;
@@ -363,6 +364,13 @@ const char *ses_free_name(ses_session *ses, spfx_id parent, const char *wanted);
 const ses_size *ses_size_of(ses_session *ses, spfx_id asset);
 void ses_assets_init(ses_session *ses);
 void ses_assets_update(ses_session *ses);
+
+// Where a property of a thing stands in its document.
+const char *ses_property_key(ses_session *ses, ses_item item, const spfx_property *p);
+// Writes a property that points at files or at parts of them. False if one of them is unknown to the project
+// and to the documents of what is selected, so that nothing could follow the reference.
+bool ses_write_assets(ses_session *ses, spfx_at at, const char *key, const spfx_property *p,
+                      const void *value);
 
 // Writes a position into a scene without digits that nobody can see. `precision` is a length in its units.
 spfx_vec3 ses_tidy(spfx_vec3 v, float precision);

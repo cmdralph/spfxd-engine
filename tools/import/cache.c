@@ -202,8 +202,8 @@ static void get_note(reader *r, cok_result *out) {
 static void get_output(reader *r, spfx_id asset, cok_result *out) {
   char *part = get_text(r);
   uint64_t size = get_number(r, 8);
-  bool ok = r->ok && part && cok_part_valid(part) && size <= (uint64_t)(r->end - r->at) &&
-            valid_blob(r->at, size);
+  bool ok =
+      r->ok && part && cok_part_valid(part) && size <= (uint64_t)(r->end - r->at) && valid_blob(r->at, size);
   for (int i = 0; ok && i < out->outputs.count; i++) ok = strcmp(out->outputs.items[i].part, part) != 0;
   if (ok) {
     cok_output output = {.id = part[0] ? spfx_id_derive_name(asset, part) : asset, .size = (size_t)size};
@@ -286,9 +286,13 @@ void cok_cache_store(const tls_os *os, const char *user_dir, const tls_sha256 *k
   put(&w, key->bytes, 32);
   put(&w, hash.bytes, 32);
   put(&w, data->bytes, data->size);
-  if (os->write_file(os->user, user_dir, temporary, w.bytes, w.size) != TLS_OS_OK ||
-      os->rename_file(os->user, user_dir, temporary, path) != TLS_OS_OK)
-    os->remove_path(os->user, user_dir, temporary);
+  bool written = os->write_file(os->user, user_dir, temporary, w.bytes, w.size) == TLS_OS_OK;
+  tls_os_status status = written ? os->rename_file(os->user, user_dir, temporary, path) : TLS_OS_FAILED;
+  // What is there can be made again, so nothing in the cache is worth keeping because it is read-only. A
+  // damaged one would otherwise be cooked again in every session.
+  if (status == TLS_OS_DENIED && os->remove_path(os->user, user_dir, path) == TLS_OS_OK)
+    status = os->rename_file(os->user, user_dir, temporary, path);
+  if (status != TLS_OS_OK) os->remove_path(os->user, user_dir, temporary);
   bas_free(heap_of(), w.bytes, w.capacity);
 }
 

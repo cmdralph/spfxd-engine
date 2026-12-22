@@ -1,6 +1,8 @@
 // Data on its way to the GPU: a draw must see what was written before it and nothing that came later, with
 // several frames under way and whatever the size of the write.
 #include "gen/test_shaders.h"
+#include "gfx/gfx_internal.h"
+#include "gfx/sdl_gpu.h"
 #include "gpu_backends.h"
 #include "test.h"
 
@@ -141,6 +143,134 @@ static void check_frames_in_flight(gpu_test *test) {
   scene_close(&s);
 }
 
+// Frames that mostly repeat each other. A backend may leave out what the GPU still has, so each picture is
+// compared with what that frame streamed, again without waiting between frames.
+static void check_still_frames(gpu_test *test) {
+  // Two pieces a frame, each to be left, right or missing. A pass draws after each.
+  static const struct {
+    char pieces[3];
+    uint32_t copied; // On Metal. The other backends always hand over everything.
+  } steps[] = {
+      {"LR", 32}, {"LR", 0},  {"LR", 0}, // Still.
+      {"RR", 32}, {"RR", 0},             // The first piece moves, then nothing.
+      {"RL", 32}, {"RL", 0},  {"RL", 0}, // The second one. The first comes along to fresh memory.
+      {"R", 0},   {"RL", 32}, {"RL", 0}, // Fewer pieces, and more again.
+      {"", 0},    {"RL", 32}, {"RL", 0}, // The frame between streams nothing.
+      {"LR", 32}, {"RL", 32}, {"LR", 32},
+      {"LR", 0}, // Like the frame before the last one, which isn't enough.
+  };
+  gfx_device *gfx = test->gfx;
+  bool metal = gfx_get_caps(gfx)->shader_target == SPFX_SHADER_TARGET_MSL;
+  gfx_readback readbacks[BAS_COUNT(steps)];
+  static const float tints[2][4] = {{1, 0, 0, 1}, {0, 1, 0, 1}};
+  scene s;
+  scene_open(&s, test);
+  CHECK(gfx_frame_begin(gfx) && gfx_frame_end(gfx)); // The counters start over.
+  for (int step = 0; step < BAS_COUNT(steps); step++) {
+    CHECK(gfx_frame_begin(gfx));
+    gfx_pass_begin(gfx, &(gfx_pass_desc){.color = s.target, .name = "clear"});
+    gfx_pass_end(gfx);
+    uint32_t streamed = 0;
+    for (int i = 0; steps[step].pieces[i]; i++) {
+      gfx_slice slice;
+      float *place = gfx_stream(gfx, false, 16, &slice);
+      CHECK(place != NULL);
+      if (!place) return;
+      memcpy(place, steps[step].pieces[i] == 'L' ? left : right, 16);
+      draw(&s, GFX_LOAD_KEEP, slice, tints[i]);
+      streamed += 16;
+    }
+    readbacks[step] = gfx_readback_request(gfx, s.target);
+    CHECK(gfx_frame_end(gfx));
+    CHECK_INT(gfx_get_stats(gfx).uploaded_bytes, metal ? steps[step].copied : streamed);
+  }
+  gfx_wait_idle(gfx);
+  for (int step = 0; step < BAS_COUNT(steps); step++) {
+    uint8_t halves[2][4] = {{0}, {0}};
+    for (int i = 0; steps[step].pieces[i]; i++)
+      memcpy(halves[steps[step].pieces[i] == 'R'], i ? green : red, 4);
+    check_halves(gfx, readbacks[step], halves[0], halves[1]);
+  }
+  scene_close(&s);
+}
+
+// Too much to compare is copied every time, and a change at the very end of a large still piece shows.
+static void check_large_streams(gpu_test *test) {
+  gfx_device *gfx = test->gfx;
+  bool metal = gfx_get_caps(gfx)->shader_target == SPFX_SHADER_TARGET_MSL;
+  static const uint32_t sizes[2] = {64u << 10, 80u << 10};
+  scene s;
+  scene_open(&s, test);
+  CHECK(gfx_frame_begin(gfx) && gfx_frame_end(gfx)); // The counters start over.
+  for (int size = 0; size < 2; size++)
+    for (int frame = 0; frame < 6; frame++) {
+      bool moved = frame == 5;
+      CHECK(gfx_frame_begin(gfx));
+      gfx_slice slice;
+      uint8_t *memory = gfx_stream(gfx, false, sizes[size], &slice);
+      CHECK(memory != NULL);
+      if (!memory) return;
+      memset(memory, 0, sizes[size]);
+      memcpy(memory + sizes[size] - 16, moved ? right : left, 16);
+      slice.offset += sizes[size] - 16;
+      draw(&s, GFX_LOAD_CLEAR, slice, white);
+      gfx_readback readback = gfx_readback_request(gfx, s.target);
+      CHECK(gfx_frame_end(gfx));
+      bool same = metal && size == 0 && frame > 0 && !moved;
+      CHECK_INT(gfx_get_stats(gfx).uploaded_bytes, same ? 0 : sizes[size]);
+      gfx_wait_idle(gfx);
+      static const uint8_t none[4] = {0};
+      check_halves(gfx, readback, moved ? none : opaque, moved ? opaque : none);
+    }
+  scene_close(&s);
+}
+
+// Upload memory exists only while somebody writes.
+static void check_staging_comes_and_goes(gpu_test *test) {
+  gfx_device *gfx = test->gfx;
+  if (!strcmp(test->name, "gl") || !strcmp(test->name, "es")) return; // The driver looks after its own.
+  const sdl_ctx *ctx = gfx->ctx;
+  scene s;
+  scene_open(&s, test);
+  CHECK(ctx->staging != NULL);
+  for (int round = 0; round < 2; round++) {
+    uint32_t small = ctx->staging_bytes;
+    // More than it holds, in pieces that share it: it grows instead of being copied again and again.
+    enum { EDGE = 512, PIECES = 12 };
+    static uint8_t pixels[EDGE * EDGE * 4];
+    memset(pixels, round ? 255 : 7, sizeof pixels);
+    gfx_texture big = gfx_texture_create(
+        gfx, &(gfx_texture_desc){.width = EDGE, .height = EDGE, .format = GFX_RGBA8, .name = "loaded"});
+    for (int i = 0; i < PIECES; i++) CHECK(gfx_texture_write(gfx, big, NULL, pixels, sizeof pixels));
+    CHECK_INT(ctx->staging_bytes, 4u << 20);
+    CHECK(ctx->staging_bytes > small);
+    gfx_texture_destroy(gfx, s.image);
+    s.image = big;
+
+    // Writing a little in every frame keeps it. A second without a write doesn't.
+    for (int frame = 0; frame < 80; frame++) {
+      CHECK(gfx_frame_begin(gfx));
+      if (frame < 5) CHECK(gfx_buffer_write(gfx, s.places, 0, full, sizeof full));
+      CHECK(gfx_frame_end(gfx));
+      if (frame < 60) CHECK(ctx->staging != NULL);
+    }
+    CHECK(ctx->staging == NULL);
+    CHECK_INT(ctx->staging_bytes, 0);
+
+    // The next write makes a small one, and what was loaded is still there.
+    CHECK(gfx_frame_begin(gfx));
+    CHECK(gfx_buffer_write(gfx, s.places, 0, left, sizeof left));
+    CHECK(ctx->staging != NULL && ctx->staging_bytes < 1u << 20);
+    draw(&s, GFX_LOAD_CLEAR, (gfx_slice){s.places, 0}, white);
+    gfx_readback readback = gfx_readback_request(gfx, s.target);
+    CHECK(gfx_frame_end(gfx));
+    gfx_wait_idle(gfx);
+    static const uint8_t none[4] = {0}, dark[4] = {7, 7, 7, 7};
+    check_halves(gfx, readback, round ? opaque : dark, none);
+  }
+  scene_close(&s);
+}
+
 // Far more data than any staging memory holds, in large and in small pieces. The last write wins.
 static void check_loading(gpu_test *test) {
   gfx_device *gfx = test->gfx;
@@ -194,6 +324,18 @@ TEST(a_draw_reads_what_was_written_before_it) {
 
 TEST(frames_in_flight_keep_their_own_data) {
   for (gpu_test g = {0}; gpu_next(&g);) check_frames_in_flight(&g);
+}
+
+TEST(frames_that_repeat_each_other_look_right) {
+  for (gpu_test g = {0}; gpu_next(&g);) check_still_frames(&g);
+}
+
+TEST(large_streams_look_right) {
+  for (gpu_test g = {0}; gpu_next(&g);) check_large_streams(&g);
+}
+
+TEST(staging_memory_exists_only_while_somebody_writes) {
+  for (gpu_test g = {0}; gpu_next(&g);) check_staging_comes_and_goes(&g);
 }
 
 TEST(loading_more_than_staging_holds) {

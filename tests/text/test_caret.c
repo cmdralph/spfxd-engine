@@ -317,6 +317,117 @@ TEST(arrows_walk_every_line_of_mixed_text) {
   fixture_close(&f);
 }
 
+typedef struct stop {
+  int line;
+  float x;
+} stop;
+
+static stop stop_of(const txt_layout *l, txt_pos pos) {
+  spfx_rect caret = txt_layout_caret(l, pos);
+  return (stop){(int)lroundf(caret.y / txt_layout_size(l).line_height), caret.x};
+}
+
+static bool same_stop(stop a, stop b) {
+  return a.line == b.line && fabsf(a.x - b.x) <= 0.01f;
+}
+
+// Repeats a move until nothing moves, and lists every place the caret stood at. Zero if it never ends.
+static int walk(const txt_layout *l, txt_pos *at, txt_move move, stop *stops, int capacity) {
+  int count = 0;
+  stops[count++] = stop_of(l, *at);
+  while (count < capacity) {
+    txt_pos to = txt_layout_move(l, *at, move, NULL);
+    stop now = stop_of(l, to);
+    if (same_stop(now, stops[count - 1])) return count;
+    stops[count++] = now;
+    *at = to;
+  }
+  return 0;
+}
+
+// Paragraphs of either direction in one text. The direction of the first one says which way leads onwards.
+static bool walks_both_ways(const txt_layout *l, bool rtl) {
+  enum { MOST = 512 };
+  static stop there[MOST], back[MOST];
+  int lines = txt_layout_size(l).lines;
+  float height = txt_layout_size(l).line_height, far = rtl ? -1e6f : 1e6f;
+  txt_pos at = txt_layout_hit(l, -far, 0);
+  int count = walk(l, &at, rtl ? TXT_LEFT : TXT_RIGHT, there, MOST);
+  if (!count || there[count - 1].line != lines - 1) return false;
+  stop end = stop_of(l, txt_layout_hit(l, far, height * ((float)lines - 0.5f)));
+  if (!same_stop(there[count - 1], end)) return false;
+  for (int i = 1; i < count; i++) {
+    int down = there[i].line - there[i - 1].line;
+    float ahead = rtl ? there[i - 1].x - there[i].x : there[i].x - there[i - 1].x;
+    if (down ? down != 1 : ahead <= 0) return false; // Each line once, and always onwards within it.
+  }
+  if (walk(l, &at, rtl ? TXT_RIGHT : TXT_LEFT, back, MOST) != count) return false;
+  for (int i = 0; i < count; i++)
+    if (!same_stop(there[i], back[count - 1 - i])) return false;
+  return true;
+}
+
+TEST(arrows_cross_paragraphs_of_opposite_directions) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  // "G1 G2", then "H2 H1", then "G3": through all of them to the right, though the second runs to the left.
+  const txt_layout *l = lay_out(&f, G1 G2 "\n" H1 H2 "\n" G3, 20, TXT_WRAP, 0);
+  CHECK_MOVES(l, 0, TXT_RIGHT, {{3, 0}, {6, 0}, {11, 0}, {9, 0}, {7, 0}, {12, 0}, {15, 0}, {15, 0}});
+  CHECK_MOVES(l, 15, TXT_LEFT, {{12, 0}, {7, 0}, {9, 0}, {11, 0}, {6, 0}, {3, 0}, {0, 0}, {0, 0}});
+  // A text that begins with Hebrew goes on to the left, through its Georgian paragraph too.
+  l = lay_out(&f, H1 "\n" G1 G2 "\n" H2, 20, TXT_WRAP, 0);
+  CHECK_MOVES(l, 0, TXT_LEFT, {{2, 0}, {9, 0}, {6, 0}, {3, 0}, {10, 0}, {12, 0}, {12, 0}});
+  CHECK_MOVES(l, 12, TXT_RIGHT, {{10, 0}, {3, 0}, {6, 0}, {9, 0}, {2, 0}, {0, 0}, {0, 0}});
+  // Without a letter that decides, the direction asked for does.
+  l = lay_out(&f, "\n" G1, 20, TXT_WRAP | TXT_RTL, 0);
+  CHECK_MOVES(l, 0, TXT_LEFT, {{4, 0}, {1, 0}, {1, 0}});
+  CHECK_MOVES(l, 1, TXT_RIGHT, {{4, 0}, {0, 0}, {0, 0}});
+  fixture_close(&f);
+}
+
+// Up to 30 of the pieces in a row, and a layout of them that wraps at some width or none.
+static const txt_layout *random_text(fixture *f, uint64_t *r, const char *const *pieces, int piece_count,
+                                     uint32_t flags, char *text, size_t size) {
+  size_t length = 0;
+  text[0] = 0;
+  *r = bas_hash_u64(*r);
+  int count = 1 + (int)(*r % 30);
+  for (int i = 0; i < count; i++) {
+    *r = bas_hash_u64(*r);
+    length += (size_t)snprintf(text + length, size - length, "%s", pieces[*r % (uint64_t)piece_count]);
+  }
+  float width = *r / 10000 % 3 ? (float)(13 + *r / 100 % 100) : 0;
+  return lay_out(f, text, 20, TXT_WRAP | flags, width);
+}
+
+// By the first strong letter of the first paragraph, else as asked for.
+static bool starts_right_to_left(const char *text, bool asked) {
+  const char *g = strstr(text, "\xE1"), *h = strstr(text, "\xD7"), *end = strchr(text, '\n');
+  if (!end) end = text + strlen(text);
+  if (g && g > end) g = NULL;
+  if (h && h > end) h = NULL;
+  return g && h ? h < g : h ? true : g ? false : asked;
+}
+
+static const char *const any_pieces[] = {G1, G2, G3, H1, H2, H3, "7", " ", " ", "\n", "\n"};
+
+TEST(arrows_pass_every_line_of_any_paragraphs_once_and_come_back_the_same_way) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  uint64_t r = 7;
+  for (int round = 0; round < 6000; round++) {
+    char text[256];
+    const txt_layout *l =
+        random_text(&f, &r, any_pieces, BAS_COUNT(any_pieces), round & 1 ? TXT_RTL : 0, text, sizeof(text));
+    if (!walks_both_ways(l, starts_right_to_left(text, round & 1))) {
+      test_fail(__FILE__, __LINE__, "round %d: \"%s\" isn't walked line by line and back", round, text);
+      break;
+    }
+    if (round % 100 == 0) txt_frame(f.txt);
+  }
+  fixture_close(&f);
+}
+
 TEST(vertical_moves_keep_the_column) {
   fixture f = {0};
   fixture_open(&f, false);
@@ -333,6 +444,115 @@ TEST(vertical_moves_keep_the_column) {
   CHECK_INT(txt_layout_move(l, (txt_pos){13}, TXT_DOWN, NULL).byte, 17);
   txt_layout_move(l, at, TXT_LEFT, &goal);
   CHECK(goal < 0);
+  fixture_close(&f);
+}
+
+TEST(word_moves_go_the_way_the_arrow_points) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  // Shown as "G1 G2 _ H2 H1 _ G3". A word is passed whole, to the side the arrow leads to.
+  const txt_layout *l = lay_out(&f, G1 G2 " " H1 H2 " " G3, 20, 0, 0);
+  CHECK_MOVES(l, 0, TXT_WORD_RIGHT, {{6, 0}, {7, 0}, {15, 0}, {15, 0}});
+  CHECK_MOVES(l, 15, TXT_WORD_LEFT, {{12, 0}, {11, 1}, {0, 0}, {0, 0}});
+  // Paragraphs of either direction: through the middle one to the right, though it runs to the left.
+  l = lay_out(&f, G1 "\n" H1 " " H2 "\n" G2, 20, TXT_WRAP, 0);
+  CHECK_MOVES(l, 0, TXT_WORD_RIGHT, {{3, 0}, {7, 0}, {4, 0}, {13, 0}, {13, 0}});
+  CHECK_MOVES(l, 13, TXT_WORD_LEFT, {{10, 0}, {6, 0}, {9, 0}, {0, 0}, {0, 0}});
+  // Shown as "H3 _ 12 H2 H1". The digits belong to the word before them, and its end is at their left.
+  l = lay_out(&f, H1 H2 "12 " H3, 20, 0, 0);
+  CHECK_MOVES(l, 0, TXT_WORD_LEFT, {{6, 0}, {9, 0}, {9, 0}});
+  CHECK_MOVES(l, 9, TXT_WORD_RIGHT, {{7, 0}, {0, 0}, {0, 0}});
+  fixture_close(&f);
+}
+
+// Words of the random texts: whatever stands between spaces and newlines.
+static bool letter_at(const char *text, size_t at) {
+  return text[at] && text[at] != ' ' && text[at] != '\n';
+}
+
+static bool word_edge_at(const char *text, size_t at) {
+  return letter_at(text, at) != (at > 0 && letter_at(text, at - 1));
+}
+
+TEST(word_moves_stop_where_they_always_did_in_text_of_one_direction) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  static const char *const left_to_right[] = {G1, G2, "7", "a", " ", " ", "\n"};
+  static const char *const right_to_left[] = {H1, H2, H3, " ", " ", "\n"};
+  uint64_t r = 3;
+  for (int round = 0; round < 4000; round++) {
+    char text[256];
+    bool rtl = round & 1;
+    const txt_layout *l =
+        rtl ? random_text(&f, &r, right_to_left, BAS_COUNT(right_to_left), TXT_RTL, text, sizeof(text))
+            : random_text(&f, &r, left_to_right, BAS_COUNT(left_to_right), 0, text, sizeof(text));
+    size_t length = strlen(text), at = 0;
+    txt_pos pos = {0};
+    // Onwards to the end of each word, and back to the start of each.
+    for (int steps = 0; steps < 64 && at < length; steps++) {
+      do at++;
+      while (at < length && !(word_edge_at(text, at) && !letter_at(text, at)));
+      pos = txt_layout_move(l, pos, rtl ? TXT_WORD_LEFT : TXT_WORD_RIGHT, NULL);
+      if (pos.byte != at || pos.trailing) {
+        test_fail(__FILE__, __LINE__, "\"%s\": onwards to %u %d, expected %zu", text, pos.byte, pos.trailing,
+                  at);
+        break;
+      }
+    }
+    pos = (txt_pos){(uint32_t)length, false};
+    at = length;
+    for (int steps = 0; steps < 64 && at > 0; steps++) {
+      do at--;
+      while (at > 0 && !(word_edge_at(text, at) && letter_at(text, at)));
+      pos = txt_layout_move(l, pos, rtl ? TXT_WORD_RIGHT : TXT_WORD_LEFT, NULL);
+      if (pos.byte != at || pos.trailing) {
+        test_fail(__FILE__, __LINE__, "\"%s\": back to %u %d, expected %zu", text, pos.byte, pos.trailing,
+                  at);
+        break;
+      }
+    }
+    if (round % 100 == 0) txt_frame(f.txt);
+  }
+  fixture_close(&f);
+}
+
+// Every stop of the word moves must be one of the plain arrow's, further along, and at the edge of a word
+// unless it's the last. Then no line is skipped or seen twice.
+static bool words_follow_arrows(const txt_layout *l, const char *text, txt_pos from, bool right) {
+  enum { MOST = 512 };
+  static stop plain[MOST];
+  txt_pos at = from;
+  int count = walk(l, &at, right ? TXT_RIGHT : TXT_LEFT, plain, MOST), reached = 0;
+  if (!count) return false;
+  at = from;
+  while (reached < count - 1) {
+    at = txt_layout_move(l, at, right ? TXT_WORD_RIGHT : TXT_WORD_LEFT, NULL);
+    int next = reached + 1;
+    while (next < count && !same_stop(plain[next], stop_of(l, at))) next++;
+    if (next == count || (next < count - 1 && !word_edge_at(text, at.byte))) return false;
+    reached = next;
+  }
+  return same_stop(stop_of(l, txt_layout_move(l, at, right ? TXT_WORD_RIGHT : TXT_WORD_LEFT, NULL)),
+                   plain[count - 1]);
+}
+
+TEST(word_moves_take_the_arrows_way_through_any_paragraphs) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  uint64_t r = 11;
+  for (int round = 0; round < 6000; round++) {
+    char text[256];
+    const txt_layout *l =
+        random_text(&f, &r, any_pieces, BAS_COUNT(any_pieces), round & 1 ? TXT_RTL : 0, text, sizeof(text));
+    bool rtl = starts_right_to_left(text, round & 1);
+    float far = rtl ? -1e6f : 1e6f;
+    txt_pos first = txt_layout_hit(l, -far, 0), last = txt_layout_hit(l, far, 1e6f);
+    if (!words_follow_arrows(l, text, first, !rtl) || !words_follow_arrows(l, text, last, rtl)) {
+      test_fail(__FILE__, __LINE__, "round %d: \"%s\" isn't walked word by word", round, text);
+      break;
+    }
+    if (round % 100 == 0) txt_frame(f.txt);
+  }
   fixture_close(&f);
 }
 

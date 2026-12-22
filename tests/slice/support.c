@@ -144,8 +144,6 @@ bool slice_edit(slice *s, const char *file, const char *from, const char *to) {
 
 // ---- The plain C program, driven by hand ----
 
-#define WAIT_MS 30000 // For a project that has everything to import first.
-
 bool backend_next(backend *b) {
   static const struct {
     const char *name;

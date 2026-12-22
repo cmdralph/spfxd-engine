@@ -12,6 +12,9 @@
 
 #define SAMPLE_ROOT "examples/lantern"
 #define MOST_HEARD  64
+// The longest that something may take on the busiest machine: importing the project, or a change on disk
+// arriving. The tests go on as soon as it has happened.
+#define WAIT_MS 30000
 
 typedef struct heard {
   spfx_severity severity;
@@ -20,11 +23,11 @@ typedef struct heard {
 } heard;
 
 typedef struct slice {
-  char folder[1024];  // A fresh folder of this test's own.
-  char root[1100];    // The copy of the sample inside it.
-  char user[1100];    // Where its cache goes.
+  char folder[1024]; // A fresh folder of this test's own.
+  char root[1100];   // The copy of the sample inside it.
+  char user[1100];   // Where its cache goes.
   heard all[MOST_HEARD];
-  int count;          // Diagnostics of any severity, also those past MOST_HEARD.
+  int count; // Diagnostics of any severity, also those past MOST_HEARD.
   spfx_project *project;
 } slice;
 
@@ -42,7 +45,6 @@ void slice_expect_only_the_sign(const slice *s);
 void slice_print(const slice *s);
 // Replaces `from` by `to` in a file of the copy. False, failing the test, if `from` isn't there once.
 bool slice_edit(slice *s, const char *file, const char *from, const char *to);
-
 
 // ---- The plain C program, driven by hand ----
 

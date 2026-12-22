@@ -352,6 +352,8 @@ TEST(export_licences_stop_the_build_when_a_listed_file_is_not_there) {
   snprintf(script, sizeof(script), "%s/compose.cmake", root);
   char *written = NULL;
   SDL_asprintf(&written,
+               // Without a version, an older CMake reads variables by the rules of CMake 2.
+               "cmake_minimum_required(VERSION 3.25)\n"
                "include(\"%s/cmake/SpfxLicenses.cmake\")\nset(SPFX_LICENSE_FOLDER_one \"%s/one\")\n"
                "spfx_license_sections(\"%s/deps.json\" runtime text)\n"
                "file(CONFIGURE OUTPUT \"%s/out.txt\" CONTENT \"@text@\" @ONLY NEWLINE_STYLE UNIX)\n",

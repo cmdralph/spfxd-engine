@@ -14,7 +14,13 @@ typedef struct sdl_buffer {
   SDL_GPUBuffer *gpu;
   uint32_t bytes; // Of the buffer, and of one staging region.
   SDL_GPUTransferBuffer *staging;
-  uint64_t flushed_frame; // The last frame that wrote to a stream.
+
+  // Only for streams: what the last frame that wrote to it left behind, see gfx_sdl_stream_flush.
+  uint8_t *memory; // Every region, while mapped.
+  uint64_t frame;
+  uint32_t frame_bytes, last_bytes; // Written so far in that frame, and in the one before it.
+  bool uploaded;                    // Some of that frame's bytes were copied,
+  bool still;                       // or all of them so far are the same as the last frame's.
 } sdl_buffer;
 
 typedef struct sdl_texture {
@@ -66,9 +72,10 @@ typedef struct sdl_ctx {
 
   // Staging memory for writes. SDL swaps in another copy of the buffer when it starts over from the front
   // while the GPU still reads.
-  SDL_GPUTransferBuffer *staging;
-  uint32_t staging_used;
-  uint64_t staged_bytes; // Since the last frame began or the GPU was last idle.
+  SDL_GPUTransferBuffer *staging; // NULL while nobody writes.
+  uint32_t staging_bytes, staging_used;
+  uint64_t staging_frame; // The last one that wrote.
+  uint64_t staged_bytes;  // Since the last frame began or the GPU was last idle.
 
   // The frame being recorded. Frames count from 1, and frame n uses fence n % GFX_FRAMES_IN_FLIGHT.
   uint64_t frame, completed_frame;
@@ -93,10 +100,27 @@ SDL_GPUTransferBuffer *gfx_sdl_transfer_buffer(sdl_ctx *ctx, SDL_GPUTransferBuff
                                                uint32_t bytes);
 uint32_t gfx_sdl_texel_bytes(gfx_format format);
 
-// The functions of sdl_draw.c that go into the table.
+// ---- sdl_upload.c ----
+
+typedef struct sdl_staged {
+  SDL_GPUTransferBuffer *buffer;
+  uint32_t offset;
+  bool own; // To be released after the copy is recorded.
+} sdl_staged;
+
+// Copies data to memory the GPU can read, padded with zeros. Call it before opening a copy pass, because
+// while loading it may wait for the GPU. False with a reason in SDL_GetError() if there is no memory.
+bool gfx_sdl_stage(sdl_ctx *ctx, const void *data, size_t bytes, uint32_t padded, sdl_staged *out);
+void gfx_sdl_unstage(sdl_ctx *ctx, const sdl_staged *from); // After the copy is recorded.
+void gfx_sdl_staging_release(sdl_ctx *ctx);
+// Once per frame: gives the staging memory back when nobody has written for a while.
+void gfx_sdl_staging_age(sdl_ctx *ctx);
+
 void *gfx_sdl_stream_create(void *context, uint32_t capacity, bool index);
 void *gfx_sdl_stream_map(void *context, void *stream);
-void gfx_sdl_stream_flush(void *context, void *stream, uint32_t from, uint32_t to);
+uint32_t gfx_sdl_stream_flush(void *context, void *stream, uint32_t from, uint32_t to);
+
+// The functions of sdl_draw.c that go into the table.
 bool gfx_sdl_frame_begin(void *context);
 bool gfx_sdl_frame_end(void *context);
 void gfx_sdl_pass_begin(void *context, const gfx_pass_desc *desc, void *color, void *depth, void *resolve);

@@ -100,12 +100,11 @@ static void follow(void *user, const spfx_doc_edit *edit, spfx_doc_origin origin
   spfx_author_end(l->scene.world, previous);
 }
 
-// Takes every entity of the scene out of the world. What the game made itself stays.
+// Takes every entity of the scene out of the world. What the game made itself stays. The places they leave
+// are given out again in this order, so it has to be the same every time.
 static void empty(live *l) {
   const bas_map *entities = &l->scene.entities;
-  BAS_ARRAY(spfx_id) objects = {0};
-  for (uint32_t i = 0; i < entities->capacity; i++)
-    if (entities->keys[i]) BAS_PUSH(entities->allocator, &objects, (spfx_id){entities->keys[i]});
+  prj_ids objects = prj_sorted_ids(entities->allocator, entities);
   for (int i = 0; i < objects.count; i++) imp_scene_despawn(&l->scene, objects.items[i]);
   BAS_ARRAY_FREE(entities->allocator, &objects);
 }

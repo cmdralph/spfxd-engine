@@ -71,6 +71,33 @@ typedef struct spfx_asset_info {
 SPFX_API bool spfx_project_asset(const spfx_project *project, spfx_id id, spfx_asset_info *out);
 // Writes up to capacity IDs in path order and returns how many assets there are.
 SPFX_API size_t spfx_project_assets(const spfx_project *project, spfx_id *out, size_t capacity);
+
+// One of the things inside a file. A model file, for example, holds shapes, materials and pictures, and a
+// component can use any one of them. Each has an ID of its own, made from the file's ID and its name.
+typedef struct spfx_asset_part {
+  spfx_id id;          // what a component holds
+  const char *name;    // "mesh/well"; "" for the file as a whole; valid until the next spfx_project_update
+  spfx_blob_type type; // what it is: a shape, a picture, ...
+} spfx_asset_part;
+
+// Lists what is inside a file, the file as a whole included, in the file's own order. Writes up to capacity
+// and returns how many there are.
+//
+// The engine has to read a file before it knows. If it hasn't yet, this starts reading in the background and
+// returns 0; SPFX_PROJECT_COOKED names the file once there is an answer, and SPFX_PROJECT_COOK_FAILED if it
+// can't be read. A file that changes is read again by itself, with the same events. If that fails, the list
+// stays as it was. 0 also for an ID that is no file's, and for a file of a kind the engine can't use.
+//
+// Whatever a file holds, the names are safe to use: fewer than 64 letters, digits and "_./-", ending in a
+// NUL.
+SPFX_API size_t spfx_project_parts(spfx_project *project, spfx_id file, spfx_asset_part *out,
+                                   size_t capacity);
+// The file an ID belongs to: the file's own ID gives itself, and the ID of something inside a file gives that
+// file, even if it is no longer in there. Zero for an ID nobody has named yet: a thing inside a file is known
+// only once that file, or a scene that uses the thing, has been read. A scene may name a file the project
+// doesn't have, so ask spfx_project_asset about the answer.
+SPFX_API spfx_id spfx_project_file_of(const spfx_project *project, spfx_id id);
+
 // The asset at a path, loading it into the store if it is a document. Zero if there is none.
 SPFX_API spfx_id spfx_project_find(spfx_project *project, const char *path);
 

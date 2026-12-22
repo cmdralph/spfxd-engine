@@ -226,6 +226,11 @@ prj_file *prj_file_add(spfx_project *project, const char *path, const char *type
 void prj_file_free(spfx_project *project, prj_file *file);
 void prj_stamp_of(prj_stamp *stamp, tls_os_status status, const tls_os_info *info);
 bool prj_stamp_equal(const prj_stamp *a, const prj_stamp *b);
+
+typedef BAS_ARRAY(spfx_id) prj_ids;
+// The IDs that are the keys of a map, from the lowest up: the map's own order differs from run to run. Free
+// with BAS_ARRAY_FREE and the same allocator.
+prj_ids prj_sorted_ids(spfx_allocator a, const bas_map *map);
 // Says why a file is no asset. Nothing for a fine one.
 void prj_report_problem(spfx_project *project, const prj_file *file);
 
