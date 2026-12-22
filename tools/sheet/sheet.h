@@ -36,6 +36,8 @@ typedef struct sht_type {
   sht_kind kind;
   bool maybe;                      // It can also be nothing (nil).
   const spfx_type_info *component; // COMPONENT
+  // ENTITY: it can also be the entity that stands for nobody. Luau takes that one for true, unlike nil.
+  bool nobody;
 } sht_type;
 
 typedef struct sht_variable {
@@ -108,8 +110,9 @@ const char *sht_taken_name(const char *name);
 
 typedef enum sht_form {
   SHT_FORM_VALUE,
-  SHT_FORM_TARGET, // Something that can be set.
-  SHT_FORM_CALL    // One call, as an action.
+  SHT_FORM_CONDITION, // Only whether it's true counts. An entity is, if there is one.
+  SHT_FORM_TARGET,    // Something that can be set.
+  SHT_FORM_CALL       // One call, as an action.
 } sht_form;
 
 // How strongly an operator holds its two sides together, as in Luau's own table.
@@ -137,8 +140,6 @@ typedef struct sht_value {
 
 // Reads one expression. False, with names->problem, if it is anything else or uses an unknown name.
 bool sht_read_value(sht_names *names, sht_form form, spfx_str text, sht_value *out);
-// Reads a text in which {expression} inserts a value, and {{ and }} stand for one bracket.
-bool sht_read_text(sht_names *names, spfx_str text, sht_value *out);
 
 // The text as it has to stand between these quotes, '"' or '`'. With 0 it's only made fit for one line of a
 // comment or message: line breaks and the like become spaces.
@@ -188,6 +189,8 @@ void sht_vocabulary_free(spfx_script_env *env);
 
 // ---- param.c: what the fields of an object hold ----
 
+// Reads a text in which {expression} inserts a value, and {{ and }} stand for one bracket.
+bool sht_read_text(sht_names *names, spfx_str text, sht_value *out);
 // Reads one parameter of a condition, action or trigger. False with names->problem if it's wrong; out then
 // still holds what a sentence can show. A parameter that isn't set gives an empty code.
 bool sht_read_param(sht_names *names, const spfx_store *store, spfx_at at, const spfx_sheet_param *param,
