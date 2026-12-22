@@ -233,3 +233,77 @@ TEST(sequence_of_a_removed_script_is_not_started) {
   CHECK_STR(r.diags[0].code, "script.gone");
   rig_close(&r);
 }
+
+// Each link of a chain begins the next, as dominoes or a row of explosions would. Only 32 entries lie inside
+// one another, so the rest goes on a tick later, however long the chain is.
+TEST(sequence_chain_longer_than_the_depth_limit_goes_on) {
+  rig r;
+  spfx_entity e = open_one(&r, "local T = {} local n = 0\n"
+                               "function T.go(self) local function fall() n += 1\n"
+                               "  if n < 100 then self:run(fall) end end self:run(fall) end\n"
+                               "function T.fallen(self) return n end return T");
+  rig_tick(&r, 1);
+  CHECK(spfx_script_call(r.scripts, e, (spfx_id){1}, "go", NULL, 0, NULL));
+  static const int after[] = {31, 63, 95, 100, 100};
+  for (int i = 0; i < BAS_COUNT(after); i++) {
+    spfx_script_value v;
+    CHECK(spfx_script_call(r.scripts, e, (spfx_id){1}, "fallen", NULL, 0, &v));
+    CHECK_INT((int)v.as.number, after[i]);
+    rig_tick(&r, 1);
+  }
+  CHECK_QUIET(&r);
+  rig_close(&r);
+}
+
+// A link that waits for its turn is a sequence like any other: its name is taken, and stop and the end of its
+// owner reach it. A chain without end costs the same piece of every tick.
+TEST(sequence_chain_without_end_takes_a_bounded_piece_of_every_tick) {
+  rig r;
+  spfx_entity e = open_one(&r, "local T = {} local n = 0\n"
+                               "local function loop(self) n += 1\n"
+                               "  self:run_once(`link {n}`, function() loop(self) end) end\n"
+                               "function T.go(self) loop(self) end\n"
+                               "function T.halt(self) self:stop(`link {n}`) end\n"
+                               "function T.links(self) return n end return T");
+  rig_tick(&r, 1);
+  CHECK(spfx_script_call(r.scripts, e, (spfx_id){1}, "go", NULL, 0, NULL));
+  spfx_script_value v;
+  double links[4];
+  for (int i = 0; i < BAS_COUNT(links); i++) {
+    CHECK(spfx_script_call(r.scripts, e, (spfx_id){1}, "links", NULL, 0, &v));
+    links[i] = v.as.number;
+    rig_tick(&r, 1);
+  }
+  for (int i = 1; i < BAS_COUNT(links); i++) CHECK_INT((int)(links[i] - links[i - 1]), 32); // The depth limit.
+  CHECK_QUIET(&r);
+  CHECK(spfx_script_call(r.scripts, e, (spfx_id){1}, "halt", NULL, 0, NULL));
+  CHECK(spfx_script_call(r.scripts, e, (spfx_id){1}, "links", NULL, 0, &v));
+  double halted = v.as.number;
+  rig_tick(&r, 3);
+  CHECK(spfx_script_call(r.scripts, e, (spfx_id){1}, "links", NULL, 0, &v));
+  CHECK_INT((int)v.as.number, (int)halted);
+  CHECK_QUIET(&r);
+  rig_close(&r);
+}
+
+// One that doubles with every link soon fills the script memory, and is told so.
+TEST(sequence_chain_that_doubles_is_stopped_by_the_memory_limit) {
+  rig r;
+  rig_open_with(&r, NULL, (spfx_scripts_desc){.memory_limit = 8 << 20});
+  CHECK(rig_load(&r, (payload_desc){.id = 1},
+                 "local T = {} function T.start(self) local function split() self:run(split) self:run(split) end\n"
+                 "  self:run(split) end return T",
+                 NULL));
+  rig_spawn(&r, "Splitter", 1);
+  rig_tick(&r, 3);
+  CHECK(strstr(rig_find(&r, "script.memory")->message, "Chains of `self:run` filled the script memory"));
+  spfx_scripts_stats stats;
+  spfx_scripts_get_stats(r.scripts, &stats);
+  CHECK_INT(stats.modules_stopped, 1);
+  CHECK_INT(stats.sequences, 0); // The links that waited are gone, and their memory with them.
+  CHECK(stats.heap_peak_bytes <= 2 * (8 << 20));
+  r.count = 0;
+  rig_tick(&r, 20);
+  CHECK_QUIET(&r);
+  rig_close(&r);
+}

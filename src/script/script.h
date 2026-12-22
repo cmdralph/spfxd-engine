@@ -457,6 +457,7 @@ struct scr_module {
   BAS_ARRAY(scr_instance *) instances; // In storage order.
   int synced;                          // How many the last sync found. Ones made since stand behind them.
   BAS_ARRAY(scr_instance *) walk;      // Scratch for the next order.
+  uint32_t queued;                     // Sequences put off to the next tick that have not begun yet.
   bas_map by_entity;                   // entity -> scr_instance *
 };
 
@@ -523,6 +524,7 @@ struct scr_task {
   uint8_t wait;     // scr_wait
   uint8_t callback; // scr_callback
   bool running;
+  bool queued; // Put off by the depth limit: it has not begun.
 };
 
 void scr_task_open(lua_State *L); // wait and wait_until. Raises.
@@ -535,6 +537,8 @@ void scr_task_finish(spfx_scripts *scripts, scr_task *task);
 void scr_tasks_wake(spfx_scripts *scripts);                           // Those that are due, oldest first.
 void scr_tasks_cancel(spfx_scripts *scripts, scr_instance *instance); // All of an instance.
 void scr_tasks_sweep(spfx_scripts *scripts);                          // Forgets finished ones.
+// Stops a script whose chains of sequences have filled the script memory, and drops the links that wait.
+void scr_tasks_flooded(spfx_scripts *scripts, scr_module *module);
 int scr_self_run(lua_State *L);                                       // The functions of self.
 int scr_self_run_once(lua_State *L);
 int scr_self_stop(lua_State *L);
