@@ -102,9 +102,10 @@ uint spfx_light_number(uint index) {
   return uint(spfx_data(5120 + index / 4)[index & 3]);
 }
 
+// Bright near the light with a long soft tail: 1 at the light, and 0 with no slope at `range`.
 float spfx_falloff(float distance_squared, float range) {
-  float x = saturate(1.0 - distance_squared / (range * range));
-  return x * x;
+  float d = distance_squared / (range * range), x = saturate(1.0 - d);
+  return x * x / (1.0 + 10.0 * d);
 }
 
 float spfx_cone(float along, Light l) {

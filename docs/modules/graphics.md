@@ -232,7 +232,8 @@ ties by tree order, tested against depth without writing. There is no order-inde
 - Up to 4 directional lights ("suns") in the frame block, up to 256 point and spot lights per view, 32 per
   cluster. Extra lights are dropped, counted and reported once.
 - 3D surfaces: Lambert and GGX. A light of energy 1 facing a white surface gives white. Falloff is
-  `(1 − (d/range)²)²`, zero at `range`. Ambient is one colour.
+  `(1 − x)² / (1 + 10x)` with `x = (d/range)²`: 1 at the light, about half at a quarter of the range, a sixth at
+  half of it, and zero without an edge at `range`. Layers and surfaces share it. Ambient is one colour.
 - 2D layers: `ambient_2d` (default white, so art looks as drawn until you darken it) plus point and spot
   lights by XY distance. **Suns do not light layers.** A normal map makes the direction matter, using the
   light's height above the sprite. A spot pointing along Z acts as a point light on layers.
