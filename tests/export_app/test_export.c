@@ -1,6 +1,7 @@
 // Exporting the sample project. The bundle is checked on every system with a stand-in for the player; on
 // macOS the real player is exported too, judged by Apple's tool and started.
 #include "../commands/project_fixture.h"
+#include "os/os.h"
 
 #include <spfx/tools/command.h>
 #include <spfx/tools/export.h>
@@ -228,6 +229,75 @@ TEST(export_takes_any_name) {
   rig_stop(&r);
 }
 
+// Characters that no file name may hold can come along when a name is pasted: the file goes without them.
+TEST(export_leaves_out_of_the_file_name_what_no_name_may_hold) {
+  rig r;
+  // U+0085 and U+009F are control characters; U+FFFE, U+FDD0 and U+10FFFF are no characters at all.
+  rig_start(&r, "export-odd-name", "name = \"Coin Cave\"",
+            "name = \"Co\xc2\x85in\xc2\x9f\xef\xbf\xbe \xef\xb7\x90""Ca\xf4\x8f\xbf\xbfve\"");
+  CHECK(export_done(&r));
+  CHECK(exists(&r, "Coin Cave.app/Contents/MacOS/Coin Cave"));
+  rig_stop(&r);
+}
+
+// What the system still refuses is the name's doing, and the hint has to say so. U+0378 stands for nothing yet,
+// which some file systems refuse.
+TEST(export_blames_the_name_for_a_name_the_disk_refuses) {
+  rig r;
+  rig_start(&r, "export-refused-name", "name = \"Coin Cave\"", "name = \"Coin \xcd\xb8\"");
+  if (!export_with(&r, r.player)) {
+    CHECK(strstr(r.seen.text, "name in project.toml") != NULL);
+    CHECK(strstr(r.seen.text, "space left on the disk") == NULL);
+  }
+  rig_stop(&r);
+}
+
+typedef struct spelled {
+  const char *name;
+  int exact, all;
+} spelled;
+
+static SDL_EnumerationResult SDLCALL find_spelling(void *user, const char *folder, const char *name) {
+  (void)folder;
+  spelled *found = user;
+  found->all++;
+  found->exact += strcmp(name, found->name) == 0;
+  return SDL_ENUM_CONTINUE;
+}
+
+// A disk that ignores letter case keeps the spelling an entry has, unless the export sees to it.
+TEST(export_spells_the_app_as_the_game_is_now_called) {
+  rig r;
+  rig_start(&r, "export-respelled", "name = \"Coin Cave\"", "name = \"coin cave \xc3\xa4\"");
+  CHECK(export_done(&r));
+  spfx_project_close(r.project);
+  char path[1200];
+  snprintf(path, sizeof(path), "%s/project.toml", r.root);
+  char *text = read_text(path), *name = strstr(text, "coin cave");
+  CHECK(name != NULL);
+  if (name) {
+    memcpy(name, "Coin Cave", 9);
+    write_text(path, text);
+  }
+  SDL_free(text);
+  r.project = open_project(r.root, &r.seen);
+  CHECK(export_done(&r));
+  spelled found = {"Coin Cave \xc3\xa4.app", 0, 0};
+  CHECK(SDL_EnumerateDirectory(r.out, find_spelling, &found));
+  CHECK_INT(found.exact, 1);
+  // Where letter case tells files apart, the earlier app is another one and stays.
+  snprintf(path, sizeof(path), "%s/coin cave \xc3\xa4.app", r.out);
+  tls_os_info first, second;
+  tls_os os = tls_os_system();
+  CHECK_INT(os.info(os.user, r.out, "coin cave \xc3\xa4.app", &first) == TLS_OS_OK &&
+                    os.info(os.user, r.out, "Coin Cave \xc3\xa4.app", &second) == TLS_OS_OK &&
+                    first.file != second.file
+                ? 2
+                : 1,
+            found.all);
+  rig_stop(&r);
+}
+
 TEST(export_checks_the_identifier) {
   rig r;
   rig_start(&r, "export-bad-id", "com.example.coincave", "com.example coin cave");
@@ -368,6 +438,30 @@ TEST(export_licences_stop_the_build_when_a_listed_file_is_not_there) {
   CHECK(strstr(text, "a;b @c@ ${d} [e \\f\n") != NULL);
   CHECK(strstr(text, "the second file\n") != NULL);
   SDL_free(text);
+
+  // A notice that stands inside a source file: only the comment that holds it is taken.
+  snprintf(path, sizeof(path), "%s/one/code.h", root);
+  write_text(path, "/* first */\nint a;\n/*\n * Copyright (c) Somebody Else\n * Keep this; please.\n */\nint b;\n");
+  snprintf(path, sizeof(path), "%s/deps.json", root);
+  char *list = read_text(path), *files = list ? strstr(list, "\"LICENSE\"") : NULL, *with = NULL;
+  CHECK(files != NULL);
+  SDL_asprintf(&with, "%.*s\"code.h#Copyright (c) Somebody Else\", %s", (int)(files - list), list, files);
+  write_text(path, with);
+  CHECK_INT(compose(script, out, sizeof(out)), 0);
+  snprintf(path, sizeof(path), "%s/out.txt", root);
+  text = read_text(path);
+  CHECK(strstr(text, "Keep this; please.") != NULL);
+  CHECK(!strstr(text, "int a;") && !strstr(text, "int b;") && !strstr(text, "first"));
+  SDL_free(text);
+  // Words that are in no comment stop the build, as a missing file does.
+  snprintf(path, sizeof(path), "%s/one/code.h", root);
+  write_text(path, "/* first */\nCopyright (c) Somebody Else\n");
+  CHECK(compose(script, out, sizeof(out)) != 0);
+  CHECK(strstr(out, "no comment of code.h holds \"Copyright (c) Somebody Else\"") != NULL);
+  snprintf(path, sizeof(path), "%s/deps.json", root);
+  write_text(path, list);
+  SDL_free(list);
+  SDL_free(with);
 
   snprintf(path, sizeof(path), "%s/one/docs/TERMS", root);
   CHECK(SDL_RemovePath(path));

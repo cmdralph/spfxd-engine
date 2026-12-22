@@ -1,11 +1,14 @@
 // The registry as a whole, every command's example, and the commands about a whole project.
 #include "rig.h"
 
+#include "project/project.h"
+
 #ifdef _WIN32
 #include <direct.h>
 #define change_folder  _chdir
 #define current_folder _getcwd
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #define change_folder  chdir
 #define current_folder getcwd
@@ -288,6 +291,136 @@ TEST(command_new_names_the_project) {
   spfx_store_destroy(store);
 }
 
+static bool there(const char *folder, const char *path) {
+  char full[1500];
+  snprintf(full, sizeof(full), "%s/%s", folder, path);
+  return SDL_GetPathInfo(full, NULL);
+}
+
+// A "new" that can't finish takes back what it made and nothing else, and never tells a person to delete a
+// folder that may hold their files.
+TEST(command_new_that_fails_leaves_only_what_was_there) {
+  char folder[1024], line[1400], path[1400], user[1100];
+  fresh_folder("new-fails", folder);
+  seen s = {0};
+  spfx_store *store = spfx_store_create(&(spfx_store_desc){.diag = {seen_diag, &s}});
+  spfx_commands *commands = spfx_commands_create((spfx_allocator){0});
+  spfx_command_context context = {.store = store, .print = seen_line, .print_user = &s};
+
+  // A scene of theirs where the start scene goes.
+  snprintf(user, sizeof(user), "%s/user", folder);
+  SDL_setenv_unsafe("SPFX_USER_DIR", user, 1);
+  snprintf(path, sizeof(path), "%s/have/scenes", folder);
+  CHECK(SDL_CreateDirectory(path));
+  snprintf(path, sizeof(path), "%s/have/scenes/main.scene.toml", folder);
+  write_text(path, "mine\n");
+  snprintf(line, sizeof(line), "new \"%s/have\" \"My Game\"", folder);
+  CHECK(!spfx_command_run(commands, &context, line));
+  CHECK(strstr(s.text, "scenes/main.scene.toml") != NULL);
+  CHECK(strstr(s.text, "Delete") == NULL);
+  char *kept = read_text(path);
+  CHECK_STR(kept, "mine\n");
+  SDL_free(kept);
+  snprintf(path, sizeof(path), "%s/have", folder);
+  CHECK(!there(path, "project.toml") && !there(path, ".gitignore") && !there(path, "art"));
+
+  // A user folder that can't be used: nothing is made, and the same command works once it is put right.
+  snprintf(user, sizeof(user), "%s/not-a-folder", folder);
+  write_text(user, "x");
+  SDL_setenv_unsafe("SPFX_USER_DIR", user, 1);
+  s.text[0] = 0;
+  snprintf(line, sizeof(line), "new \"%s/deeper/fresh\" \"My Game\"", folder);
+  CHECK(!spfx_command_run(commands, &context, line));
+  CHECK(strstr(s.text, "Delete") == NULL);
+  CHECK(!there(folder, "deeper"));
+  snprintf(user, sizeof(user), "%s/user", folder);
+  SDL_setenv_unsafe("SPFX_USER_DIR", user, 1);
+  CHECK(spfx_command_run(commands, &context, line));
+
+#ifndef _WIN32
+  // A failure after most of it was made: their folder takes no files, so the scene can't be written.
+  snprintf(path, sizeof(path), "%s/late/scenes", folder);
+  CHECK(SDL_CreateDirectory(path));
+  snprintf(path, sizeof(path), "%s/late/notes.txt", folder);
+  write_text(path, "mine\n");
+  snprintf(path, sizeof(path), "%s/late/scenes", folder);
+  CHECK_INT(chmod(path, 0500), 0);
+  s.text[0] = 0;
+  snprintf(line, sizeof(line), "new \"%s/late\" \"My Game\"", folder);
+  CHECK(!spfx_command_run(commands, &context, line));
+  CHECK_INT(chmod(path, 0700), 0);
+  CHECK(strstr(s.text, "Delete") == NULL);
+  snprintf(path, sizeof(path), "%s/late", folder);
+  CHECK(there(path, "notes.txt") && there(path, "scenes"));
+  static const char *const MADE[] = {"project.toml", ".gitignore", ".gitattributes", ".spfx",
+                                     "prefabs",      "sheets",     "materials",      "art",
+                                     "models",       "scripts"};
+  for (int i = 0; i < BAS_COUNT(MADE); i++)
+    if (there(path, MADE[i])) test_fail(__FILE__, __LINE__, "%s was left behind", MADE[i]);
+  CHECK(spfx_command_run(commands, &context, line));
+
+  // A link of theirs that leads nowhere is not something that was made here.
+  snprintf(path, sizeof(path), "%s/dangling", folder);
+  CHECK_INT(symlink("nowhere/at-all", path), 0);
+  snprintf(line, sizeof(line), "new \"%s/dangling\" \"My Game\"", folder);
+  CHECK(!spfx_command_run(commands, &context, line));
+  struct stat link;
+  CHECK_INT(lstat(path, &link), 0);
+
+  // A file where the folder for the scenes goes is not a start scene that is there already.
+  snprintf(path, sizeof(path), "%s/blocked", folder);
+  CHECK(SDL_CreateDirectory(path));
+  snprintf(path, sizeof(path), "%s/blocked/scenes", folder);
+  write_text(path, "mine\n");
+  s.text[0] = 0;
+  snprintf(line, sizeof(line), "new \"%s/blocked\" \"My Game\"", folder);
+  CHECK(!spfx_command_run(commands, &context, line));
+  CHECK(strstr(s.text, "already a scenes/main.scene.toml") == NULL);
+  snprintf(path, sizeof(path), "%s/blocked", folder);
+  CHECK(there(path, "scenes") && !there(path, "project.toml") && !there(path, "art"));
+#endif
+  spfx_commands_destroy(commands);
+  spfx_store_destroy(store);
+}
+
+// Whoever follows an example must not get the game among the project's files and into the next commit.
+TEST(command_export_example_stays_out_of_the_project) {
+  spfx_commands *all = spfx_commands_create((spfx_allocator){0});
+  const spfx_command *export = spfx_commands_find(all, "export");
+  CHECK(export != NULL);
+  CHECK(export && prj_ignored(export->example));
+  spfx_commands_destroy(all);
+}
+
+// The pack goes over an earlier pack and over nothing else: a slip of the Tab key must not cost a scene.
+TEST(command_pack_replaces_only_an_earlier_pack) {
+  rig r;
+  rig_start(&r, "pack-in-the-way");
+  char folder[1024], line[1400], scene[1200], pack[1200];
+  folder_of(&r, folder);
+  snprintf(pack, sizeof(pack), "%s/game.spfxpack", folder);
+  snprintf(line, sizeof(line), "pack \"%s\"", pack);
+  CHECK(run(&r, line));
+  CHECK(run(&r, line));
+
+  snprintf(scene, sizeof(scene), "%s/scenes/level1.scene.toml", r.root);
+  char *before = read_text(scene);
+  snprintf(line, sizeof(line), "pack \"%s\"", scene);
+  CHECK(!run(&r, line));
+  CHECK(strstr(r.seen.codes, "pack.in-the-way") != NULL);
+  char *after = read_text(scene);
+  CHECK_STR(after, before);
+  SDL_free(before);
+  SDL_free(after);
+
+  // Too short to hold the mark.
+  write_text(pack, "SP");
+  snprintf(line, sizeof(line), "pack \"%s\"", pack);
+  CHECK(!run(&r, line));
+  CHECK(strstr(r.seen.codes, "pack.in-the-way") != NULL);
+  rig_stop(&r);
+}
+
 TEST(command_build_reports_a_broken_project) {
   char root[1024], path[1200], line[1400];
   fresh_project("broken", root);
@@ -367,6 +500,7 @@ TEST(command_licenses_prints_what_the_program_contains) {
                                       "\ntomlc17 ",
                                       "\ncgltf ",
                                       "Johannes Kuhlmann",
+                                      "Serge A. Zaitsev", // His jsmn is inside cgltf.h.
                                       "\nslang ",
                                       "Yann Collet"};
   for (size_t i = 0; i < sizeof(HOLDS) / sizeof(HOLDS[0]); i++)

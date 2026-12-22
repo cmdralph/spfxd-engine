@@ -2,6 +2,7 @@
 #include "script/script.h"
 
 #include <math.h>
+#include <stdio.h>
 
 #define TASK_MANY 100u // Sequences of one instance before a warning.
 
@@ -84,6 +85,12 @@ scr_task *scr_task_make(lua_State *L, scr_instance *instance, int args, uint64_t
   return task;
 }
 
+// It begins now, or never will.
+static void unqueue(scr_task *task) {
+  if (task->queued) task->module->queued--;
+  task->queued = false;
+}
+
 // The task has no owner any more. If it is running, it ends at its next wait.
 static void let_go(scr_task *task) {
   if (task->instance) task->instance->tasks--;
@@ -93,6 +100,7 @@ static void let_go(scr_task *task) {
 void scr_task_finish(spfx_scripts *scripts, scr_task *task) {
   let_go(task);
   if (!task->thread) return;
+  unqueue(task);
   task->code->tasks--;
   task->thread = NULL;
   lua_unref(scripts->L, task->thread_ref);
@@ -119,6 +127,7 @@ scr_outcome scr_task_run(spfx_scripts *scripts, scr_task *task, lua_State *from,
                      .entity = task->entity,
                      .callback = (scr_callback)task->callback,
                      .task = task};
+  unqueue(task);
   task->wait = SCR_WAIT_NONE;
   task->running = true;
   int status = scr_resume(scripts, task->thread, from, args, &who);
@@ -160,6 +169,26 @@ void scr_tasks_sweep(spfx_scripts *scripts) {
   scripts->tasks.count = kept;
   for (int i = 0; some && i < scripts->modules.count; i++)
     scr_code_release(scripts, scripts->modules.items[i]);
+}
+
+void scr_tasks_flooded(spfx_scripts *scripts, scr_module *module) {
+  module->stopped = true;
+  for (int i = 0; i < scripts->tasks.count; i++) {
+    scr_task *task = scripts->tasks.items[i];
+    if (task->module == module && task->queued) scr_task_finish(scripts, task);
+  }
+  spfx_diag diag = {.severity = SPFX_ERROR,
+                    .code = "script.memory",
+                    .hint = "Let each link of a chain begin at most one more, or give the chain an end. Save "
+                            "the file to start the script again.",
+                    .path = module->code->blob.path,
+                    .asset = module->script};
+  scr_report_plain(scripts, diag,
+                   "Chains of `self:run` filled the script memory, so \"%s\" was stopped.",
+                   scr_module_name(module));
+  spfx_script_error event = {.entity = scripts->running.entity, .source = {module->script}};
+  snprintf(event.message, sizeof(event.message), "Chains of `self:run` filled the script memory.");
+  spfx_script_error_send(scripts->world, &event);
 }
 
 // ---- Waking ----
@@ -236,7 +265,8 @@ static int start(lua_State *L, scr_instance *instance, int function, uint64_t na
   if (!lua_isfunction(L, function))
     scr_raise(L, "script.argument", "Write `self:run(function() ... end)`.", "`self:%s` needs a function.",
               name ? "run_once" : "run");
-  if (!instance) return 0;
+  // A script stopped on the way out of a chain begins nothing more.
+  if (!instance || instance->module->stopped) return 0;
   lua_settop(L, function);
   if (instance->tasks >= TASK_MANY && !instance->warned) {
     instance->warned = true;
@@ -245,6 +275,15 @@ static int start(lua_State *L, scr_instance *instance, int function, uint64_t na
                spfx_entity_name(scripts->world, instance->entity), TASK_MANY);
   }
   scr_task *task = scr_task_make(L, instance, 0, name, SCR_CALL_SEQUENCE);
+  if (!scr_has_room(scripts)) {
+    // Nobody needs its result at once, so it begins at the next tick, as if it had waited until then.
+    task->wait = SCR_WAIT_TICKS;
+    task->ticks = 1;
+    task->since = scripts->tick;
+    task->queued = true;
+    task->module->queued++;
+    return 0;
+  }
   if (scr_task_run(scripts, task, L, 0) == SCR_DONE) scr_task_finish(scripts, task);
   return 0;
 }

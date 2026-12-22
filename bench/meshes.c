@@ -92,6 +92,7 @@ static void measure_first_object(bench_frames *b, rnd_renderer *r, const world *
   gfx_texture target = gfx_texture_create(
       b->gfx, &(gfx_texture_desc){
                   .width = 1920, .height = 1080, .format = GFX_RGBA8, .target = true, .name = "picture"});
+  if (!target.id) return; // The frames above have said that nothing can be measured.
   for (int round = 0; round < ROUNDS; round++)
     for (int frame = 0; frame < EMPTY + AFTER; frame++) {
       double start = bench_ms();
@@ -113,9 +114,11 @@ static void measure_first_object(bench_frames *b, rnd_renderer *r, const world *
 int main(void) {
   static const uint32_t sizes[2][2] = {{1920, 1080}, {3840, 2160}};
   bool good = true;
+  int measured = 0; // Backends.
   for (int opengl = 0; opengl < 2; opengl++) {
     bench_frames b;
     if (!bench_frames_open(&b, opengl)) continue;
+    measured++;
     world w;
     for (int i = 0; i < MODELS; i++) make_ball(b.gfx, 0.02f * (float)i, &w.vertices[i], &w.indices[i]);
     for (int samples = 1; samples <= 4; samples += 3) {
@@ -137,13 +140,14 @@ int main(void) {
         snprintf(what, sizeof what, "%s, %u x %u, %d sample%s", b.backend, b.width, b.height, samples,
                  samples > 1 ? "s" : "");
         bench_series series = bench_frames_run(&b, r, fill, &w);
+        if (rnd_stats(r).meshes != MESHES) series = (bench_series){0};
         bool within = bench_report(what, &series, "ms", FRAME_GOAL_MS, FRAME_LIMIT_MS);
-        good = (within || size > 0) && good;
+        good = (within || (size > 0 && series.count > 0)) && good;
       }
       if (samples == (int)gfx_get_caps(b.gfx)->samples) measure_first_object(&b, r, &w);
       rnd_destroy(r);
     }
     bench_frames_close(&b);
   }
-  return good ? 0 : 1;
+  return good && measured ? 0 : 1;
 }

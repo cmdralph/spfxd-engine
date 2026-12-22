@@ -94,6 +94,31 @@ TEST(a_cluster_that_takes_many_questions_is_finished_over_frames) {
   fixture_close(&f);
 }
 
+// Each frame has time for one question. A long text is made anew only every second frame, so the short one
+// behind it gets to ask in between: neither may start the other's search over.
+TEST(two_waiting_texts_do_not_undo_each_others_search) {
+  fixture f = {.offers = {FONT_ONE, FONT_KANJI}, .ask_costs = (uint64_t)TXT_SYSTEM_FONT_MS * 1000000};
+  fixture_open(&f, true);
+  static char text[9100];
+  int length = 0;
+  while (length < 9000) {
+    memcpy(text + length, "word ", 5);
+    length += 5;
+  }
+  length += bas_utf8_encode(0x10D0, text + length); // Georgian, which no test font has.
+  text[length] = 0;
+  bool pending = true;
+  for (int frame = 0; frame < 20 && pending; frame++) {
+    txt_frame(f.txt);
+    lay_out(&f, text, 20, TXT_WRAP, 400);
+    lay_out(&f, "\u05D0", 20, 0, 0);
+    pending = txt_pending(f.txt);
+  }
+  CHECK(!pending);
+  CHECK_INT(f.asked, 6); // Both offers and then none, once for each letter.
+  fixture_close(&f);
+}
+
 // Text in a script the system has already named a face for is shown at once.
 TEST(a_face_that_is_open_already_is_tried_before_asking) {
   fixture f = {.offers = {FONT_KANJI}, .ask_costs = 100000000};

@@ -7,6 +7,7 @@
 #include <spfx/tools/export.h>
 #include <spfx/tools/script.h>
 
+#include <SDL3/SDL_filesystem.h>
 #include <stdio.h>
 
 static void say(spfx_call *call, const char *format, ...) SPFX_PRINTF(2, 3);
@@ -73,6 +74,89 @@ static bool add_start_scene(spfx_call *call, const char *folder) {
   return ok;
 }
 
+// ---- What "new" takes back ----
+
+// All that making a project can put into its folder, the files before the folders that hold them. The
+// engine's own cache, ".spfx", comes on top.
+static const char *const NEW_PATHS[] = {
+    "project.toml", ".gitignore", ".gitattributes", START_SCENE, "scenes", "prefabs", "sheets",
+    "materials",    "art",        "models",         "scripts",
+};
+#define NEW_CACHE ".spfx"
+
+typedef struct before_new {
+  bool there[BAS_COUNT(NEW_PATHS)];
+  bool cache;
+  const char *missing[64]; // The folder and the parents it has yet to get, the deepest first.
+  int missing_count;
+} before_new;
+
+static bool is_there(const tls_os *os, const char *folder, const char *path) {
+  tls_os_info info;
+  // Whatever can't be looked at counts as there, so that it is never removed.
+  return os->info(os->user, folder, path, &info) != TLS_OS_NOT_FOUND;
+}
+
+static void look_before(spfx_call *call, const tls_os *os, const char *folder, before_new *before) {
+  *before = (before_new){.cache = is_there(os, folder, NEW_CACHE)};
+  for (int i = 0; i < BAS_COUNT(NEW_PATHS); i++) before->there[i] = is_there(os, folder, NEW_PATHS[i]);
+  const char *path = folder;
+  while (*path && before->missing_count < BAS_COUNT(before->missing) && !SDL_GetPathInfo(path, NULL)) {
+    // Trailing slashes are not part of the folder's name.
+    size_t end = strlen(path);
+    while (end > 1 && (path[end - 1] == '/' || path[end - 1] == '\\')) end--;
+    path = bas_arena_strdup(&call->arena, (spfx_str){path, end});
+    size_t length = (size_t)(file_name(path) - path);
+    while (length > 1 && (path[length - 1] == '/' || path[length - 1] == '\\')) length--;
+    const char *parent = bas_arena_strdup(&call->arena, (spfx_str){path, length});
+    // A link that leads nowhere has no target to show, and is there all the same: it was not made here.
+    tls_os_info info;
+    if (os->info(os->user, *parent ? parent : ".", file_name(path), &info) == TLS_OS_OK) break;
+    before->missing[before->missing_count++] = path;
+    if (strcmp(parent, path) == 0) break;
+    path = parent;
+  }
+}
+
+static void remove_cache(spfx_call *call, const tls_os *os, const char *folder) {
+  spfx_allocator a = call->commands->allocator;
+  tls_os_list list;
+  if (os->list(os->user, folder, NEW_CACHE, NULL, a, &list) != TLS_OS_OK) return;
+  // Sorted, so going backwards empties a folder before it is removed.
+  for (int i = list.count - 1; i >= 0; i--) os->remove_path(os->user, folder, list.items[i].path);
+  tls_os_list_free(&list);
+  os->remove_path(os->user, folder, NEW_CACHE);
+}
+
+// Removes what wasn't there before. A folder goes only once it is empty, so nobody's file goes with it.
+static void take_back(spfx_call *call, const tls_os *os, const char *folder, const before_new *before) {
+  for (int i = 0; i < BAS_COUNT(NEW_PATHS); i++)
+    if (!before->there[i]) os->remove_path(os->user, folder, NEW_PATHS[i]);
+  if (!before->cache) remove_cache(call, os, folder);
+  for (int i = 0; i < before->missing_count; i++) SDL_RemovePath(before->missing[i]);
+}
+
+// What would stop a new project half made is looked for before anything is made.
+static bool may_make(spfx_call *call, const tls_os *os, const char *folder) {
+  // A folder that holds a project already is refused by the making itself, and so is whatever stands in the
+  // way of looking.
+  tls_os_info info;
+  if (!is_there(os, folder, "project.toml") && os->info(os->user, folder, START_SCENE, &info) == TLS_OS_OK) {
+    return fail(call, "Make the project in another folder, or move that file away first.",
+                "There is already a %s in %s, so no project was made.", START_SCENE, folder);
+  }
+  // The start scene is saved like any change, and saving keeps its notes in the engine's own folder.
+  char user[4096];
+  tls_os_status status = os->user_folder(os->user, user, sizeof(user));
+  if (status == TLS_OS_OK) status = os->make_folders(os->user, user, "saves");
+  if (status != TLS_OS_OK) {
+    return fail(call, "Set SPFX_USER_DIR to a folder you may write to, then run this again.",
+                "No project was made, because the folder for the engine's own data can't be used: %s.",
+                tls_os_explain(status));
+  }
+  return true;
+}
+
 static bool run_new(spfx_call *call) {
   const char *folder = spfx_call_string(call, "folder"), *name = spfx_call_string(call, "name");
   if (!name) {
@@ -83,10 +167,19 @@ static bool run_new(spfx_call *call) {
   }
   if (!*name || strcmp(name, ".") == 0 || strcmp(name, "..") == 0 || strcmp(name, "/") == 0)
     return fail(call, "Add a name, such as: spfx new . \"My Game\"", "A new project needs a name.");
-  if (!spfx_project_create(folder, name, call->store->context.diag)) return false;
-  if (!add_start_scene(call, folder))
-    return fail(call, "Delete the folder and make the project again.",
-                "The project was made, but its start scene could not be written.");
+  tls_os os = tls_os_system();
+  if (!may_make(call, &os, folder)) return false;
+  before_new before;
+  look_before(call, &os, folder, &before);
+  if (!spfx_project_create(folder, name, call->store->context.diag)) {
+    take_back(call, &os, folder, &before);
+    return false;
+  }
+  if (!add_start_scene(call, folder)) {
+    take_back(call, &os, folder, &before);
+    return fail(call, "Put right what is reported above, then run this again.",
+                "No project was made, because its start scene could not be written.");
+  }
   say(call, "Made the project %s in %s.", name, folder);
   return true;
 }
@@ -405,7 +498,7 @@ static const spfx_command export_command = {
     .name = "export",
     .title = "Export for macOS",
     .summary = "Makes a macOS app that runs without the engine.",
-    .example = "build",
+    .example = "export",
     .params = {{"folder", SPFX_PARAM_FILE, false, "The folder the app goes into."},
                {"player", SPFX_PARAM_FILE, true, "The macOS player to use. Left out: the one beside spfx."}},
     .flags = SPFX_COMMAND_DISK,

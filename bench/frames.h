@@ -61,7 +61,8 @@ static inline void bench_frames_close(bench_frames *b) {
 typedef void (*bench_fill)(rnd_list *list, const bench_frames *b, int frame, void *user);
 
 // Times whole frames, from filling the list until the graphics card is done. A game overlaps the two, so it
-// is at least this fast.
+// is at least this fast. The series is empty, which bench_report fails, if any frame may have drawn nothing:
+// timing a refused draw or a lost device would look very good.
 static inline bench_series bench_frames_run(bench_frames *b, rnd_renderer *r, bench_fill fill, void *user) {
   enum { WARM_UP = 20 };
   bench_series series = {0};
@@ -69,7 +70,8 @@ static inline bench_series bench_frames_run(bench_frames *b, rnd_renderer *r, be
       b->gfx,
       &(gfx_texture_desc){
           .width = b->width, .height = b->height, .format = GFX_RGBA8, .target = true, .name = "picture"});
-  for (int frame = 0; frame < WARM_UP + BENCH_ROUNDS; frame++) {
+  bool drawn = target.id != 0;
+  for (int frame = 0; drawn && frame < WARM_UP + BENCH_ROUNDS; frame++) {
     double start = bench_ms();
     rnd_list *list = rnd_view_list(r);
     fill(list, b, frame, user);
@@ -78,10 +80,11 @@ static inline bench_series bench_frames_run(bench_frames *b, rnd_renderer *r, be
     rnd_draw(r, list, &(rnd_target){.texture = target, .clear = true});
     gfx_frame_end(b->gfx);
     gfx_wait_idle(b->gfx);
+    drawn = rnd_stats(r).draws > 0 && !gfx_lost(b->gfx);
     if (frame >= WARM_UP) bench_add(&series, bench_ms() - start);
   }
   gfx_texture_destroy(b->gfx, target);
-  return series;
+  return drawn ? series : (bench_series){0};
 }
 
 #endif

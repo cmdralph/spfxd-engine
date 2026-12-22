@@ -50,8 +50,12 @@ static bool fail(const builder *b, const char *code, const char *hint, const cha
 }
 
 static bool fail_write(const builder *b, const char *path, tls_os_status status) {
-  return fail(b, "export.write", "Check the folder's permissions and the space left on the disk.",
-              "%s/%s can't be written: %s.", b->out_dir, path, tls_os_explain(status));
+  // Every path below the output folder is fixed but for the game's name.
+  const char *hint = status == TLS_OS_BAD_PATH
+                         ? "The disk refuses the file name made from the game's name. Give the game a plainer "
+                           "name in project.toml, then export again."
+                         : "Check the folder's permissions and the space left on the disk.";
+  return fail(b, "export.write", hint, "%s/%s can't be written: %s.", b->out_dir, path, tls_os_explain(status));
 }
 
 // ---- What the project says ----
@@ -62,7 +66,9 @@ static const char *file_name_for(builder *b, const char *name) {
   char *out = bas_arena_alloc(&b->arena, MAX_NAME + 8);
   uint32_t c;
   while ((c = bas_utf8_next((spfx_str){name, length}, &at)) != 0) {
-    if (c < 0x20 || c == 0x7f) continue;
+    // Control characters and code points that are no characters can come along when a name is pasted.
+    if (c < 0x20 || (c >= 0x7f && c <= 0x9f) || (c >= 0xfdd0 && c <= 0xfdef) || (c & 0xfffe) == 0xfffe)
+      continue;
     if (c == '"') c = '\'';
     if (c == '<') c = '(';
     if (c == '>') c = ')';
@@ -278,10 +284,37 @@ static bool move(builder *b, const char *from, const char *to) {
               "%s/%s can't be moved into place: %s.", b->out_dir, from, tls_os_explain(status));
 }
 
+// How the entry that stands where the app goes is spelled: a disk that ignores letter case finds "my game.app"
+// under "My Game.app".
+typedef struct spelling {
+  builder *builder;
+  const char *found; // An entry that differs from the app's name in letter case only.
+  bool exact;
+} spelling;
+
+static SDL_EnumerationResult SDLCALL match_spelling(void *user, const char *folder, const char *name) {
+  (void)folder;
+  spelling *s = user;
+  if (strcmp(name, s->builder->app) == 0)
+    s->exact = true;
+  else if (tls_path_compare_folded(name, s->builder->app) == 0)
+    s->found = bas_arena_strdup(&s->builder->arena, bas_str(name));
+  return SDL_ENUM_CONTINUE;
+}
+
+// Replacing an app keeps the spelling of its entry, so an earlier export under another one is renamed first.
+static bool respell(builder *b) {
+  spelling s = {.builder = b};
+  // A folder that can't be listed leaves the old spelling, which is no reason to fail the export.
+  if (!SDL_EnumerateDirectory(b->out_dir, match_spelling, &s) || s.exact || !s.found) return true;
+  return move(b, s.found, b->app);
+}
+
 static bool publish(builder *b, const char *suffix) {
   bool exists;
   if (!may_replace(b, &exists)) return false;
   if (!exists) return move(b, b->partial, b->app);
+  if (!respell(b)) return false;
 #ifdef __APPLE__
   // Exchanging the two leaves no moment without an app. Some disks can't; they get the two moves below.
   const char *from = bas_arena_printf(&b->arena, "%s/%s", b->out_dir, b->partial);

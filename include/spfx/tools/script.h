@@ -1,8 +1,10 @@
 // Compiling and checking scripts, and compiling event sheets. libspfx_tools only: nothing here
 // ships in a game.
 //
-// Pure memory, like the document store: nothing here reads a file or starts a thread except through the
-// project calls named. An spfx_script_env belongs to the thread that created it.
+// Pure memory, like the document store: nothing here reads a file except through the project calls named. An
+// spfx_script_env belongs to the thread that created it. Luau is read on a thread of the tools' own while the
+// call waits, and `diag` and `find` of the environment are still called on the thread that called, except by
+// spfx_sheet_compile.
 #ifndef SPFX_TOOLS_SCRIPT_H
 #define SPFX_TOOLS_SCRIPT_H
 

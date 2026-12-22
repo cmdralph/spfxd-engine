@@ -145,7 +145,7 @@ end)
 
 | Call | Meaning |
 |---|---|
-| `self:run(fn)` | start; runs now up to its first wait |
+| `self:run(fn)` | start; runs now up to its first wait (at the depth limit of section 9: at the next tick) |
 | `self:run_once(name, fn)` | unless one of that name is running |
 | `self:stop(name)` | cancel; a running one ends at its next wait |
 | `wait(s)` | at least `s` of game time, rounded up to ticks; `wait()` is one tick |
@@ -153,6 +153,8 @@ end)
 | `wait_for.damage()` | until this entity gets the event; returns it |
 | `tween:wait()` | until the tween is over for any reason |
 
+* A chain in which each sequence starts the next before its first wait, as dominoes or a row of explosions
+  do, may be any length: links past the depth limit go on in the next tick.
 * There are no timer objects: a timer is `wait` in a loop, started with `run`.
 * Waiting is allowed in `start`, event handlers and sequences. In `tick`, `frame`, at top level or inside a
   coroutine the script made, it is a plain error saying to use `self:run`.
@@ -259,7 +261,12 @@ such as `string.rep`, `table.concat` or `table.sort` with the default order have
 bounded only by the memory limit.
 
 **Stack.** Scripts run on the stack of the program's own thread, which may be only 1 MB (Windows). At most 32
-entries (`spfx_script_call`, `start`, `self:run`) lie inside one another, the same number in every build.
+entries (`spfx_script_call`, `start`, `self:run`) lie inside one another, the same number in every build. A
+`self:run` or `self:run_once` beyond that begins at the start of the next tick, as if it had waited, so an
+honest chain goes on and a chain without end costs a bounded piece of every tick instead of an error.
+`start` and `spfx_script_call` are refused, because their result is needed at once. A chain that branches
+(each link starting two) grows until script memory is full; the script is then stopped, the links that wait
+are dropped, and the error says that chains of `self:run` filled the memory.
 Behind that, every safepoint compares the stack with where the outermost entry began and raises beyond 128 KB;
 this also catches coroutines, from which Luau's own limit of 200 counts anew. 512 KB are enough for
 everything. The parser, the compiler and the type checker need more for deeply nested code, so the tools run
@@ -512,6 +519,7 @@ registration API, so C functions appear in scripts, sheets and definitions alike
 | Limit | Default |
 |---|---|
 | script heap | 64 MiB |
+| entries inside one another (`spfx_script_call`, `start`, `self:run`) | 32 |
 | safepoints per callback per instance; wall clock | 10,000,000; 1 s |
 | failures of one callback per tick | 100 |
 | fields per script; bytes per instance | 256; 4,096 |
@@ -524,6 +532,9 @@ registration API, so C functions appear in scripts, sheets and definitions alike
 | runtime error | report, skip that instance's callback, continue |
 | endless loop | script stopped, named; game continues |
 | out of script memory | that callback fails, naming the biggest holder |
+| `self:run` past the depth limit | begins at the next tick |
+| `start`, `spfx_script_call` past the depth limit | refused and reported |
+| a branching chain of `self:run` fills the memory | script stopped, its waiting links dropped |
 | damaged payload | refused whole; old version keeps running |
 | reload fails | nothing changes |
 | unknown component in `need` | load refused with the name |

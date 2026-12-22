@@ -3,6 +3,101 @@
 
 #include "script/script.h"
 
+#include <SDL3/SDL.h>
+
+// ---- The program's callbacks ----
+
+// Luau is read on a thread of the tools' own (deep.c), and the program's functions must still be called on
+// the program's thread: a window or anything else tied to it would break. So a call into the environment does
+// its work on a second thread and waits here, running the callbacks for it.
+typedef struct env_call {
+  SDL_ThreadID home; // The thread that called, which waits.
+  SDL_Semaphore *asked, *answered;
+  const spfx_diag *report; // The request: a report, else a path to find, else the work is over.
+  const char *path;
+  spfx_id found;
+  void (*work)(void *user);
+  void *user;
+} env_call;
+
+// What the environment holds in place of the program's callbacks.
+typedef struct env_relay {
+  spfx_diag_sink diag;
+  spfx_id (*find)(void *user, const char *path);
+  void *user;
+  env_call *call; // Being waited for; NULL: callbacks are run where they are made.
+} env_relay;
+
+static env_call *elsewhere(const env_relay *relay) {
+  return relay->call && SDL_GetCurrentThreadID() != relay->call->home ? relay->call : NULL;
+}
+
+static void ask(env_call *call, const spfx_diag *report, const char *path) {
+  call->report = report;
+  call->path = path;
+  SDL_SignalSemaphore(call->asked);
+  SDL_WaitSemaphore(call->answered);
+}
+
+static void relay_report(void *user, const spfx_diag *diag) {
+  const env_relay *relay = user;
+  env_call *call = elsewhere(relay);
+  if (call)
+    ask(call, diag, NULL);
+  else
+    bas_report(relay->diag, *diag, "%s", diag->message);
+}
+
+static spfx_id relay_find(void *user, const char *path) {
+  const env_relay *relay = user;
+  env_call *call = elsewhere(relay);
+  if (!call) return relay->find(relay->user, path);
+  ask(call, NULL, path);
+  return call->found;
+}
+
+static int SDLCALL work_apart(void *data) {
+  env_call *call = data;
+  call->work(call->user);
+  call->report = NULL;
+  call->path = NULL;
+  SDL_SignalSemaphore(call->asked);
+  return 0;
+}
+
+// Runs work(user), which may read Luau, with every callback on this thread. A callback may call the
+// environment again. Where the system gives no thread, the work is done here and reports that itself.
+static void serve(const spfx_script_env *env, void (*work)(void *user), void *user) {
+  env_relay *relay = env->diag.user;
+  env_call call = {.home = SDL_GetCurrentThreadID(),
+                   .asked = SDL_CreateSemaphore(0),
+                   .answered = SDL_CreateSemaphore(0),
+                   .work = work,
+                   .user = user};
+  env_call *outer = relay->call;
+  relay->call = &call; // Before the thread starts, which then sees it.
+  SDL_Thread *thread =
+      call.asked && call.answered ? SDL_CreateThread(work_apart, "spfx script caller", &call) : NULL;
+  while (thread) {
+    SDL_WaitSemaphore(call.asked);
+    if (!call.report && !call.path) break;
+    // While this thread runs a callback it answers no one. What the callback calls in turn runs its own
+    // callbacks, and one that reads Luau without coming through here must not wait for this thread.
+    relay->call = NULL;
+    if (call.report)
+      relay_report(relay, call.report);
+    else
+      call.found = relay->find(relay->user, call.path);
+    relay->call = &call;
+    SDL_SignalSemaphore(call.answered);
+  }
+  if (thread) SDL_WaitThread(thread, NULL);
+  relay->call = outer;
+  if (!thread) work(user);
+  SDL_DestroySemaphore(call.asked);
+  SDL_DestroySemaphore(call.answered);
+}
+
 static void ignore(void *user, const spfx_diag *diag) {
   (void)user;
   (void)diag;
@@ -13,12 +108,14 @@ spfx_script_env *spfx_script_env_create(const spfx_script_env_desc *desc) {
   spfx_allocator a = bas_allocator_or_default(desc->allocator);
   spfx_script_env *env = BAS_NEW(a, spfx_script_env);
   env->allocator = a;
-  env->diag = desc->diag;
+  env_relay *relay = BAS_NEW(a, env_relay);
+  *relay = (env_relay){.diag = desc->diag, .find = desc->find, .user = desc->user};
+  env->diag = (spfx_diag_sink){relay_report, relay};
   env->registry = desc->registry;
   env->metas = desc->metas;
   env->meta_count = desc->metas ? desc->meta_count : 0;
-  env->find = desc->find;
-  env->user = desc->user;
+  env->find = desc->find ? relay_find : NULL;
+  env->user = relay;
   return env;
 }
 
@@ -33,6 +130,8 @@ void spfx_script_env_destroy(spfx_script_env *env) {
   BAS_ARRAY_FREE(env->allocator, &env->files);
   sct_checker_destroy(env->checker);
   sht_vocabulary_free(env);
+  env_relay *relay = env->diag.user;
+  BAS_DELETE(env->allocator, relay);
   BAS_DELETE(env->allocator, env);
 }
 
@@ -70,6 +169,21 @@ static bool refuse_file(spfx_script_env *env, spfx_id script, const char *path, 
   return false;
 }
 
+typedef struct declare_job {
+  const spfx_script_env *env;
+  sct_file *file;
+} declare_job;
+
+static void declare(void *user) {
+  const declare_job *job = user;
+  sct_file *file = job->file;
+  // Problems are reported by whoever compiles or checks the file, not on every keystroke.
+  // Component names aren't checked here: the module that declares one may still be loading.
+  const sct_names names = {.find = job->env->find, .user = job->env->user};
+  file->declared =
+      sct_declare(&file->source, &names, &file->arena, (spfx_diag_sink){ignore, NULL}, &file->declaration);
+}
+
 bool spfx_script_env_set_file(spfx_script_env *env, spfx_id script, const char *path, const char *source,
                               size_t size) {
   int i = file_index(env, script);
@@ -102,11 +216,8 @@ bool spfx_script_env_set_file(spfx_script_env *env, spfx_id script, const char *
   }
   env->files.items[i] = file;
 
-  // Problems are reported by whoever compiles or checks the file, not on every keystroke.
-  // Component names aren't checked here: the module that declares one may still be loading.
-  const sct_names names = {.find = env->find, .user = env->user};
-  file->declared =
-      sct_declare(&file->source, &names, &file->arena, (spfx_diag_sink){ignore, NULL}, &file->declaration);
+  declare_job job = {env, file};
+  serve(env, declare, &job);
   return true;
 }
 
@@ -154,9 +265,22 @@ static spfx_bytes build(const spfx_script_env *env, const sct_file *file, spfx_d
   return payload;
 }
 
+typedef struct compile_job {
+  const spfx_script_env *env;
+  const sct_file *file;
+  bool strip;
+  spfx_bytes payload;
+} compile_job;
+
+static void compile(void *user) {
+  compile_job *job = user;
+  job->payload = build(job->env, job->file, job->env->diag, job->strip);
+}
+
 spfx_bytes spfx_script_compile(spfx_script_env *env, spfx_id script, bool strip) {
-  const sct_file *file = known_file(env, script);
-  return file ? build(env, file, env->diag, strip) : (spfx_bytes){0};
+  compile_job job = {env, known_file(env, script), strip, {0}};
+  if (job.file) serve(env, compile, &job);
+  return job.payload;
 }
 
 void spfx_script_free(spfx_script_env *env, spfx_bytes data) {
@@ -192,9 +316,16 @@ static void report_row(void *user, const spfx_diag *diag) {
   bas_report(sheet->next, row, "%s%s%s", label ? label : "", label ? ": " : "", diag->message);
 }
 
-size_t spfx_script_check(spfx_script_env *env, spfx_id script) {
-  const sct_file *file = known_file(env, script);
-  if (!file) return 1;
+typedef struct check_job {
+  spfx_script_env *env;
+  const sct_file *file;
+  size_t errors;
+} check_job;
+
+static void check(void *user) {
+  check_job *job = user;
+  spfx_script_env *env = job->env;
+  const sct_file *file = job->file;
   // Making a checker takes longer than checking a file, so it's kept until the definitions change.
   bas_arena scratch;
   bas_arena_init(&scratch, env->allocator, 0);
@@ -206,11 +337,17 @@ size_t spfx_script_check(spfx_script_env *env, spfx_id script) {
     env->checker_key = key;
   }
   bas_arena_free(&scratch);
-  if (!env->checker) return 1;
+  if (!env->checker) return;
   sheet_sink sheet = {file, env->diag};
   spfx_diag_sink diag = file->lines ? (spfx_diag_sink){report_row, &sheet} : env->diag;
   sct_check_callbacks(&file->source, diag);
-  return sct_checker_run(env->checker, &file->source, diag);
+  job->errors = sct_checker_run(env->checker, &file->source, diag);
+}
+
+size_t spfx_script_check(spfx_script_env *env, spfx_id script) {
+  check_job job = {env, known_file(env, script), 1};
+  if (job.file) serve(env, check, &job);
+  return job.errors;
 }
 
 // ---- Names ----

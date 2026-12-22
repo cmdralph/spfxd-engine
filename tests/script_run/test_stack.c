@@ -36,6 +36,7 @@ static void call_touch(spfx_world *world, const void *args, void *result) {
 typedef struct deep_case {
   const char *name, *start, *go; // The bodies of two functions.
   bool ends;                     // It comes to its end by itself, so nothing has to be reported.
+  bool goes_on;                  // A chain without end: it goes on a tick at a time, and nothing is reported.
 } deep_case;
 
 static const deep_case cases[] = {
@@ -56,9 +57,9 @@ static const deep_case cases[] = {
      "function() "
      "f() end) end end f()"},
     // Sequences that begin sequences.
-    {"sequences", "", "local function f() self:run(f) end f()"},
+    {"sequences", "", "local function f() self:run(f) end f()", .goes_on = true},
     {"sequences in coroutines", "",
-     "local function f() coroutine.wrap(function() self:run(f) end)() end f()"},
+     "local function f() coroutine.wrap(function() self:run(f) end)() end f()", .goes_on = true},
     // Luau calling itself through its own C code.
     {"replacement", "", "local function f() string.gsub('a', 'a', function() f() end) end f()"},
     {"comparison", "", "local function f() table.sort({1, 2}, function() f() return false end) end f()"},
@@ -98,6 +99,11 @@ static void run_case(void *user) {
   call_go(deep.entity);
 }
 
+static void tick_on(void *user) {
+  (void)user;
+  rig_tick(&deep.r, 100);
+}
+
 static void run_after(void *user) {
   spfx_script_value v;
   (void)user;
@@ -115,9 +121,20 @@ TEST(stack_is_never_used_up) {
     deep.calls = deep.spawns = 0;
     rig_open_with(&deep.r, registry, (spfx_scripts_desc){0});
     on_small_stack(run_case, (void *)&cases[i]);
-    if (!cases[i].ends && !rig_reports(&deep.r, "script.recursion") &&
-        !rig_reports(&deep.r, "script.too-long"))
+    if (cases[i].goes_on) {
+      on_small_stack(tick_on, NULL);
+      spfx_scripts_stats stats;
+      spfx_scripts_get_stats(deep.r.scripts, &stats);
+      CHECK_INT(stats.sequences, 1); // The one link that waits for the next tick.
+      CHECK_QUIET(&deep.r);
+      CHECK(spfx_script_call(deep.r.scripts, deep.entity, (spfx_id){1}, "fine", NULL, 0, NULL));
+      spfx_despawn(deep.r.world, deep.entity); // Which ends the chain.
+      rig_tick(&deep.r, 1);
+      deep.entity = rig_spawn(&deep.r, "Deep", 1);
+    } else if (!cases[i].ends && !rig_reports(&deep.r, "script.recursion") &&
+               !rig_reports(&deep.r, "script.too-long")) {
       test_fail(__FILE__, __LINE__, "%s: nothing said that it went too deep", cases[i].name);
+    }
     spfx_scripts_resume(deep.r.scripts, (spfx_id){1}); // Some also ran too long.
     deep.r.count = 0;
     on_small_stack(run_after, NULL);

@@ -527,6 +527,46 @@ static tls_os_status write_all(HANDLE file, const uint8_t *data, size_t size) {
   return FlushFileBuffers(file) ? TLS_OS_OK : last_status();
 }
 
+// A file's access list, to free with free(). NULL where it can't be read, as on a share or a drive without
+// access lists.
+static void *access_of(const wchar_t *path) {
+  DWORD size = 0;
+  GetFileSecurityW(path, DACL_SECURITY_INFORMATION, NULL, 0, &size);
+  void *security = size ? malloc(size) : NULL;
+  if (security && GetFileSecurityW(path, DACL_SECURITY_INFORMATION, security, size, &size)) return security;
+  free(security);
+  return NULL;
+}
+
+// Gives the new file the access list of the one it replaces. Where that can't be read or set, the file keeps
+// what it has.
+static void keep_access(const wchar_t *from, const wchar_t *to) {
+  void *security = access_of(to);
+  if (security) SetFileSecurityW(from, DACL_SECURITY_INFORMATION, security);
+  free(security);
+}
+
+// A temporary file holds what a file is about to hold, so it must be no more open than that one from the
+// moment it exists. Its name is the file's with the suffix, or with a tag of eight digits and the suffix. NULL
+// for any other name, or where there is no such file.
+static void *access_of_target(const wchar_t *path) {
+  static const wchar_t SUFFIX[] = L"" TLS_TEMP_SUFFIX;
+  size_t len = wcslen(path), suffix = sizeof(SUFFIX) / sizeof(*SUFFIX) - 1;
+  if (len <= suffix || wcscmp(path + len - suffix, SUFFIX) != 0) return NULL;
+  wchar_t *target = malloc((len + 1) * sizeof(*target));
+  if (!target) return NULL;
+  void *security = NULL;
+  for (size_t cut = suffix; !security && cut <= suffix + 9 && cut < len; cut += 9) {
+    if (cut != suffix && path[len - cut] != L'.') break;
+    memcpy(target, path, (len - cut) * sizeof(*target));
+    target[len - cut] = 0;
+    tls_os_kind kind;
+    if (look(target, &kind) == TLS_OS_OK && kind == TLS_KIND_FILE) security = access_of(target);
+  }
+  free(target);
+  return security;
+}
+
 static tls_os_status write_at(const wchar_t *path, const void *data, size_t size) {
   tls_os_kind kind;
   tls_os_status status = look(path, &kind);
@@ -538,13 +578,18 @@ static tls_os_status write_at(const wchar_t *path, const void *data, size_t size
   } else if (status != TLS_OS_NOT_FOUND) {
     return status;
   }
+  void *security = access_of_target(path);
+  SECURITY_ATTRIBUTES attributes = {.nLength = sizeof(attributes), .lpSecurityDescriptor = security};
   HANDLE file;
   for (int attempt = 0;; attempt++) {
-    file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, security ? &attributes : NULL, CREATE_NEW,
+                       FILE_ATTRIBUTE_NORMAL, NULL);
     // A removed file that someone still has open refuses its name for a moment.
     if (file != INVALID_HANDLE_VALUE || !retry_after(attempt)) break;
   }
-  if (file == INVALID_HANDLE_VALUE) return last_status();
+  DWORD error = file == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+  free(security);
+  if (file == INVALID_HANDLE_VALUE) return status_of(error);
   status = write_all(file, data, size);
   if (!CloseHandle(file) && status == TLS_OS_OK) status = last_status();
   if (status != TLS_OS_OK) delete_entry(path, false);
@@ -574,17 +619,6 @@ static bool same_entry(const wchar_t *a, const wchar_t *b) {
   if (first != INVALID_HANDLE_VALUE) CloseHandle(first);
   if (second != INVALID_HANDLE_VALUE) CloseHandle(second);
   return same;
-}
-
-// Gives the new file the access list of the one it replaces. Where that can't be read or set, as on a share
-// or a drive without access lists, the file keeps what its folder gave it.
-static void keep_access(const wchar_t *from, const wchar_t *to) {
-  DWORD size = 0;
-  GetFileSecurityW(to, DACL_SECURITY_INFORMATION, NULL, 0, &size);
-  void *security = size ? malloc(size) : NULL;
-  if (security && GetFileSecurityW(to, DACL_SECURITY_INFORMATION, security, size, &size))
-    SetFileSecurityW(from, DACL_SECURITY_INFORMATION, security);
-  free(security);
 }
 
 static tls_os_status move_over(const wchar_t *from, const wchar_t *to) {
