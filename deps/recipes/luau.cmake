@@ -1,6 +1,8 @@
 # Three layers: the VM ships in games, the compiler and the type checker only in the tools.
 if(SPFX_DEP_IMPORT)
-  set(luau_defines LUA_USE_LONGJMP=1 "LUA_API=extern \"C\"" "LUACODE_API=extern \"C\"")
+  # Only C++ needs to be told that the functions have C names; in C the headers' own `extern` is right.
+  set(luau_defines LUA_USE_LONGJMP=1
+    "$<$<COMPILE_LANGUAGE:CXX>:LUA_API=extern \"C\">" "$<$<COMPILE_LANGUAGE:CXX>:LUACODE_API=extern \"C\">")
   spfx_import(luau CXX LIBS Luau.VM Luau.Common INCLUDES include/VM include/Common DEFINES ${luau_defines})
   spfx_import(luau_tools CXX
     LIBS Luau.Analysis Luau.Config Luau.Compiler Luau.Bytecode Luau.Ast

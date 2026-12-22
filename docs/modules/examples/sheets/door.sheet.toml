@@ -1,0 +1,66 @@
+spfx = "sheet 1"
+id = "5s9vfeb62khg"
+
+[variable.120vd7cnz91b] # coins_needed
+name = "coins_needed"
+value = 3
+
+[variable.5jgwq3yn8gpp] # open_height
+name = "open_height"
+value = 2
+
+[row.5t4c4qm0q25n] # touch
+on = "touch"
+with_tag = "player"
+once = true
+
+[if.42x642xpqpjx] # compare
+parent = "5t4c4qm0q25n"
+op = "compare"
+left = "game.coins"
+is = ">="
+right = "coins_needed"
+
+[do.3std8henv1kd] # tween
+parent = "5t4c4qm0q25n"
+op = "tween"
+target = "self.y"
+by = "open_height"
+seconds = "0.5"
+ease = "out"
+wait = true
+
+[do.87nfanvf0tw3] # sound_play
+parent = "5t4c4qm0q25n"
+op = "sound_play"
+sound = "@47mf3ac1njh9 sounds/door.wav"
+
+[do.2daq7reqws6f] # set
+parent = "5t4c4qm0q25n"
+op = "set"
+target = "self.body.disabled"
+value = "true"
+
+# A sub-row: it runs after the actions above, and only when its own condition holds too.
+[row.9kebjkktezyv]
+parent = "5t4c4qm0q25n"
+
+[if.9mdyzhtta83j] # compare
+parent = "9kebjkktezyv"
+op = "compare"
+left = "game.coins"
+is = ">="
+right = "10"
+
+[do.5j32gdjx4h6a] # log
+parent = "9kebjkktezyv"
+op = "log"
+text = "Show-off: {game.coins} coins"
+
+[row.58rdzt3fmr0v] # else
+on = "else"
+
+[do.5p2tefknj4e8] # log
+parent = "58rdzt3fmr0v"
+op = "log"
+text = "Need {coins_needed - game.coins} more coins"

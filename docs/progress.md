@@ -6,12 +6,17 @@ Updated with every commit that finishes something. Newest facts replace older on
 
 | Part | State |
 |---|---|
-| Build, pinned dependencies, shared cache | done on macOS; Linux and Windows not yet run |
+| Build, pinned dependencies, shared cache | done; CI passes on Linux and Windows |
 | Metal and OpenGL 4.1 from one shader | proven on an M5, identical images (`verified.md`) |
 | Sharp text | proven against CoreText (`verified.md`) |
 | IME | composition and commit proven; a real Japanese input method is untested |
-| `src/base` | done, tested |
-| Module designs: gfx, world, documents, UI, scripting | in progress |
+| `src/base`, job system | done, tested |
+| Shader compiler, image import, macOS signing | done, tested on macOS |
+| Module designs and shared headers | fixed (`docs/modules/`, `include/spfx/`) |
+| World, project files, graphics, text, UI, scripts | being built |
+| Assets, renderer logic | being built; the renderer's part without a GPU is done and tested |
+| Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; three directions drafted, not yet in the engine |
+| App loop, sheets, commands, tuning, editor, player, sample project, export | next; interfaces fixed |
 
 ## Needs a person to check
 

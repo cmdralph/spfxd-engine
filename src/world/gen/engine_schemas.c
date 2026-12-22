@@ -7,7 +7,7 @@
 #include <spfx/environment.h>
 #include <spfx/light.h>
 #include <spfx/mesh.h>
-#include <spfx/script.h>
+#include <spfx/script_component.h>
 #include <spfx/sprite.h>
 #include <spfx/transform.h>
 
@@ -17,7 +17,7 @@ const spfx_schema *const wld_engine_schemas[] = {
   &spfx_environment_schema,
   &spfx_light_schema,
   &spfx_mesh_schema,
-  &spfx_script_schema,
+  &spfx_script_component_schema,
   &spfx_sprite_schema,
   &spfx_transform_schema,
 };

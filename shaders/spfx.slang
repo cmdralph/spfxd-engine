@@ -1,0 +1,176 @@
+// The engine shader module (shaders/spfx.slang). Every engine pass and every material imports it.
+// It contains no binding numbers: the cooker assigns them from the reserved names (spfx/shader_format.h).
+// The structs mirror src/render/render_list.h.
+module spfx;
+
+public static const uint SPFX_SPRITE_SHARP = 1;
+public static const uint SPFX_SPRITE_UNLIT = 2;
+
+public struct SpfxFrame {
+  public float4 ambient;         // w: time
+  public float4 ambient_2d;      // w: number of suns
+  public float4 camera_position; // w: 1 for an orthographic camera
+  public float4 view_depth;
+  public float4 slice; // scale, bias, slice count, light count
+  public float4 sun_direction[4];
+  public float4 sun_color[4];
+};
+
+public struct SpfxPass {
+  public float4x4 view_proj;
+  public float4 viewport;
+  public float4 mode; // x: flat 2D lighting, y: encode to sRGB, z: tonemap
+};
+
+public struct SpfxMaterial {
+  public float4 base_color;
+  public float4 emissive;
+  public float4 surface; // roughness, metallic, cutout threshold, double sided
+};
+
+public ConstantBuffer<SpfxFrame> spfx_frame;
+public ConstantBuffer<SpfxPass> spfx_pass;
+public ConstantBuffer<SpfxMaterial> spfx_material;
+public Sampler2DArray spfx_albedo;
+public Sampler2D spfx_lights; // RGBA32F data: lights, cluster cells, light numbers
+
+public float3 spfx_to_linear(float3 c) {
+  float3 low = c / 12.92;
+  float3 high = pow((max(c, 0.0) + 0.055) / 1.055, 2.4);
+  return lerp(high, low, step(c, float3(0.04045)));
+}
+
+public float3 spfx_to_srgb(float3 c) {
+  float3 low = c * 12.92;
+  float3 high = 1.055 * pow(max(c, 0.0), 1.0 / 2.4) - 0.055;
+  return lerp(high, low, step(c, float3(0.0031308)));
+}
+
+// Every colour output goes through here: premultiplied, and encoded where the target stores sRGB itself.
+public float4 spfx_output(float3 rgb, float alpha) {
+  float3 color = spfx_pass.mode.y > 0.5 ? spfx_to_srgb(rgb) : rgb;
+  return float4(color * alpha, alpha);
+}
+
+// `texel` is in texels, `bounds` the half-texel-inset rectangle of the image in its page. With `sharp`, texel
+// edges stay hard and are antialiased over one screen pixel, using one linear sampler.
+public float4 spfx_sample_image(float2 texel, float4 bounds, uint page, bool sharp) {
+  uint width, height, layers;
+  spfx_albedo.GetDimensions(width, height, layers);
+  float2 span = max(fwidth(texel), float2(1e-4));
+  float2 cell = floor(texel - 0.5);
+  float2 edge = saturate((texel - 1.0 - cell) / span + 0.5);
+  float2 at = clamp(sharp ? cell + 0.5 + edge : texel, bounds.xy, bounds.zw);
+  return spfx_albedo.Sample(float3(at / float2(float(width), float(height)), float(page)));
+}
+
+float4 spfx_data(uint texel) {
+  return spfx_lights.Load(int3(int(texel & 1023), int(texel >> 10), 0));
+}
+
+struct Light {
+  float3 position;
+  float range;
+  float3 color;
+  uint kind;
+  float3 direction;
+  float cos_outer;
+  float cos_inner;
+};
+
+Light spfx_light(uint number) {
+  uint base = number * 4;
+  float4 a = spfx_data(base), b = spfx_data(base + 1), c = spfx_data(base + 2), d = spfx_data(base + 3);
+  Light l = { a.xyz, a.w, b.xyz, uint(b.w), c.xyz, c.w, d.x };
+  return l;
+}
+
+// The (first index, count) of the cluster this pixel falls in.
+uint2 spfx_cell(uint table, float2 pixel, uint slice) {
+  float2 at = saturate((pixel - spfx_pass.viewport.xy) / spfx_pass.viewport.zw);
+  uint x = min(uint(at.x * 16.0), 15u), y = min(uint(at.y * 9.0), 8u);
+  float4 cell = spfx_data(table + x + 16 * (y + 9 * slice));
+  return uint2(uint(cell.x), uint(cell.y));
+}
+
+uint spfx_light_number(uint index) {
+  return uint(spfx_data(5120 + index / 4)[index & 3]);
+}
+
+float spfx_falloff(float distance_squared, float range) {
+  float x = saturate(1.0 - distance_squared / (range * range));
+  return x * x;
+}
+
+float spfx_cone(float along, Light l) {
+  float x = saturate((along - l.cos_outer) / max(l.cos_inner - l.cos_outer, 1e-4));
+  return x * x;
+}
+
+// 2D layers: ambient plus point and spot lights by distance in the XY plane. Suns do not light layers, so a
+// scene's daylight never washes out its interface.
+public float3 spfx_light_flat(float3 albedo, float3 world, float2 pixel) {
+  float3 sum = spfx_frame.ambient_2d.rgb;
+  uint2 cell = spfx_cell(4480, pixel, 0);
+  for (uint i = 0; i < cell.y; i++) {
+    Light l = spfx_light(spfx_light_number(cell.x + i));
+    float2 away = world.xy - l.position.xy;
+    float power = spfx_falloff(dot(away, away), l.range);
+    float2 aim = l.direction.xy; // A spot pointing along Z acts as a point light on layers.
+    if (l.kind == 3 && dot(aim, aim) > 0.01)
+      power *= spfx_cone(dot(away / max(length(away), 1e-4), normalize(aim)), l);
+    sum += l.color * power;
+  }
+  return albedo * sum;
+}
+
+public struct Surface {
+  public float4 albedo; // linear, straight alpha
+  public float3 normal; // world space
+  public float roughness;
+  public float metallic;
+  public float3 emissive;
+  public float2 uv;            // read only
+  public float2 texel;         // read only, sprites
+  public float3 world_position; // read only
+  public float4 custom;        // read only: the object's `custom` value
+  public float time;           // read only
+};
+
+// Lambert and GGX. Energy 1 facing a white surface head on gives white.
+float3 spfx_brdf(Surface s, float3 v, float3 l, float3 radiance) {
+  float ndl = saturate(dot(s.normal, l));
+  float3 h = normalize(l + v);
+  float ndh = saturate(dot(s.normal, h)), ndv = max(dot(s.normal, v), 1e-4);
+  float a = max(s.roughness * s.roughness, 0.002), a2 = a * a, k = a * 0.5;
+  float q = ndh * ndh * (a2 - 1.0) + 1.0;
+  float d = a2 / (q * q);
+  float vis = 0.25 / ((ndl * (1.0 - k) + k) * (ndv * (1.0 - k) + k));
+  float3 f0 = lerp(float3(0.04), s.albedo.rgb, s.metallic);
+  float3 f = f0 + (1.0 - f0) * pow(1.0 - saturate(dot(v, h)), 5.0);
+  return ((1.0 - s.metallic) * s.albedo.rgb + d * vis * f) * radiance * ndl;
+}
+
+public float3 spfx_light_surface(Surface surface_in, float2 pixel) {
+  Surface s = surface_in;
+  float3 to_eye = spfx_frame.camera_position.w > 0.5 ? -spfx_frame.view_depth.xyz
+                                                     : spfx_frame.camera_position.xyz - s.world_position;
+  float3 v = normalize(to_eye);
+  if (spfx_material.surface.w > 0.5 && dot(s.normal, v) < 0.0) s.normal = -s.normal;
+  float3 sum = spfx_frame.ambient.rgb * s.albedo.rgb + s.emissive;
+  for (uint i = 0; i < uint(spfx_frame.ambient_2d.w); i++)
+    sum += spfx_brdf(s, v, -spfx_frame.sun_direction[i].xyz, spfx_frame.sun_color[i].rgb);
+  float depth = max(dot(spfx_frame.view_depth, float4(s.world_position, 1.0)), 1e-4);
+  float slice = clamp(log(depth) * spfx_frame.slice.x + spfx_frame.slice.y, 0.0, spfx_frame.slice.z - 1.0);
+  uint2 cell = spfx_cell(1024, pixel, uint(slice));
+  for (uint i = 0; i < cell.y; i++) {
+    Light l = spfx_light(spfx_light_number(cell.x + i));
+    float3 to = l.position - s.world_position;
+    float d2 = dot(to, to);
+    float3 toward = to * inversesqrt(max(d2, 1e-6));
+    float power = spfx_falloff(d2, l.range);
+    if (l.kind == 3) power *= spfx_cone(dot(-toward, l.direction), l);
+    sum += spfx_brdf(s, v, toward, l.color * power);
+  }
+  return sum;
+}
