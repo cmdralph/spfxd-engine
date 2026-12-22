@@ -182,6 +182,14 @@ TEST(an_ellipsis_marks_cut_text) {
              0.01);
   // Text that fits is left alone, and so is everything without the flag.
   CHECK(!txt_layout_size(lay_out(&f, "nnn", 32, TXT_ELLIPSIS, 3 * n)).cut);
+  // A space or newline at the end is not something worth cutting a name for, and stays inside the width.
+  static const char *const trailing[] = {"nnn ", "nnn\n", "nnn    "};
+  for (int i = 0; i < BAS_COUNT(trailing); i++) {
+    const txt_layout *fits = lay_out(&f, trailing[i], 32, TXT_ELLIPSIS, 3 * n + 1);
+    CHECK(!txt_layout_size(fits).cut);
+    CHECK_INT(txt_layout_glyphs(f.txt, fits, 0, 0, g, 8), 3);
+    CHECK_NEAR(txt_layout_size(fits).width, 3 * n + 1, 0.01);
+  }
   // Too narrow even for the dots: they are still shown.
   CHECK_NEAR(txt_layout_size(lay_out(&f, "nnn", 32, TXT_ELLIPSIS, 1)).width, dots, 0.01);
   fixture_close(&f);
