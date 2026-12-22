@@ -354,6 +354,40 @@ IMAGE_TEST(textures_lie_the_right_way_up) {
   rnd_material_destroy(t->renderer, material);
 }
 
+IMAGE_TEST(cut_out_meshes_leave_holes) {
+  // Alpha 255, 127, 129 and 0 from left to right, with a colour under the holes too.
+  const uint8_t pixels[4 * 4] = {255, 0, 0, 255, 255, 0, 0, 127, 255, 0, 0, 129, 255, 0, 0, 0};
+  rnd_material_desc desc = {.albedo = rig_image(t, 4, 1, pixels)};
+  rnd_material solid = rnd_material_create(t->renderer, &desc);
+  desc.cutout = true;
+  rnd_material holes = rnd_material_create(t->renderer, &desc);
+  desc.base_color = (spfx_color){1, 1, 1, 0.9f}; // Takes 129 below a half.
+  rnd_material thinner = rnd_material_create(t->renderer, &desc);
+  desc.base_color = (spfx_color){0};
+  desc.double_sided = true;
+  rnd_material both = rnd_material_create(t->renderer, &desc);
+  rnd_environment environment = {.clear = {0, 0, 0, 1}, .ambient = {1, 1, 1, 1}};
+  rig_model quad = rig_quad(t);
+  rig_reset(t, 128, 32, &environment);
+  // Cut-out meshes are listed first and lie in front, so a hole that wrote depth would hide the green behind
+  // it.
+  const rnd_material materials[4] = {solid, holes, thinner, both};
+  for (int i = 0; i < 4; i++) square(t, &quad, (float)i * 32, 0, 32, 5)->material = materials[i];
+  // The last one is seen from behind, where the image runs from right to left.
+  t->list->meshes.items[3].gpu.model[0] = -16;
+  t->list->meshes.items[3].gpu.model[10] = -16;
+  for (int i = 0; i < 4; i++)
+    memcpy(square(t, &quad, (float)i * 32, 0, 32, 0)->gpu.color, (uint8_t[4]){0, 255, 0, 255}, 4);
+  rig_draw(t);
+  const char *shown[4] = {"rrrr", "rgrg", "rggg", "grgr"};
+  for (int i = 0; i < 4; i++)
+    for (int texel = 0; texel < 4; texel++) {
+      bool red = shown[i][texel] == 'r';
+      CHECK_PIXEL(i * 32 + texel * 8 + 4, 16, red ? 255 : 0, red ? 0 : 255, 0, 0);
+    }
+  for (int i = 0; i < 4; i++) rnd_material_destroy(t->renderer, materials[i]);
+}
+
 IMAGE_TEST(equal_meshes_are_one_draw) {
   rig_model quad = rig_quad(t), other = rig_quad(t);
   rnd_material red = rnd_material_create(t->renderer, &(rnd_material_desc){.base_color = {1, 0, 0, 1}});

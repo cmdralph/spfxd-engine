@@ -38,8 +38,10 @@ IMAGE_TEST(two_views_of_two_lists_share_a_target) {
 
 // Something in every part of the renderer: layers, a lit mesh, world sprites and lights.
 static void busy_scene(rig *t, const rig_model *quad, gfx_texture image, uint32_t width, uint32_t height) {
-  rnd_environment environment = {
-      .clear = SPFX_RGB(0x203040), .ambient_2d = {0.5f, 0.5f, 0.5f, 1}, .ambient = {0.3f, 0.3f, 0.3f, 1}};
+  rnd_environment environment = {.clear = SPFX_RGB(0x203040),
+                                 .ambient_2d = {0.5f, 0.5f, 0.5f, 1},
+                                 .ambient = {0.3f, 0.3f, 0.3f, 1},
+                                 .grid = {1, 1, 1, 0.5f}};
   float w = (float)width, h = (float)height;
   rig_reset(t, width, height, &environment);
   rig_sprite(t, image, 0, 0, w / 2, h / 2)->layer = -1;
@@ -126,7 +128,8 @@ IMAGE_TEST(a_steady_frame_creates_and_allocates_nothing) {
     CHECK_INT(stats.sprites, 6);
     CHECK_INT(stats.meshes, 2);
     CHECK_INT(stats.lights, 4);
-    CHECK_INT(stats.draws, 11); // Five a view: three runs of sprites, a mesh, the composite; one background.
+    CHECK_INT(stats.draws,
+              13); // Six a view: three runs of sprites, a mesh, the composite, the grid; one background.
     CHECK(stats.uploaded_bytes > 0);
     CHECK(stats.cpu_ms > 0);
   }

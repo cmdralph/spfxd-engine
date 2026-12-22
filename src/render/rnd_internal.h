@@ -6,6 +6,8 @@
 
 #define RND_DATA_TEXELS (RND_DATA_WIDTH * RND_DATA_ROWS)
 
+#define RND_CUTOUT_ALPHA 0.5f // Cut-out surfaces keep what is at least this opaque.
+
 #define RND_SCENE_TARGETS       8 // View sizes with 3D content that one frame can use without remaking them.
 #define RND_SCENE_UNUSED_FRAMES 60u
 
@@ -18,25 +20,29 @@ typedef struct rnd_material_slot {
   gfx_sampler sampler;
   uint32_t generation; // 12 bits.
   uint32_t next_free;
-  bool live, double_sided;
+  bool live, double_sided, cutout;
 } rnd_material_slot;
 
 typedef struct rnd_scene_target {
   gfx_texture color, depth;
+  gfx_texture overlay; // The grid's. Made when first needed.
   uint32_t width, height;
   uint64_t last_used; // Frame number.
+  bool overlay_failed;
 } rnd_scene_target;
 
+// The order is the drawing order: solid meshes first, so that they hide as much as possible.
 typedef enum rnd_mesh_pipeline {
   RND_MESH_PLAIN = 0,
   RND_MESH_MIRRORED,
   RND_MESH_DOUBLE_SIDED,
-  RND_MESH_PIPELINES
+  RND_MESH_CUTOUT, // The same three again, cut out.
+  RND_MESH_PIPELINES = 2 * RND_MESH_CUTOUT
 } rnd_mesh_pipeline;
 
 // The pipelines that draw into one format of canvas.
 typedef struct rnd_canvas {
-  gfx_pipeline sprite, composite;
+  gfx_pipeline sprite, composite, grid;
   bool tried; // So that a failure is reported once, not every frame.
 } rnd_canvas;
 
@@ -58,9 +64,10 @@ struct rnd_renderer {
   spfx_diag_sink diag;
   gfx_format scene_format;
 
-  gfx_shader sprite_shader, cutout_shader, mesh_shader, composite_shader;
+  gfx_shader sprite_shader, sprite_cutout_shader, mesh_shader, mesh_cutout_shader, composite_shader,
+      grid_shader;
   rnd_canvas canvas_rgba, canvas_bgra;
-  gfx_pipeline scene_sprite;
+  gfx_pipeline scene_sprite, scene_grid;
   gfx_pipeline scene_mesh[RND_MESH_PIPELINES];
 
   gfx_buffer quad_vertices, quad_indices;
@@ -98,6 +105,20 @@ spfx_vec3 rnd_linear(spfx_color color); // sRGB to linear, without alpha.
 // The slot of a material. A dead handle is reported and gives slot 0.
 uint32_t rnd_material_slot_of(rnd_renderer *r, rnd_material material);
 // A colour and a depth target of this size for one scene pass. NULL if they can't be made.
-const rnd_scene_target *rnd_scene_acquire(rnd_renderer *r, uint32_t width, uint32_t height);
+rnd_scene_target *rnd_scene_acquire(rnd_renderer *r, uint32_t width, uint32_t height);
+// A second colour target that goes with the scene's depth. Zero if it can't be made.
+gfx_texture rnd_scene_overlay(rnd_renderer *r, rnd_scene_target *scene);
+
+// grid.c
+typedef struct rnd_grid_view {
+  const rnd_matrices *matrices;
+  double width, height;  // The whole view, in pixels.
+  double skip_x, skip_y; // Where its visible part begins.
+  double visible_width, visible_height;
+  double scale; // Pixels per point.
+} rnd_grid_view;
+
+// What the grid's shader needs. False if there is nothing to see.
+bool rnd_grid_make(const rnd_grid_view *view, spfx_color color, bool flat, rnd_gpu_grid *out);
 
 #endif

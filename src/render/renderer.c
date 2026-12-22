@@ -22,12 +22,14 @@ static void fill_material(rnd_material_slot *slot, const rnd_material_desc *desc
   spfx_vec3 albedo = rnd_linear(base), emissive = rnd_linear(desc->emissive);
   float roughness = desc->roughness > 0.0f ? spfx_clamp(desc->roughness, 0.04f, 1.0f) : 0.8f;
   float metallic = desc->metallic > 0.0f ? spfx_min(desc->metallic, 1.0f) : 0.0f;
-  slot->gpu = (rnd_gpu_material){.base_color = {albedo.x, albedo.y, albedo.z, 1},
-                                 .emissive = {emissive.x, emissive.y, emissive.z, 0},
-                                 .surface = {roughness, metallic, 0, desc->double_sided ? 1.0f : 0.0f}};
+  slot->gpu = (rnd_gpu_material){
+      .base_color = {albedo.x, albedo.y, albedo.z, base.a},
+      .emissive = {emissive.x, emissive.y, emissive.z, 0},
+      .surface = {roughness, metallic, RND_CUTOUT_ALPHA, desc->double_sided ? 1.0f : 0.0f}};
   slot->albedo = desc->albedo;
   slot->sampler = desc->sampler;
   slot->double_sided = desc->double_sided;
+  slot->cutout = desc->cutout;
 }
 
 rnd_material rnd_material_create(rnd_renderer *r, const rnd_material_desc *desc) {
@@ -88,6 +90,7 @@ void rnd_material_destroy(rnd_renderer *r, rnd_material material) {
 static void destroy_scene(rnd_renderer *r, rnd_scene_target *scene) {
   if (scene->color.id) gfx_texture_destroy(r->gfx, scene->color);
   if (scene->depth.id) gfx_texture_destroy(r->gfx, scene->depth);
+  if (scene->overlay.id) gfx_texture_destroy(r->gfx, scene->overlay);
   *scene = (rnd_scene_target){0};
 }
 
@@ -96,7 +99,7 @@ static void free_unused_scenes(rnd_renderer *r, uint64_t frames) {
     if (r->scenes[i].color.id && r->scenes[i].last_used + frames < r->frame) destroy_scene(r, &r->scenes[i]);
 }
 
-const rnd_scene_target *rnd_scene_acquire(rnd_renderer *r, uint32_t width, uint32_t height) {
+rnd_scene_target *rnd_scene_acquire(rnd_renderer *r, uint32_t width, uint32_t height) {
   for (int i = 0; i < RND_SCENE_TARGETS; i++) {
     rnd_scene_target *scene = &r->scenes[i];
     // Views of one size share a target within a frame too: each is composited before the next is drawn.
@@ -131,6 +134,18 @@ const rnd_scene_target *rnd_scene_acquire(rnd_renderer *r, uint32_t width, uint3
   scene->height = height;
   scene->last_used = r->frame;
   return scene;
+}
+
+gfx_texture rnd_scene_overlay(rnd_renderer *r, rnd_scene_target *scene) {
+  if (scene->overlay.id || scene->overlay_failed) return scene->overlay;
+  gfx_texture_desc desc = {.width = scene->width,
+                           .height = scene->height,
+                           .format = r->scene_format,
+                           .target = true,
+                           .name = "scene overlay"};
+  scene->overlay = gfx_texture_create(r->gfx, &desc);
+  scene->overlay_failed = !scene->overlay.id;
+  return scene->overlay;
 }
 
 // ---- Lifetime ----

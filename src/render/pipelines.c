@@ -72,33 +72,46 @@ static bool create_canvas(rnd_renderer *r, gfx_format format, rnd_canvas *canvas
                                  .cull = GFX_CULL_NONE,
                                  .blend = true,
                                  .name = "scene composite"};
-  return make(r, &sprite, &canvas->sprite) && make(r, &composite, &canvas->composite);
+  gfx_pipeline_desc grid = composite;
+  grid.shader = r->grid_shader;
+  grid.name = "grid";
+  return make(r, &sprite, &canvas->sprite) && make(r, &composite, &canvas->composite) &&
+         make(r, &grid, &canvas->grid);
 }
 
 static bool create_scene(rnd_renderer *r) {
-  gfx_pipeline_desc sprite = {.shader = r->cutout_shader,
+  gfx_pipeline_desc sprite = {.shader = r->sprite_cutout_shader,
                               .color_format = r->scene_format,
                               .depth_format = GFX_DEPTH,
                               .depth = GFX_DEPTH_TEST_WRITE,
                               .cull = GFX_CULL_NONE,
                               .name = "world sprites"};
   sprite_layout(&sprite);
-  if (!make(r, &sprite, &r->scene_sprite)) return false;
+  gfx_pipeline_desc grid = {.shader = r->grid_shader,
+                            .attributes[0] = {GFX_FLOAT2, 0, 0},
+                            .stride[0] = 2 * sizeof(float),
+                            .color_format = r->scene_format,
+                            .depth_format = GFX_DEPTH,
+                            .depth = GFX_DEPTH_TEST,
+                            .cull = GFX_CULL_NONE,
+                            .name = "grid among meshes"};
+  if (!make(r, &sprite, &r->scene_sprite) || !make(r, &grid, &r->scene_grid)) return false;
 
   static const struct {
     gfx_cull cull;
-    const char *name;
-  } kinds[RND_MESH_PIPELINES] = {[RND_MESH_PLAIN] = {GFX_CULL_BACK, "meshes"},
-                                 [RND_MESH_MIRRORED] = {GFX_CULL_FRONT, "mirrored meshes"},
-                                 [RND_MESH_DOUBLE_SIDED] = {GFX_CULL_NONE, "double-sided meshes"}};
-  gfx_pipeline_desc mesh = {.shader = r->mesh_shader,
-                            .color_format = r->scene_format,
-                            .depth_format = GFX_DEPTH,
-                            .depth = GFX_DEPTH_TEST_WRITE};
+    const char *name, *cutout_name;
+  } kinds[RND_MESH_CUTOUT] = {
+      [RND_MESH_PLAIN] = {GFX_CULL_BACK, "meshes", "cut-out meshes"},
+      [RND_MESH_MIRRORED] = {GFX_CULL_FRONT, "mirrored meshes", "mirrored cut-out meshes"},
+      [RND_MESH_DOUBLE_SIDED] = {GFX_CULL_NONE, "double-sided meshes", "double-sided cut-out meshes"}};
+  gfx_pipeline_desc mesh = {
+      .color_format = r->scene_format, .depth_format = GFX_DEPTH, .depth = GFX_DEPTH_TEST_WRITE};
   mesh_layout(&mesh);
   for (int i = 0; i < RND_MESH_PIPELINES; i++) {
-    mesh.cull = kinds[i].cull;
-    mesh.name = kinds[i].name;
+    bool cutout = i >= RND_MESH_CUTOUT;
+    mesh.shader = cutout ? r->mesh_cutout_shader : r->mesh_shader;
+    mesh.cull = kinds[i % RND_MESH_CUTOUT].cull;
+    mesh.name = cutout ? kinds[i % RND_MESH_CUTOUT].cutout_name : kinds[i].name;
     if (!make(r, &mesh, &r->scene_mesh[i])) return false;
   }
   return true;
@@ -108,26 +121,33 @@ bool rnd_pipelines_create(rnd_renderer *r) {
   return load_shader(r, "sprite", spfx_shader_sprite, spfx_shader_sprite_size, SPFX_SHADER_GEOMETRY_SPRITE, 0,
                      &r->sprite_shader) &&
          load_shader(r, "sprite", spfx_shader_sprite, spfx_shader_sprite_size, SPFX_SHADER_GEOMETRY_SPRITE,
-                     SPFX_SHADER_VARIANT_CUTOUT, &r->cutout_shader) &&
+                     SPFX_SHADER_VARIANT_CUTOUT, &r->sprite_cutout_shader) &&
          load_shader(r, "mesh", spfx_shader_mesh, spfx_shader_mesh_size, SPFX_SHADER_GEOMETRY_MESH, 0,
                      &r->mesh_shader) &&
+         load_shader(r, "mesh", spfx_shader_mesh, spfx_shader_mesh_size, SPFX_SHADER_GEOMETRY_MESH,
+                     SPFX_SHADER_VARIANT_CUTOUT, &r->mesh_cutout_shader) &&
          load_shader(r, "composite", spfx_shader_composite, spfx_shader_composite_size,
                      SPFX_SHADER_GEOMETRY_CUSTOM, 0, &r->composite_shader) &&
+         load_shader(r, "grid", spfx_shader_grid, spfx_shader_grid_size, SPFX_SHADER_GEOMETRY_CUSTOM, 0,
+                     &r->grid_shader) &&
          create_scene(r) && create_canvas(r, GFX_RGBA8, &r->canvas_rgba);
 }
 
 static void destroy_canvas(rnd_renderer *r, rnd_canvas *canvas) {
   if (canvas->sprite.id) gfx_pipeline_destroy(r->gfx, canvas->sprite);
   if (canvas->composite.id) gfx_pipeline_destroy(r->gfx, canvas->composite);
+  if (canvas->grid.id) gfx_pipeline_destroy(r->gfx, canvas->grid);
 }
 
 void rnd_pipelines_destroy(rnd_renderer *r) {
   destroy_canvas(r, &r->canvas_rgba);
   destroy_canvas(r, &r->canvas_bgra);
   if (r->scene_sprite.id) gfx_pipeline_destroy(r->gfx, r->scene_sprite);
+  if (r->scene_grid.id) gfx_pipeline_destroy(r->gfx, r->scene_grid);
   for (int i = 0; i < RND_MESH_PIPELINES; i++)
     if (r->scene_mesh[i].id) gfx_pipeline_destroy(r->gfx, r->scene_mesh[i]);
-  const gfx_shader shaders[] = {r->sprite_shader, r->cutout_shader, r->mesh_shader, r->composite_shader};
+  const gfx_shader shaders[] = {r->sprite_shader,      r->sprite_cutout_shader, r->mesh_shader,
+                                r->mesh_cutout_shader, r->composite_shader,     r->grid_shader};
   for (int i = 0; i < BAS_COUNT(shaders); i++)
     if (shaders[i].id) gfx_shader_destroy(r->gfx, shaders[i]);
 }
@@ -144,5 +164,5 @@ const rnd_canvas *rnd_canvas_for(rnd_renderer *r, gfx_format format) {
   }
   rnd_canvas *canvas = format == GFX_BGRA8 ? &r->canvas_bgra : &r->canvas_rgba;
   if (!canvas->tried) create_canvas(r, format, canvas);
-  return canvas->sprite.id && canvas->composite.id ? canvas : NULL;
+  return canvas->sprite.id && canvas->composite.id && canvas->grid.id ? canvas : NULL;
 }
