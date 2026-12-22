@@ -147,6 +147,24 @@ TEST(piece_new_objects_and_moves) {
   doc_tree_free(tree);
 }
 
+TEST(piece_last_line_ending_goes_whatever_kind_it_is) {
+  // An edit can carry CRLF lines into a file that has LF ones and no line ending at its end.
+  char why[DOC_WHY_SIZE];
+  doc_tree *tree = tree_of(HEAD "note = 1");
+  CHECK_STR(tree->eol, "\n");
+  doc_object *a =
+      doc_object_parse(&context, tree, SPFX_STR("\r\n[entity." A "] # a\r\nname = \"a\"\r\n"), why);
+  CHECK(a != NULL);
+  doc_attach(tree, a, &tree->root, NULL);
+  static const char expected[] = HEAD "note = 1\n\r\n[entity." A "] # a\r\nname = \"a\"";
+  check_tree(tree, expected);
+  doc_tree *again = tree_of(expected);
+  CHECK_INT(again->state, SPFX_DOC_OK);
+  check_tree(again, expected);
+  doc_tree_free(again);
+  doc_tree_free(tree);
+}
+
 TEST(piece_objects_from_their_lines) {
   static const char lines[] = "\n# note\n[entity." A "] # A\nname = \"A\"\n# old name\nlight.radius = 1\n";
   char why[DOC_WHY_SIZE];

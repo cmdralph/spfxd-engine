@@ -270,12 +270,16 @@ static void window_detach(void *ctx, void *window) {
   BAS_DELETE(gl->allocator, w);
 }
 
+bool gfx_gl_window_visible(SDL_WindowFlags flags, int width, int height) {
+  return !(flags & SDL_WINDOW_MINIMIZED) && width > 0 && height > 0;
+}
+
 static bool window_acquire(void *ctx, void *window, bool may_wait, gfx_window_image *out) {
   gl_device *gl = ctx;
   gl_window *w = window;
   int width = 0, height = 0;
-  if (SDL_GetWindowFlags(w->window) & SDL_WINDOW_MINIMIZED) return false;
-  if (!SDL_GetWindowSizeInPixels(w->window, &width, &height) || width <= 0 || height <= 0) return false;
+  if (!SDL_GetWindowSizeInPixels(w->window, &width, &height)) return false;
+  if (!gfx_gl_window_visible(SDL_GetWindowFlags(w->window), width, height)) return false;
   if (!gfx_gl_enter(gl)) return false;
   if (!w->image || w->image->width != (uint32_t)width || w->image->height != (uint32_t)height) {
     if (w->image) gfx_gl_texture_destroy(gl, w->image);

@@ -90,8 +90,8 @@ typedef struct gfx_ops {
 
   bool (*frame_begin)(void *ctx);
   bool (*frame_end)(void *ctx);
-  // The viewport and scissor of the whole target always follow at once. Later scissors lie inside the target
-  // and are never empty; a viewport may reach beyond it.
+  // The viewport and scissor of the whole target always follow at once. Later ones lie inside the target and
+  // are never empty.
   void (*pass_begin)(void *ctx, const gfx_pass_desc *desc, void *color, void *depth);
   void (*pass_end)(void *ctx);
   void (*viewport)(void *ctx, int32_t x, int32_t y, uint32_t width, uint32_t height);
@@ -108,9 +108,15 @@ typedef struct gfx_ops {
   void (*wait_idle)(void *ctx);
 } gfx_ops;
 
+// Whether a driver draws on the processor, by a part of the name it gives itself. Mesa's Vulkan one,
+// lavapipe, calls itself llvmpipe too.
+bool gfx_is_software(const char *device_name);
+
 // Each returns its context and table, or NULL with the reason in SDL_GetError(). desc->backend is never AUTO:
-// it tells gfx_gl_open which of its two versions to use.
-void *gfx_sdl_open(const gfx_desc *desc, const gfx_ops **ops);
+// it tells gfx_gl_open which of its two versions to use. hardware_only refuses drivers that draw on the
+// processor. OpenGL can't be asked for that, so select.c goes by caps.device_name, which must be the name the
+// driver gives itself.
+void *gfx_sdl_open(const gfx_desc *desc, bool hardware_only, const gfx_ops **ops);
 void *gfx_gl_open(const gfx_desc *desc, const gfx_ops **ops);
 // The same gfx.c over any backend, which it then owns. Never NULL.
 gfx_device *gfx_create_with(const gfx_desc *desc, const gfx_ops *ops, void *ctx);

@@ -167,13 +167,15 @@ static const char *read_text(reader *r, uint32_t offset) {
   return NULL;
 }
 
-// The name of a type, field or value. These are compared with each other, so their length has a limit.
+// The name of a type, field or value. These are compared with each other, so their length has a limit. A name
+// the registry would refuse can't come from the writer.
 static const char *read_name(reader *r, uint32_t offset) {
   const char *name = read_text(r, offset);
   if (!name) return NULL;
-  // The section ends in a NUL, so a longer name has CKD_MAX_NAME + 1 bytes to look at.
-  if (*name && memchr(name, 0, BAS_MIN(CKD_MAX_NAME + 1, r->sections[CKD_STRS].size - offset))) return name;
-  (void)DAMAGED(r, "the name of a type, field or choice is empty or too long.");
+  size_t len = 0;
+  while (len <= CKD_MAX_NAME && (unsigned char)name[len] >= 0x20 && name[len] != 0x7f) len++;
+  if (len && len <= CKD_MAX_NAME && !name[len]) return name;
+  (void)DAMAGED(r, "the name of a type, field or choice is empty, too long or not plain text.");
   return NULL;
 }
 

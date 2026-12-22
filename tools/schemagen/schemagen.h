@@ -101,9 +101,9 @@ typedef struct gen_field {
   bool has_default, has_range, has_step;
   double def[4];
   double min, max, step;
-  const char *label, *doc, *unit, *sheet;
+  const char *label, *doc, *unit, *says, *sheet;
   uint32_t offset, pad_before;
-  gen_pos pos, type_pos, default_pos, range_pos;
+  gen_pos pos, type_pos, default_pos, range_pos, says_pos;
 } gen_field;
 
 // A component, event or function.

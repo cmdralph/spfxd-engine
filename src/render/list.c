@@ -32,6 +32,7 @@ void rnd_list_reset(rnd_list *list, const rnd_camera *camera, const rnd_environm
       .clear = color_or(e.clear, (spfx_color){0.10f, 0.10f, 0.12f, 1.0f}),
       .ambient_2d = color_or(e.ambient_2d, (spfx_color){1.0f, 1.0f, 1.0f, 1.0f}),
       .ambient = color_or(e.ambient, (spfx_color){0.35f, 0.37f, 0.40f, 1.0f}),
+      .grid = e.grid,
   };
 }
 

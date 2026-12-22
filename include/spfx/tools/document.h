@@ -68,7 +68,8 @@ typedef enum spfx_doc_field_type {
   SPFX_DOC_FIELD_ENUM,
   SPFX_DOC_FIELD_ASSET,
   SPFX_DOC_FIELD_OBJECT,
-  SPFX_DOC_FIELD_LIST
+  SPFX_DOC_FIELD_LIST,
+  SPFX_DOC_FIELD_DOUBLE // Like FLOAT, keeping all 64 bits: script numbers.
 } spfx_doc_field_type;
 
 typedef struct spfx_doc_field_rule {
@@ -98,6 +99,8 @@ typedef struct spfx_store_desc {
   spfx_diag_sink diag;            // zero: stderr
   uint64_t (*random)(void *user); // NULL: the operating system; tests pass a counter
   void *random_user;
+  uint64_t (*now)(void *user); // milliseconds, for merge keys; NULL: steps never join by key
+  void *now_user;
 } spfx_store_desc;
 
 // NULL if memory runs out.
@@ -106,7 +109,7 @@ SPFX_API spfx_store *spfx_store_create(const spfx_store_desc *desc);
 SPFX_API void spfx_store_destroy(spfx_store *store);
 // Frees memory returned by the store.
 SPFX_API void spfx_store_free(const spfx_store *store, void *memory);
-// A new ID, not yet used by any open document.
+// A new ID, not yet used by any open document. Zero if the system gives no random number.
 SPFX_API spfx_id spfx_store_new_id(spfx_store *store);
 
 typedef enum spfx_doc_state {
@@ -137,6 +140,16 @@ SPFX_API bool spfx_store_dirty(const spfx_store *store, spfx_id doc);
 SPFX_API char *spfx_store_write(const spfx_store *store, spfx_id doc, size_t *size);
 // Records that this text is now on disk. It is the base for the next reload.
 SPFX_API void spfx_store_saved(spfx_store *store, spfx_id doc, const void *text, size_t size);
+// Tells the store that the document's file is gone: closes a clean document, marks one with unsaved edits
+// MISSING. True if it was closed. If the file comes back, spfx_store_reload takes it in as usual. Undoing a
+// step that touched a closed document reports and drops that step.
+SPFX_API bool spfx_store_removed(spfx_store *store, spfx_id doc);
+// Writes up to capacity IDs of the open documents, lowest ID first, and returns how many there are.
+SPFX_API size_t spfx_store_documents(const spfx_store *store, spfx_id *out, size_t capacity);
+// The path a document was loaded or created with, or moved to since; NULL for an unknown ID.
+SPFX_API const char *spfx_store_path(const spfx_store *store, spfx_id doc);
+// Tells the store that the document's file was renamed. Only diagnostics and hints use the path.
+SPFX_API void spfx_store_moved(spfx_store *store, spfx_id doc, const char *path);
 
 // ---- Reading ----
 
@@ -171,11 +184,13 @@ SPFX_API spfx_at spfx_doc_find(const spfx_store *store, spfx_id doc, const char 
 SPFX_API bool spfx_doc_begin(spfx_store *store, const char *label);
 // Lets the open step join the previous one if both carry this key and are under 500 ms apart.
 SPFX_API void spfx_doc_merge_key(spfx_store *store, const char *key);
-// Makes the step permanent. False, with everything rolled back, if an edit in it or the commit hook failed.
+// Makes the step permanent. False, with everything rolled back, if an edit in it failed.
 // A step with no net change records nothing.
 SPFX_API bool spfx_doc_commit(spfx_store *store);
 // Reverts the whole open step.
 SPFX_API void spfx_doc_cancel(spfx_store *store);
+// True between a begin and the matching commit or cancel. Reload and removed refuse to work then.
+SPFX_API bool spfx_doc_step_open(const spfx_store *store);
 
 // Sets a field to TOML text, or unsets it with NULL. A value equal to the default unsets it. Setting the
 // same field again within one step keeps the first previous value, so a drag is one undo.
@@ -228,14 +243,19 @@ typedef struct spfx_doc_place {
 } spfx_doc_place; // after is SPFX_DOC_FIRST for the first
 
 // One primitive edit. It applies only while what it says was there before is still there.
+//
+// The lines and keys keep bytes and order exact. Where they are NULL the store writes the line itself and
+// places it by schema order. A from_key or to_key of "" means the first line. A MOVE to another parent uses
+// all four for the object's `parent` line. With key "", the lines are the comment block and the header line
+// below it; on the document itself, key "" is the comments after its last line.
 typedef struct spfx_doc_edit {
   spfx_doc_edit_kind kind;
   spfx_at at;
   const char *key;                      // SET; "" is the comment block above the object's header
   const char *before, *after;           // SET: value text; NULL: not set
   bool had_component, has_component;    // SET: whether the key's component existed before and after
-  const char *before_line, *after_line; // SET: the field's lines with comments, where they differ
-  const char *after_key;                // SET that removes: the key that preceded it
+  const char *before_line, *after_line; // SET, MOVE: the lines exactly as written, with their comments
+  const char *from_key, *to_key;        // SET, MOVE: the key the line follows before and after
   const char *block;                    // INSERT, REMOVE: the object's lines, exactly as written
   spfx_doc_place from;                  // REMOVE, MOVE
   spfx_doc_place to;                    // INSERT, MOVE

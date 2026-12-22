@@ -72,6 +72,7 @@ typedef struct gfx_caps {
   uint32_t max_texture_size;        // At least 2048.
   uint32_t max_texture_layers;      // At least 256.
   bool hdr_target;                  // False only on ES and WebGL without float colour buffers.
+  bool software;                    // The processor draws: slow, and blended colours are less exact.
   char device_name[128];
 } gfx_caps;
 
@@ -249,6 +250,7 @@ typedef struct gfx_pass_desc {
 // Passes do not nest. Viewport and scissor start as the whole target; bindings start empty.
 void gfx_pass_begin(gfx_device *gfx, const gfx_pass_desc *desc);
 void gfx_pass_end(gfx_device *gfx);
+// The viewport lies inside the target, or draws are skipped with a diagnostic. The scissor is clipped to it.
 void gfx_viewport(gfx_device *gfx, int32_t x, int32_t y, uint32_t width, uint32_t height);
 void gfx_scissor(gfx_device *gfx, int32_t x, int32_t y, uint32_t width, uint32_t height);
 

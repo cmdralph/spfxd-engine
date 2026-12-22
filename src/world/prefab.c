@@ -5,7 +5,8 @@
 
 // One type's rows, ready to be copied into a pool.
 typedef struct prefab_column {
-  spfx_type type;
+  spfx_type type;  // Zero for a tag the registry has not seen yet: instantiating declares it.
+  const char *tag; // Its name then; else NULL.
   uint32_t size, rows;
   uint32_t *entities; // Indices into the prefab.
   unsigned char *data;
@@ -21,7 +22,7 @@ typedef struct prefab_binding {
   uint32_t column_count;
   spfx_asset_use *assets;
   size_t asset_count;
-  const char **unknown; // Types the registry did not have.
+  const char **unknown; // Types with data that the registry did not have.
   uint32_t unknown_count;
 } prefab_binding;
 
@@ -59,24 +60,34 @@ static spfx_type find_renamed(const spfx_registry *registry, const char *name) {
   return 0;
 }
 
-// Finds the registry's type for each of the blob's. Zero: there is none, and its column is left out.
-static spfx_type *match_types(binder *b) {
+// What a type of the blob is here. Neither: unknown, and its column is left out.
+typedef struct type_match {
+  spfx_type type;
+  bool new_tag;
+} type_match;
+
+static type_match *match_types(binder *b) {
   const ckd_view *view = b->view;
   bas_arena *arena = &b->out->arena;
-  spfx_type *types = BAS_ARENA_ARRAY(arena, spfx_type, view->type_count);
+  type_match *types = BAS_ARENA_ARRAY(arena, type_match, view->type_count);
   bool *taken = BAS_ARENA_ARRAY(arena, bool, SPFX_MAX_TYPES);
   b->out->unknown = BAS_ARENA_ARRAY(arena, const char *, view->type_count);
   for (uint32_t i = 0; i < view->type_count; i++) {
-    types[i] = spfx_registry_find(b->registry, view->types[i].info.name);
-    taken[types[i]] = true;
+    types[i].type = spfx_registry_find(b->registry, view->types[i].info.name);
+    taken[types[i].type] = true;
   }
   for (uint32_t i = 0; i < view->type_count; i++) {
     const char *name = view->types[i].info.name;
-    if (types[i]) continue;
+    if (types[i].type) continue;
     spfx_type renamed = find_renamed(b->registry, name);
     if (renamed && !taken[renamed]) {
-      types[i] = renamed;
+      types[i].type = renamed;
       taken[renamed] = true;
+      continue;
+    }
+    // Nothing but its name is needed to have a tag, and no script or module would ever declare it.
+    if (!renamed && !view->types[i].info.size) {
+      types[i].new_tag = true;
       continue;
     }
     b->out->unknown[b->out->unknown_count++] = name;
@@ -120,6 +131,12 @@ static void finish_row(binder *b, const spfx_type_info *info, const ckd_entity *
       }
     }
   }
+}
+
+static void bind_new_tag(binder *b, const ckd_type *from, prefab_column *column) {
+  *column = (prefab_column){.tag = from->info.name, .rows = from->rows};
+  column->entities = bas_arena_alloc(&b->out->arena, (size_t)from->rows * sizeof(uint32_t));
+  memcpy(column->entities, from->entities, (size_t)from->rows * sizeof(uint32_t));
 }
 
 static void bind_column(binder *b, const ckd_type *from, spfx_type type, prefab_column *column) {
@@ -176,16 +193,16 @@ static bool bind_prefab(const spfx_registry *registry, const ckd_view *view, ckd
   *out = (prefab_binding){.epoch = wld_registry_layout_epoch(registry)};
   bas_arena_init(&out->arena, a, 4096);
   binder b = {.registry = registry, .view = view, .log = log, .out = out};
-  spfx_type *types = match_types(&b);
+  type_match *types = match_types(&b);
   uint64_t bytes = 0;
   for (uint32_t i = 0; i < view->type_count; i++) {
-    if (types[i] == SPFX_TYPE_TRANSFORM) {
+    if (types[i].type == SPFX_TYPE_TRANSFORM) {
       ckd_error(log, "cooked.damaged", "Cook the scene again from its project.",
                 "This cooked scene is damaged: it stores transforms as components.");
       bas_arena_free(&out->arena);
       return false;
     }
-    if (types[i]) bytes += (uint64_t)view->types[i].rows * wld_type_info(registry, types[i])->size;
+    if (types[i].type) bytes += (uint64_t)view->types[i].rows * wld_type_info(registry, types[i].type)->size;
   }
   if (bytes > CKD_MAX_DATA) {
     ckd_error(log, "cooked.too-big", "Split the scene into smaller ones.",
@@ -197,8 +214,13 @@ static bool bind_prefab(const spfx_registry *registry, const ckd_view *view, ckd
   bas_map_init(&b.assets, a);
   out->columns = BAS_ARENA_ARRAY(&out->arena, prefab_column, view->type_count);
   for (uint32_t i = 0; i < view->type_count; i++) {
-    if (!types[i] || !view->types[i].rows) continue;
-    bind_column(&b, &view->types[i], types[i], &out->columns[out->column_count++]);
+    const ckd_type *from = &view->types[i];
+    if (!from->rows || !(types[i].type || types[i].new_tag)) continue;
+    prefab_column *column = &out->columns[out->column_count++];
+    if (types[i].new_tag)
+      bind_new_tag(&b, from, column);
+    else
+      bind_column(&b, from, types[i].type, column);
   }
   out->asset_count = (size_t)b.uses.count;
   out->assets = BAS_ARENA_ARRAY(&out->arena, spfx_asset_use, b.uses.count);
@@ -274,6 +296,13 @@ static bool binding_is_current(const spfx_prefab *prefab) {
   // A script that was missing when the scene was loaded may be there now.
   for (uint32_t i = 0; i < binding->unknown_count; i++) {
     if (spfx_registry_find(prefab->registry, binding->unknown[i])) return false;
+  }
+  // So may a component with data that has the name of a tag.
+  for (uint32_t c = 0; c < binding->column_count; c++) {
+    const prefab_column *column = &binding->columns[c];
+    if (column->type) continue;
+    spfx_type type = spfx_registry_find(prefab->registry, column->tag);
+    if (type && wld_type_info(prefab->registry, type)->size) return false;
   }
   return true;
 }
@@ -354,6 +383,7 @@ static spfx_entity spawn_one(spfx_world *w, const spfx_prefab *prefab, uint32_t 
 }
 
 static void add_column(spfx_world *w, const spfx_prefab *prefab, const prefab_column *column) {
+  if (!column->type) return; // There was no room for another tag. spfx_tag said so.
   for (uint32_t i = 0; i < column->rows; i++) {
     void *row = wld_component_put(w, wld_slot_of(prefab->made[column->entities[i]]), column->type);
     if (!column->size) continue;
@@ -398,8 +428,11 @@ spfx_entity spfx_instantiate_at(spfx_world *w, spfx_prefab *prefab, const spfx_s
                "%s wanted to place a prefab, but the world is full.", wld_site_text(w, file, line).text);
     return none;
   }
-  for (uint32_t c = 0; c < prefab->binding.column_count; c++)
-    wld_pools_reserve(w, prefab->binding.columns[c].type, prefab->binding.columns[c].rows);
+  for (uint32_t c = 0; c < prefab->binding.column_count; c++) {
+    prefab_column *column = &prefab->binding.columns[c];
+    if (!column->type) column->type = spfx_tag(w, column->tag);
+    if (column->type) wld_pools_reserve(w, column->type, column->rows);
+  }
 
   id_source ids = choose_ids(w, prefab, desc ? desc->stable_id : (spfx_id){0});
   for (uint32_t i = 0; i < view->entity_count; i++)
