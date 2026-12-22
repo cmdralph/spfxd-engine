@@ -15,3 +15,12 @@ Mockups don't count.
 | 2026-12-22 | Pages, tuning a jump | Twelve pieces of grass filled the index, headings were as light as the text | Parts that are all alike are one row and listed on the page of the whole, headings are larger |
 | 2026-12-22 | All three, after Stop | "2.5 m, was 2.5 m": the field showed the saved value and called it changed | While playing: now and "was". After Stop: saved and "tried" |
 | 2026-12-22 | All three, the scene | The mark of the light covered the lantern, lines around the sky came and went | No mark on what shows itself, no lines around a backdrop |
+| 2026-12-22 | Canvas, tuning a jump | The card lay over the high ledge a jump is meant for, and went to the corner when play started | It counts what each place would hide, picks one when it opens, and stays there |
+| 2026-12-22 | Canvas, after Stop | "Fox" stood twice, and what was tried was said far from its field | "Fox script", and the tried value with its two ways out under the field, on the form's own edges |
+| 2026-12-22 | Canvas, the path of a jump | It bent just above the ground, because a landing is caught between two steps | The last point moves to where the path meets the ground |
+| 2026-12-22 | Pages, nothing chosen | An empty page, and later a list that ended in a dead "and 8 more" | What to do, what has a script, the few keys worth knowing; the rest of the list opens |
+| 2026-12-22 | Workbench, first view | A line of empty grid above the night, and letters at two of four numbers | A larger sky, no letters where four numbers stand in a cell |
+| 2026-12-22 | Workbench, problems opened | The same sentence twice, in the bar and right under it | The bar names the list while it is open |
+| 2026-12-22 | Canvas and Pages, a problem | The button stuck to its hint, the box to the next row | Room around both |
+| 2026-12-22 | Pages, the index | Columns of three widths, and no use below 1000 points | Equal columns; in a narrow window the page goes under the scene |
+| 2026-12-22 | Canvas, 1280 × 720 | The card opened in the middle of the picture, just where the next jump goes | A place counts against itself the nearer it is to the middle |

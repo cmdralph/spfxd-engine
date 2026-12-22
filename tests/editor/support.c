@@ -53,8 +53,8 @@ static bool open_there(desk *d, look_way way, look_shade shade) {
   }
   d->look = look_create(&(look_desc){.session = d->ses, .way = way, .shade = shade});
   d->app = spfx_app_create(&(spfx_app_desc){.title = "Editor",
-                                            .width = 1440,
-                                            .height = 900,
+                                            .width = d->width,
+                                            .height = d->height,
                                             .assets = ses_assets(d->ses),
                                             .scene = "",
                                             .user = d,
@@ -75,13 +75,7 @@ static bool open_there(desk *d, look_way way, look_shade shade) {
   return true;
 }
 
-bool desk_open(desk *d, const char *name, look_way way, look_shade shade, int scale) {
-  return desk_open_on(d, name, way, shade, scale, SPFX_GRAPHICS_AUTO);
-}
-
-bool desk_open_on(desk *d, const char *name, look_way way, look_shade shade, int scale,
-                  spfx_graphics graphics) {
-  *d = (desk){0};
+static bool copy_and_open(desk *d, const char *name, look_way way, look_shade shade) {
   static int runs; // A test that is run twice at the same time gets two folders.
   snprintf(d->base, sizeof(d->base), "%s/editor/%s-%llu-%d", output(), name,
            (unsigned long long)SDL_GetPerformanceCounter(), runs++);
@@ -92,9 +86,22 @@ bool desk_open_on(desk *d, const char *name, look_way way, look_shade shade, int
     test_fail(__FILE__, __LINE__, "the sample can't be copied to %s: %s", d->root, SDL_GetError());
     return false;
   }
-  d->scale = scale;
-  d->graphics = graphics;
   return open_there(d, way, shade);
+}
+
+bool desk_open(desk *d, const char *name, look_way way, look_shade shade, int scale) {
+  return desk_open_on(d, name, way, shade, scale, SPFX_GRAPHICS_AUTO);
+}
+
+bool desk_open_on(desk *d, const char *name, look_way way, look_shade shade, int scale,
+                  spfx_graphics graphics) {
+  *d = (desk){.width = 1440, .height = 900, .scale = scale, .graphics = graphics};
+  return copy_and_open(d, name, way, shade);
+}
+
+bool desk_open_sized(desk *d, const char *name, look_way way, int width, int height) {
+  *d = (desk){.width = width, .height = height, .scale = 1};
+  return copy_and_open(d, name, way, LOOK_LIGHT);
 }
 
 bool desk_open_again(desk *d) {

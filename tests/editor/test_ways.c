@@ -398,3 +398,27 @@ TEST(the_sample_has_sky_everywhere) {
   }
   desk_close(&d);
 }
+
+TEST(the_scene_page_lists_everything_with_a_script_when_asked) {
+  desk d;
+  if (!desk_open(&d, "lively", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  CHECK(desk_press(&d, "lively/more"));
+  desk_frames(&d, 4);
+  CHECK(d.look->all_lively);
+  CHECK(!desk_has(&d, "lively/more"));
+  desk_close(&d);
+}
+
+// Before the first jump there is no path to keep clear, but the card must not stand where it will go.
+TEST(the_card_leaves_the_middle_free_in_a_small_window) {
+  desk d;
+  if (!desk_open_sized(&d, "middle", LOOK_CANVAS, 1280, 720)) return;
+  spfx_vec2 fox = desk_place(&d, -6, 0.8f);
+  desk_click(&d, fox.x, fox.y);
+  desk_frames(&d, 20);
+  spfx_rect card = card_of(&d);
+  CHECK(card.x < 20 || card.x + card.w > 1280 - 20);
+  CHECK(!over(card, desk_place(&d, -6, 0.8f)));
+  CHECK(!over(card, desk_place(&d, -3.5f, 0.6f)));
+  desk_close(&d);
+}

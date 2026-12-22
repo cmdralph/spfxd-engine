@@ -192,7 +192,7 @@ struct look {
   // The arrangements' own.
   float side[LOOK_WAYS][2]; // Widths that a divider changes.
   float strip;              // Height of the open list of problems.
-  bool strip_open, outline_open, all_open, adding;
+  bool strip_open, outline_open, all_open, all_lively, adding;
   look_card card;
   uint64_t card_for;
   spfx_vec2 card_size;

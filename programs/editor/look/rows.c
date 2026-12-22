@@ -20,32 +20,32 @@ void look_set_mark(look *l, size_t prop) {
   if (spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui)).activated) look_ask(l, LOOK_DO_RESET, prop);
 }
 
+// Under the line it belongs to, on the same two edges: the other value under the name, the ways out under the
+// field.
 static void was_line(look *l, const look_prop *p) {
   const look_tried *c = &l->tried[p->change];
   const char *word, *other = look_other(l, p, &word);
   (void)word; // It begins a line here.
+  float small = spfx_ui_points(l->ui, SPFX_UI_N_TEXT_S);
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "was",
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,
-                                      .justify = SPFX_UI_END,
-                                      .gap = LOOK_TOKEN(SPACE_XS),
                                       .width = SPFX_UI_GROW,
                                       .height = LOOK_TOKEN(ROW_H)});
+  look_gap(l, 14);
   spfx_ui_label(l->ui, look_text(l, "%s %s", p->live ? "Was" : "Tried", other),
                 &(spfx_ui_box){.id = "before",
                                .style = p->live ? l->classes[LOOK_SMALL] : SPFX_UI_STYLE_CHANGED,
-                               .text_size = spfx_ui_points(l->ui, SPFX_UI_N_TEXT_S)});
-  look_gap(l, 4);
-  if (spfx_ui_button(
-          l->ui, "Discard",
-          &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET, .text_size = spfx_ui_points(l->ui, SPFX_UI_N_TEXT_S)}))
-    look_ask(l, LOOK_DO_DISCARD, p->change);
+                               .width = LOOK_TOKEN(LABEL_W),
+                               .text_size = small});
   if (spfx_ui_button(l->ui, "Keep",
                      &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET,
-                                    .text_size = spfx_ui_points(l->ui, SPFX_UI_N_TEXT_S),
+                                    .text_size = small,
                                     .tip = c->cannot_keep ? c->cannot_keep : "Write it into the scene",
                                     .flags = c->cannot_keep ? SPFX_UI_DISABLED : 0}))
     look_ask(l, LOOK_DO_KEEP, p->change);
+  if (spfx_ui_button(l->ui, "Discard", &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET, .text_size = small}))
+    look_ask(l, LOOK_DO_DISCARD, p->change);
   spfx_ui_end(l->ui);
 }
 

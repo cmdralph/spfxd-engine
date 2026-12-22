@@ -209,6 +209,8 @@ static void place_card(look *l, uint64_t now, spfx_vec2 size) {
   for (int i = 0; i < count; i++) {
     if (places[i].x < left || places[i].x > right) continue;
     float cost = hidden_by(l, (spfx_rect){places[i].x, places[i].y, CARD_W, high}, things, known);
+    // In the middle it would cut the picture in two, and lie where the game goes on.
+    cost += 4 * fminf(places[i].x - MARGIN, right - places[i].x) / l->scene.w;
     // Between places that hide as much, the nearest one.
     if (seen) cost += 0.5f * fabsf(places[i].x + CARD_W / 2 - thing.x - thing.w / 2) / l->scene.w;
     if (cost >= best) continue;
@@ -276,6 +278,7 @@ static void card(look *l) {
                                         .pad_y = LOOK_TOKEN(SPACE_S)});
     look_problem(l, i, false);
     spfx_ui_end(l->ui);
+    look_gap(l, 8);
   }
   spfx_ui_size high = {.kind = SPFX_UI_SIZE_FIT, .max = l->scene.h - 3 * MARGIN - PILL_H - 48};
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "values",
@@ -285,7 +288,7 @@ static void card(look *l) {
                                       .gap = LOOK_TOKEN(SPACE_S)});
   look_form(l, !l->all_open);
   if (spfx_ui_button(l->ui, l->all_open ? "Only what matters" : look_text(l, "All %zu values", l->prop_count),
-                     &(spfx_ui_box){.id = "all", .style = SPFX_UI_STYLE_QUIET}))
+                     &(spfx_ui_box){.id = "all", .style = SPFX_UI_STYLE_QUIET, .pad_x = SPFX_UI_PT(14)}))
     l->all_open = !l->all_open;
   spfx_ui_end(l->ui);
   spfx_ui_end(l->ui);

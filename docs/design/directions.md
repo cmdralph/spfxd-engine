@@ -15,8 +15,8 @@ elsewhere. Everything else is one small bar at the bottom.
 **Best at** seeing and trying the game. The scene is always as large as the window, playing changes nothing around it,
 and a beginner meets one thing at a time.
 
-**Gives up** the overview. What is in the scene shows only when the outline is opened, and the card is somewhere else
-each time, so the hand never learns where a value is. Comparing two things means going back and forth.
+**Gives up** the overview. What is in the scene shows only when the outline is opened, and the card opens
+where it hides least, so for another thing it can be in another place until it is dragged to a fixed one. Comparing two things means going back and forth.
 
 ## Workbench
 
@@ -39,3 +39,30 @@ a ledge". What was tried is said in the same line.
 
 **Gives up** density. A page shows about fifteen values, a known value takes longer to find, and every sentence has to
 be written well, and again in each language.
+
+## How fast they are
+
+One frame at 2880 × 1800 with the fox chosen, in a release build on the owner's Mac: everything the processor does,
+from the input to handing the picture to the graphics card. The middle of 300 frames, while other programs kept every
+core busy. How long the graphics card draws isn't in it.
+
+| | Nothing on the screen changed | The whole screen built anew | The same while the game runs |
+|---|---|---|---|
+| Canvas | 0.5 ms | 0.6 ms | 0.7 ms |
+| Workbench | 0.5 ms | 1.0 ms | 1.0 ms |
+| Pages | 0.4 ms | 0.9 ms | 1.0 ms |
+
+A frame at 60 pictures a second has 16.6 ms, so speed doesn't decide between them.
+
+## Recommendation
+
+**Canvas.** It is the only one where making the game and playing it look like the same thing, and the only one nobody
+would mistake for another engine. The sample shows best in it, and it asks least of a beginner.
+
+Its price is real: people who place a hundred things a day want the outline and the values in fixed places. A card can
+be dragged to a fixed place already, and the outline stays open until it is closed. If Canvas is picked, both should be
+able to dock at the sides next, so that it can be worked in like the Workbench on long days.
+
+The Workbench is the safe choice: nothing about it has to be explained to people who know such programs, and nothing
+about it is remembered. Pages reads best of all three, but its sentences are the costliest to write and keep right, for
+every new component and script. They are worth keeping whatever is picked, as the text that explains a value.

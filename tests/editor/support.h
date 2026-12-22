@@ -1,5 +1,5 @@
 // The editor's screen in a hidden window, used the way a person uses it: with the pointer and the keyboard.
-// Positions are points of a window of 1440 by 900.
+// Positions are points of the window, which is 1440 by 900 unless said otherwise.
 #ifndef TEST_EDITOR_SUPPORT_H
 #define TEST_EDITOR_SUPPORT_H
 
@@ -15,7 +15,7 @@ typedef struct desk {
   spfx_app *app;
   spfx_vec2 pointer;
   uint8_t mods;
-  int scale;
+  int scale, width, height;
   spfx_graphics graphics;
 } desk;
 
@@ -24,6 +24,8 @@ typedef struct desk {
 bool desk_open(desk *d, const char *name, look_way way, look_shade shade, int scale);
 bool desk_open_on(desk *d, const char *name, look_way way, look_shade shade, int scale,
                   spfx_graphics graphics);
+// In a window of another size, light.
+bool desk_open_sized(desk *d, const char *name, look_way way, int width, int height);
 // Closes everything and opens the same folder once more, as on the next day.
 bool desk_open_again(desk *d);
 void desk_close(desk *d);

@@ -28,7 +28,9 @@ Common rules are in `../design.md`. This file says only what is different here.
 * A sentence comes from the field's `says` pattern, which has neither unit nor full stop: the value brings its unit.
   Without a pattern the line is "Label [value]", with values on one edge. A page may mix both and must still look
   deliberate.
-* Nothing selected: the page is about the scene. Several things: "3 coins", with what they share.
+* Nothing selected: the page is about the scene. "Choose something in the scene or in the list" with a link to the thing
+  that is played, then what has a script, as links, then the few keys worth knowing. Several things: "3 coins", with
+  what they share.
 
 ## Playing and problems
 
@@ -52,7 +54,7 @@ of 1.5; names in weight 600. No shadows except on menus.
 ## Sizes
 
 1280 × 720: scene 700 wide, text 480, one column in the index. From 1900 the page stops growing and the scene takes the
-rest. Under 1000 the page goes under the scene.
+rest. Under 1000 the page goes under the scene, with a short index between them.
 
 ## What it pays with
 

@@ -279,10 +279,12 @@ static void strip(look *l) {
   spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "sign",
                                      .icon = latest ? SPFX_UI_ICON_PROBLEM : SPFX_UI_ICON_CHECK,
                                      .style = unseen ? l->classes[LOOK_ALARM] : SPFX_UI_STYLE_MUTED});
-  spfx_ui_label(l->ui, latest ? latest->what : "No problems",
-                &(spfx_ui_box){.id = "what",
-                               .style = unseen ? l->classes[LOOK_ALARM] : SPFX_UI_STYLE_MUTED,
-                               .width = SPFX_UI_GROW});
+  const char *said = l->strip_open ? "Problems and printed lines" : latest ? latest->what : "No problems";
+  spfx_ui_label(
+      l->ui, said,
+      &(spfx_ui_box){.id = "what",
+                     .style = unseen && !l->strip_open ? l->classes[LOOK_ALARM] : SPFX_UI_STYLE_MUTED,
+                     .width = SPFX_UI_GROW});
   for (size_t i = 0; latest && i < l->problem_count; i++)
     if (&l->problems[i] == latest && latest->fix && l->play == SES_EDITING && !l->strip_open &&
         spfx_ui_button(l->ui, latest->fix, &(spfx_ui_box){.id = "fix"}))

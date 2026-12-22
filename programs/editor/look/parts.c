@@ -208,6 +208,7 @@ void look_problem(look *l, size_t index, bool where) {
                                         .layout = SPFX_UI_ROW,
                                         .align = SPFX_UI_CENTER,
                                         .gap = LOOK_TOKEN(SPACE_S),
+                                        .pad_y = LOOK_TOKEN(SPACE_XS),
                                         .width = SPFX_UI_GROW});
     if (p->fix && spfx_ui_button(l->ui, p->fix, &(spfx_ui_box){.id = "fix"})) look_ask(l, LOOK_DO_FIX, index);
     if (goes && spfx_ui_button(l->ui, name, &(spfx_ui_box){.id = "go", .style = SPFX_UI_STYLE_QUIET}))

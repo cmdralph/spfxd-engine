@@ -4,10 +4,12 @@
 
 #include <ctype.h>
 
-#define PAGE_SHARE 0.44f
-#define TEXT_W     620.0f
-#define EDGE       40.0f
-#define COLUMN_W   210.0f // Of the index, at least.
+#define PAGE_SHARE  0.44f
+#define TEXT_W      620.0f
+#define EDGE        40.0f
+#define COLUMN_W    210.0f  // Of the index, at least.
+#define NARROW      1000.0f // Below this the page is under the scene.
+#define SHORT_INDEX 96.0f
 
 // ---- Sentences ----
 
@@ -189,7 +191,7 @@ static void lively(look *l) {
   part_begin(l, "lively", 0);
   heading(l, "What has a script");
   sentence_begin(l, "parts", "What has a script");
-  for (size_t i = 1; i < l->node_count && shown < MOST_LIVELY; i++) {
+  for (size_t i = 1; i < l->node_count && (shown < MOST_LIVELY || l->all_lively); i++) {
     const look_node *n = &l->nodes[i];
     if (!n->row.scripted) continue;
     if (spfx_ui_button(l->ui, n->row.name,
@@ -199,7 +201,13 @@ static void lively(look *l) {
     }
     word(l, ++shown < count ? "," : ".", 1, true);
   }
-  if (count > shown) words(l, look_text(l, "and %zu more.", count - shown));
+  if (count > shown) {
+    word(l, "and", 3, false);
+    if (spfx_ui_button(l->ui, look_text(l, "%zu more", count - shown),
+                       &(spfx_ui_box){.id = "more", .style = SPFX_UI_STYLE_LINK}))
+      l->all_lively = true;
+    word(l, ".", 1, true);
+  }
   spfx_ui_end(l->ui);
   spfx_ui_end(l->ui);
 }
@@ -219,13 +227,13 @@ static void key_line(look *l, look_do what, const char *does) {
   spfx_ui_end(l->ui);
 }
 
-static void page(look *l) {
+static void page(look *l, bool below) {
   uint64_t about = look_node_id(l->chosen) + l->chosen_count + 1; // Another thing's page starts at its top.
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "page",
                                       .key = about,
                                       .label = l->title,
                                       .style = l->classes[LOOK_SIDE],
-                                      .width = SPFX_UI_PT(l->side[LOOK_PAGES][1]),
+                                      .width = below ? SPFX_UI_GROW : SPFX_UI_PT(l->side[LOOK_PAGES][1]),
                                       .height = SPFX_UI_GROW,
                                       .pad_x = SPFX_UI_PT(EDGE),
                                       .pad_y = SPFX_UI_PT(EDGE - 8),
@@ -291,9 +299,11 @@ static void controls(look *l) {
                   l->tried_count == 1 ? "1 value is only tried."
                                       : look_text(l, "%zu values are only tried.", l->tried_count),
                   &(spfx_ui_box){.id = "tried", .style = SPFX_UI_STYLE_CHANGED});
-    if (spfx_ui_button(l->ui, "Keep all", &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))
+    if (spfx_ui_button(l->ui, l->tried_count > 1 ? "Keep all" : "Keep",
+                       &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))
       look_ask(l, LOOK_DO_KEEP_ALL, 0);
-    if (spfx_ui_button(l->ui, "Discard all", &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))
+    if (spfx_ui_button(l->ui, l->tried_count > 1 ? "Discard all" : "Discard",
+                       &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))
       look_ask(l, LOOK_DO_DISCARD_ALL, 0);
   }
   look_space(l);
@@ -338,7 +348,7 @@ static void collect(const look *l, const look_node *n, int depth, entry *out, si
   }
 }
 
-static bool index_entry(look *l, const entry *e, uint64_t lit) {
+static bool index_entry(look *l, const entry *e, uint64_t lit, float width) {
   const ses_row *row = &e->node->row;
   bool chosen = ses_selected(l->ses, row->item);
   look_class style = chosen ? LOOK_ROW_CHOSEN : lit == e->node->id ? LOOK_ROW_HOVERED : LOOK_ROW;
@@ -351,7 +361,7 @@ static bool index_entry(look *l, const entry *e, uint64_t lit) {
                                       .gap = LOOK_TOKEN(SPACE_S),
                                       .pad_x = LOOK_TOKEN(SPACE_S),
                                       .style = l->classes[style],
-                                      .width = SPFX_UI_GROW,
+                                      .width = SPFX_UI_PT(width),
                                       .height = SPFX_UI_GROW,
                                       .flags = SPFX_UI_CLICKABLE | SPFX_UI_FOCUSABLE});
   if (e->depth) look_gap(l, 16.0f * (float)e->depth);
@@ -379,11 +389,13 @@ static bool index_entry(look *l, const entry *e, uint64_t lit) {
   return s.hovered;
 }
 
-static void things(look *l, float width) {
+static void things(look *l, float width, float height) {
   entry *all = look_keep(l, l->node_count * sizeof(*all));
   size_t count = 0;
   collect(l, l->nodes, 0, all, &count);
   size_t columns = (size_t)fmaxf(1, floorf((width - 32) / COLUMN_W)), rows = (count + columns - 1) / columns;
+  float space = spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S); // At both ends and between the columns.
+  float each = floorf((width - space * (float)(columns + 1)) / (float)columns);
   uint64_t lit = look_lit(l);
   ses_item under = {0};
   int64_t row;
@@ -391,7 +403,7 @@ static void things(look *l, float width) {
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "index",
                                       .layout = SPFX_UI_STACK,
                                       .width = SPFX_UI_GROW,
-                                      .height = SPFX_UI_PT(l->side[LOOK_PAGES][0])});
+                                      .height = SPFX_UI_PT(height)});
   spfx_ui_list_begin(l->ui, "Everything in the scene",
                      &(spfx_ui_list_desc){.count = (int64_t)rows,
                                           .box = {.style = l->classes[LOOK_SIDE],
@@ -408,8 +420,9 @@ static void things(look *l, float width) {
     for (size_t c = 0; c < columns; c++) { // Read down, then across, as an index is.
       size_t at = (size_t)row + c * rows;
       if (at >= count)
-        spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "none", .width = SPFX_UI_GROW, .role = SPFX_UI_ROLE_HIDDEN});
-      else if (index_entry(l, &all[at], lit))
+        spfx_ui_leaf(l->ui,
+                     &(spfx_ui_box){.id = "none", .width = SPFX_UI_PT(each), .role = SPFX_UI_ROLE_HIDDEN});
+      else if (index_entry(l, &all[at], lit, each))
         under = all[at].node->row.item;
     }
     spfx_ui_end(l->ui);
@@ -425,11 +438,26 @@ static void things(look *l, float width) {
   l->lit_by_list = now != 0;
 }
 
+// A narrow window: the page goes under the scene, and the index becomes a short list between them.
+static void one_below_the_other(look *l, float wide, float high) {
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "pages", .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
+  look_scene(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_PT(floorf(high * 0.4f))});
+  controls(l);
+  things(l, wide, SHORT_INDEX);
+  spfx_ui_separator(l->ui);
+  page(l, true);
+  spfx_ui_end(l->ui);
+}
+
 void look_pages(look *l) {
   spfx_window_info window = spfx_get_window(l->app);
   float wide = (float)window.width / l->zoom, *side = l->side[LOOK_PAGES];
+  if (wide < NARROW) {
+    one_below_the_other(l, wide, (float)window.height / l->zoom);
+    return;
+  }
   if (side[1] <= 0) side[1] = floorf(fminf(wide * PAGE_SHARE, TEXT_W + 2 * EDGE));
-  if (side[0] <= 0) side[0] = 200;
+  if (side[0] <= 0) side[0] = 212;
   spfx_ui_begin(
       l->ui,
       &(spfx_ui_box){.id = "pages", .layout = SPFX_UI_ROW, .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
@@ -437,9 +465,9 @@ void look_pages(look *l) {
   look_scene(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
   controls(l);
   spfx_ui_splitter(l->ui, "Height of the index", SPFX_UI_END, &side[0], 90, 420);
-  things(l, wide - side[1]);
+  things(l, wide - side[1], side[0]);
   spfx_ui_end(l->ui);
   spfx_ui_splitter(l->ui, "Width of the page", SPFX_UI_END, &side[1], 380, TEXT_W + 2 * EDGE);
-  page(l);
+  page(l, false);
   spfx_ui_end(l->ui);
 }

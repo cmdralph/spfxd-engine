@@ -14,12 +14,15 @@ Common rules are in `../design.md`. This file says only what is different here.
 ## The screen
 
 * The scene fills the window, always. While editing, dragging empty scene pans.
-* **Pill**, bottom middle, 40 high: Outline, Add | Play | grid, zoom. Playing: Pause, Step | Stop | the play time. Play
+* **Pill**, bottom middle, 40 high: Outline with the name of the scene, Add | Play | grid, zoom. Playing: Pause, Step | Stop | the play time. Play
   and Stop are the same button in the same place, exactly in the middle of the window.
-* **Card**, 304 wide, as high as its content, at most the window minus the pill. It opens on selection, 16 beside the
-  thing's outline, on the side with more room, its top level with the thing. A side where it would hide the last jump
-  doesn't count; if none is left it goes to the upper right corner. Then it stays while the thing moves. Dragging its header moves it, and it opens there from then on, until
-  a double click on the header sends it back.
+* **Card**, 304 wide, as high as its content, at most the window minus the pill. It opens on selection,
+  beside the thing or in an upper corner, wherever it hides least: each thing counts by how much of it would vanish,
+  the chosen one and the last jump most, backdrops not at all. The middle counts against a place, because a card there
+  cuts the picture in two. **The place is chosen once.** The card stays there while
+  the same thing is chosen, while values change and while the game runs, because a hand goes back to where a thing was.
+  Dragging its header moves it, and it opens there from then on, until a double click on the header sends it back.
+  Its ground takes the pointer: a click on it neither chooses nor lets go of anything in the scene.
   * Header: kind icon, name (click to rename), "..." for the rest.
   * First the position, then the script's fields. Every other component is one closed line, "Sprite, 4 set". "All 32
     values" opens everything.
@@ -29,17 +32,17 @@ Common rules are in `../design.md`. This file says only what is different here.
 
 ## Playing and problems
 
-* While the game runs the card waits in the upper right corner and shows running values, because the thing it belongs to
-  runs away from it.
-* Changes gather in **one bar** above the pill, one line each: "Jump height 2.5 > 3.4", Keep, Discard. From three on it
-  folds to "3 changes", Keep all, Discard all, and opens on click.
+* While the game runs the card stays where it is and shows running values.
+* A changed value says so under its own field: "Tried 3.4 m, Discard, Keep". Changes the open card doesn't show gather
+  in **one bar** above the pill, one line each. From three on it folds to "3 changes", Keep all, Discard all, and opens
+  on click.
 * A problem with a thing shows **at the thing**: a small sign on its outline, with the sentence in a card beside it when
   it is new or clicked. Problems with no place, or off the screen, are counted in the pill. F8 brings each into view.
 
 ## Motion
 
 Cards fade in over 120 ms while moving 8 points away from the thing they belong to, and leave by fading only. While you
-drag the thing, its card fades out, and returns beside its new place when you let go. The view pans in 200 ms.
+drag the thing, its card fades out, and returns to its place when you let go. The view pans in 200 ms.
 
 ## Theme
 

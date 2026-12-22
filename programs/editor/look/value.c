@@ -92,6 +92,8 @@ static void numbers(look *l, const look_prop *p, look_shape shape) {
   memcpy(value, p->value, info->size);
   int parts = parts_of(info);
   bool whole = info->kind == SPFX_KIND_I32 || info->kind == SPFX_KIND_U32;
+  // Four letters don't fit in a table, and two of four would only confuse.
+  bool letters = parts < 4 || shape != LOOK_IN_CELL;
   for (int part = 0; part < parts; part++) {
     const char *axis = parts == 1 ? NULL : info->kind == SPFX_KIND_RECT ? sides[part] : axes[part];
     double number = number_at(info, value, part);
@@ -106,7 +108,7 @@ static void numbers(look *l, const look_prop *p, look_shape shape) {
                                .step = p->p.step > 0 ? p->p.step
                                        : whole       ? 1
                                                      : 0,
-                               .prefix = axis,
+                               .prefix = letters ? axis : NULL,
                                // Three units in a row say no more than none.
                                .unit = parts > 1 ? NULL : p->p.unit});
     if (!phases) continue;
