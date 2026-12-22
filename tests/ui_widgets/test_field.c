@@ -342,3 +342,25 @@ TEST(the_caret_before_right_to_left_text_stands_beyond_its_right_end) {
   CHECK_NEAR(a.caret.x, text + width + 0.25, 0.01);
   ui_fixture_close(&f);
 }
+
+TEST(shift_and_a_word_move_select_along_the_same_way) {
+#ifdef __APPLE__
+  const uint8_t word = SPFX_UI_MOD_ALT;
+#else
+  const uint8_t word = SPFX_UI_MOD_CTRL;
+#endif
+  // Georgian runs left to right and Hebrew right to left: shown as "G1 G2 _ H2 H1 _ G3".
+  form a = {.name = "", .note = "\u10D0\u10D1 \u05D0\u05D1 \u10D2"};
+  ui_fixture f;
+  open_form(&f, &a);
+  click(&f, "Note");
+  press(&f, SPFX_UI_KEY_HOME, 0);
+  press(&f, SPFX_UI_KEY_RIGHT, word | SPFX_UI_MOD_SHIFT);
+  press(&f, SPFX_UI_KEY_RIGHT, word | SPFX_UI_MOD_SHIFT);
+  write_text(&f, "x"); // The second step ended at the right of the Hebrew word, where it begins.
+  CHECK_STR(a.note, "x\u05D0\u05D1 \u10D2");
+  // Deleting a word goes by the order of the text, so this takes the word after the caret.
+  press(&f, SPFX_UI_KEY_DELETE, word);
+  CHECK_STR(a.note, "x \u10D2");
+  ui_fixture_close(&f);
+}

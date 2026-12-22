@@ -150,7 +150,7 @@ GLuint gfx_gl_new_buffer(gl_device *gl, size_t bytes, GLenum usage);
 // ---- gl_draw.c ----
 
 void *gfx_gl_stream_map(void *ctx, void *stream);
-void gfx_gl_stream_flush(void *ctx, void *stream, uint32_t from, uint32_t to);
+uint32_t gfx_gl_stream_flush(void *ctx, void *stream, uint32_t from, uint32_t to);
 bool gfx_gl_frame_begin(void *ctx);
 bool gfx_gl_frame_end(void *ctx);
 void gfx_gl_pass_begin(void *ctx, const gfx_pass_desc *desc, void *color, void *depth, void *resolve);

@@ -158,17 +158,17 @@ typedef struct ses_choice {
 // What such a property can be set to, sorted by name, with the parts of models that suit it: shapes for a
 // model, pictures for an image, materials for a material. Nothing for any other property.
 //
-// - A part is called "well.glb" if it is the only suitable one in its file, or "well.glb, bucket". Files of
-// the
-//   same name get as much of their folders as tells them apart: "old/well.glb". A missing one may have the
-//   same name as one that took its place.
-// - The value now is always listed, of a list of files each one that is set. Setting nothing isn't listed:
-// that
-//   is a zero ID.
-// - The parts of a model are known once it has been read. This starts reading, and until it is done the list
-//   lacks that model, unless it is the value now, which is then called by its file and not `missing`. While
-//   something is being read, ses_busy is true and the app draws again, so ask in every frame that shows it.
-// - A model that can't be read isn't listed either, unless it is the value now. ses_problems says why.
+// A part is called "well.glb" if it is the only suitable one in its file, or "well.glb, bucket". Files of the
+// same name get as much of their folders as tells them apart: "old/well.glb". A missing one may have the same
+// name as one that took its place.
+//
+// The value now is always listed; of a list of files, each one that is set. Setting nothing isn't listed:
+// that is a zero ID.
+//
+// The parts of a model are known once it has been read. This starts reading, and until it is done the list
+// lacks that model, unless it is the value now, which is then called by its file and not `missing`. While
+// something is being read, ses_busy is true and the app draws again, so ask in every frame that shows it. A
+// model that can't be read isn't listed either, unless it is the value now. ses_problems says why.
 size_t ses_choices(ses_session *ses, const spfx_property *p, ses_choice *out, size_t max);
 
 typedef struct ses_component {

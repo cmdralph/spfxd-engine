@@ -180,7 +180,9 @@ static txt_pos move_visually(const txt_layout *l, txt_pos from, bool right) {
   int line_index = find_place(l, from).line;
   const txt_line *line = &l->lines[line_index];
   uint32_t cells = line->end - line->first, slot = cells_before(l, from, line_index);
-  bool forward = right != line->rtl;
+  // One direction for the whole text, its first paragraph's. If each line had its own, the same arrow would
+  // lead back and forth between two paragraphs of opposite directions.
+  bool forward = right != l->lines[0].rtl;
   txt_pos passed = from; // Past characters that take no room.
   while (right ? slot < cells : slot > 0) {
     uint32_t cell = l->order[line->first + (right ? slot : slot - 1)];
@@ -205,16 +207,78 @@ static txt_pos move_visually(const txt_layout *l, txt_pos from, bool right) {
   return same ? move_visually(l, (txt_pos){to.byte, true}, right) : to;
 }
 
-static txt_pos move_by_word(const txt_layout *l, txt_pos from, bool forward) {
-  uint32_t cell = cell_at_byte(l, from.byte), count = (uint32_t)l->cell_count;
-  if (forward) {
-    for (; cell < count; cell++)
-      if (l->cells[cell].flags & TXT_CLUSTER_WORD_END) return (txt_pos){cell_byte(l, cell + 1), false};
-    return (txt_pos){l->end_byte, false};
+// ---- Moving by word ----
+
+#define NO_CELL UINT32_MAX
+
+typedef struct walker {
+  int line;
+  uint32_t slot; // How many cells of the line are left of it.
+} walker;
+
+// The next cell on the way an arrow takes through the lines, which is passed by that. NO_CELL at the end.
+static uint32_t pass_cell(const txt_layout *l, walker *at, bool right) {
+  int onwards = right != l->lines[0].rtl ? 1 : -1;
+  for (;;) {
+    const txt_line *line = &l->lines[at->line];
+    if (right ? at->slot < line->end - line->first : at->slot > 0)
+      return l->order[line->first + (right ? at->slot++ : --at->slot)];
+    int next = at->line + onwards;
+    if (next < 0 || next >= l->line_count) return NO_CELL;
+    at->line = next;
+    at->slot = right ? 0 : l->lines[next].end - l->lines[next].first;
   }
-  while (cell > 0)
-    if (l->cells[--cell].flags & TXT_CLUSTER_WORD_START) break;
-  return (txt_pos){cell_byte(l, cell), false};
+}
+
+static bool word_boundary(const txt_layout *l, uint32_t cell) {
+  return (cell < (uint32_t)l->cell_count && l->cells[cell].flags & TXT_CLUSTER_WORD_START) ||
+         (cell > 0 && l->cells[cell - 1].flags & TXT_CLUSTER_WORD_END);
+}
+
+// The first cell of the word a cell is in, NO_CELL between words.
+static uint32_t word_of(const txt_layout *l, uint32_t cell) {
+  for (;; cell--) {
+    if (l->cells[cell].flags & TXT_CLUSTER_WORD_START) return cell;
+    if (!cell || l->cells[cell - 1].flags & TXT_CLUSTER_WORD_END) return NO_CELL;
+  }
+}
+
+// Which cell the text goes on with at the left or right edge of this one.
+static uint32_t edge_cell(const txt_layout *l, uint32_t cell, bool right) {
+  bool start = (bool)(l->cells[cell].level & 1) == right || l->cells[cell].flags & TXT_CLUSTER_NEWLINE;
+  return start ? cell : cell + 1;
+}
+
+// The plain arrow's way, up to the next place where a word is left behind: its end where the arrow points
+// along the word, its start where it points against it. Between two words that show as one, neither edge may
+// be there.
+static txt_pos move_by_word(const txt_layout *l, txt_pos from, bool right) {
+  place start = find_place(l, from);
+  walker at = {start.line, cells_before(l, from, start.line)};
+  txt_pos to = from;
+  for (uint32_t cell = pass_cell(l, &at, right), next; cell != NO_CELL; cell = next) {
+    int line = at.line;
+    next = pass_cell(l, &at, right);
+    bool edge = word_boundary(l, edge_cell(l, cell, right));
+    bool leaves = false;
+    if (next != NO_CELL && (edge || word_boundary(l, edge_cell(l, next, !right)))) {
+      uint32_t word = word_of(l, cell);
+      leaves = word != NO_CELL && word != word_of(l, next);
+    }
+    if (next != NO_CELL && !leaves) continue;
+    if (next == NO_CELL && at.line != line) return (txt_pos){l->end_byte, false}; // An empty last line.
+    // Digits inside a right-to-left word end in its middle; the word's own end is what follows them.
+    if (leaves && !edge)
+      to = simplest(l, cell_edge(l, next, !right));
+    else if (l->cells[cell].w > 0)
+      to = move_visually(l, cell_edge(l, cell, !right), right);
+    else
+      to = simplest(l, cell_edge(l, cell, right));
+    place now = find_place(l, to);
+    // Characters without width can end a word. Stopping there would show no movement.
+    if (leaves && (now.line != start.line || fabsf(now.x - start.x) > 0.01f)) return to;
+  }
+  return to;
 }
 
 txt_pos txt_layout_move(const txt_layout *l, txt_pos from, txt_move move, float *goal_x) {
@@ -228,7 +292,7 @@ txt_pos txt_layout_move(const txt_layout *l, txt_pos from, txt_move move, float 
   case TXT_LEFT:
   case TXT_RIGHT: return move_visually(l, from, move == TXT_RIGHT);
   case TXT_WORD_LEFT:
-  case TXT_WORD_RIGHT: return move_by_word(l, from, (move == TXT_WORD_RIGHT) != line->rtl);
+  case TXT_WORD_RIGHT: return move_by_word(l, from, move == TXT_WORD_RIGHT);
   case TXT_UP:
   case TXT_DOWN: {
     float x = goal_x && *goal_x >= 0 ? *goal_x : at.x;

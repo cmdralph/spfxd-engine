@@ -243,6 +243,16 @@ bool txt_atlas_picture(txt_system *txt, uint64_t key, int w, int h, txt_fill_fn 
 
 // ---- Glyphs of a layout ----
 
+// The entry a letter remembers, if it is still this glyph's. Entries move and go when the atlas starts over,
+// and the letter may be shown at another phase now, so the whole key is compared and nothing else has to be
+// right.
+static const txt_glyph_entry *remembered(const txt_glyph_cache *atlas, uint32_t entry,
+                                         const txt_glyph_key *key) {
+  if (!entry || entry > (uint32_t)atlas->entries.count) return NULL;
+  const txt_glyph_entry *known = &atlas->entries.items[entry - 1];
+  return memcmp(&known->key, key, sizeof(*key)) ? NULL : known;
+}
+
 static float finite_or_zero(float v) {
   // Beyond this, whole pixels can't be told apart, and conversions to int would overflow.
   return v > -1e7f && v < 1e7f ? v : 0;
@@ -257,11 +267,11 @@ int txt_layout_glyphs(txt_system *txt, const txt_layout *layout, float x, float 
   bool fine = layout->key.size <= PHASE_SIZE_MAX && layout_scale == 1.0f;
   int count = 0;
   bool was_reset = false, full = false;
-  // The layout is the system's own, and this is the one thing about it that drawing finds out.
+  // The layout is the system's own. Drawing finds out whether it fits and where its letters are.
   txt_layout *drawn = (txt_layout *)(uintptr_t)layout;
   txt->atlas.sparing = drawn->oversized;
   for (int i = 0; i < layout->glyph_count; i++) {
-    const txt_placed_glyph *g = &layout->glyphs[i];
+    txt_placed_glyph *g = &drawn->glyphs[i];
     float gx = finite_or_zero(x + g->x), left = roundf(gx);
     uint32_t phase = 0;
     if (fine && g->glyph != TXT_BOX) {
@@ -271,7 +281,8 @@ int txt_layout_glyphs(txt_system *txt, const txt_layout *layout, float x, float 
     }
     txt_glyph_key key = {.style = layout->styles[g->style], .glyph = g->glyph, .phase = phase};
     // Once a text that doesn't fit has filled the room, the rest of it isn't drawn only to be thrown away.
-    const txt_glyph_entry *entry = full ? find_entry(&txt->atlas, &key) : glyph_get(txt, &key);
+    const txt_glyph_entry *entry = remembered(&txt->atlas, g->entry, &key);
+    if (!entry) entry = full ? find_entry(&txt->atlas, &key) : glyph_get(txt, &key);
     if (!entry && !was_reset && !drawn->oversized) {
       // Glyphs already written point into the old atlas, so begin again with an empty one.
       reset(&txt->atlas);
@@ -291,6 +302,7 @@ int txt_layout_glyphs(txt_system *txt, const txt_layout *layout, float x, float 
       txt->atlas.full_reported = true;
       continue;
     }
+    g->entry = (uint32_t)(entry - txt->atlas.entries.items) + 1;
     if (!entry->w) continue;
     if (count < capacity) {
       float scale = layout_scale * entry->scale;

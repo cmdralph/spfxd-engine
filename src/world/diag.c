@@ -17,8 +17,7 @@ typedef struct diag_death {
 
 struct wld_diag {
   spfx_diag_sink sink;
-  spfx_author author; // Its path is one of `paths`.
-  bas_map seen;       // Hash of code, path and line.
+  bas_map seen; // Hash of code, path and line.
   bool full;
   bas_arena texts;
   bas_map paths; // Hash -> the copy of a path.
@@ -85,23 +84,22 @@ static const char *keep_path(wld_diag *d, const char *path) {
 }
 
 spfx_author spfx_author_begin(spfx_world *w, spfx_author author) {
-  spfx_author previous = w->diag->author;
+  spfx_author previous = w->author;
   author.path = keep_path(w->diag, author.path);
-  w->diag->author = author;
+  w->author = author;
   return previous;
 }
 
 void spfx_author_end(spfx_world *w, spfx_author previous) {
-  w->diag->author = previous;
+  w->author = previous;
 }
 
-void wld_site(const spfx_world *w, const char **file, int *line) {
-  const spfx_author *author = &w->diag->author;
-  if (author->kind == SPFX_AUTHOR_NONE) {
+void wld_site_known(const spfx_world *w, const char **file, int *line) {
+  if (w->author.kind == SPFX_AUTHOR_NONE) {
     *file = keep_path(w->diag, *file);
   } else {
-    *file = author->path;
-    *line = author->line;
+    *file = w->author.path;
+    *line = w->author.line;
   }
 }
 
@@ -125,7 +123,7 @@ wld_site_label wld_site_text(const spfx_world *w, const char *file, int line) {
       [SPFX_AUTHOR_NETWORK] = "The network",    [SPFX_AUTHOR_EDITOR] = "The editor"};
   wld_site(w, &file, &line);
   wld_site_label label = site_label(file, line);
-  uint32_t kind = (uint32_t)w->diag->author.kind;
+  uint32_t kind = (uint32_t)w->author.kind;
   if (!file && kind < sizeof(names) / sizeof(names[0]) && names[kind])
     put_text(label.text, sizeof(label.text), names[kind]);
   return label;
@@ -174,7 +172,7 @@ static void deliver(const spfx_world *w, const char *code, spfx_entity entity, c
                     .code = code,
                     .hint = hint,
                     .path = path,
-                    .object = w->diag->author.object,
+                    .object = w->author.object,
                     .entity = entity,
                     .line = path ? line : 0};
   uint32_t slot;

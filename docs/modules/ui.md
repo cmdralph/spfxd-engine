@@ -238,6 +238,14 @@ Fields hold UTF-8. Every caret position is a grapheme boundary; offsets are byte
 
 * Movement by grapheme (visual, so arrows go the way they point in bidi text), word, line and ends, following
   each system: Option and Command arrows and Ctrl+A/E on macOS; Ctrl arrows, Home and End elsewhere.
+* Left and Right cross lines in one direction for the whole text: its first paragraph's, or the one asked for where
+  no letter decides. If that is left to right, Right at a line's right edge goes to the left edge of the next line,
+  and Left at a line's left edge goes to the right edge of the one before, whichever way those lines run themselves.
+  It is mirrored for text that starts right to left. So one arrow passes every line once, and the other leads back
+  the same way.
+* A move by word takes the same way and stops where it leaves a word behind: at the word's end if the arrow points
+  the way the word runs, else at its start. Shift selects along that way. Deleting a word goes by the order of the
+  text, not by what is seen.
 * Selection by shift, drag, double click (word), triple click (all). Bidi selections show several rectangles.
 * Undo inside an edit session: snapshots coalesced by typing burst, 64 deep. After commit, the program's own
   undo applies.
