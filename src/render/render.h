@@ -100,6 +100,13 @@ typedef struct rnd_cluster_grid {
   bool flat; // 2D layers: depth is ignored.
 } rnd_cluster_grid;
 
+// The grid that matches rnd_camera_build, so lights land in the cells the shader looks in. `flat` is the 2D
+// view of the layers. Flat and orthographic grids have one slice.
+void rnd_cluster_grid_make(const rnd_camera *camera, uint32_t width, uint32_t height, bool flat,
+                           rnd_cluster_grid *out);
+// The slice of a view depth is log(depth) * scale + bias: rnd_gpu_frame.slice[0] and [1].
+void rnd_cluster_slices(const rnd_cluster_grid *grid, float *scale, float *bias);
+
 // Assigns point and spot lights to clusters, treating each as a sphere. `cells` receives (first index, count,
 // 0, 0) per cluster and `indices` the light numbers; offsets start at `first_index`. Returns the indices
 // written; `dropped` counts the lights that did not fit.
