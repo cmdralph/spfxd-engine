@@ -1,5 +1,6 @@
 // From the final layout to a draw list: what each box looks like in its state, and the drawing functions that
 // callbacks use. Everything here ends up on whole device pixels, so edges are sharp at any scale.
+#include "ui/icons.h"
 #include "ui/internal.h"
 
 #define RADIUS_MAX 4096.0f // Pixels. More than any box needs, and small enough to compute with.
@@ -151,6 +152,13 @@ static void push_image(spfx_ui_draw *draw, spfx_texture texture, const float rec
   BAS_PUSH(draw->ui->allocator, &s->cmds, next);
 }
 
+static void store_uv(ui_quad *quad, const txt_glyph *g) {
+  quad->uv[0] = g->u;
+  quad->uv[1] = g->v;
+  quad->uv[2] = (uint16_t)(g->u + g->uw);
+  quad->uv[3] = (uint16_t)(g->v + g->vh);
+}
+
 static void push_layout(spfx_ui_draw *draw, const txt_layout *layout, float x, float y, spfx_color color) {
   if (!(color.a > 0) || !isfinite(x) || !isfinite(y)) return;
   spfx_allocator a = draw->ui->allocator;
@@ -167,10 +175,7 @@ static void push_layout(spfx_ui_draw *draw, const txt_layout *layout, float x, f
     ui_quad *quad = push(draw, UI_QUAD_GLYPH, (float[4]){g->x, g->y, g->x + g->w, g->y + g->h});
     if (!quad) continue;
     store_color(draw, quad->color, color);
-    quad->uv[0] = g->u;
-    quad->uv[1] = g->v;
-    quad->uv[2] = (uint16_t)(g->u + g->uw);
-    quad->uv[3] = (uint16_t)(g->v + g->vh);
+    store_uv(quad, g);
   }
   if (many) BAS_FREE_ARRAY(a, many, room);
 }
@@ -278,15 +283,26 @@ void ui_draw_layout(spfx_ui_draw *draw, const txt_layout *layout, spfx_vec2 top_
   push_layout(draw, layout, roundf(to_px(draw, top_left.x)), roundf(to_px(draw, top_left.y)), color);
 }
 
+static void fill_icon(void *user, int w, int h, uint8_t *coverage) {
+  (void)h;
+  ui_icon_coverage(*(const spfx_ui_icon *)user, w, coverage);
+}
+
 void spfx_ui_draw_icon(spfx_ui_draw *draw, spfx_ui_icon icon, spfx_vec2 position, float size,
                        spfx_color color) {
   if ((unsigned)icon >= SPFX_UI_ICON_COUNT || icon == SPFX_UI_ICON_NONE || !(color.a > 0)) return;
-  float r[4];
-  snap(draw, (spfx_rect){position.x, position.y, size, size}, r);
-  ui_quad *quad = push(draw, UI_QUAD_MARK, r);
+  float side = roundf(to_px(draw, size)), x = roundf(to_px(draw, position.x));
+  float y = roundf(to_px(draw, position.y));
+  if (!(side >= 1) || !(side <= 65535)) return;
+  int px = (int)BAS_MIN(side, (float)UI_ICON_MAX_PX); // Larger ones are drawn at that size and scaled.
+  uint64_t key = bas_hash_u64((uint64_t)icon << 32 | (uint64_t)px);
+  txt_glyph at;
+  if (!txt_atlas_picture(draw->ui->text, key, px, px, fill_icon, &icon, &at)) return;
+  ui_quad *quad = push(draw, UI_QUAD_GLYPH, (float[4]){x, y, x + side, y + side});
   if (!quad) return;
   store_color(draw, quad->color, color);
-  quad->shape = (uint8_t)icon;
+  store_uv(quad, &at);
+  quad->shape = 1; // The extra weight is for letters.
 }
 
 // ---- What a box looks like ----
