@@ -1,0 +1,45 @@
+# Uses every part of the format that the engine's own schemas leave out.
+schema = 1
+
+[enum.shape]
+doc = "What something looks like."
+values = [{ name = "round", label = "Round" }, { name = "square_box", was = ["box"] }]
+
+[component.probe]
+id = 100
+version = 3
+was = ["sensor"]
+
+[component.probe.fields]
+armed = { type = "bool", default = false, save = false }
+distance = { type = "f64", default = 2.5, range = [0.5, 1000], step = 0.5 }
+count = { type = "u32", default = 3, range = [1, 4000000000] }
+offset = { type = "i32", default = -5, range = [-10, -1] }
+name = { type = "string", max = 16 }
+tags = { type = "string", max = 8, count = 3 }
+target = { type = "entity" }
+picture = { type = "asset<image>", transient = true }
+face = { type = "asset<font>", hidden = true }
+area = { type = "rect", default = [0, 0, 1, 1] }
+aim = { type = "vec2", default = [0.5, 1] }
+shape = { type = "shape" }
+
+[event.probe_hit]
+id = 101
+
+[event.probe_hit.fields]
+points = { type = "vec3", count = 2 }
+strength = { type = "f32" }
+kind = { type = "shape" }
+
+[function.probe_range]
+c = "spfx_probe_range"
+returns = "f32"
+params = [{ name = "entity", type = "entity" }, { name = "label", type = "string", max = 32 }]
+
+[function.probe_shape]
+c = "spfx_probe_shape"
+returns = "shape"
+
+[function.probe_reset]
+c = "spfx_probe_reset"
