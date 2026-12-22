@@ -91,7 +91,15 @@ static bool open_assets(spfx_app *app) {
     // A program without a pack simply has no assets. One whose pack is damaged must not start empty.
     pack_reports reports = {.to = app->diag};
     app->source = app->pack = ast_pack_open(NULL, app->allocator, (spfx_diag_sink){pass_on, &reports});
-    if (!app->pack && reports.count) return false;
+    if (!app->pack && app->desc.needs_pack && !reports.count)
+      bas_report(app->diag,
+                 (spfx_diag){.severity = SPFX_ERROR,
+                             .code = "app.no-pack",
+                             .hint = "Install the game again, or put the file back in that folder.",
+                             .path = AST_PACK_NAME},
+                 "The game's data is missing: there is no file \"%s\" in the folder \"%s\".", AST_PACK_NAME,
+                 ast_pack_folder());
+    if (!app->pack && (app->desc.needs_pack || reports.count)) return false;
   }
   app->assets = ast_create(&(ast_desc){.gfx = app->gfx,
                                        .source = app->source,

@@ -39,6 +39,8 @@ typedef struct spfx_app_desc {
   // Where scenes, images and scripts come from: spfx_project_source(project) while developing. NULL: the pack
   // beside the program, or nothing if there's none.
   const spfx_asset_source *assets;
+  bool needs_pack;   // A program that is nothing without its pack: without one beside it, it says so and does
+                     // not start.
   const char *scene; // The first scene, by path or "@id". NULL: the project's start scene. "": none.
 
   size_t state_size; // The game's own state: this much zeroed memory is given to every callback.
