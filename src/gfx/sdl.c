@@ -578,13 +578,16 @@ static void fill_caps(sdl_ctx *ctx) {
                                       SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
 }
 
-static SDL_GPUDevice *create_device(bool debug) {
+static SDL_GPUDevice *create_device(bool debug, bool hardware_only) {
   SDL_PropertiesID properties = SDL_CreateProperties();
   if (!properties) return NULL;
   SDL_SetBooleanProperty(properties, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_MSL_BOOLEAN, true);
   SDL_SetBooleanProperty(properties, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
   SDL_SetBooleanProperty(properties, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug);
   SDL_SetBooleanProperty(properties, SDL_PROP_GPU_DEVICE_CREATE_VERBOSE_BOOLEAN, false);
+  // Metal never draws in software, so only Vulkan has this.
+  SDL_SetBooleanProperty(properties, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_REQUIRE_HARDWARE_ACCELERATION_BOOLEAN,
+                         hardware_only);
   // Features gfx.h doesn't offer. Not asking for them lets older devices in.
   static const char *const unused[] = {
       SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN,
@@ -731,8 +734,8 @@ static const gfx_ops ops_table = {
     .wait_idle = gfx_sdl_wait_idle,
 };
 
-static bool set_up(sdl_ctx *ctx) {
-  ctx->device = create_device(ctx->debug);
+static bool set_up(sdl_ctx *ctx, bool hardware_only) {
+  ctx->device = create_device(ctx->debug, hardware_only);
   if (!ctx->device || !SDL_SetGPUAllowedFramesInFlight(ctx->device, GFX_FRAMES_IN_FLIGHT)) return false;
   fill_caps(ctx);
   // Every Vulkan device has one of the two.
@@ -743,14 +746,14 @@ static bool set_up(sdl_ctx *ctx) {
   return ctx->staging && create_samplers(ctx) && create_dummies(ctx);
 }
 
-void *gfx_sdl_open(const gfx_desc *desc, const gfx_ops **ops) {
+void *gfx_sdl_open(const gfx_desc *desc, bool hardware_only, const gfx_ops **ops) {
   // SDL looks for graphics drivers through its video system. Tools have no window, so nobody else starts it.
   if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) return NULL;
   spfx_allocator allocator = bas_allocator_or_default(desc->allocator);
   sdl_ctx *ctx = BAS_NEW(allocator, sdl_ctx);
   ctx->allocator = allocator;
   ctx->debug = desc->debug;
-  if (!set_up(ctx)) {
+  if (!set_up(ctx, hardware_only)) {
     char reason[2048];
     SDL_strlcpy(reason, SDL_GetError(), sizeof reason);
     destroy(ctx);
