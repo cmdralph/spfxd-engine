@@ -305,6 +305,12 @@ void spfx_ui_draw_icon(spfx_ui_draw *draw, spfx_ui_icon icon, spfx_vec2 position
   quad->shape = 1; // The extra weight is for letters.
 }
 
+void ui_draw_icon(spfx_ui_draw *draw, spfx_ui_icon icon, spfx_rect rect, spfx_color color) {
+  float side = BAS_MIN(rect.w, rect.h);
+  spfx_vec2 at = {rect.x + (rect.w - side) / 2, rect.y + (rect.h - side) / 2};
+  spfx_ui_draw_icon(draw, icon, at, side, color);
+}
+
 // ---- What a box looks like ----
 
 typedef struct look {
@@ -363,8 +369,7 @@ static void draw_checkbox(spfx_ui_draw *draw, const ui_node *node, spfx_rect at,
   spfx_ui_draw_rect(draw, at, square.fill, spfx_ui_points(ui, SPFX_UI_N_RADIUS_S),
                     ui_points(ui, field->border_width), square.border);
   if (on)
-    spfx_ui_draw_icon(draw, mixed ? SPFX_UI_ICON_DASH : SPFX_UI_ICON_CHECK, (spfx_vec2){at.x, at.y}, at.w,
-                      square.text);
+    ui_draw_icon(draw, mixed ? SPFX_UI_ICON_DASH : SPFX_UI_ICON_CHECK, at, square.text);
 }
 
 // ---- One box ----
@@ -421,7 +426,7 @@ static void draw_node(spfx_ui_draw *draw, ui_node *node, const look *l) {
   if (box->icon && node->decl.widget == UI_W_CHECKBOX)
     draw_checkbox(draw, node, icon, l->text);
   else
-    spfx_ui_draw_icon(draw, (spfx_ui_icon)box->icon, (spfx_vec2){icon.x, icon.y}, icon.w, l->text);
+    ui_draw_icon(draw, (spfx_ui_icon)box->icon, icon, l->text);
   const txt_layout *layout = ui_text_of(ui, draw->surface, node);
   if (layout) ui_draw_layout(draw, layout, (spfx_vec2){text.x, text.y}, l->text);
 }

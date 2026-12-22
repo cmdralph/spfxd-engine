@@ -31,16 +31,17 @@ static void build_sizes(spfx_ui *ui, void *user) {
 TEST(each_kind_of_size) {
   ui_fixture f;
   run(&f, 620, 110, 1, build_sizes);
-  // 600 inside the padding, less five gaps, 50, 130, 150 and 26 leaves 224 to share 1 to 3.
+  // 600 inside the padding, less five gaps, 50, 112, 150 and 26 leaves 242 to share 1 to 3:
+  // 60.5 and 181.5, whose edges are rounded to 334..395 and 399..580.
   CHECK_RECT(ui_rect_at(&f, "row/pt"), 10, 5, 50, 20);
-  CHECK_RECT(ui_rect_at(&f, "row/token"), 64, 5, 130, 24);
-  CHECK_RECT(ui_rect_at(&f, "row/percent"), 198, 5, 150, 50);
-  CHECK_RECT(ui_rect_at(&f, "row/one"), 352, 5, 56, 100);
-  CHECK_RECT(ui_rect_at(&f, "row/three"), 412, 5, 168, 30);
+  CHECK_RECT(ui_rect_at(&f, "row/token"), 64, 5, 112, 26);
+  CHECK_RECT(ui_rect_at(&f, "row/percent"), 180, 5, 150, 50);
+  CHECK_RECT(ui_rect_at(&f, "row/one"), 334, 5, 61, 100);
+  CHECK_RECT(ui_rect_at(&f, "row/three"), 399, 5, 181, 30);
   CHECK_RECT(ui_rect_at(&f, "row/fit"), 584, 5, 26, 27);
   spfx_ui_set_prefs(f.ui, &(spfx_ui_prefs){.density = SPFX_UI_TOUCH});
   ui_step(&f);
-  CHECK_RECT(ui_rect_at(&f, "row/token"), 64, 5, 160, 44);
+  CHECK_RECT(ui_rect_at(&f, "row/token"), 64, 5, 150, 44);
   ui_fixture_close(&f);
 }
 
@@ -76,10 +77,10 @@ static void build_nonsense(spfx_ui *ui, void *user) {
   spfx_ui_size nan_size = {.kind = SPFX_UI_SIZE_PT, .value = NAN, .min = -INFINITY, .max = NAN};
   spfx_ui_begin(ui, UI_BOX(.id = "nan", .width = nan_size, .height = SPFX_UI_PT(-5), .gap = nan_size,
                            .pad_x = nan_size, .offset = {NAN, INFINITY}, .text_size = NAN, .text = "x"));
-  spfx_ui_leaf(ui,
-               UI_BOX(.width = {.kind = 99, .token = 65535, .value = 4},
-                      .height = {.kind = SPFX_UI_SIZE_GROW, .value = INFINITY}, .layout = 200, .align = 77,
-                      .justify = 99, .anchor = 250, .role = 255, .mark = 255, .style = 65535));
+  spfx_ui_leaf(ui, UI_BOX(.width = {.kind = 99, .token = 65535, .value = 4},
+                          .height = {.kind = SPFX_UI_SIZE_GROW, .value = INFINITY}, .layout = 200,
+                          .align = 77, .justify = 99, .anchor = 250, .role = 255, .icon = 255, .cursor = 255,
+                          .fade = NAN, .style = 65535));
   spfx_ui_end(ui);
   spfx_ui_leaf(ui, UI_BOX(.id = "token", .width = {.kind = SPFX_UI_SIZE_TOKEN, .token = 60000}));
 }
@@ -270,8 +271,8 @@ static void build_sentence(spfx_ui *ui, void *user) {
 
 static double baseline_of(ui_fixture *f, const char *path) {
   ui_node *n = ui_node_by_id(ui_inner(f), ui_id_at(f, path).id);
-  spfx_rect mark, text;
-  ui_content_of(f->ui, ui_inner(f), n, &mark, &text);
+  spfx_rect icon, text;
+  ui_content_of(f->ui, ui_inner(f), n, &icon, &text);
   return (double)(text.y + txt_layout_size(ui_text_of(f->ui, ui_inner(f), n)).ascent);
 }
 
@@ -284,6 +285,32 @@ TEST(a_wrapping_row_lines_up_its_text) {
   CHECK_NEAR(baseline_of(&f, "value"), base, 1.01);
   spfx_rect row = ui_rect_at(&f, "sentence"), field = ui_rect_at(&f, "field");
   CHECK(field.y >= 0 && field.y + field.h <= row.h + 0.01f);
+  ui_fixture_close(&f);
+}
+
+static void build_glued(spfx_ui *ui, void *user) {
+  bool glue = *(bool *)user;
+  spfx_ui_begin(ui, UI_BOX(.id = "row", .width = SPFX_UI_GROW, .gap = SPFX_UI_PT(5), .layout = SPFX_UI_ROW,
+                           .flags = SPFX_UI_WRAP));
+  spfx_ui_leaf(ui, UI_BOX(.id = "a", .width = SPFX_UI_PT(50), .height = SPFX_UI_PT(10)));
+  spfx_ui_leaf(ui, UI_BOX(.id = "b", .width = SPFX_UI_PT(40), .height = SPFX_UI_PT(10)));
+  spfx_ui_leaf(ui, UI_BOX(.id = "stop", .width = SPFX_UI_PT(8), .height = SPFX_UI_PT(10),
+                          .flags = glue ? SPFX_UI_GLUE : 0));
+  spfx_ui_end(ui);
+}
+
+TEST(a_glued_box_moves_with_the_one_before) {
+  bool glue = false;
+  ui_fixture f;
+  ui_fixture_open(&f, 100, 100, build_glued, &glue);
+  ui_step(&f);
+  CHECK_RECT(ui_rect_at(&f, "b"), 55, 0, 40, 10); // They fit, and the full stop goes to the next line.
+  CHECK_RECT(ui_rect_at(&f, "stop"), 0, 15, 8, 10);
+  glue = true;
+  spfx_ui_invalidate(f.ui, f.surface);
+  ui_step(&f);
+  CHECK_RECT(ui_rect_at(&f, "b"), 0, 15, 40, 10);
+  CHECK_RECT(ui_rect_at(&f, "stop"), 40, 15, 8, 10);
   ui_fixture_close(&f);
 }
 
@@ -364,15 +391,15 @@ TEST(edges_lie_on_pixels_without_gaps_or_drift) {
 static void build_text_row(spfx_ui *ui, void *user) {
   (void)user;
   spfx_ui_leaf(ui, UI_BOX(.id = "row", .text = "Row", .height = SPFX_UI_TOKEN(ROW_H)));
-  spfx_ui_leaf(ui, UI_BOX(.id = "mark", .text = "Row", .mark = SPFX_UI_MARK_CHECK));
+  spfx_ui_leaf(ui, UI_BOX(.id = "icon", .text = "Row", .icon = SPFX_UI_ICON_CHECK));
 }
 
 TEST(rows_grow_with_larger_text) {
   ui_fixture f;
   run(&f, 200, 200, 1, build_text_row);
-  CHECK_NEAR(ui_rect_at(&f, "row").h, 24, 0.01);
-  CHECK_NEAR(ui_rect_at(&f, "mark").w, ui_rect_at(&f, "row").w + 16 + 4, 0.01);
-  CHECK_NEAR(ui_row_height(f.ui, ui_inner(&f), (spfx_ui_size){0}), 24, 0);
+  CHECK_NEAR(ui_rect_at(&f, "row").h, 26, 0.01);
+  CHECK_NEAR(ui_rect_at(&f, "icon").w, ui_rect_at(&f, "row").w + 16 + 4, 0.01);
+  CHECK_NEAR(ui_row_height(f.ui, ui_inner(&f), (spfx_ui_size){0}), 26, 0);
   spfx_ui_set_prefs(f.ui, &(spfx_ui_prefs){.text_scale = 3});
   ui_step(&f);
   CHECK(ui_rect_at(&f, "row").h > 40);

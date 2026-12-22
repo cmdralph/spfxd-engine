@@ -28,6 +28,7 @@ spfx_ui *spfx_ui_create(const spfx_ui_desc *desc) {
   ui->diag = desc->diag;
   ui->text = system;
   ui->audit = desc->audit_redraw;
+  ui->system_fonts = !desc->bundled_fonts_only;
   if (desc->host) ui->host = *desc->host;
   if (desc->theme)
     ui->theme = *desc->theme;
@@ -161,6 +162,7 @@ spfx_ui_surface spfx_ui_surface_create(spfx_ui *ui, const spfx_ui_surface_desc *
   s->desc = *desc;
   s->dirty = s->force_present = true;
   s->wake_ns = UINT64_MAX;
+  s->cursor = SPFX_UI_CURSOR_ARROW;
   bas_map_init(&s->by_id, ui->allocator);
   for (int i = 0; i < 2; i++) bas_arena_init(&s->build_arenas[i], ui->allocator, 0);
   bas_arena_init(&s->event_text, ui->allocator, 4096);
@@ -232,6 +234,7 @@ static void build_once(spfx_ui *ui, ui_surface *s) {
   s->wake_ns = UINT64_MAX;
   ui_build_begin(ui, s);
   s->desc.build(ui, s->desc.user);
+  ui_tooltip(ui);
   ui_build_end(ui, s);
   ui_layout(ui, s);
   uint64_t hot = s->hot;

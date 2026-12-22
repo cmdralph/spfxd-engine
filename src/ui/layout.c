@@ -45,6 +45,15 @@ static double lead(uint8_t align, double free) { // Space before what is aligned
   return align == SPFX_UI_CENTER ? free / 2 : align == SPFX_UI_END ? free : 0;
 }
 
+static bool glued(const ui_node *row, const ui_node *c) {
+  return flows(row) && (c->decl.box.flags & SPFX_UI_GLUE);
+}
+// The space between a child and the next one.
+static double gap_after(const ui_surface *s, const ui_node *n, const ui_node *c) {
+  const ui_node *next = next_of(s, c);
+  return next && !glued(n, next) ? n->gap : 0;
+}
+
 typedef struct flow_line {
   ui_node *end;         // The first child of the next line, or NULL.
   double width, height; // Of this one.
@@ -58,11 +67,16 @@ static bool on_baseline(const ui_node *row, const ui_node *c) {
 // The line that begins with `first`. Heights are the ones the children want.
 static flow_line line_from(const ui_surface *s, const ui_node *n, ui_node *first) {
   double room = inner_size(n, UI_X) + 0.01, above = -1, below = 0;
-  flow_line line = {.width = -n->gap};
+  flow_line line = {0};
   ui_node *c = first;
   for (; c; c = next_of(s, c)) {
-    if (c != first && line.width + n->gap + c->size[UI_X] > room) break;
-    line.width += n->gap + c->size[UI_X];
+    if (c != first && !glued(n, c)) {
+      double needs = n->gap + c->size[UI_X]; // With all that is glued to it.
+      for (const ui_node *k = next_of(s, c); k && glued(n, k); k = next_of(s, k)) needs += k->size[UI_X];
+      if (line.width + needs > room) break;
+      line.width += n->gap;
+    }
+    line.width += c->size[UI_X];
     if (on_baseline(n, c)) {
       above = BAS_MAX(above, c->base);
       below = BAS_MAX(below, c->fit[UI_Y] - c->base);
@@ -91,7 +105,7 @@ static double natural_size(const solver *v, ui_node *n, double *text_least) {
   } else {
     bool sums = along(n, axis);
     for (ui_node *c = first_of(s, n); c; c = next_of(s, c)) {
-      sum += c->fit[axis] + (c->next ? n->gap : 0);
+      sum += c->fit[axis] + gap_after(s, n, c);
       most = BAS_MAX(most, c->fit[axis]);
     }
     if (!sums) sum = most;
@@ -319,7 +333,7 @@ static void place_children(const ui_surface *s, ui_node *n, const double *origin
         double down = on_baseline(n, c) ? line.base - c->base : lead(b->align, line.height - c->size[UI_Y]);
         c->pos[UI_X] = x;
         c->pos[UI_Y] = top + down;
-        x += c->size[UI_X] + n->gap;
+        x += c->size[UI_X] + gap_after(s, n, c);
       }
       top += line.height + n->gap;
     }
@@ -369,9 +383,11 @@ static void inherit(const spfx_ui *ui, ui_surface *s, ui_node *n) {
   uint8_t widget = n->decl.widget;
   bool popup = widget == UI_W_POPUP || widget == UI_W_MENU;
   n->disabled = parent->disabled || (flags & SPFX_UI_DISABLED);
+  n->invisible = parent->invisible || n->decl.box.fade >= 1;
   n->passthrough = parent->passthrough || (flags & SPFX_UI_PASSTHROUGH);
+  if (n->decl.grab > 0) s->grabs = true;
   n->takes =
-      !(flags & SPFX_UI_PASSTHROUGH) && widget != UI_W_TOOLTIP &&
+      !n->invisible && !(flags & SPFX_UI_PASSTHROUGH) && widget != UI_W_TOOLTIP &&
       ((flags & SPFX_UI_CLICKABLE) || popup || (!n->passthrough && ((flags & sliding) || paints(ui, n))));
   if (!n->parent)
     n->clip = (spfx_rect){0, 0, s->size.x, s->size.y};
@@ -383,6 +399,7 @@ static void inherit(const spfx_ui *ui, ui_surface *s, ui_node *n) {
 
 static void place(spfx_ui *ui, ui_surface *s) {
   double scale = (double)s->scale;
+  s->grabs = false;
   for (int i = 0; i < s->order.count; i++) {
     ui_node *n = ui_at(s, s->order.items[i]);
     if (s->overlay && n->parent == s->overlay) place_popup(s, n);
