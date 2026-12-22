@@ -1,32 +1,18 @@
 // The pictures of the sample: the same on every backend, and lit by the lantern where it should be.
 #include "support.h"
 
-#include "app/app.h" // Only to ask which graphics the app really took.
-
-#include <spfx/light.h>
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_surface.h>
+#include <spfx/light.h>
 #include <stdlib.h>
 
-// The most two backends may differ: a channel by 8 of 255, on one pixel in five hundred. Edges of triangles and
-// the last bit of a light's fall-off may round differently.
+// The most two backends may differ: a channel by 8 of 255, on one pixel in five hundred. Edges of triangles
+// and the last bit of a light's fall-off may round differently.
 #define TOLERANCE      8
 #define MOST_DIFFERENT 500
 
 #define PIXELS_PER_METRE 80.0f // 720 pixels for a view 9 m high.
-
-static bool is_the_one_asked_for(const game *g, spfx_graphics graphics) {
-  spfx_shader_target target = gfx_get_caps(g->app->gfx)->shader_target;
-  switch (graphics) {
-  case SPFX_GRAPHICS_METAL: return target == SPFX_SHADER_TARGET_MSL;
-  case SPFX_GRAPHICS_VULKAN: return target == SPFX_SHADER_TARGET_SPIRV;
-  case SPFX_GRAPHICS_OPENGL: return target == SPFX_SHADER_TARGET_GLSL410;
-  case SPFX_GRAPHICS_OPENGL_ES: return target == SPFX_SHADER_TARGET_ESSL300;
-  case SPFX_GRAPHICS_AUTO: break;
-  }
-  return false;
-}
 
 // Keeps the picture for people to look at, in SPFX_TEST_OUTPUT/slice/pictures.
 static void keep(const char *name, const char *backend_name, uint8_t *rgba, int width, int height) {
@@ -64,7 +50,7 @@ static bool draw(const backend *b, view views[2]) {
   char name[64];
   snprintf(name, sizeof(name), "pictures-%s", b->name);
   if (!game_start(&g, name, b->graphics, false)) return false;
-  CHECK(is_the_one_asked_for(&g, b->graphics));
+  CHECK_INT(spfx_app_graphics(g.app), b->graphics);
   game_ticks(&g, 30);
   views[0].rgba = game_picture(&g, &views[0].width, &views[0].height);
   if (views[0].rgba) keep("start", b->name, views[0].rgba, views[0].width, views[0].height);

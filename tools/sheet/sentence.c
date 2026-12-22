@@ -160,6 +160,11 @@ static void put_compare(writer *w, spfx_at at, const spfx_sheet_verb *verb, bool
     put_truth(w, &left, (truth == different) != not);
     return;
   }
+  if (left.type.kind == SHT_ENTITY && left.words && is_literal(&right, "nil") && (equal || different)) {
+    put(w, left.words);
+    put(w, equal != not ? " isn't there" : " is there");
+    return;
+  }
   const char *between = NULL;
   for (int i = 0; i < BAS_COUNT(words); i++)
     if (is_literal(&is, words[i][0])) between = words[i][not ? 2 : 1];

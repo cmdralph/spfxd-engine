@@ -85,7 +85,7 @@ typedef struct rnd_gpu_frame { // Uniform slot SPFX_SLOT_FRAME.
 typedef struct rnd_gpu_pass { // Uniform slot SPFX_SLOT_PASS.
   float view_proj[16];        // Column-major.
   float viewport[4];          // The view's origin and size inside the target, in pixels.
-  float mode[4];              // x: flat 2D lighting, y: encode the output to sRGB, z: 0.
+  float mode[4];              // x: flat 2D lighting, y: the canvas, not the scene, z: alpha chooses samples.
 } rnd_gpu_pass;
 
 typedef struct rnd_gpu_material { // Uniform slot SPFX_SLOT_MATERIAL.

@@ -127,8 +127,9 @@ struct gfx_device {
 
   // The open pass.
   gfx_pass_state pass;
-  gfx_texture color, depth;
+  gfx_texture color, depth, resolve;
   gfx_format color_format, depth_format;
+  uint32_t samples;
   uint32_t width, height;
   gfx_area viewport, scissor; // What the backend was last told.
   bool viewport_empty, scissor_empty;

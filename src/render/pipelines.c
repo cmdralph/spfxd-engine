@@ -85,6 +85,8 @@ static bool create_scene(rnd_renderer *r) {
                               .depth_format = GFX_DEPTH,
                               .depth = GFX_DEPTH_TEST_WRITE,
                               .cull = GFX_CULL_NONE,
+                              .samples = r->samples,
+                              .alpha_to_coverage = r->samples > 1,
                               .name = "world sprites"};
   sprite_layout(&sprite);
   gfx_pipeline_desc grid = {.shader = r->grid_shader,
@@ -94,6 +96,7 @@ static bool create_scene(rnd_renderer *r) {
                             .depth_format = GFX_DEPTH,
                             .depth = GFX_DEPTH_TEST,
                             .cull = GFX_CULL_NONE,
+                            .samples = r->samples,
                             .name = "grid among meshes"};
   if (!make(r, &sprite, &r->scene_sprite) || !make(r, &grid, &r->scene_grid)) return false;
 
@@ -104,13 +107,16 @@ static bool create_scene(rnd_renderer *r) {
       [RND_MESH_PLAIN] = {GFX_CULL_BACK, "meshes", "cut-out meshes"},
       [RND_MESH_MIRRORED] = {GFX_CULL_FRONT, "mirrored meshes", "mirrored cut-out meshes"},
       [RND_MESH_DOUBLE_SIDED] = {GFX_CULL_NONE, "double-sided meshes", "double-sided cut-out meshes"}};
-  gfx_pipeline_desc mesh = {
-      .color_format = r->scene_format, .depth_format = GFX_DEPTH, .depth = GFX_DEPTH_TEST_WRITE};
+  gfx_pipeline_desc mesh = {.color_format = r->scene_format,
+                            .depth_format = GFX_DEPTH,
+                            .depth = GFX_DEPTH_TEST_WRITE,
+                            .samples = r->samples};
   mesh_layout(&mesh);
   for (int i = 0; i < RND_MESH_PIPELINES; i++) {
     bool cutout = i >= RND_MESH_CUTOUT;
     mesh.shader = cutout ? r->mesh_cutout_shader : r->mesh_shader;
     mesh.cull = kinds[i % RND_MESH_CUTOUT].cull;
+    mesh.alpha_to_coverage = cutout && r->samples > 1;
     mesh.name = cutout ? kinds[i % RND_MESH_CUTOUT].cutout_name : kinds[i].name;
     if (!make(r, &mesh, &r->scene_mesh[i])) return false;
   }

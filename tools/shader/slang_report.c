@@ -37,8 +37,10 @@ static void copy(char *out, size_t size, spfx_str s) {
 }
 
 static void emit(block *b, const char *path, spfx_diag_sink diag) {
-  // These only repeat that something above went wrong.
-  bool echo = b->number == 39999 || b->number == 40003;
+  // These only repeat that something above went wrong. Slang also numbers real errors 39999, such as a call
+  // with too few arguments, so that one is told apart by its title.
+  bool echo = (b->number == 39999 && !strcmp(b->title, "import failed due to compilation error")) ||
+              b->number == 40003;
   if (b->open && !echo) {
     char *text = b->label[0] ? b->label : b->title;
     size_t len = strlen(text);

@@ -79,6 +79,8 @@ static double cooked(fixture *f, const char *field) {
   spfx_world *world = spfx_world_create(&(spfx_world_desc){.diag = fixture_sink(f)});
   spfx_registry *registry = spfx_world_registry(world);
   spfx_script_declare_type(spfx_project_script_env(f->project), id_of(SCRIPT_ID), registry);
+  if (declared_by(f, SHEET_ID))
+    spfx_script_declare_type(spfx_project_script_env(f->project), id_of(SHEET_ID), registry);
   spfx_prefab *prefab = spfx_prefab_load(
       registry, (spfx_bytes){(const uint8_t *)blob + at, head.payload_size}, fixture_sink(f));
   if (prefab) spfx_instantiate(world, prefab, NULL);

@@ -48,21 +48,24 @@ bool gfx_sdl_copy_end(sdl_ctx *ctx) {
   return SDL_SubmitGPUCommandBuffer(commands) || lose(ctx);
 }
 
-static void push_uniforms(sdl_ctx *ctx, uint32_t slot) {
-  SDL_PushGPUVertexUniformData(ctx->commands, slot, ctx->uniforms[slot], ctx->uniform_bytes[slot]);
-  SDL_PushGPUFragmentUniformData(ctx->commands, slot, ctx->uniforms[slot], ctx->uniform_bytes[slot]);
-}
-
-bool gfx_sdl_split_frame(sdl_ctx *ctx) {
-  close_copy(ctx);
-  SDL_GPUCommandBuffer *commands = ctx->commands;
-  ctx->commands = NULL;
-  if (!SDL_SubmitGPUCommandBuffer(commands)) return lose(ctx);
-  ctx->commands = SDL_AcquireGPUCommandBuffer(ctx->device);
-  if (!ctx->commands) return lose(ctx);
-  for (uint32_t slot = 0; slot < SPFX_SHADER_UNIFORM_SLOTS; ++slot)
-    if (ctx->uniform_bytes[slot]) push_uniforms(ctx, slot);
-  return true;
+bool gfx_sdl_show(sdl_ctx *ctx, sdl_window *window) {
+  if (!window->showing) return true;
+  for (int i = 0; i < ctx->showing.count; ++i)
+    if (ctx->showing.items[i] == window) {
+      ctx->showing.items[i] = ctx->showing.items[--ctx->showing.count];
+      break;
+    }
+  SDL_BlitGPUTexture(window->showing,
+                     &(SDL_GPUBlitInfo){
+                         .source = {.texture = window->image->gpu, .w = window->width, .h = window->height},
+                         .destination = {.texture = window->screen, .w = window->width, .h = window->height},
+                         .load_op = SDL_GPU_LOADOP_DONT_CARE,
+                         .filter = SDL_GPU_FILTER_NEAREST,
+                     });
+  SDL_GPUCommandBuffer *commands = window->showing;
+  window->showing = NULL;
+  window->screen = NULL;
+  return SDL_SubmitGPUCommandBuffer(commands) || lose(ctx);
 }
 
 // The last frame that was submitted.
@@ -98,18 +101,20 @@ bool gfx_sdl_frame_begin(void *context) {
   if (!ctx->commands) return lose(ctx);
   ctx->frame = frame;
   ctx->staged_bytes = 0;
-  memset(ctx->uniform_bytes, 0, sizeof ctx->uniform_bytes);
   return true;
 }
 
 bool gfx_sdl_frame_end(void *context) {
   sdl_ctx *ctx = context;
   close_copy(ctx);
-  if (!ctx->commands) return false; // Lost while splitting the frame.
   SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(ctx->commands);
   ctx->commands = NULL;
-  if (!fence) return lose(ctx);
-  ctx->fences[ctx->frame % GFX_FRAMES_IN_FLIGHT] = fence;
+  if (fence)
+    ctx->fences[ctx->frame % GFX_FRAMES_IN_FLIGHT] = fence;
+  else
+    lose(ctx);
+  // After the frame, so that the screens get what it drew. Also when it failed: the images must go back.
+  while (ctx->showing.count) gfx_sdl_show(ctx, ctx->showing.items[0]);
   return !ctx->lost;
 }
 
@@ -176,7 +181,7 @@ static SDL_GPULoadOp load_op(gfx_load load) {
   return SDL_GPU_LOADOP_CLEAR;
 }
 
-void gfx_sdl_pass_begin(void *context, const gfx_pass_desc *desc, void *color, void *depth) {
+void gfx_sdl_pass_begin(void *context, const gfx_pass_desc *desc, void *color, void *depth, void *resolve) {
   sdl_ctx *ctx = context;
   close_copy(ctx);
   ctx->bound[GFX_VERTEX] = ctx->bound[GFX_FRAGMENT] = 0;
@@ -188,7 +193,8 @@ void gfx_sdl_pass_begin(void *context, const gfx_pass_desc *desc, void *color, v
         .clear_color = {desc->clear_color[0], desc->clear_color[1], desc->clear_color[2],
                         desc->clear_color[3]},
         .load_op = load_op(desc->color_load),
-        .store_op = SDL_GPU_STOREOP_STORE,
+        .store_op = resolve ? SDL_GPU_STOREOP_RESOLVE : SDL_GPU_STOREOP_STORE,
+        .resolve_texture = resolve ? ((sdl_texture *)resolve)->gpu : NULL,
     };
   SDL_GPUDepthStencilTargetInfo depth_target = {0};
   if (depth)
@@ -235,9 +241,8 @@ void gfx_sdl_scissor(void *context, int32_t x, int32_t y, uint32_t width, uint32
 void gfx_sdl_uniforms(void *context, uint32_t slot, const void *data, uint32_t bytes) {
   sdl_ctx *ctx = context;
   if (!ctx->commands || !bytes) return;
-  memcpy(ctx->uniforms[slot], data, bytes);
-  ctx->uniform_bytes[slot] = bytes;
-  push_uniforms(ctx, slot);
+  SDL_PushGPUVertexUniformData(ctx->commands, slot, data, bytes);
+  SDL_PushGPUFragmentUniformData(ctx->commands, slot, data, bytes);
 }
 
 static void bind_texture(sdl_ctx *ctx, gfx_stage stage, uint32_t slot, uint8_t kind,

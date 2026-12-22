@@ -1,4 +1,4 @@
-// The sample as a project: it opens, checks, cooks and its scripts type check.
+// The sample as a project: it opens, checks, cooks, and its scripts and event sheets type check.
 #include "support.h"
 
 #include <SDL3/SDL_filesystem.h>
@@ -18,13 +18,14 @@ TEST(the_project_opens_checks_and_cooks) {
   slice_close(&s);
 }
 
-TEST(every_script_type_checks) {
+TEST(every_script_and_sheet_type_checks) {
   static slice s;
   if (!slice_copy(&s, "scripts") || !slice_open(&s, false)) return;
   spfx_script_env *env = spfx_project_script_env(s.project);
   CHECK(env != NULL);
-  static const char *const scripts[] = {"scripts/fox.luau", "scripts/solid.luau", "scripts/camera.luau",
-                                        "scripts/lantern.luau", "scripts/parallax.luau"};
+  static const char *const scripts[] = {
+      "scripts/fox.luau",      "scripts/solid.luau",     "scripts/camera.luau",   "scripts/lantern.luau",
+      "scripts/parallax.luau", "sheets/coin.sheet.toml", "sheets/gate.sheet.toml"};
   for (size_t i = 0; env && i < sizeof(scripts) / sizeof(scripts[0]); i++) {
     spfx_id id = spfx_project_find(s.project, scripts[i]);
     CHECK(id.value != 0);

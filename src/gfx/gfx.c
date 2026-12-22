@@ -3,6 +3,7 @@
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_thread.h>
 #include <SDL3/SDL_timer.h>
+#include <SDL3/SDL_video.h>
 #include <stdio.h>
 
 #define STREAM_ALIGN     16u
@@ -118,6 +119,13 @@ static int window_index(const gfx_device *gfx, const SDL_Window *window) {
   return -1;
 }
 
+// What a message about a window is filed under. SDL never gives an id out twice, while a new window often
+// gets the address of the last one. Only something that is no window at all has no id.
+static uint64_t window_subject(SDL_Window *window) {
+  SDL_WindowID id = SDL_GetWindowID(window);
+  return id ? id : (uint64_t)(uintptr_t)window;
+}
+
 static bool window_call_allowed(gfx_device *gfx, const char *what) {
   if (gfx->pass == GFX_PASS_NONE) return true;
   return gfx_refuse(gfx, "gfx.window-in-pass", gfx_subject(what), "Do it before the pass begins.",
@@ -130,11 +138,12 @@ bool gfx_window_attach(gfx_device *gfx, SDL_Window *window, bool vsync) {
     return gfx_refuse(gfx, "gfx.no-window", 0, "Check that creating it succeeded.",
                       "A window is needed here, but none was given.");
   if (window_index(gfx, window) >= 0)
-    return gfx_refuse(gfx, "gfx.window-attached", (uint64_t)(uintptr_t)window,
+    return gfx_refuse(gfx, "gfx.window-attached", window_subject(window),
                       "Detach it first to attach it differently.", "The window is already attached.");
+  uint64_t subject = window_subject(window); // Before the attempt, so that its reason stays.
   void *object = gfx->ops->window_attach(gfx->ctx, window, vsync);
   if (!object)
-    return gfx_refuse(gfx, "gfx.window-failed", (uint64_t)(uintptr_t)window,
+    return gfx_refuse(gfx, "gfx.window-failed", subject,
                       "Create the window with the flags from gfx_window_flags.",
                       "The window can't be drawn into: %s.", gfx_reason());
   BAS_PUSH(gfx->allocator, &gfx->windows, (gfx_window){.window = window, .object = object, .vsync = vsync});
@@ -162,7 +171,7 @@ gfx_texture gfx_window_acquire(gfx_device *gfx, SDL_Window *window, uint32_t *wi
                "A window's image exists only inside a frame.");
     return none;
   }
-  uint64_t subject = (uint64_t)(uintptr_t)window;
+  uint64_t subject = window_subject(window);
   int index = window_index(gfx, window);
   if (index < 0) {
     gfx_refuse(gfx, "gfx.window-detached", subject, "Call gfx_window_attach first.",
@@ -185,7 +194,7 @@ gfx_texture gfx_window_acquire(gfx_device *gfx, SDL_Window *window, uint32_t *wi
   bool ready = gfx->ops->window_acquire(gfx->ctx, w->object, paces, &image);
   gfx->counting.gpu_wait_ms += (float)(SDL_GetTicksNS() - start) * 1e-6f;
   if (!ready && SDL_GetError()[0])
-    gfx_refuse(gfx, "gfx.window-failed", subject, "Attach the window again.",
+    gfx_refuse(gfx, "gfx.window-image", subject, "Attach the window again.",
                "The window can't be drawn into: %s.", gfx_reason());
   if (!ready || !image.width || !image.height) return none;
   gfx_texture_record *record = gfx_record_add(gfx, GFX_KIND_TEXTURE, image.texture, "", &w->image);
@@ -365,7 +374,7 @@ gfx_readback gfx_readback_request(gfx_device *gfx, gfx_texture texture) {
     return none;
   }
   gfx_label_text label = gfx_label(GFX_KIND_TEXTURE, t->base.name);
-  if (t->desc.format != GFX_RGBA8 || t->desc.layers) {
+  if (t->desc.format != GFX_RGBA8 || t->desc.layers || t->desc.samples > 1) {
     gfx_refuse(gfx, "gfx.readback-format", texture.id, "Draw into an RGBA8 texture without layers.",
                "%s can't be read back, because it is not a plain RGBA8 texture.", label.text);
     return none;

@@ -15,6 +15,7 @@ typedef struct rnd_desc {
   plt_jobs *jobs;           // NULL runs everything inline.
   spfx_allocator allocator; // Zero is the C heap.
   spfx_diag_sink diag;
+  bool single_sample; // Stepped edges in the 3D world, for less memory and work on the graphics card.
 } rnd_desc;
 
 typedef struct rnd_material_desc {

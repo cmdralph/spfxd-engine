@@ -48,6 +48,15 @@ TEST(names_are_written_as_luau_needs_them) {
       {"score == 1 and open", "self.score == 1 and self.open"},
       {"if open then 1 else 2", "if self.open then 1 else 2"},
       {"0x10", "0x10"},
+      // Whether there is an entity.
+      {"if other then 1 else 2", "if self.other.alive then 1 else 2"},
+      {"not other", "not self.other.alive"},
+      {"not (open and other)", "not (self.open and self.other.alive)"},
+      {"other and score", "self.other.alive and self.score"},
+      {"other or self", "if self.other.alive then self.other else self.entity"},
+      {"other == nil", "not self.other.alive"},
+      {"nil ~= other", "self.other.alive"},
+      {"other == self", "self.other == self.entity"},
       {"[[two\nlines]]", "\"two\\nlines\""},
       {"dt * 2", "dt * 2"},
   };
@@ -191,6 +200,8 @@ TEST(a_text_can_insert_values) {
       // One that closes nothing is just a letter.
       {"score}", "print(\"score}\")"},
       {"{{score}", "print(\"{score}\")"},
+      {"{{1}[1]}", "print(\"{1}[1]}\")"}, // Two brackets are always one letter.
+      {"{ {1} }", "print(`{({ 1 })}`)"},
       {"two\nlines", "print(\"two\\nlines\")"},
       {"\xc3\xa9t\xc3\xa9", "print(\"\xc3\xa9t\xc3\xa9\")"},
   };

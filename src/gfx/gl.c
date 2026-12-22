@@ -155,6 +155,33 @@ static bool read_caps(gl_device *gl) {
   return true;
 }
 
+// 4 where every format that may have several samples can have them, together with depth. The limit alone
+// doesn't tell for float targets on ES.
+static uint32_t find_samples(gl_device *gl) {
+  const gfx_format formats[] = {GFX_RGBA8, GFX_RGBA16F};
+  GLint most = 0;
+  gl->api.GetIntegerv(GL_MAX_SAMPLES, &most);
+  if (most < 4) return 1;
+  gfx_texture_desc desc = {.width = 8, .height = 8, .format = GFX_DEPTH, .target = true, .samples = 4};
+  gl_texture *depth = gfx_gl_texture_create(gl, &desc);
+  bool all = depth != NULL;
+  for (int i = 0; i < BAS_COUNT(formats) && all; i++) {
+    if (formats[i] == GFX_RGBA16F && !gl->caps.hdr_target) continue;
+    desc.format = formats[i];
+    gl_texture *color = gfx_gl_texture_create(gl, &desc);
+    all = color != NULL;
+    if (!color) break;
+    gl->api.BindFramebuffer(GL_FRAMEBUFFER, color->framebuffer);
+    gfx_gl_attach(gl, GL_DEPTH_ATTACHMENT, depth);
+    all = gl->api.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    gl->api.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    gfx_gl_texture_destroy(gl, color);
+  }
+  if (depth) gfx_gl_texture_destroy(gl, depth);
+  gfx_gl_forget_errors(gl);
+  return all ? 4 : 1;
+}
+
 // State that never changes afterwards, and the objects every frame uses.
 static bool set_up(gl_device *gl) {
   gl_api *api = &gl->api;
@@ -164,7 +191,6 @@ static bool set_up(gl_device *gl) {
   api->PixelStorei(GL_UNPACK_ALIGNMENT, 1);
   api->FrontFace(GL_CW); // See gl_device.h.
   api->DepthFunc(GL_GEQUAL);
-  api->BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
   api->Disable(GL_DITHER); // On by default, and allowed to change exact colours.
   api->GenSamplers(4, &gl->samplers[0][0]);
   for (int linear = 0; linear < 2; linear++) {
@@ -196,6 +222,8 @@ static bool set_up(gl_device *gl) {
     const void *pixel = shadow ? (const void *)&far_plane : white;
     gfx_gl_texture_write(gl, gl->dummies[kind], &(gfx_region){.width = 1, .height = 1}, pixel);
   }
+
+  gl->caps.samples = find_samples(gl);
 
   static const uint8_t zeros[SPFX_SHADER_MAX_UNIFORM_BYTES];
   gl->unset_uniforms = gfx_gl_new_buffer(gl, sizeof(zeros), GL_STATIC_DRAW);
