@@ -49,6 +49,31 @@ static void keep_message(void *user, const spfx_diag *d) {
   snprintf(user, 64, "%s|%s", d->code, d->message);
 }
 
+static void keep_whole(void *user, const spfx_diag *d) {
+  snprintf(user, 2048, "%s", d->message);
+}
+
+// A name of three-byte characters, shifted so that the cut falls at each place within one.
+TEST(a_long_message_is_cut_between_characters) {
+  static char name[3 * 500 + 1], got[2048];
+  for (int i = 0; i < 500; i++) memcpy(name + 3 * i, "\u65E5", 3);
+  for (int pad = 0; pad < 4; pad++) {
+    bas_report((spfx_diag_sink){keep_whole, got}, (spfx_diag){0}, "%.*s%s", pad, "abc", name);
+    CHECK(bas_utf8_valid(bas_str(got)));
+    size_t length = strlen(got);
+    CHECK(length > 1019 && length <= 1023);
+    CHECK_INT((length - (size_t)pad) % 3, 0);
+  }
+  // Text that ends exactly at the limit keeps its last character.
+  bas_report((spfx_diag_sink){keep_whole, got}, (spfx_diag){0}, "%.*s", 1023, name);
+  CHECK_INT(strlen(got), 1023);
+  // Bytes that were never UTF-8 are passed on as they are.
+  static char bytes[1101];
+  memset(bytes, 0x80, 1100);
+  bas_report((spfx_diag_sink){keep_whole, got}, (spfx_diag){0}, "%s", bytes);
+  CHECK(strlen(got) >= 1019);
+}
+
 TEST(report_formats_and_delivers) {
   char got[64] = "";
   bas_report((spfx_diag_sink){keep_message, got}, (spfx_diag){.code = "test.code"}, "%d enemies", 3);

@@ -99,12 +99,23 @@ static void print_diag(const spfx_diag *d) {
   if (d->hint) fprintf(stderr, "  %s\n", d->hint);
 }
 
+// Ends a message that was cut before its last character, if the cut went through one.
+static void drop_part_of_a_character(char *message, size_t length) {
+  size_t at = length;
+  while (at > 0 && length - at < 3 && ((unsigned char)message[at - 1] & 0xc0) == 0x80) at--;
+  if (!at) return;
+  unsigned char lead = (unsigned char)message[at - 1];
+  size_t whole = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+  if (whole > length - at + 1) message[at - 1] = 0;
+}
+
 void bas_report(spfx_diag_sink sink, spfx_diag diag, const char *format, ...) {
   char message[1024];
   va_list args;
   va_start(args, format);
-  vsnprintf(message, sizeof(message), format, args);
+  int length = vsnprintf(message, sizeof(message), format, args);
   va_end(args);
+  if (length >= (int)sizeof(message)) drop_part_of_a_character(message, sizeof(message) - 1);
   diag.message = message;
   if (sink.fn)
     sink.fn(sink.user, &diag);
