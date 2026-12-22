@@ -59,8 +59,24 @@ bool ui_fits_text(spfx_ui_size width);
 // Gives such a box the width of `content` points and its padding. `*kept` holds it, so that while the value
 // is edited the box only grows and the caret doesn't move under the hand.
 void ui_fit_width(const spfx_ui *ui, ui_node *node, float content, float *kept, bool editing);
+// Raises the box's smallest width to `content` points and its padding, so that what it says is never cut.
+// A width the program gave in points or as a token stays as it is.
+void ui_keep_room(const spfx_ui *ui, ui_node *node, float content);
+// A rounded track with `filled` points of it filled. Outlined, as high contrast wants it: the track is the
+// panel's colour with an edge, and the filled part lies inside.
+void ui_draw_track(spfx_ui_draw *draw, spfx_rect track, float filled, spfx_color rest, spfx_color fill,
+                   bool outlined);
 // A child that is only drawn: screen readers and dumps have the widget's own name instead.
 void ui_part(spfx_ui *ui, spfx_ui_box box);
+
+// ---- number.c ----
+
+// The room a number's prefix and unit take, with their gap, in points; 0 for one that is left out because the
+// value would be cut.
+void ui_number_sides(spfx_ui *ui, const ui_surface *s, const ui_node *n, float *before, float *after);
+
+// Where a slider's handle is, in points. False while there is none, such as for several values.
+bool ui_slider_handle(const spfx_ui *ui, const ui_node *node, spfx_rect *out);
 
 // ---- expr.c ----
 

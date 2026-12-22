@@ -61,11 +61,14 @@ static spfx_ui_surface add_surface(studio *s, spfx_ui_build_fn build, void *user
                                                                .user = user});
 }
 
-// More than a handful of colours, or something went missing.
-static void check_not_empty(const canvas *c, const char *name) {
-  int changes = 0;
+// More than a handful of colours, or something went missing. And no place without a surface: the desktop, or
+// whatever is behind, would show there and take the contrast from the text.
+static void check_covered(const canvas *c, const char *name) {
+  int changes = 0, holes = 0;
   size_t count = (size_t)c->width * (size_t)c->height;
   for (size_t i = 1; i < count; i++) changes += memcmp(c->pixels + i * 4, c->pixels + i * 4 - 4, 4) != 0;
+  for (size_t i = 0; i < count; i++) holes += c->pixels[i * 4 + 3] != 255;
+  if (holes) test_fail(__FILE__, __LINE__, "%s has %d pixels that nothing covers.", name, holes);
   if (changes < 2000) test_fail(__FILE__, __LINE__, "%s is almost empty: %d edges.", name, changes);
 }
 
@@ -107,7 +110,7 @@ static void compare(const studio *s, const canvas *c, const char *name) {
 
 static void finish(const studio *s, canvas *c, const char *name) {
   canvas_read(c);
-  check_not_empty(c, name);
+  check_covered(c, name);
   canvas_save(c, name);
   compare(s, c, name);
   canvas_close(c);
@@ -119,12 +122,37 @@ static void set_look(studio *s, const theme_mode *mode, spfx_ui_density density)
       &(spfx_ui_prefs){.dark = mode->dark, .high_contrast = mode->contrast, .density = (uint8_t)density});
 }
 
+static void feed(studio *s, spfx_ui_surface surface, spfx_ui_event event) {
+  spfx_ui_feed(s->ui, surface, &event);
+}
+
+// What the pointer does before the picture is taken, at a place in points.
+typedef struct gesture {
+  spfx_vec2 at;
+  bool click;
+} gesture;
+
+static void make(studio *s, spfx_ui_surface surface, const gesture *g, float scale) {
+  spfx_ui_event event = {.type = SPFX_UI_EVENT_POINTER_MOVE, .x = g->at.x * scale, .y = g->at.y * scale};
+  feed(s, surface, event);
+  if (g->click) {
+    event.type = SPFX_UI_EVENT_POINTER_DOWN;
+    feed(s, surface, event);
+    event.type = SPFX_UI_EVENT_POINTER_UP;
+    feed(s, surface, event);
+  }
+  step(s, 16);
+  step(s, 600); // Tooltips wait before they come.
+  settle(s);
+}
+
 static void photograph_page(studio *s, const char *name, spfx_ui_build_fn build, void *user, float width,
-                            float height, float scale) {
+                            float height, float scale, const gesture *g) {
   canvas c;
   canvas_open(&c, s->g->gfx, (int)(width * scale), (int)(height * scale));
   spfx_ui_surface surface = add_surface(s, build, user, width, height, scale);
   settle(s);
+  if (g) make(s, surface, g, scale);
   uint64_t hash = ui_surface_list(s->ui, surface)->hash;
   CHECK_INT(ui_surface_list(s->ui, surface)->cmd_count, 1);
   spfx_ui_invalidate(s->ui, surface);
@@ -137,10 +165,6 @@ static void photograph_page(studio *s, const char *name, spfx_ui_build_fn build,
 }
 
 // ---- Controls ----
-
-static void feed(studio *s, spfx_ui_surface surface, spfx_ui_event event) {
-  spfx_ui_feed(s->ui, surface, &event);
-}
 
 // Brings the cell into its state the way a user would.
 static void act(studio *s, spfx_ui_surface surface, const control_page *cell, float scale) {
@@ -205,7 +229,8 @@ TEST(text_icons_and_surfaces) {
       for (int twice = 2; twice <= 4; twice++) { // Half scales.
         set_look(&s, &modes[i], SPFX_UI_COMFORTABLE);
         SDL_snprintf(name, sizeof(name), "text-%s-%gx", modes[i].name, twice / 2.0);
-        photograph_page(&s, name, build_text_page, NULL, TEXT_PAGE_WIDTH, TEXT_PAGE_HEIGHT, (float)twice / 2);
+        photograph_page(&s, name, build_text_page, NULL, TEXT_PAGE_WIDTH, TEXT_PAGE_HEIGHT, (float)twice / 2,
+                        NULL);
       }
     studio_close(&s);
     // The same with the fonts of this machine, to hold beside its own programs.
@@ -214,16 +239,18 @@ TEST(text_icons_and_surfaces) {
       for (int scale = 1; scale <= 2; scale++) {
         set_look(&s, &modes[i], SPFX_UI_COMFORTABLE);
         SDL_snprintf(name, sizeof(name), "text-%s-system-%dx", modes[i].name, scale);
-        photograph_page(&s, name, build_text_page, NULL, TEXT_PAGE_WIDTH, TEXT_PAGE_HEIGHT, (float)scale);
+        photograph_page(&s, name, build_text_page, NULL, TEXT_PAGE_WIDTH, TEXT_PAGE_HEIGHT, (float)scale,
+                        NULL);
       }
     studio_close(&s);
   }
 }
 
-static void photograph_screen(studio *s, const char *name, screen_popup popup, float scale) {
+static void photograph_screen(studio *s, const char *name, screen_popup popup, float scale,
+                              const gesture *g) {
   screen_page page;
   screen_page_open(&page, popup);
-  photograph_page(s, name, build_screen_page, &page, SCREEN_PAGE_WIDTH, SCREEN_PAGE_HEIGHT, scale);
+  photograph_page(s, name, build_screen_page, &page, SCREEN_PAGE_WIDTH, SCREEN_PAGE_HEIGHT, scale, g);
   screen_page_close(&page);
 }
 
@@ -235,16 +262,27 @@ TEST(controls_together_on_a_screen) {
     for (int i = 0; i < BAS_COUNT(modes); i++) {
       set_look(&s, &modes[i], SPFX_UI_COMFORTABLE);
       SDL_snprintf(name, sizeof(name), "screen-%s-1x", modes[i].name);
-      photograph_screen(&s, name, NO_POPUP, 1);
+      photograph_screen(&s, name, NO_POPUP, 1, NULL);
       SDL_snprintf(name, sizeof(name), "screen-%s-2x", modes[i].name);
-      photograph_screen(&s, name, i % 2 ? DIALOG_POPUP : MENU_POPUP, 2);
+      photograph_screen(&s, name, i % 2 ? DIALOG_POPUP : MENU_POPUP, 2, NULL);
+    }
+    const gesture open_menu = {{20, 12}, true}, over_delete = {{900, 260}, false},
+                  over_log = {{560, 560}, false};
+    for (int i = 0; i < 2; i++) {
+      set_look(&s, &modes[i], SPFX_UI_COMFORTABLE);
+      SDL_snprintf(name, sizeof(name), "screen-%s-menu", modes[i].name);
+      photograph_screen(&s, name, NO_POPUP, 2, &open_menu);
+      SDL_snprintf(name, sizeof(name), "screen-%s-tip", modes[i].name);
+      photograph_screen(&s, name, NO_POPUP, 2, &over_delete);
+      SDL_snprintf(name, sizeof(name), "screen-%s-scroll", modes[i].name);
+      photograph_screen(&s, name, NO_POPUP, 2, &over_log);
     }
     set_look(&s, &modes[1], SPFX_UI_COMFORTABLE);
-    photograph_screen(&s, "screen-dark-1.5x", NO_POPUP, 1.5f);
+    photograph_screen(&s, "screen-dark-1.5x", NO_POPUP, 1.5f, NULL);
     set_look(&s, &modes[0], SPFX_UI_COMPACT);
-    photograph_screen(&s, "screen-compact", NO_POPUP, 2);
+    photograph_screen(&s, "screen-compact", NO_POPUP, 2, NULL);
     set_look(&s, &modes[0], SPFX_UI_TOUCH);
-    photograph_screen(&s, "screen-touch", NO_POPUP, 2);
+    photograph_screen(&s, "screen-touch", NO_POPUP, 2, NULL);
     studio_close(&s);
   }
 }
