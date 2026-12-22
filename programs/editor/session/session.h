@@ -339,11 +339,12 @@ typedef struct ses_marker {
   bool active;      // False: switched off, itself or through a parent.
   bool seen_inside; // A light with a picture in it, such as a lantern with a flame. An icon would hide that,
                     // so draw it only to point the light out: a click there takes what is seen.
+  bool missing;     // A model whose file is gone, so there is nothing else to see where it stands.
 } ses_marker;
 
-// Where to draw the icons of lights, cameras and empty things, which show nothing themselves. A click on one
-// selects it. Groups have none, nor have the surroundings, which are everywhere. While the game runs there
-// are none.
+// Where to draw the icons of lights, cameras, empty things and lost models, which show nothing themselves. A
+// click on one selects it. Groups have none, nor have the surroundings, which are everywhere. While the game
+// runs there are none.
 size_t ses_view_markers(ses_session *ses, ses_marker *out, size_t max);
 // The selection rectangle being drawn. False: none.
 bool ses_view_box(const ses_session *ses, spfx_rect *out);
@@ -364,7 +365,7 @@ typedef struct ses_problem {
   uint64_t key;           // The same for as long as it's the same problem.
   spfx_severity severity; // SPFX_NOTE: something a script printed.
   double time;            // Seconds into the play; 0 while editing.
-  const char *what;       // One sentence.
+  const char *what;       // A sentence or two that make sense alone, naming the thing and the field.
   const char *where;      // "guard.luau, line 12", "Level 1, Door"
   const char *hint;       // What to do. NULL: nothing known.
   const char *fix;        // What ses_fix_problem would do: "Use gate_creak.wav". NULL: it can't.

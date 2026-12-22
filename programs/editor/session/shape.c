@@ -89,20 +89,34 @@ bool ses_marked(ses_session *ses, spfx_world *world, spfx_entity entity, ses_bod
   ses_kind kind = ses_kind_of(ses, entity);
   // In a game, things that show nothing are nobody's business, except for the lights and cameras.
   bool running = ses_running(ses);
-  if (kind != SES_KIND_LIGHT && kind != SES_KIND_CAMERA && (running || kind != SES_KIND_EMPTY)) return false;
+  bool lost = !running && ses_model_gone(ses, world, entity);
+  if (kind != SES_KIND_LIGHT && kind != SES_KIND_CAMERA && !lost && (running || kind != SES_KIND_EMPTY))
+    return false;
   if (running && !spfx_active(world, entity)) return false;
   spfx_mat4 m = spfx_render_matrix(world, entity);
   *out = (ses_body){.centre = column(&m, 3)};
   return true;
 }
 
-// Whether a light is seen by a picture in it.
-static bool seen_inside(const ses_session *ses, const spfx_world *world, spfx_entity entity) {
+bool ses_model_gone(ses_session *ses, const spfx_world *world, spfx_entity entity) {
+  const spfx_mesh *mesh = spfx_mesh_get((spfx_world *)world, entity);
+  return mesh && !mesh->hidden && mesh->mesh.id.value && ses_kind_of(ses, entity) == SES_KIND_MESH &&
+         ses_size_of(ses, mesh->mesh.id)->kind != SES_SIZE_MESH && ses_asset_gone(ses, mesh->mesh.id);
+}
+
+// Whether there is a picture or a model to see, or will be once its file has been read.
+static bool shows_itself(ses_session *ses, spfx_world *world, spfx_entity entity) {
+  if (!spfx_active(world, entity)) return false;
+  const spfx_sprite *sprite = spfx_sprite_get(world, entity);
+  if (sprite && !sprite->hidden) return true;
+  const spfx_mesh *mesh = spfx_mesh_get(world, entity);
+  return mesh && !mesh->hidden && mesh->mesh.id.value && !ses_model_gone(ses, world, entity);
+}
+
+bool ses_seen_inside(ses_session *ses, spfx_world *world, spfx_entity entity) {
   if (ses_kind_of(ses, entity) != SES_KIND_LIGHT) return false;
-  for (spfx_entity e = spfx_first_child(world, entity); e.id; e = spfx_next_sibling(world, e)) {
-    ses_kind kind = ses_kind_of(ses, e);
-    if ((kind == SES_KIND_SPRITE || kind == SES_KIND_MESH) && spfx_active(world, e)) return true;
-  }
+  for (spfx_entity e = spfx_first_child(world, entity); e.id; e = spfx_next_sibling(world, e))
+    if (shows_itself(ses, world, e)) return true;
   return false;
 }
 
@@ -253,7 +267,7 @@ static void try_marks(search *s, spfx_entity parent, bool drawn) {
   for (spfx_entity e = spfx_first_child(s->world, parent); e.id; e = spfx_next_sibling(s->world, e)) {
     ses_body body;
     hit h = {.entity = e, .world = true};
-    if (ses_marked(s->ses, s->world, e, &body) && !(drawn && seen_inside(s->ses, s->world, e)) &&
+    if (ses_marked(s->ses, s->world, e, &body) && !(drawn && ses_seen_inside(s->ses, s->world, e)) &&
         hits(s->ses, &body, s->lens, s->layers, s->pixel, 0, &h.distance, &h.point)) {
       h.sequence = spfx_tree_order(s->world, e);
       if (!s->best.entity.id || nearer(&h, &s->best)) s->best = h;
@@ -451,7 +465,9 @@ bool ses_shape(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_o
   if (body.axes) return ses_body_shape(ses, &body, lens, out);
   bool looks = false;
   if (shape_below(ses, world, entity, lens, false, &looks, out)) return true;
-  return !looks && ses_body_shape(ses, &body, lens, out);
+  // The surroundings are everywhere, so lines around their place would say something wrong.
+  if (looks || ses_kind_of(ses, entity) == SES_KIND_ENVIRONMENT) return false;
+  return ses_body_shape(ses, &body, lens, out);
 }
 
 void ses_box_add(ses_box *box, const ses_body *body) {
@@ -529,7 +545,8 @@ static void add_markers(marking *m, spfx_entity parent) {
                                         .kind = ses_kind_of(m->ses, e),
                                         .pixel = p,
                                         .active = spfx_active(world, e),
-                                        .seen_inside = seen_inside(m->ses, world, e)};
+                                        .seen_inside = ses_seen_inside(m->ses, world, e),
+                                        .missing = ses_model_gone(m->ses, world, e)};
       m->count++;
     }
     add_markers(m, e);

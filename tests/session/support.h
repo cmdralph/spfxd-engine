@@ -60,6 +60,8 @@ void select_only(rig *r, const char *object);
 void select_also(rig *r, const char *object);
 bool property_of(rig *r, const char *key, spfx_property *out); // Of the thing whose properties are shown.
 size_t problems_with(rig *r, const char *words, ses_problem *first); // How many say this.
+// Updates until so many say this, as after a change made outside.
+void wait_for(rig *r, const char *words, size_t count);
 
 // The scene's file as it would be saved now. Freed with free().
 char *scene_text(const rig *r);

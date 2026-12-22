@@ -255,6 +255,15 @@ size_t problems_with(rig *r, const char *words, ses_problem *first) {
   return found;
 }
 
+void wait_for(rig *r, const char *words, size_t count) {
+  Uint64 end = SDL_GetTicks() + 20000;
+  while (problems_with(r, words, NULL) != count && SDL_GetTicks() < end) {
+    ses_update(r->ses, 0.01f);
+    SDL_Delay(5);
+  }
+  CHECK_INT(problems_with(r, words, NULL), count);
+}
+
 // ---- Undo, and a fresh look ----
 
 char *scene_text(const rig *r) {

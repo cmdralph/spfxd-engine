@@ -154,6 +154,10 @@ bool ses_body_of(ses_session *ses, spfx_world *world, spfx_entity entity, const 
 spfx_entity ses_pick(ses_session *ses, spfx_vec2 pixel, spfx_vec3 *point);
 // Whether something without looks has a mark in the view, and where. It may be switched off.
 bool ses_marked(ses_session *ses, spfx_world *world, spfx_entity entity, ses_body *out);
+// Whether a light is seen by a picture or model in it, which its icon would hide.
+bool ses_seen_inside(ses_session *ses, spfx_world *world, spfx_entity entity);
+// Whether something is a model whose file, or the wanted part of it, is gone.
+bool ses_model_gone(ses_session *ses, const spfx_world *world, spfx_entity entity);
 bool ses_body_shape(ses_session *ses, const ses_body *body, const ses_lens *lens, ses_outline_shape *out);
 // Its place on the screen, with that of its children if it shows nothing itself.
 bool ses_shape(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_outline_shape *out);
@@ -273,6 +277,12 @@ typedef struct ses_known { // A problem as it is kept.
 } ses_known;
 
 void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *diag);
+// What the engine says of a component and its fields. NULL for scripts and what it doesn't know. (wording.c)
+const struct spfx_item_meta *ses_meta_of(const char *type);
+typedef struct ses_wording {
+  const char *what, *hint; // Valid as long as the problem and this frame. `hint` may be NULL.
+} ses_wording;
+ses_wording ses_problem_wording(ses_session *ses, const ses_known *p, ses_item item); // (wording.c)
 // Says something of the session's own.
 void ses_say(ses_session *ses, spfx_severity severity, const char *code, const char *hint, const char *format,
              ...) SPFX_PRINTF(5, 6);
@@ -289,6 +299,12 @@ void ses_problems_place(ses_session *ses);   // A scene was opened: finds the th
 void ses_problems_refresh(ses_session *ses); // Files came or went, so other ones may be the fix.
 void ses_problems_free(ses_session *ses);
 void ses_choices_free(ses_session *ses);
+// Whether the file behind an ID, or the part of the file that it means, is known to be gone.
+bool ses_asset_gone(ses_session *ses, spfx_id id);
+// The file that one of the references in the text of a field names, and the path beside it, which may be "".
+// False if there are no more than `index`.
+bool ses_named_file(ses_session *ses, spfx_at at, const char *key, size_t index, spfx_id *file,
+                    const char **path);
 int ses_problems_of(const ses_session *ses, ses_item item);
 
 // ---- The session ----
@@ -297,17 +313,16 @@ typedef struct ses_named { // An entity's lasting ID and the object it comes fro
   uint64_t stable, object;
 } ses_named;
 
-#define SES_KEPT_LISTS 4 // As many asset fields as one panel is likely to show.
-
 typedef struct ses_kept_list { // What ses_choices once named and sorted, in one block, the names behind.
   uint64_t of;                 // A hash of everything it was made of.
   ses_choice *items;           // NULL: none. Each `name` points into the block.
   size_t count, bytes;
+  uint64_t used; // The update in which it was last asked for.
 } ses_kept_list;
 
 typedef struct ses_kept_lists {
-  ses_kept_list at[SES_KEPT_LISTS];
-  size_t next, made; // The one to give up next, and how often one has been made.
+  SES_LIST(ses_kept_list) lists; // Those in use, and older ones until their place is needed.
+  size_t made;                   // How often one has been made.
 } ses_kept_lists;
 
 struct ses_session {
@@ -336,6 +351,7 @@ struct ses_session {
   SES_LIST(ses_named) names; // Of the open scene, sorted by lasting ID.
   bool names_known;
   uint64_t outline;
+  uint64_t scripts_asked; // The outline whose scripts have been asked for.
   // What an undo or redo brought back, to select it.
   bool gathering;
   SES_LIST(spfx_id) returned;
@@ -389,6 +405,9 @@ void ses_scene_close(ses_session *ses);
 ses_kind ses_kind_of(const ses_session *ses, spfx_entity entity);
 // Whether a component is a script, and which.
 bool ses_script_of(const spfx_registry *registry, spfx_type type, spfx_id *script);
+// Has the scripts and sheets of the open scene compiled, so that what is wrong with them is known before
+// anybody presses Play.
+void ses_scripts_ask(ses_session *ses);
 const char *ses_file_stem(const ses_session *ses, const char *path); // "stone" from "art/stone.png".
 // A name none of the parent's children has: "Coin 2".
 const char *ses_free_name(ses_session *ses, spfx_id parent, const char *wanted);

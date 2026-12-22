@@ -1,5 +1,5 @@
 // What a property that points at a file can be set to, and what choosing one writes.
-#include "support.h"
+#include "session/support.h"
 
 #include <SDL3/SDL.h>
 #include <spfx/mesh.h>
@@ -145,7 +145,7 @@ TEST(the_models_of_the_sample_are_among_the_choices_of_their_field) {
   CHECK(first && strstr(first + 1, ARCH_NOW)); // The very text that the arch has.
   CHECK(!strstr(after, WELL_GLB));
   free(after);
-  CHECK_UNDO(&r, before, "Change Model");
+  CHECK_UNDO(&r, before, "Change Shape");
   choose(&r, &p, "well.glb");
   CHECK_STR(before, (after = scene_text(&r)));
   free(after);
@@ -230,8 +230,8 @@ TEST(what_is_gone_stays_in_the_list_and_says_so) {
   spfx_property p, image;
   select_only(&r, WELL);
   CHECK(property_of(&r, "mesh.mesh", &p));
-  CHECK_STR(all_listed(&r, &p), "knight.glb|well.glb, well!|");
-  CHECK(named("well.glb, well").value == value_of(&r, &p).value);
+  CHECK_STR(all_listed(&r, &p), "knight.glb|well.glb!|");
+  CHECK(named("well.glb").value == value_of(&r, &p).value);
   select_only(&r, OAK);
   CHECK_STR(all_listed(&r, &p), "@" ARCH_GLB "!|knight.glb|");
   select_only(&r, ARCH);
@@ -247,7 +247,7 @@ TEST(what_is_gone_stays_in_the_list_and_says_so) {
   CHECK(ses_undo_label(r.ses) == NULL);
   choose(&r, &p, "knight.glb");
   CHECK(scene_has(&r, "mesh.mesh = \"@" KNIGHT ":mesh/Body models/knight.glb\"\n"));
-  CHECK_UNDO(&r, before, "Change Model");
+  CHECK_UNDO(&r, before, "Change Shape");
   free(same);
   free(before);
 
@@ -375,24 +375,86 @@ TEST(a_list_is_made_again_only_when_something_in_it_changes) {
   }
   CHECK_STR(first[0].name, "arch.glb");
   CHECK_STR(first[2].name, "well.glb");
-  // A file that comes, and one that goes.
-  info.asset = "image";
-  // The value is a shape, which is no picture but is listed as the value now.
-  CHECK_STR(all_listed(&r, &image), "stone.png|arch.glb, stone|well.glb, stone|well.glb, well|");
-  char from[1024], to[1024];
-  snprintf(from, sizeof(from), "%s/art/stone.png", r.root);
-  snprintf(to, sizeof(to), "%s/art/moss.png", r.root);
-  rig_close(&r);
-  CHECK(SDL_CopyFile(from, to));
-  rig_open(&r);
+  rig_end(&r);
+}
+
+// Updates until the list says this. True if it was made for it just once.
+static bool becomes(rig *r, const spfx_property *p, const char *wanted) {
+  size_t made = r->ses->choices.made;
+  Uint64 end = SDL_GetTicks() + 20000;
+  while (strcmp(listed(r, p), wanted) != 0 && SDL_GetTicks() < end) {
+    ses_update(r->ses, 0.01f);
+    SDL_Delay(5);
+  }
+  CHECK_STR(listed(r, p), wanted);
+  return r->ses->choices.made == made + 1;
+}
+
+static void move_file(const rig *r, const char *from, const char *to) {
+  char a[1024], b[1024];
+  snprintf(a, sizeof(a), "%s/%s", r->root, from);
+  snprintf(b, sizeof(b), "%s/%s", r->root, to);
+  CHECK(SDL_RenamePath(a, b));
+}
+
+TEST(a_kept_list_follows_the_files_of_an_open_project) {
+  rig r;
+  rig_start_with(&r, "choice-follows",
+                 "\n[entity." FOX "]\nname = \"Fox\"\nsprite.image = \"@" STONE " art/stone.png\"\n");
   rig_ready(&r);
+  spfx_property p;
+  select_only(&r, FOX);
+  CHECK(property_of(&r, "sprite.image", &p));
+  CHECK_STR(all_listed(&r, &p), "stone.png|");
+  // The same file under another name: the same ID, and as many as before. Its ID moves with it.
+  move_file(&r, "art/stone.png.meta.toml", "art/moss.png.meta.toml");
+  move_file(&r, "art/stone.png", "art/moss.png");
+  becomes(&r, &p, "moss.png|");
+  CHECK_INT(value_of(&r, &p).value, id_of(STONE).value);
+  // A new one.
+  char from[1024], to[1024];
+  snprintf(from, sizeof(from), "%s/art/moss.png", r.root);
+  snprintf(to, sizeof(to), "%s/art/fern.png", r.root);
+  CHECK(SDL_CopyFile(from, to));
+  CHECK(becomes(&r, &p, "fern.png|moss.png|"));
+  // The one in use goes. It stays in the list, as something that is missing.
+  rig_remove(&r, "art/moss.png");
+  rig_remove(&r, "art/moss.png.meta.toml");
+  CHECK(becomes(&r, &p, "fern.png|moss.png!|"));
+  rig_end(&r);
+}
+
+TEST(any_number_of_lists_is_kept_while_they_are_shown) {
+  rig r;
+  start_sample(&r, "choice-many");
+  spfx_property mesh;
   select_only(&r, WELL);
   CHECK(property_of(&r, "mesh.mesh", &mesh));
-  info = *mesh.info; // The old one named things of the project that was closed.
-  info.asset = "image";
-  image = mesh;
-  image.info = &info;
-  CHECK_STR(all_listed(&r, &image), "moss.png|stone.png|arch.glb, stone|well.glb, stone|well.glb, well|");
+  static const char *const kinds[] = {"mesh", "image", "material", "script", "scene", "audio"};
+  spfx_field_info info[6];
+  spfx_property all[6];
+  for (int i = 0; i < 6; i++) {
+    info[i] = *mesh.info;
+    info[i].asset = kinds[i];
+    all[i] = mesh;
+    all[i].info = &info[i];
+    all_listed(&r, &all[i]);
+  }
+  for (int i = 0; i < 6; i++) listed(&r, &all[i]);
+  size_t made = r.ses->choices.made, kept = r.ses->choices.lists.count;
+  for (int frame = 0; frame < 5; frame++) {
+    rig_frames(&r, 1);
+    for (int i = 0; i < 6; i++) listed(&r, &all[i]);
+  }
+  CHECK_INT(r.ses->choices.made, made);
+  // Those that nobody shows any more make room for others.
+  rig_frames(&r, 3);
+  info[0].asset = "font";
+  CHECK_INT(ses_choices(r.ses, &all[0], NULL, 0), 1); // The value itself. Counting makes no list.
+  CHECK_INT(r.ses->choices.made, made);
+  listed(&r, &all[0]);
+  CHECK(r.ses->choices.made >= made);
+  CHECK_INT(r.ses->choices.lists.count, kept);
   rig_end(&r);
 }
 
@@ -418,7 +480,7 @@ TEST(a_model_chosen_while_playing_can_be_kept) {
   char *kept = scene_text(&r);
   CHECK(!strstr(kept, WELL_GLB) && strstr(kept, ARCH_NOW));
   free(kept);
-  CHECK_UNDO(&r, before, "Keep Model");
+  CHECK_UNDO(&r, before, "Keep Shape");
   CHECK(ses_save(r.ses));
   free(still);
   free(before);

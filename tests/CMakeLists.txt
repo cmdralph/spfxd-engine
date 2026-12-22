@@ -22,10 +22,13 @@ foreach(folder IN LISTS folders)
   endif()
   add_executable(test_${name} ${sources} $<TARGET_OBJECTS:test_main>)
   target_link_libraries(test_${name} PRIVATE test_private)
-  if(name STREQUAL "session") # The editor is a program, so its session is compiled into its test.
+  if(name MATCHES "^session(_files)?$") # The editor is a program, so its session is compiled into its tests.
     spfx_sources(session "${PROJECT_SOURCE_DIR}/programs/editor/session")
-    target_sources(test_session PRIVATE ${session})
-    target_include_directories(test_session PRIVATE "${PROJECT_SOURCE_DIR}/programs/editor/session")
+    target_sources(test_${name} PRIVATE ${session})
+    target_include_directories(test_${name} PRIVATE "${PROJECT_SOURCE_DIR}/programs/editor/session")
+  endif()
+  if(name STREQUAL "session_files") # What concerns files and problems, with the same project and hands.
+    target_sources(test_${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/session/support.c")
   endif()
   if(name MATCHES "^((slice|scene|pictures)_)?editor$") # The same for its screen.
     spfx_sources(session "${PROJECT_SOURCE_DIR}/programs/editor/session")

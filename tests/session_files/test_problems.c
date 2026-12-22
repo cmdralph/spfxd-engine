@@ -1,5 +1,5 @@
 // Problems as one line each, repairs, commands and other programs.
-#include "support.h"
+#include "session/support.h"
 
 #include <SDL3/SDL.h>
 #include <stdlib.h>
@@ -168,7 +168,7 @@ TEST(a_file_that_comes_back_solves_its_problem) {
   size_t count = 0;
   for (int i = 0; i < 1000 && count != 3; i++) {
     ses_update(r.ses, 0.01f);
-    count = problems_with(&r, "isn't in the project", NULL);
+    count = problems_with(&r, "was moved or deleted", NULL);
     SDL_Delay(5);
   }
   CHECK_INT(count, 3); // Fox, Oak and Elm.
@@ -176,7 +176,7 @@ TEST(a_file_that_comes_back_solves_its_problem) {
   CHECK(SDL_SaveFile(path, stone, size));
   for (int i = 0; i < 1000 && count != 0; i++) {
     ses_update(r.ses, 0.01f);
-    count = problems_with(&r, "isn't in the project", NULL);
+    count = problems_with(&r, "was moved or deleted", NULL);
     SDL_Delay(5);
   }
   CHECK_INT(count, 0);
@@ -190,19 +190,19 @@ TEST(a_warning_goes_when_its_line_is_repaired) {
   rig_start_with(&r, "repair",
                  "\n[entity." FOX "]\nname = \"Fox\"\nlight.energy = -4.0\ncamera.height = 5.0\n");
   ses_problem bad = {0};
-  CHECK_INT(problems_with(&r, "light.energy", &bad), 1);
+  CHECK_INT(problems_with(&r, "The Energy of ", &bad), 1);
   CHECK_STR(bad.where, "one, Fox");
   CHECK(bad.line > 0);
   spfx_property p;
   select_only(&r, FOX);
   CHECK(property_of(&r, "camera.height", &p));
   CHECK(ses_property_set(r.ses, &p, &(float){6}, SES_EDIT_DONE));
-  CHECK_INT(problems_with(&r, "light.energy", NULL), 1); // Another line of the same thing.
+  CHECK_INT(problems_with(&r, "The Energy of ", NULL), 1); // Another line of the same thing.
   CHECK(property_of(&r, "light.energy", &p));
   CHECK(ses_property_set(r.ses, &p, &(float){2}, SES_EDIT_DONE));
-  CHECK_INT(problems_with(&r, "light.energy", NULL), 0);
+  CHECK_INT(problems_with(&r, "The Energy of ", NULL), 0);
   CHECK(ses_undo(r.ses));
-  CHECK_INT(problems_with(&r, "light.energy", NULL), 1);
+  CHECK_INT(problems_with(&r, "The Energy of ", NULL), 1);
   rig_end(&r);
 }
 
@@ -219,13 +219,13 @@ TEST(a_misspelt_field_gets_its_right_name) {
   for (size_t i = 0; i < 3; i++) {
     bool mine = p[i].item.id.value == id_of(FOX).value && strstr(p[i].what, "sprite.colour");
     if (mine) colour = i;
-    CHECK_STR(p[i].fix ? p[i].fix : "", mine ? "Use color" : ""); // Oak has a color already.
+    CHECK_STR(p[i].fix ? p[i].fix : "", mine ? "Rename to color" : ""); // Oak has a color already.
   }
   CHECK(ses_fix_problem(r.ses, colour));
   CHECK_STR(spfx_doc_get(r.ses->store, (spfx_at){id_of(SCENE), id_of(FOX)}, "sprite.color"), "\"#ff8800\"");
   CHECK(spfx_doc_get(r.ses->store, (spfx_at){id_of(SCENE), id_of(FOX)}, "sprite.colour") == NULL);
   CHECK_INT(list(&r, p, 8), 2); // The wobble and Oak's are still there.
-  CHECK_UNDO(&r, before, "Use color");
+  CHECK_UNDO(&r, before, "Rename to color");
   free(before);
   rig_end(&r);
 }
@@ -305,12 +305,12 @@ TEST(moving_or_renaming_a_thing_keeps_what_is_wrong_with_it) {
                  "sprite.wobble = 3\nlight.energy = -4.0\n"
                  "\n[entity." OAK "]\nname = \"Oak\"\ntransform.position = [5.0, 0.0, 0.0]\n");
   ses_problem missing = {0}, now = {0};
-  CHECK_INT(problems_with(&r, "isn't in the project", &missing), 1);
+  CHECK_INT(problems_with(&r, "was moved or deleted", &missing), 1);
   spfx_vec3 before = local_of(&r, FOX);
   drag(&r, 400, 300, 464, 300);
   CHECK(local_of(&r, FOX).x > before.x + 1);
   ses_update(r.ses, 0);
-  CHECK_INT(problems_with(&r, "isn't in the project", &now), 1);
+  CHECK_INT(problems_with(&r, "was moved or deleted", &now), 1);
   CHECK_INT(now.key, missing.key);
   CHECK_STR(now.where, "one, Fox");
   CHECK_STR(now.fix, "Use stone.png");
@@ -319,21 +319,21 @@ TEST(moving_or_renaming_a_thing_keeps_what_is_wrong_with_it) {
   CHECK(ses_save(r.ses));
   ses_run(r.ses, "check", NULL, NULL);
   ses_update(r.ses, 0);
-  CHECK_INT(problems_with(&r, "isn't in the project", &now), 1);
+  CHECK_INT(problems_with(&r, "was moved or deleted", &now), 1);
   CHECK_INT(now.key, missing.key);
   CHECK_STR(now.where, "one, Vixen");
   CHECK_INT(problems_with(&r, "\"sprite.wobble\"", NULL), 1);
-  CHECK_INT(problems_with(&r, "light.energy", NULL), 1);
+  CHECK_INT(problems_with(&r, "The Energy of ", NULL), 1);
   spfx_property p;
   select_only(&r, FOX);
   CHECK(property_of(&r, "sprite.image", &p));
   spfx_id stone = id_of(STONE);
   CHECK(ses_property_set(r.ses, &p, &stone, SES_EDIT_DONE));
   ses_update(r.ses, 0);
-  CHECK_INT(problems_with(&r, "isn't in the project", NULL), 0); // Only now is that place right.
+  CHECK_INT(problems_with(&r, "was moved or deleted", NULL), 0); // Only now is that place right.
   CHECK(ses_undo(r.ses));
   ses_update(r.ses, 0);
-  CHECK_INT(problems_with(&r, "isn't in the project", NULL), 1);
+  CHECK_INT(problems_with(&r, "was moved or deleted", NULL), 1);
   rig_end(&r);
 }
 
@@ -346,7 +346,7 @@ TEST(a_fix_repairs_the_field_its_problem_is_about) {
   CHECK_INT(list(&r, p, 8), 3);
   size_t light = 9, mesh = 9;
   for (size_t i = 0; i < 3; i++) {
-    if (strstr(p[i].what, "light.energy")) {
+    if (strstr(p[i].what, "The Energy of ")) {
       light = i;
       CHECK(p[i].fix == NULL);
     } else {
@@ -362,8 +362,8 @@ TEST(a_fix_repairs_the_field_its_problem_is_about) {
   CHECK(strstr(spfx_doc_get(r.ses->store, fox, "mesh.mesh"), "models/knight.glb") != NULL);
   CHECK(strstr(spfx_doc_get(r.ses->store, fox, "sprite.image"), "art/stones.png") != NULL);
   CHECK_INT(list(&r, p, 8), 2);
-  CHECK_INT(problems_with(&r, "light.energy", NULL), 1);
-  CHECK_INT(problems_with(&r, "isn't in the project", NULL), 1);
+  CHECK_INT(problems_with(&r, "The Energy of ", NULL), 1);
+  CHECK_INT(problems_with(&r, "was moved or deleted", NULL), 1);
   rig_end(&r);
 }
 
@@ -395,16 +395,6 @@ static size_t remember(rig *r, ses_problem *out) {
   return count;
 }
 
-// Updates until a change made outside has been taken in.
-static void wait_for(rig *r, const char *words, size_t count) {
-  Uint64 end = SDL_GetTicks() + 20000;
-  while (problems_with(r, words, NULL) != count && SDL_GetTicks() < end) {
-    ses_update(r->ses, 0.01f);
-    SDL_Delay(5);
-  }
-  CHECK_INT(problems_with(r, words, NULL), count);
-}
-
 TEST(another_script_in_a_slot_ends_what_was_said_about_the_one_before) {
   rig r;
   rig_start_with(&r, "swap",
@@ -415,16 +405,16 @@ TEST(another_script_in_a_slot_ends_what_was_said_about_the_one_before) {
             "return { fields = fields }\n");
   rig_close(&r);
   rig_open(&r);
-  CHECK_INT(problems_with(&r, "script.walker.speed", NULL), 1);
+  CHECK_INT(problems_with(&r, "The Speed of Fox ", NULL), 1);
   spfx_store *store = r.ses->store;
   spfx_at at = {id_of(SCENE), id_of(FOX)};
   CHECK(spfx_doc_set(store, at, "script.walker.source", "\"@" RUNNER " scripts/runner.luau\""));
-  CHECK_INT(problems_with(&r, "script.walker.speed", NULL), 0); // Its speed is a word.
+  CHECK_INT(problems_with(&r, "The Speed of Fox ", NULL), 0); // Its speed is a word.
   CHECK(spfx_doc_set(store, at, "script.walker.source", "\"@" WALKER " scripts/walker.luau\""));
-  CHECK_INT(problems_with(&r, "script.walker.speed", NULL), 1);
+  CHECK_INT(problems_with(&r, "The Speed of Fox ", NULL), 1);
   // The same script under another path is the same script.
   CHECK(spfx_doc_set(store, at, "script.walker.source", "\"@" WALKER " moved/walker.luau\""));
-  CHECK_INT(problems_with(&r, "script.walker.speed", NULL), 1);
+  CHECK_INT(problems_with(&r, "The Speed of Fox ", NULL), 1);
   rig_end(&r);
 }
 
@@ -476,7 +466,7 @@ TEST(pressing_play_leaves_the_scenes_problems) {
   ses_problem before[16] = {0};
   size_t count = remember(&r, before);
   CHECK_INT(problems_with(&r, "cannot be read, so it is left out", NULL), 1);
-  CHECK_INT(problems_with(&r, "isn't in the project", NULL), 1);
+  CHECK_INT(problems_with(&r, "was moved or deleted", NULL), 1);
   for (int round = 0; round < 2; round++) {
     CHECK(ses_play_start(r.ses));
     rig_playing(&r);
@@ -535,7 +525,7 @@ TEST(a_change_made_outside_keeps_what_is_still_wrong) {
   ses_update(r.ses, 0);
   CHECK(ses_row_of(r.ses, item_of(OAK), &row));
   CHECK_INT(problems_with(&r, "\"sprite.wobble\"", NULL), 1);
-  CHECK_INT(problems_with(&r, "light.energy", NULL), 1);
+  CHECK_INT(problems_with(&r, "The Energy of ", NULL), 1);
   free(text);
   rig_end(&r);
 }
@@ -544,11 +534,12 @@ TEST(a_problem_stays_with_its_own_scene) {
   rig r;
   rig_start_with(&r, "own-scene", "\n[entity." FOX "]\nname = \"Fox\"\nlight.energy = -4.0\n");
   ses_problem bad = {0};
-  CHECK_INT(problems_with(&r, "light.energy", &bad), 1);
+  CHECK_INT(problems_with(&r, "The Energy of ", &bad), 1);
   CHECK_STR(bad.where, "one, Fox");
   CHECK(ses_open_scene(r.ses, id_of(SECOND))); // Its Knight has Fox's ID.
   ses_update(r.ses, 0);
-  CHECK_INT(problems_with(&r, "light.energy", &bad), 1);
+  CHECK_INT(problems_with(&r, "\"light.energy\"", &bad),
+            1); // Of a scene that isn't open only the key is known.
   CHECK_INT(bad.item.id.value, 0);
   CHECK(!strncmp(bad.where, "one.scene.toml, line ", 21));
   ses_row row = {0};
@@ -593,7 +584,7 @@ TEST(a_fix_is_offered_in_a_scene_that_was_listed_before_it_was_opened) {
   CHECK_INT(problems_with(&r, "isn't in the project", &p), 1);
   CHECK(p.fix == NULL); // Its scene isn't open.
   CHECK(ses_open_scene(r.ses, id_of(SECOND)));
-  CHECK_INT(problems_with(&r, "isn't in the project", &p), 1);
+  CHECK_INT(problems_with(&r, "was moved or deleted", &p), 1);
   CHECK_STR(p.fix, "Use knight.glb");
   rig_end(&r);
 }

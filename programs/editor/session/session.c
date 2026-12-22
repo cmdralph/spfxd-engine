@@ -191,6 +191,7 @@ void ses_update(ses_session *ses, float dt) {
   ses->updates++;
   spfx_project_update(ses->project);
   take_events(ses);
+  ses_scripts_ask(ses);
   ses_assets_update(ses);
   if (ses->edit) { // It never ticks. This only frees what was removed from it.
     spfx_world_frame_begin(ses->edit, 1);

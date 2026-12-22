@@ -314,9 +314,9 @@ static ast_step ask_source(spfx_assets *a, ast_entry *e, uint64_t limit, uint64_
     bas_report(a->diag,
                (spfx_diag){.severity = SPFX_ERROR,
                            .code = "asset.missing",
-                           .hint = "Bring its file back, or choose another asset where it's used.",
+                           .hint = "Put it back, or choose another one where it's used.",
                            .asset = e->id},
-               "An asset is missing.");
+               "A file is missing.");
     return AST_BROKEN;
   case SPFX_LOAD_FAILED: break; // The source has said why.
   }

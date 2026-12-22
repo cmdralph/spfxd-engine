@@ -51,6 +51,9 @@ bool ses_view_axes(ses_session *ses, spfx_vec2 *origin, spfx_vec2 ends[3]) {
   ses_item *items = ses_chosen(ses, &count);
   if (!count) return false;
   spfx_entity entity = items[count - 1].entity;
+  // Surroundings have no place, so there is nothing to move unless something is in them.
+  if (ses_kind_of(ses, entity) == SES_KIND_ENVIRONMENT && !spfx_first_child(ses->edit, entity).id)
+    return false;
   spfx_vec3 at = spfx_world_position(ses->edit, entity);
   ses_lens lens = lens_for(ses, in_layer(ses, entity));
   if (!ses_lens_to_pixel(&lens, at, origin)) return false;
@@ -275,9 +278,13 @@ static void box_below(ses_session *ses, spfx_entity entity, const ses_lens *lens
     if (entity.id == ses->view.camera.id) continue;
     ses_body body;
     ses_outline_shape shape;
-    bool shows = ses_marked(ses, ses->edit, entity, &body) ||
-                 (ses_body_of(ses, ses->edit, entity, lens, &body) && body.axes);
-    if (shows && ses_body_shape(ses, &body, lens, &shape) && meets(box, &shape, false)) {
+    bool shows = false;
+    if (ses_seen_inside(ses, ses->edit, entity)) // It has no icon: what is seen of it is what is in it.
+      shows = ses_shape(ses, entity, lens, &shape);
+    else if (ses_marked(ses, ses->edit, entity, &body) ||
+             (ses_body_of(ses, ses->edit, entity, lens, &body) && body.axes))
+      shows = ses_body_shape(ses, &body, lens, &shape);
+    if (shows && meets(box, &shape, false)) {
       spfx_rect b = shape.bounds;
       bool inside = b.x >= box.x && b.y >= box.y && b.x + b.w <= box.x + box.w && b.y + b.h <= box.y + box.h;
       if (inside || !is_backdrop(ses, &shape))

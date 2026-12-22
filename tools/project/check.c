@@ -361,9 +361,9 @@ static void check_reference(check *c, const reference *r) {
   if (!target || !cok_exists(project, target)) {
     const char *name = to->hint[0] ? to->hint : target ? target->path : NULL;
     if (name)
-      snprintf(hint, sizeof(hint), "Put back \"%.*s\" with its ID, or choose another file here.",
-               TLS_PATH_MAX, name);
-    diag.hint = name ? hint : "Put the file back with its ID, or choose another one here.";
+      snprintf(hint, sizeof(hint), "Put \"%.*s\" back as it was, or choose another file here.", TLS_PATH_MAX,
+               name);
+    diag.hint = name ? hint : "Put the file back as it was, or choose another one here.";
     bas_report(project->diag, diag, "This refers to a file that isn't in the project.");
     return;
   }

@@ -61,6 +61,38 @@ static char *next_string(ses_session *ses, const char **text) {
   return out;
 }
 
+// What a reference in a document says behind the ID.
+static const char *path_beside(const char *reference) {
+  const char *space = strchr(reference, ' ');
+  return space ? space + strspn(space, " ") : "";
+}
+
+bool ses_named_file(ses_session *ses, spfx_at at, const char *key, size_t index, spfx_id *file,
+                    const char **path) {
+  const char *text = spfx_doc_get(ses->store, at, key);
+  for (char *one; text && (one = next_string(ses, &text));) {
+    spfx_ref ref;
+    if (!spfx_ref_parse(one, &ref) || !ref.asset.value || index--) continue;
+    *file = ref.asset;
+    *path = path_beside(one);
+    return true;
+  }
+  return false;
+}
+
+bool ses_asset_gone(ses_session *ses, spfx_id id) {
+  spfx_id file = spfx_project_file_of(ses->project, id);
+  spfx_asset_info info;
+  if (!file.value) return false; // Nothing has named it yet.
+  if (!spfx_project_asset(ses->project, file, &info) || info.missing) return true;
+  if (file.value == id.value) return false;
+  size_t count;
+  const spfx_asset_part *parts = parts_of(ses, file, &count);
+  for (size_t i = 0; i < count; i++)
+    if (parts[i].id.value == id.value) return false;
+  return count > 0;
+}
+
 // Finds the reference to an ID in what a thing's document says now.
 static bool find_written(ses_session *ses, ses_item item, const spfx_property *p, spfx_id id, source *out) {
   if (!item.id.value) return false;
@@ -70,8 +102,7 @@ static bool find_written(ses_session *ses, ses_item item, const spfx_property *p
     spfx_ref ref;
     if (!spfx_ref_parse(one, &ref) || ref.depth || !ref.asset.value) continue;
     if ((ref.part[0] ? spfx_id_derive_name(ref.asset, ref.part) : ref.asset).value != id.value) continue;
-    const char *space = strchr(one, ' ');
-    *out = (source){ref, space ? space + strspn(space, " ") : ""};
+    *out = (source){ref, path_beside(one)};
     return true;
   }
   return false;
@@ -251,6 +282,8 @@ static void add_odd(listing *l, const spfx_property *p, spfx_blob_type wanted_in
   }
   bool missing = !spfx_project_asset(ses->project, from.ref.asset, &info) || info.missing;
   const char *part = ses_text(ses->frame, "%s", short_part(from.ref.part)); // `from` ends with this call.
+  // Nobody can tell any more whether it had more than one shape, and the file is what has to come back.
+  if (missing && !only_inside(wanted_inside)) part = "";
   if (!missing && part[0]) {
     size_t count;
     const spfx_asset_part *parts = parts_of(ses, from.ref.asset, &count);
@@ -368,7 +401,20 @@ static void give_up(ses_session *ses, ses_kept_list *kept) {
 }
 
 void ses_choices_free(ses_session *ses) {
-  for (size_t i = 0; i < SES_KEPT_LISTS; i++) give_up(ses, &ses->choices.at[i]);
+  for (size_t i = 0; i < ses->choices.lists.count; i++) give_up(ses, &ses->choices.lists.items[i]);
+  SES_FREE(ses->allocator, &ses->choices.lists);
+}
+
+// A place for one more: that of a list nobody has asked for lately, or a new one.
+static ses_kept_list *free_place(ses_session *ses) {
+  for (size_t i = 0; i < ses->choices.lists.count; i++) {
+    ses_kept_list *kept = &ses->choices.lists.items[i];
+    if (kept->used + 1 >= ses->updates) continue;
+    give_up(ses, kept);
+    return kept;
+  }
+  SES_PUSH(ses->allocator, &ses->choices.lists, (ses_kept_list){0});
+  return &ses->choices.lists.items[ses->choices.lists.count - 1];
 }
 
 // The named and sorted list of what has been gathered. NULL if there is nothing in it.
@@ -376,19 +422,19 @@ static const ses_kept_list *named_list(listing *l) {
   if (!l->entries.count) return NULL;
   ses_session *ses = l->ses;
   uint64_t of = made_of(l);
-  for (size_t i = 0; i < SES_KEPT_LISTS; i++) {
-    const ses_kept_list *kept = &ses->choices.at[i];
-    if (kept->items && kept->of == of && kept->count == l->entries.count) return kept;
+  for (size_t i = 0; i < ses->choices.lists.count; i++) {
+    ses_kept_list *kept = &ses->choices.lists.items[i];
+    if (kept->of != of || kept->count != l->entries.count) continue;
+    kept->used = ses->updates;
+    return kept;
   }
 
   name_entries(l);
   size_t count = l->entries.count, bytes = count * sizeof(ses_choice);
   for (size_t i = 0; i < count; i++) bytes += strlen(l->entries.items[i].choice.name) + 1;
-  ses_kept_list *kept = &ses->choices.at[ses->choices.next];
-  ses->choices.next = (ses->choices.next + 1) % SES_KEPT_LISTS;
+  ses_kept_list *kept = free_place(ses);
   ses->choices.made++;
-  give_up(ses, kept);
-  *kept = (ses_kept_list){of, ses_make(ses->allocator, bytes), count, bytes};
+  *kept = (ses_kept_list){of, ses_make(ses->allocator, bytes), count, bytes, ses->updates};
   char *to = (char *)(kept->items + count);
   for (size_t i = 0; i < count; i++) {
     const ses_choice *from = &l->entries.items[i].choice;
@@ -435,6 +481,7 @@ size_t ses_choices(ses_session *ses, const spfx_property *p, ses_choice *out, si
   }
   for (size_t i = 0; i < now_count; i++)
     if (!is_listed(&l, now[i])) add_odd(&l, p, want.inside, now[i]);
+  if (!max) return l.entries.count; // Names would be made for nobody.
   const ses_kept_list *kept = named_list(&l);
   // Names last until the next frame, though the kept list may be given up before that.
   for (size_t i = 0; kept && i < kept->count && i < max; i++) {

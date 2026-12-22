@@ -166,6 +166,44 @@ static bool scripted(const spfx_world *world, spfx_entity entity) {
   return false;
 }
 
+// What the scene's file names. A script that can't be read at all is no part of the thing in the world.
+static void ask_named(ses_session *ses, spfx_id parent) {
+  spfx_at at = ses_at(ses, parent);
+  size_t count = parent.value ? spfx_doc_keys(ses->store, at, NULL, 0) : 0;
+  const char **keys = ses_arena_alloc(ses->frame, count * sizeof(*keys));
+  if (count) spfx_doc_keys(ses->store, at, keys, count);
+  for (size_t i = 0; i < count; i++) {
+    const char *end = strrchr(keys[i], '.');
+    spfx_ref ref;
+    if (!strncmp(keys[i], "script.", 7) && !strcmp(end, ".source") &&
+        spfx_doc_get_ref(ses->store, at, keys[i], &ref))
+      ses_size_of(ses, ref.asset);
+  }
+  size_t below = spfx_doc_children(ses->store, at, NULL, 0);
+  spfx_id *ids = ses_arena_alloc(ses->frame, below * sizeof(*ids));
+  spfx_doc_children(ses->store, at, ids, below);
+  for (size_t i = 0; i < below; i++) ask_named(ses, ids[i]);
+}
+
+// What runs in its world, which holds things that only other files name.
+static void ask_present(ses_session *ses, spfx_entity parent) {
+  for (spfx_entity e = spfx_first_child(ses->edit, parent); e.id; e = spfx_next_sibling(ses->edit, e)) {
+    spfx_type types[64];
+    size_t count = spfx_components(ses->edit, e, types, 64);
+    spfx_id script;
+    for (size_t i = 0; i < count && i < 64; i++)
+      if (ses_script_of(ses->registry, types[i], &script)) ses_size_of(ses, script);
+    ask_present(ses, e);
+  }
+}
+
+void ses_scripts_ask(ses_session *ses) {
+  if (!ses->edit || ses->scripts_asked == ses->outline) return;
+  ses->scripts_asked = ses->outline;
+  ask_named(ses, (spfx_id){0});
+  ask_present(ses, (spfx_entity){0});
+}
+
 static ses_row row_of(ses_session *ses, spfx_entity entity) {
   const spfx_world *world = ses_world(ses);
   ses_item item = ses_item_of(ses, entity);

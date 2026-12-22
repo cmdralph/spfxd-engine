@@ -357,6 +357,70 @@ TEST(a_light_that_is_seen_by_what_is_in_it_has_no_mark_in_front) {
   rig_end(&r);
 }
 
+TEST(what_shows_nothing_in_a_light_does_not_hide_its_mark) {
+  static const char *const in_it[] = {
+      "sprite.size = [0.1, 0.1]\nsprite.hidden = true\n",
+      "mesh.color = \"#ffffff\"\n", // No model chosen.
+      "mesh.mesh = \"@" KNIGHT ":mesh/Body models/knight.glb\"\nmesh.hidden = true\n",
+      "mesh.mesh = \"@3pm5q1nxw1rn:mesh/flame models/flame.glb\"\n", // Its file is gone.
+  };
+  for (size_t i = 0; i < sizeof(in_it) / sizeof(in_it[0]); i++) {
+    char scene[1024];
+    snprintf(scene, sizeof(scene),
+             SKY "\n[entity." SUN "]\nname = \"Lantern\"\nlight.kind = \"point\"\n"
+                 "\n[entity." ELM "]\nname = \"Flame\"\nparent = \"" SUN
+                 "\"\ntransform.position = [3.0, 0.0, 0.0]\n%s",
+             in_it[i]);
+    rig r;
+    rig_start_with(&r, "mark-hidden", scene);
+    rig_ready(&r);
+    r.ses->view.pose = (ses_pose){.zoom = 1, .distance = 10};
+    ses_marker m = {0};
+    CHECK(ses_view_markers(r.ses, &m, 1) >= 1);
+    CHECK(m.item.id.value == id_of(SUN).value && !m.seen_inside);
+    CHECK_STR(under_pointer(&r, 400, 300), "Lantern");
+    rig_end(&r);
+  }
+}
+
+TEST(a_rectangle_takes_a_lantern_by_what_is_seen_of_it) {
+  rig r;
+  rig_start_with(&r, "mark-box",
+                 "\n[entity." SUN "]\nname = \"Lantern\"\nlight.kind = \"point\"\n"
+                 "\n[entity." ELM "]\nname = \"Flame\"\nparent = \"" SUN "\"\nsprite.size = [0.1, 0.1]\n");
+  r.ses->view.pose = (ses_pose){.zoom = 1, .distance = 10};
+  drag(&r, 450, 340, 408, 306); // Beside the flame, where the icon would be.
+  CHECK_STR(only_selected(&r), "(none)");
+  drag(&r, 450, 340, 390, 290);
+  CHECK_INT(ses_selection(r.ses, NULL, 0), 2); // Both, or the flame would be dragged out of its lantern.
+  rig_end(&r);
+}
+
+TEST(a_model_whose_file_is_gone_has_a_mark_where_it_stands) {
+  rig r;
+  rig_start_with(&r, "mark-lost",
+                 SKY "\n[entity." FOX "]\nname = \"Well\"\ntransform.position = [2.0, 0.0, 0.0]\n"
+                     "mesh.mesh = \"@3pm5q1nxw1rn:mesh/well models/well.glb\"\n"
+                     "\n[entity." ELM "]\nname = \"Knight\"\ntransform.position = [-4.0, 0.0, 0.0]\n"
+                     "mesh.mesh = \"@" KNIGHT ":mesh/Body models/knight.glb\"\n");
+  rig_ready(&r);
+  r.ses->view.pose = (ses_pose){.zoom = 1, .distance = 10};
+  ses_marker m[4] = {0};
+  CHECK_INT(ses_view_markers(r.ses, m, 4), 1);
+  CHECK(m[0].missing);
+  CHECK_INT(m[0].kind, SES_KIND_MESH);
+  CHECK_NEAR(m[0].pixel.x, 464, 0.01);
+  CHECK_STR(under_pointer(&r, 464, 300), "Well");
+  drag(&r, 464, 300, 496, 300);
+  CHECK_VEC3(local_of(&r, FOX), 3, 0, 0, 1e-3);
+  // One that is hidden on purpose isn't missed.
+  spfx_property p;
+  CHECK(property_of(&r, "mesh.hidden", &p));
+  CHECK(ses_property_set(r.ses, &p, &(bool){true}, SES_EDIT_DONE));
+  CHECK_INT(ses_view_markers(r.ses, m, 4), 0);
+  rig_end(&r);
+}
+
 TEST(surroundings_are_everywhere_so_nothing_marks_them) {
   rig r;
   rig_start_with(&r, "mark-night",
@@ -367,6 +431,13 @@ TEST(surroundings_are_everywhere_so_nothing_marks_them) {
   CHECK_STR(under_pointer(&r, 400, 300), "Fox");
   drag(&r, 300, 200, 500, 400); // A rectangle around both.
   CHECK_STR(only_selected(&r), "Fox");
+  spfx_vec2 origin, ends[3];
+  ses_view_show_axes(r.ses, true);
+  CHECK(ses_view_axes(r.ses, &origin, ends));
+  ses_select_item(r.ses, item_of(SUN), SES_SELECT_ONLY); // From the list.
+  move(&r, 10, 10);
+  CHECK_INT(ses_view_shapes(r.ses, NULL, 0), 0);
+  CHECK(!ses_view_axes(r.ses, &origin, ends));
   rig_end(&r);
 }
 

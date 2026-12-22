@@ -107,6 +107,38 @@ static uint64_t key_of(const ses_known *p) {
   return key;
 }
 
+// Whether a problem says that the script in a slot of the same thing is gone.
+static bool names_lost_script(ses_session *ses, const ses_known *p, spfx_id file, spfx_id object,
+                              const char *slot) {
+  return is(p->code, "project.missing-asset") && p->field && p->file.value == file.value &&
+         p->object.value == object.value && !strcmp(p->field, ses_text(ses->frame, "%s.source", slot));
+}
+
+// Whether a problem says that a field names this file, which is gone.
+static bool names_lost(ses_session *ses, const ses_known *p, spfx_id file) {
+  if (!is(p->code, "project.missing-asset") || !p->field || !spfx_store_type(ses->store, p->file))
+    return false;
+  spfx_id named;
+  const char *path;
+  for (size_t i = 0; ses_named_file(ses, (spfx_at){p->file, p->object}, p->field, i, &named, &path); i++)
+    if (named.value == file.value) return true;
+  return false;
+}
+
+// One file that is gone is noticed by the field that names it, by the engine that wants to draw it, by what
+// was left beside it, and a script also when the scene is made. Only the first can be repaired where it is.
+static bool said_by_field(ses_session *ses, const char *code, spfx_id file, spfx_id object,
+                          const char *field) {
+  bool about_file = is(code, "asset.missing") || is(code, "project.lost-sidecar");
+  bool about_script = is(code, "import.scene-script") && field;
+  if (!file.value || (!about_file && !about_script)) return false;
+  for (size_t i = 0; i < ses->problems.count; i++) {
+    const ses_known *p = &ses->problems.items[i];
+    if (about_file ? names_lost(ses, p, file) : names_lost_script(ses, p, file, object, field)) return true;
+  }
+  return false;
+}
+
 // A bad value is noticed twice: when the document is read, which knows the line, and when it is made into a
 // scene.
 static bool said_with_line(const ses_session *ses, const spfx_diag *d, const char *field) {
@@ -123,6 +155,14 @@ static bool said_with_line(const ses_session *ses, const spfx_diag *d, const cha
 void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *d) {
   const char *field = origin == SES_FROM_PROJECT ? field_of(ses, d) : NULL;
   if (origin == SES_FROM_PROJECT && said_with_line(ses, d, field)) return;
+  spfx_diag whole;
+  if (is(d->code, "asset.missing")) { // The engine knows only the part it wanted, and people know files.
+    spfx_id file = spfx_project_file_of(ses->project, d->asset);
+    whole = *d;
+    if (file.value) whole.asset = file;
+    d = &whole;
+  }
+  if (said_by_field(ses, d->code, d->asset, d->object, field)) return;
   bool printed = d->severity == SPFX_NOTE;
   // Only read, to tell whether this one is known.
   uint64_t key = key_of(&(ses_known){.origin = origin,
@@ -359,6 +399,10 @@ void ses_problems_locate(ses_session *ses) {
         drop(ses, i);
         break;
       }
+  for (size_t i = ses->problems.count; i-- > 0;) {
+    const ses_known *p = &ses->problems.items[i];
+    if (said_by_field(ses, p->code, p->file, p->object, p->field)) drop(ses, i);
+  }
 }
 
 // Those of a scene that was still being opened didn't have their fields yet.
@@ -461,7 +505,7 @@ static void find_field(ses_session *ses, ses_known *p, spfx_at at) {
     best = field->name;
   }
   if (!best) return;
-  p->fix = ses_copy(ses->allocator, ses_text(ses->frame, "Use %s", best));
+  p->fix = ses_copy(ses->allocator, ses_text(ses->frame, "Rename to %s", best));
   p->fix_key = ses_copy(ses->allocator, key);
   p->fix_name = ses_copy(ses->allocator, ses_text(ses->frame, "%s.%s", component, best));
 }
@@ -541,12 +585,13 @@ size_t ses_problems(const ses_session *shared, ses_problem *out, size_t max) {
     if (!p->fix_known) find_fix(ses, p);
     ses_item item = thing_of(ses, p);
     item.entity = ses_entity(ses, item);
+    ses_wording said = ses_problem_wording(ses, p, item);
     out[i] = (ses_problem){.key = p->key,
                            .severity = p->severity,
                            .time = p->time,
-                           .what = ses_text(ses->frame, "%s", p->what),
+                           .what = ses_text(ses->frame, "%s", said.what),
                            .where = where_of(ses, p),
-                           .hint = p->hint ? ses_text(ses->frame, "%s", p->hint) : NULL,
+                           .hint = said.hint ? ses_text(ses->frame, "%s", said.hint) : NULL,
                            .fix = p->fix && !ses_playing(ses) ? ses_text(ses->frame, "%s", p->fix) : NULL,
                            .count = p->count,
                            .item = item.entity.id ? item : (ses_item){0},

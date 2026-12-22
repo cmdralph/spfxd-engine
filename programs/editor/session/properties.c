@@ -260,13 +260,6 @@ bool ses_property_reset(ses_session *ses, const spfx_property *property) {
 
 // ---- Components ----
 
-static const spfx_item_meta *meta_of(const char *type) {
-  for (uint32_t i = 0; i < spfx_engine_meta_count; i++)
-    for (uint32_t k = 0; k < spfx_engine_meta[i]->type_count; k++)
-      if (!strcmp(spfx_engine_meta[i]->types[k].name, type)) return &spfx_engine_meta[i]->types[k];
-  return NULL;
-}
-
 // True if every selected thing has it, so that there's nothing to add.
 static bool all_have(ses_session *ses, const ses_item *items, size_t count, const char *type) {
   spfx_type id = spfx_type_named(ses->edit, type);
@@ -296,7 +289,7 @@ size_t ses_addable(ses_session *ses, ses_component *out, size_t max) {
         ses_script_of(ses->registry, t, NULL))
       continue;
     if (all_have(ses, items, chosen, info->name)) continue;
-    const spfx_item_meta *meta = meta_of(info->name);
+    const spfx_item_meta *meta = ses_meta_of(info->name);
     if (count < max)
       out[count] = (ses_component){info->name, meta && meta->label ? meta->label : info->name,
                                    meta ? meta->doc : NULL};
@@ -334,7 +327,7 @@ bool ses_add_component(ses_session *ses, const char *name) {
   } else {
     spfx_type type = spfx_registry_find(ses->registry, name);
     if (!type || type == SPFX_TYPE_SCRIPT || type == SPFX_TYPE_TRANSFORM) return false;
-    const spfx_item_meta *meta = meta_of(name);
+    const spfx_item_meta *meta = ses_meta_of(name);
     if (meta && meta->label) label = meta->label;
   }
   if (!spfx_doc_begin(ses->store, ses_text(ses->frame, "Add %s", label))) return false;
@@ -362,7 +355,7 @@ bool ses_remove_component(ses_session *ses, spfx_type type) {
   ses_item *items = ses_chosen(ses, &count);
   if (!info || !count) return false;
   spfx_id script = {0}, *is_script = ses_script_of(ses->registry, type, &script) ? &script : NULL;
-  const spfx_item_meta *meta = meta_of(info->name);
+  const spfx_item_meta *meta = ses_meta_of(info->name);
   const char *label = meta && meta->label ? meta->label : info->name;
   spfx_asset_info file;
   if (is_script)
