@@ -1,17 +1,15 @@
 #include "ui_fixture.h"
 
-#define BOX(...) (&(spfx_ui_box){__VA_ARGS__})
-
 static void plain_boxes(spfx_ui *ui, void *user) {
   (void)user;
   spfx_ui_begin(ui,
-                BOX(.id = "screen", .width = SPFX_UI_GROW, .height = SPFX_UI_GROW, .layout = SPFX_UI_ROW));
-  spfx_ui_begin(ui, BOX(.id = "side", .width = SPFX_UI_PT(300), .height = SPFX_UI_GROW));
-  spfx_ui_leaf(ui, BOX(.id = "top", .width = SPFX_UI_GROW, .height = SPFX_UI_PT(40)));
-  spfx_ui_leaf(ui, BOX(.id = "rest", .width = SPFX_UI_GROW, .height = SPFX_UI_GROW));
+                UI_BOX(.id = "screen", .width = SPFX_UI_GROW, .height = SPFX_UI_GROW, .layout = SPFX_UI_ROW));
+  spfx_ui_begin(ui, UI_BOX(.id = "side", .width = SPFX_UI_PT(300), .height = SPFX_UI_GROW));
+  spfx_ui_leaf(ui, UI_BOX(.id = "top", .width = SPFX_UI_GROW, .height = SPFX_UI_PT(40)));
+  spfx_ui_leaf(ui, UI_BOX(.id = "rest", .width = SPFX_UI_GROW, .height = SPFX_UI_GROW));
   spfx_ui_end(ui);
-  spfx_ui_leaf(ui, BOX(.id = "view", .width = SPFX_UI_GROW, .height = SPFX_UI_GROW,
-                       .role = SPFX_UI_ROLE_IMAGE, .label = "Scene view"));
+  spfx_ui_leaf(ui, UI_BOX(.id = "view", .width = SPFX_UI_GROW, .height = SPFX_UI_GROW,
+                          .role = SPFX_UI_ROLE_IMAGE, .label = "Scene view"));
   spfx_ui_end(ui);
 }
 

@@ -41,11 +41,12 @@ typedef struct txt_face_request {
   const char *language;
   uint16_t weight;
   bool monospace, emoji;
+  int attempt; // 0: the best face; 1, 2...: the next ones, after a face that couldn't be used.
 } txt_face_request;
 
 typedef struct txt_os_fonts {
   void *user;
-  bool (*ui_face)(void *user, bool monospace, txt_face_ref *out);
+  bool (*ui_face)(void *user, bool monospace, uint16_t weight, txt_face_ref *out);
   bool (*fallback_face)(void *user, const txt_face_request *request, txt_face_ref *out);
   void (*destroy)(void *user);
 } txt_os_fonts;
