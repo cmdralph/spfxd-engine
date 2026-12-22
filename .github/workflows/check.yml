@@ -7,10 +7,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: check-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
   SPFX_CACHE_DIR: ${{ github.workspace }}/.cache
   CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
@@ -24,6 +20,11 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    # A new push replaces the running check, except on macOS: its machines can take longer to come free than the
+    # time between two pushes, and the check would never run.
+    concurrency:
+      group: check-${{ github.ref }}-${{ matrix.name }}
+      cancel-in-progress: ${{ matrix.name != 'macOS' }}
     strategy:
       fail-fast: false
       matrix:
@@ -119,6 +120,9 @@ jobs:
     name: Fuzz
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    concurrency:
+      group: check-${{ github.ref }}-fuzz
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
