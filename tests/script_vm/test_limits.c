@@ -147,7 +147,7 @@ TEST(limit_memory_of_many_short_calls) {
   CHECK_QUIET(&r);
   spfx_scripts_stats stats;
   spfx_scripts_get_stats(r.scripts, &stats);
-  CHECK(stats.heap_peak_bytes <= 2 * (6 << 20) + SCR_RESERVE);
+  CHECK(stats.heap_peak_bytes <= 2 * (6 << 20));
   rig_close(&r);
 }
 
@@ -158,8 +158,7 @@ TEST(limit_memory_is_kept) {
   spfx_scripts_stats stats;
   spfx_scripts_get_stats(r.scripts, &stats);
   CHECK(stats.heap_peak_bytes > 4 << 20);
-  CHECK(stats.heap_peak_bytes <=
-        2 * (6 << 20) + SCR_RESERVE); // Beyond the limit only until the next safepoint.
+  CHECK(stats.heap_peak_bytes <= 2 * (6 << 20)); // Beyond the limit only until the next safepoint.
   CHECK(strstr(r.diags[0].message, "\"test\" holds the most") != NULL);
   // The next entry collects, and all of it is there again.
   CHECK(rig_run(&r, 2, "local t = table.create(200000, 1) return #t", NULL));
@@ -256,10 +255,10 @@ TEST(heap_reuses_pages) {
     scr_heap_alloc(&heap, page, sizes[i], 0);
   }
   CHECK_INT(heap.used, 0);
-  CHECK(scr_heap_alloc(&heap, NULL, 0, (2 << 20) + 1) == NULL);
+  CHECK(scr_heap_alloc(&heap, NULL, 0, (1 << 20) + 1) == NULL); // All of twice this limit is the reserve.
   CHECK(scr_heap_alloc(&heap, NULL, 0, SIZE_MAX) == NULL);
   void *small = scr_heap_alloc(&heap, NULL, 0, 10);
-  CHECK(scr_heap_alloc(&heap, small, 10, 3 << 20) == NULL); // The old block stays good.
+  CHECK(scr_heap_alloc(&heap, small, 10, 2 << 20) == NULL); // The old block stays good.
   small = scr_heap_alloc(&heap, small, 10, 20);
   CHECK(small != NULL);
   scr_heap_alloc(&heap, small, 20, 0);
@@ -268,24 +267,94 @@ TEST(heap_reuses_pages) {
 }
 
 TEST(heap_lets_a_script_pass_the_limit_once) {
+  const size_t mb = (size_t)1 << 20;
   counted counter = {0};
   scr_heap heap;
   uint64_t next_check = 16;
-  scr_heap_init(&heap, (spfx_allocator){count_alloc, &counter}, 1000, &next_check);
-  void *a = scr_heap_alloc(&heap, NULL, 0, 1000);
+  scr_heap_init(&heap, (spfx_allocator){count_alloc, &counter}, 4 * mb, &next_check);
+  void *a = scr_heap_alloc(&heap, NULL, 0, 4 * mb);
   CHECK(a && !heap.over && next_check == 16);
-  void *b = scr_heap_alloc(&heap, NULL, 0, 600); // Beyond the limit: it is asked to collect at once.
+  void *b = scr_heap_alloc(&heap, NULL, 0, 2 * mb); // Beyond the limit: it is asked to collect at once.
   CHECK(b && heap.over && next_check == 0);
-  CHECK(scr_heap_alloc(&heap, NULL, 0, 401) == NULL);
-  void *c = scr_heap_alloc(&heap, NULL, 0, 400);
+  CHECK(scr_heap_alloc(&heap, NULL, 0, mb + 1) == NULL);
+  CHECK(scr_heap_alloc(&heap, b, 2 * mb, 2 * mb + 1) == NULL); // It would exist twice while it is copied.
+  void *c = scr_heap_alloc(&heap, NULL, 0, mb);
   CHECK(c != NULL);
-  CHECK_INT(heap.used, 2000);
-  CHECK(scr_heap_alloc(&heap, NULL, 0, 1) == NULL); // Twice the limit is the end.
-  scr_heap_alloc(&heap, a, 1000, 0);
-  scr_heap_alloc(&heap, b, 600, 0);
-  scr_heap_alloc(&heap, c, 400, 0);
+  CHECK(scr_heap_alloc(&heap, NULL, 0, 1) == NULL);
+  heap.reserve_open++; // The last one of eight is for the engine's own work.
+  void *d = scr_heap_alloc(&heap, NULL, 0, mb);
+  CHECK(d != NULL);
+  CHECK(scr_heap_alloc(&heap, NULL, 0, 1) == NULL);
+  CHECK_INT(heap.used, 8 * mb);
+  scr_heap_alloc(&heap, a, 4 * mb, 0);
+  scr_heap_alloc(&heap, b, 2 * mb, 0);
+  scr_heap_alloc(&heap, c, mb, 0);
+  scr_heap_alloc(&heap, d, mb, 0);
   CHECK_INT(heap.used, 0);
   scr_heap_free(&heap);
+}
+
+// Counts what is really held, with both copies of a block that is being moved.
+typedef struct held {
+  size_t now, most;
+} held;
+
+static void *held_alloc(void *user, void *ptr, size_t old_size, size_t new_size) {
+  held *h = user;
+  if (!ptr) old_size = 0;
+  h->most = BAS_MAX(h->most, h->now + new_size);
+  h->now = h->now - old_size + new_size;
+  if (new_size) return realloc(ptr, new_size);
+  free(ptr);
+  return NULL;
+}
+
+// The program's memory is not a script's to use up. Nothing gets past twice the limit.
+TEST(limit_memory_is_a_wall) {
+  static const char *const bodies[] = {
+      // One huge request.
+      "return #string.rep('a', 1e9)",
+      "return buffer.create(1e9)",
+      "return table.create(6e7, 1)",
+      "return #string.rep('a', 11.5 * 2 ^ 20)",
+      // Many small ones inside one call into C, where nothing can be collected.
+      "local t = table.create(300000) for i = 1, 300000 do t[i] = i end local s = table.concat(t, ',') t = "
+      "nil "
+      "return #s:split(',')",
+      "local s = string.rep('ab', 1e6) return #table.pack(s:gsub('a', function() return {} end))",
+      "local s = string.rep('0123456789', 3e5) return #s:gsub('.', '%0%0%0%0%0%0%0%0')",
+      "local s = string.rep('a', 5e6) return #table.concat({s, s, s, s, s})",
+      // Ones that grow, caught and tried again, kept in every place there is.
+      "local t = {} while true do pcall(function() while true do t[#t + 1] = {t, #t} end end) end",
+      "local t = {} while true do pcall(function() while true do t[#t + 1] = buffer.create(2 ^ 20) end end) "
+      "end",
+      "local s = 'a' while true do pcall(function() while true do s ..= s end end) end",
+      "local t = {} for i = 1, 1e6 do t[i] = coroutine.create(function() end) end",
+      "local function f(...) return f(1, 2, 3, ...) end return f()",
+      "while true do pcall(function() local keep = {} while true do keep[#keep + 1] = string.rep('b', 3e5 + "
+      "#keep) end end) end",
+  };
+  const size_t limit = 6 << 20;
+  size_t closest = 0;
+  for (int i = 0; i < BAS_COUNT(bodies); i++) {
+    rig r;
+    rig_open_with(&r, NULL,
+                  (spfx_scripts_desc){.memory_limit = limit, .step_limit = 3000000, .time_limit_ms = 500});
+    // From here on; what there is already was made by the C heap as well.
+    held memory = {.now = r.scripts->heap.used, .most = r.scripts->heap.used};
+    for (int c = 0; c < 2; c++)
+      memory.now += r.scripts->heap.free_count[c] * (((size_t)(16 << c) << 10) - 24);
+    r.scripts->heap.base = (spfx_allocator){held_alloc, &memory};
+    rig_run(&r, 1, bodies[i], NULL);
+    rig_frame(&r);
+    if (memory.most > 2 * limit)
+      test_fail(__FILE__, __LINE__, "%zu bytes were held in: %s", memory.most, bodies[i]);
+    closest = BAS_MAX(closest, memory.most);
+    r.count = 0;
+    CHECK(rig_run(&r, 2, "local t = table.create(100000, 1) return #t", NULL)); // All is well again.
+    rig_close(&r);
+  }
+  CHECK(closest > 2 * limit - (2 << 20)); // It was tried in earnest.
 }
 
 TEST(collector_follows_a_churning_script) {
