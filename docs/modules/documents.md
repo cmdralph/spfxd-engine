@@ -444,7 +444,7 @@ overrides when the entity came from a prefab.
   another project. Paste gives new IDs, remaps references among the copies, matches unknown assets by hint
   and reports the rest.
 * **Check** reports damaged files, missing references, repeated IDs, orphaned overrides and cycles, each
-  with the file, object, line and a fix, and warns about settings of the project that nothing reads. Export
+  with the file, object, line and a fix, and warns about settings of the project and its input actions that nothing reads. Export
   refuses while it finds errors. A named command doesn't repeat what was said since the one before it, such as while the project was opened. What a
   check read and parsed of a file is kept until the file or its unsaved document changes, so a second check
   costs one walk of the folder.

@@ -329,6 +329,11 @@ TEST(command_set_refuses_an_unknown_project_setting) {
   CHECK(strstr(r.seen.text, "start_scen") != NULL);
   CHECK(run(&r, "set project.toml . export.always \"[]\""));
   CHECK(run(&r, "set project.toml . window.size \"[640, 480]\""));
+  // Input actions are settings too.
+  CHECK(!run(&r, "set project.toml jump kyes \"[]\""));
+  CHECK(strstr(r.seen.text, "kyes") != NULL);
+  CHECK(run(&r, "set project.toml jump keys \"[]\""));
+  CHECK(run(&r, "set project.toml jump name leap"));
   rig_stop(&r);
 }
 
@@ -341,7 +346,9 @@ TEST(command_check_warns_about_an_unknown_project_setting) {
   char full[1200];
   snprintf(full, sizeof(full), "%s/project.toml", r.root);
   char *text = read_text(full), changed[4096];
-  snprintf(changed, sizeof(changed), "start_scen = \"x\"\n%s", strchr(text, '\n') + 1);
+  snprintf(changed, sizeof(changed),
+           "start_scen = \"x\"\n%s\n[action.1a000000000a]\nname = \"run\"\nkyes = []\n",
+           strchr(text, '\n') + 1);
   char whole[4200];
   snprintf(whole, sizeof(whole), "%.*s%s", (int)(strchr(text, '\n') + 1 - text), text, changed);
   write_text(full, whole);
@@ -353,6 +360,7 @@ TEST(command_check_warns_about_an_unknown_project_setting) {
   CHECK(run(&r, "check"));
   CHECK(strstr(r.seen.codes, "project.unknown-setting") != NULL);
   CHECK(strstr(r.seen.text, "start_scen") != NULL);
+  CHECK(strstr(r.seen.text, "kyes") != NULL);
   CHECK(run(&r, "set project.toml . start_scen 5"));
   rig_stop(&r);
 }

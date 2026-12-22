@@ -109,25 +109,32 @@ static void collect(void *user, const spfx_ref *ref, const char *hint) {
   BAS_PUSH(r->project->allocator, &r->found, found);
 }
 
-// A setting of the project that nothing reads is kept, but is nearly always a typing mistake.
+// A setting of the project, or of one of its input actions, that nothing reads is kept, but is nearly always
+// a typing mistake.
 static void look_at_settings(reading *r, const doc_tree *tree) {
   const spfx_doc_schema *schema = r->project->schema;
   if (!schema || strcmp(tree->type, "project") != 0) return;
-  for (int i = 0; i < tree->root.entries.count; i++) {
-    const doc_entry *entry = &tree->root.entries.items[i];
-    spfx_doc_field_rule rule;
-    if (!entry->value.ptr || !strcmp(entry->key.ptr, "spfx") || !strcmp(entry->key.ptr, "id") ||
-        doc_rule(schema, tree->type, "", entry->key.ptr, &rule))
-      continue;
-    char message[256];
-    snprintf(message, sizeof(message), "The project has no setting called \"%.*s\".", 128, entry->key.ptr);
-    hear(r, &(spfx_diag){.severity = SPFX_WARNING,
-                         .code = "project.unknown-setting",
-                         .message = message,
-                         .hint = "Check how it is spelled, or remove it.",
-                         .path = tree->path,
-                         .asset = tree->id,
-                         .line = entry->line});
+  for (const doc_object *object = &tree->root; object; object = doc_next(object)) {
+    const char *kind = object->id.value ? object->kind.ptr : "";
+    if (*kind && strcmp(kind, "action") != 0) continue;
+    for (int i = 0; i < object->entries.count; i++) {
+      const doc_entry *entry = &object->entries.items[i];
+      spfx_doc_field_rule rule;
+      if (!entry->value.ptr || !strcmp(entry->key.ptr, "spfx") || !strcmp(entry->key.ptr, "id") ||
+          doc_rule(schema, tree->type, kind, entry->key.ptr, &rule))
+        continue;
+      char message[256];
+      snprintf(message, sizeof(message), "%s has no setting called \"%.*s\".",
+               *kind ? "An input action" : "The project", 128, entry->key.ptr);
+      hear(r, &(spfx_diag){.severity = SPFX_WARNING,
+                           .code = "project.unknown-setting",
+                           .message = message,
+                           .hint = "Check how it is spelled, or remove it.",
+                           .path = tree->path,
+                           .asset = tree->id,
+                           .object = object->id,
+                           .line = entry->line});
+    }
   }
 }
 

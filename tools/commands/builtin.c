@@ -65,18 +65,20 @@ static bool check_component(spfx_call *call, spfx_at at, const char *component) 
               "There is no component called \"%s\".", component);
 }
 
-// Refuses a new field of an entity, or a new setting of the project, that nothing would read, which is nearly
-// always a typing mistake. What a file already holds can be changed whatever it is called, and so can a
-// script's own values and overrides.
+// Refuses a new field of an entity, or a new setting of the project or of an input action, that nothing would
+// read, which is nearly always a typing mistake. What a file already holds can be changed whatever it is
+// called, and so can a script's own values and overrides.
 static bool check_key(spfx_call *call, spfx_at at, const char *key) {
   const char *kind = at.object.value ? spfx_doc_kind(call->store, at) : NULL;
   if (!call->store->context.schema) return true;
-  if (!at.object.value && strcmp(spfx_store_type(call->store, at.doc), "project") == 0) {
+  bool action = kind && strcmp(kind, "action") == 0;
+  if ((!at.object.value || action) && strcmp(spfx_store_type(call->store, at.doc), "project") == 0) {
     spfx_doc_field_rule rule;
     if (spfx_doc_get(call->store, at, key) ||
-        doc_rule(call->store->context.schema, "project", "", key, &rule))
+        doc_rule(call->store->context.schema, "project", action ? "action" : "", key, &rule))
       return true;
-    return fail(call, "Check how it is spelled.", "The project has no setting called \"%s\".", key);
+    return fail(call, "Check how it is spelled.", "%s has no setting called \"%s\".",
+                action ? "An input action" : "The project", key);
   }
   if (!kind || strcmp(kind, "entity") != 0) return true;
   if (spfx_doc_get(call->store, at, key) || known_key(call, at, key)) return true;
