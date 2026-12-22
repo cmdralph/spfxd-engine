@@ -11,6 +11,14 @@
 #define current_folder getcwd
 #endif
 
+// The export command refuses where the program in the app could not be marked as one.
+#ifdef _WIN32
+static const bool CAN_MARK_PROGRAMS = false;
+#else
+static const bool CAN_MARK_PROGRAMS = true;
+#endif
+#define REFUSAL "Windows can't mark a file as a program, so macOS wouldn't start the app."
+
 // Where the rig's folder is: commands that write files are given paths from the working folder.
 static void folder_of(const rig *r, char out[1024]) {
   snprintf(out, 1024, "%s", r->root);
@@ -46,8 +54,12 @@ TEST(command_every_example_runs_and_undoes) {
     // The player beside this test program is checked by the export tests; here any program will do.
     snprintf(line, sizeof(line), "%s %s%s", command->name, command->example,
              strcmp(command->name, "export") == 0 ? " player=player" : "");
-    if (!run(&r, line))
+    if (!CAN_MARK_PROGRAMS && strcmp(command->name, "export") == 0) {
+      CHECK(!run(&r, line));
+      CHECK(strstr(r.seen.text, REFUSAL) != NULL);
+    } else if (!run(&r, line)) {
       test_fail(__FILE__, __LINE__, "\"%s\" failed: [%s] %s", line, r.seen.codes, r.seen.text);
+    }
     // It changes no scene there was, so it has a test of its own.
     if (edits && strcmp(command->name, "scene.new") != 0) {
       char *after = text_of(&r, r.scene);
@@ -304,9 +316,31 @@ TEST(command_build_reports_a_broken_project) {
   CHECK(!SDL_GetPathInfo(path, NULL));
   snprintf(line, sizeof(line), "export \"%s/out\"", root);
   CHECK(!run(&r, line));
-  CHECK(strstr(r.seen.codes, "export.check") != NULL);
+  if (CAN_MARK_PROGRAMS)
+    CHECK(strstr(r.seen.codes, "export.check") != NULL);
+  else
+    CHECK(strstr(r.seen.text, REFUSAL) != NULL);
   snprintf(path, sizeof(path), "%s/out", root);
   CHECK(!SDL_GetPathInfo(path, NULL));
+  rig_stop(&r);
+}
+
+// An app that can't start must never look finished.
+TEST(command_export_writes_nothing_where_the_app_could_not_start) {
+  rig r;
+  rig_start(&r, "export-unmarked");
+  char folder[1024], player[1100], out[1100], line[2300];
+  folder_of(&r, folder);
+  snprintf(player, sizeof(player), "%s/player", folder);
+  write_fake_program(player);
+  snprintf(out, sizeof(out), "%s/out", folder);
+  snprintf(line, sizeof(line), "export \"%s\" player=\"%s\"", out, player);
+  CHECK(run(&r, line) == CAN_MARK_PROGRAMS);
+  if (!CAN_MARK_PROGRAMS) {
+    CHECK(strstr(r.seen.text, REFUSAL " Nothing was written.") != NULL);
+    CHECK(strstr(r.seen.text, "Export on a Mac or on Linux, where it works.") != NULL);
+  }
+  CHECK(SDL_GetPathInfo(out, NULL) == CAN_MARK_PROGRAMS);
   rig_stop(&r);
 }
 
