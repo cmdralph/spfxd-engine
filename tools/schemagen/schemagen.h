@@ -40,7 +40,8 @@ bool gen_generate(bas_arena *arena, const gen_input *inputs, int count, spfx_dia
                   gen_outputs *out);
 
 // Writes the outputs that differ from what is under `root`, whose folders must exist. A file that schemagen
-// did not write is never replaced. False after a diagnostic; `written` (may be NULL) counts changed files.
+// did not write is never replaced, and nothing is written while files of a schema that is gone are still
+// there. False after a diagnostic; `written` (may be NULL) counts changed files.
 bool gen_write(bas_arena *arena, const char *root, const gen_outputs *outputs, spfx_diag_sink diag,
                int *written);
 

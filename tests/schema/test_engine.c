@@ -104,3 +104,57 @@ TEST(names_of_the_hand_written_headers_are_refused) {
   bas_map_free(&done);
   bas_arena_free(&arena);
 }
+
+// ---- Files of a schema that is gone ----
+
+TEST(files_of_a_removed_schema_are_reported) {
+  bas_arena arena = new_arena();
+  problems p = {0};
+  gen_input inputs[] = {{"one.toml", "schema = 1\n", 11}, {"two.toml", "schema = 1\n", 11}};
+  gen_outputs both, one;
+  CHECK(gen_generate(&arena, inputs, 2, sink_of(&p), &both));
+  const char *root = fresh_tree(&arena, "removed", &both);
+  int written = 0;
+  CHECK(gen_write(&arena, root, &both, sink_of(&p), &written));
+  CHECK(gen_generate(&arena, inputs, 1, sink_of(&p), &one));
+  CHECK(!gen_write(&arena, root, &one, sink_of(&p), &written));
+  CHECK_INT(written, 0);
+  CHECK_INT(p.count, 3);
+  CHECK_STR(p.code, "schema.stale");
+  CHECK_HAS(p.path, "include/spfx/two.h");
+  CHECK_HAS(p.hint, "Delete");
+  // Once they are gone, the run goes through.
+  static const char *const left[] = {"include/spfx/two.h", "src/world/gen/two_reflect.c",
+                                     "tools/gen/two_meta.c"};
+  for (int i = 0; i < BAS_COUNT(left); i++) CHECK(SDL_RemovePath(gen_printf(&arena, "%s/%s", root, left[i])));
+  p = (problems){0};
+  CHECK(gen_write(&arena, root, &one, sink_of(&p), &written));
+  CHECK_INT(p.count, 0);
+  bas_arena_free(&arena);
+}
+
+// A schema that was removed or renamed must take its files with it.
+TEST(no_generated_file_is_left_over) {
+  bas_arena arena = new_arena();
+  gen_input *inputs;
+  int count = engine_inputs(&arena, &inputs);
+  problems p = {0};
+  gen_outputs outputs;
+  CHECK(gen_generate(&arena, inputs, count, sink_of(&p), &outputs));
+  static const char *const folders[] = {"include/spfx", "src/world/gen", "tools/gen"};
+  for (int i = 0; i < BAS_COUNT(folders); i++) {
+    int found = 0;
+    char **files = SDL_GlobDirectory(folders[i], NULL, 0, &found);
+    for (int k = 0; k < found; k++) {
+      const char *path = gen_printf(&arena, "%s/%s", folders[i], files[k]);
+      size_t size = 0;
+      char *text = SDL_LoadFile(path, &size); // NULL for a folder.
+      bool generated = text && strncmp(text, GEN_MARK, strlen(GEN_MARK)) == 0, made = false;
+      for (int m = 0; m < outputs.count; m++) made |= strcmp(outputs.items[m].path, path) == 0;
+      if (generated && !made) test_fail(__FILE__, __LINE__, "no schema makes %s any more: delete it", path);
+      SDL_free(text);
+    }
+    SDL_free(files);
+  }
+  bas_arena_free(&arena);
+}
