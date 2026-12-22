@@ -80,7 +80,8 @@ typedef struct gfx_stream_state {
   uint64_t handle; // New in every frame, so a slice kept from an earlier one is dead.
   uint32_t capacity;
   uint32_t used, flushed;
-  uint8_t *mapped; // NULL until written to, and again after a flush.
+  uint32_t outgrown; // Bytes this frame put into smaller streams before.
+  uint8_t *mapped;   // NULL until written to, and again after a flush.
 } gfx_stream_state;
 
 typedef struct gfx_doomed {

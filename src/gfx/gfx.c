@@ -188,6 +188,97 @@ gfx_texture gfx_window_acquire(gfx_device *gfx, SDL_Window *window, uint32_t *wi
   return (gfx_texture){w->image};
 }
 
+// ---- Streams ----
+
+static void stream_flush(gfx_device *gfx, gfx_stream_state *s) {
+  if (!s->mapped) return;
+  gfx->ops->stream_flush(gfx->ctx, s->object, s->flushed, s->used);
+  gfx->counting.uploaded_bytes += s->used - s->flushed;
+  s->flushed = s->used;
+  s->mapped = NULL;
+}
+
+void gfx_streams_flush(gfx_device *gfx) {
+  stream_flush(gfx, &gfx->streams[0]);
+  stream_flush(gfx, &gfx->streams[1]);
+}
+
+// Where the next piece would start.
+static uint32_t stream_end(const gfx_stream_state *s) {
+  return (s->used + STREAM_ALIGN - 1) / STREAM_ALIGN * STREAM_ALIGN;
+}
+
+// Replaces the stream by a larger one. The old one lives until the frame ends, because its slices are still
+// in use.
+static bool stream_grow(gfx_device *gfx, bool index, uint64_t needed) {
+  gfx_stream_state *s = &gfx->streams[index];
+  uint64_t capacity = s->capacity ? s->capacity : stream_first_bytes[index];
+  while (capacity < needed) capacity *= 2;
+  capacity = BAS_MIN(capacity, STREAM_MAX_BYTES);
+  void *object = gfx->ops->stream_create(gfx->ctx, (uint32_t)capacity, index);
+  if (!object)
+    return gfx_refuse(gfx, "gfx.stream-failed", index, "Draw less at once, or close other programs.",
+                      "The graphics card has no room for this frame's geometry (%u MB): %s.",
+                      (unsigned)(capacity >> 20), gfx_reason());
+  stream_flush(gfx, s);
+  if (s->handle)
+    BAS_PUSH(gfx->allocator, &gfx->retired, (gfx_retired){s->handle, s->object});
+  else if (s->object)
+    gfx->ops->stream_destroy(gfx->ctx, s->object);
+  *s = (gfx_stream_state){
+      .object = object, .capacity = (uint32_t)capacity, .outgrown = s->outgrown + stream_end(s)};
+  return true;
+}
+
+// A frame that outgrew a stream leaves one behind that would have held all of it, so the same frame again
+// makes no new one.
+static void streams_settle(gfx_device *gfx) {
+  for (int i = 0; i < 2; i++) {
+    const gfx_stream_state *s = &gfx->streams[i];
+    uint64_t total = (uint64_t)s->outgrown + stream_end(s);
+    if (s->outgrown && total > s->capacity && s->capacity < STREAM_MAX_BYTES) stream_grow(gfx, i == 1, total);
+  }
+}
+
+void *gfx_stream(gfx_device *gfx, bool index, uint32_t bytes, gfx_slice *out) {
+  *out = (gfx_slice){0};
+  if (!gfx_usable(gfx) || !bytes) return NULL;
+  if (!gfx->in_frame || gfx->pass != GFX_PASS_NONE) {
+    gfx_refuse(gfx, "gfx.stream-time", gfx->in_frame, "Ask for it inside a frame, before the pass begins.",
+               "Geometry can't be streamed %s.", gfx->in_frame ? "inside a pass" : "outside a frame");
+    return NULL;
+  }
+  if (bytes > STREAM_MAX_BYTES) {
+    gfx_refuse(gfx, "gfx.stream-size", index, "Put geometry this large into a buffer.",
+               "One frame can stream at most %u MB, but %u MB were asked for.", STREAM_MAX_BYTES >> 20,
+               bytes >> 20);
+    return NULL;
+  }
+  gfx_stream_state *s = &gfx->streams[index];
+  uint32_t offset = stream_end(s);
+  if ((uint64_t)offset + bytes > s->capacity) {
+    if (!stream_grow(gfx, index, (uint64_t)s->outgrown + offset + bytes)) return NULL;
+    offset = 0;
+  }
+  if (!s->mapped) {
+    s->mapped = gfx->ops->stream_map(gfx->ctx, s->object);
+    if (!s->mapped) {
+      gfx_refuse(gfx, "gfx.stream-map", index, "Start again if pictures are missing.",
+                 "This frame's geometry can't be written: %s.", gfx_reason());
+      return NULL;
+    }
+  }
+  if (!s->handle) {
+    gfx_buffer_record *record = gfx_record_add(gfx, GFX_KIND_BUFFER, s->object, "", &s->handle);
+    record->bytes = s->capacity;
+    record->index = index;
+    record->stream = true;
+  }
+  s->used = offset + bytes;
+  *out = (gfx_slice){{s->handle}, offset};
+  return s->mapped + offset;
+}
+
 // ---- Frames ----
 
 static void lose(gfx_device *gfx) {
@@ -227,6 +318,7 @@ bool gfx_frame_end(gfx_device *gfx) {
     gfx_pass_end(gfx);
   }
   gfx_streams_flush(gfx);
+  streams_settle(gfx);
   if (!gfx->ops->frame_end(gfx->ctx)) lose(gfx);
   gfx->in_frame = false;
   for (int i = 0; i < gfx->windows.count; i++) {
@@ -244,90 +336,11 @@ bool gfx_frame_end(gfx_device *gfx) {
     gfx_stream_state *s = &gfx->streams[i];
     gfx_record_remove(gfx, GFX_KIND_BUFFER, s->handle);
     s->handle = 0;
-    s->used = s->flushed = 0;
+    s->used = s->flushed = s->outgrown = 0;
   }
   gfx->finished = gfx->counting;
   gfx->counting = (gfx_stats){0};
   return !gfx->lost;
-}
-
-// ---- Streams ----
-
-static void stream_flush(gfx_device *gfx, gfx_stream_state *s) {
-  if (!s->mapped) return;
-  gfx->ops->stream_flush(gfx->ctx, s->object, s->flushed, s->used);
-  gfx->counting.uploaded_bytes += s->used - s->flushed;
-  s->flushed = s->used;
-  s->mapped = NULL;
-}
-
-void gfx_streams_flush(gfx_device *gfx) {
-  stream_flush(gfx, &gfx->streams[0]);
-  stream_flush(gfx, &gfx->streams[1]);
-}
-
-// Replaces the stream by one that holds everything this frame has asked for so far, so the same frame again
-// needs no other. The old one lives until the frame ends, because its slices are still in use.
-static bool stream_grow(gfx_device *gfx, bool index, uint64_t frame_bytes) {
-  gfx_stream_state *s = &gfx->streams[index];
-  for (int i = 0; i < gfx->retired.count; i++) {
-    const gfx_buffer_record *old = gfx_record_find(gfx, GFX_KIND_BUFFER, gfx->retired.items[i].handle);
-    if (old && old->index == index) frame_bytes += old->bytes;
-  }
-  uint64_t capacity = s->capacity ? s->capacity : stream_first_bytes[index];
-  while (capacity < frame_bytes) capacity *= 2;
-  capacity = BAS_MIN(capacity, STREAM_MAX_BYTES);
-  void *object = gfx->ops->stream_create(gfx->ctx, (uint32_t)capacity, index);
-  if (!object)
-    return gfx_refuse(gfx, "gfx.stream-failed", index, "Draw less at once, or close other programs.",
-                      "The graphics card has no room for this frame's geometry (%u MB): %s.",
-                      (unsigned)(capacity >> 20), gfx_reason());
-  stream_flush(gfx, s);
-  if (s->handle)
-    BAS_PUSH(gfx->allocator, &gfx->retired, (gfx_retired){s->handle, s->object});
-  else if (s->object)
-    gfx->ops->stream_destroy(gfx->ctx, s->object);
-  *s = (gfx_stream_state){.object = object, .capacity = (uint32_t)capacity};
-  return true;
-}
-
-void *gfx_stream(gfx_device *gfx, bool index, uint32_t bytes, gfx_slice *out) {
-  *out = (gfx_slice){0};
-  if (!gfx_usable(gfx) || !bytes) return NULL;
-  if (!gfx->in_frame || gfx->pass != GFX_PASS_NONE) {
-    gfx_refuse(gfx, "gfx.stream-time", gfx->in_frame, "Ask for it inside a frame, before the pass begins.",
-               "Geometry can't be streamed %s.", gfx->in_frame ? "inside a pass" : "outside a frame");
-    return NULL;
-  }
-  if (bytes > STREAM_MAX_BYTES) {
-    gfx_refuse(gfx, "gfx.stream-size", index, "Put geometry this large into a buffer.",
-               "One frame can stream at most %u MB, but %u MB were asked for.", STREAM_MAX_BYTES >> 20,
-               bytes >> 20);
-    return NULL;
-  }
-  gfx_stream_state *s = &gfx->streams[index];
-  uint64_t offset = ((uint64_t)s->used + STREAM_ALIGN - 1) / STREAM_ALIGN * STREAM_ALIGN;
-  if (offset + bytes > s->capacity) {
-    if (!stream_grow(gfx, index, offset + bytes)) return NULL;
-    offset = 0;
-  }
-  if (!s->mapped) {
-    s->mapped = gfx->ops->stream_map(gfx->ctx, s->object);
-    if (!s->mapped) {
-      gfx_refuse(gfx, "gfx.stream-map", index, "Start again if pictures are missing.",
-                 "This frame's geometry can't be written: %s.", gfx_reason());
-      return NULL;
-    }
-  }
-  if (!s->handle) {
-    gfx_buffer_record *record = gfx_record_add(gfx, GFX_KIND_BUFFER, s->object, "", &s->handle);
-    record->bytes = s->capacity;
-    record->index = index;
-    record->stream = true;
-  }
-  s->used = (uint32_t)offset + bytes;
-  *out = (gfx_slice){{s->handle}, (uint32_t)offset};
-  return s->mapped + offset;
 }
 
 // ---- Readback ----
