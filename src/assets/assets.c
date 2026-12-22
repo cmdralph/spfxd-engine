@@ -20,16 +20,21 @@ typedef struct ast_entry {
   bool changed;        // In the list of the same name.
   uint32_t complained; // One bit per wrong type it was used as.
   uint64_t asked;      // The update that last found it pending.
-  uint64_t visited;    // The preload that last came by.
+  uint64_t visited;    // The walk that last came by.
 
   // What callers point at. Made when first needed, and never moved.
   ast_image *image;
   ast_mesh *mesh;
   ast_material *material;
 
-  spfx_prefab *scene;
-  void *payload;
+  void *
+      payload; // Of everything callers don't get in another form. Of a scene, the last version that was good.
   size_t payload_size;
+  spfx_prefab *scene; // Read from the payload when first asked for.
+  bool unreadable;    // Reading it failed and was reported.
+  bool renewed;       // A newer version of the scene waits to be read:
+  void *fresh;
+  size_t fresh_size;
 
   spfx_id *needs;
   uint32_t need_count;
@@ -48,9 +53,9 @@ struct spfx_assets {
   ast_entry *first;
   BAS_ARRAY(ast_entry *) waiting; // Asked for and not complete, the next in turn first.
   BAS_ARRAY(ast_entry *) changed; // Arrived again, from changed_first on.
-  BAS_ARRAY(ast_entry *) stack;   // For ast_preload.
+  BAS_ARRAY(ast_entry *) stack;   // Of a walk.
   int changed_first;
-  uint64_t update, preload;
+  uint64_t update, walk;
 
   ast_image white, clear, missing;
   ast_mesh no_mesh;
@@ -142,9 +147,11 @@ static void release(spfx_assets *a, ast_entry *e) {
   }
   spfx_prefab_destroy(e->scene);
   bas_free(a->allocator, e->payload, e->payload_size);
+  bas_free(a->allocator, e->fresh, e->fresh_size);
   e->scene = NULL;
-  e->payload = NULL;
-  e->payload_size = 0;
+  e->payload = e->fresh = NULL;
+  e->payload_size = e->fresh_size = 0;
+  e->unreadable = e->renewed = false;
   e->type = SPFX_BLOB_NONE;
 }
 
@@ -223,6 +230,11 @@ static void publish_material(spfx_assets *a, ast_entry *e, const ast_material *v
   e->material->state = AST_READY;
 }
 
+static void *copy_bytes(spfx_assets *a, spfx_bytes bytes) {
+  if (!bytes.len) return NULL;
+  return memcpy(bas_alloc(a->allocator, bytes.len), bytes.ptr, bytes.len);
+}
+
 static void take_needs(spfx_assets *a, ast_entry *e, const ast_blob *blob) {
   BAS_FREE_ARRAY(a->allocator, e->needs, e->need_count);
   e->needs = BAS_NEW_ARRAY(a->allocator, spfx_id, blob->need_count);
@@ -251,7 +263,6 @@ static ast_step take_blob(spfx_assets *a, ast_entry *e, spfx_bytes bytes, uint64
   if (e->job.type != blob.type) ast_job_cancel(a->gfx, &e->job);
 
   ast_material material = {0};
-  spfx_prefab *scene = NULL;
   *spent = blob.payload.len;
   if (blob.type == SPFX_BLOB_TEXTURE || blob.type == SPFX_BLOB_MESH) {
     uint64_t before = e->job.done;
@@ -263,28 +274,30 @@ static ast_step take_blob(spfx_assets *a, ast_entry *e, spfx_bytes bytes, uint64
     if (step != AST_DONE) return step;
   } else if (blob.type == SPFX_BLOB_MATERIAL) {
     if (!ast_material_read(a->diag, e->id, blob.payload, &material)) return AST_BROKEN;
-  } else if (blob.type == SPFX_BLOB_SCENE) {
-    if (a->registry) scene = spfx_prefab_load(a->registry, blob.payload, a->diag);
-    if (!scene) return AST_BROKEN;
   }
 
-  release(a, e);
-  e->type = blob.type;
+  if (blob.type == SPFX_BLOB_SCENE && e->type == SPFX_BLOB_SCENE) {
+    // Whether it's any good shows when it's read, so the one before it stays until then.
+    bas_free(a->allocator, e->fresh, e->fresh_size);
+    e->fresh = copy_bytes(a, blob.payload);
+    e->fresh_size = blob.payload.len;
+    e->renewed = true;
+  } else {
+    release(a, e);
+    e->type = blob.type;
+    if (blob.type == SPFX_BLOB_TEXTURE) {
+      publish_image(a, e);
+    } else if (blob.type == SPFX_BLOB_MESH) {
+      publish_mesh(a, e, blob.payload);
+    } else if (blob.type == SPFX_BLOB_MATERIAL) {
+      publish_material(a, e, &material);
+    } else {
+      e->payload = copy_bytes(a, blob.payload);
+      e->payload_size = blob.payload.len;
+    }
+  }
   e->state = AST_READY;
   e->complained = 0;
-  if (blob.type == SPFX_BLOB_TEXTURE) {
-    publish_image(a, e);
-  } else if (blob.type == SPFX_BLOB_MESH) {
-    publish_mesh(a, e, blob.payload);
-  } else if (blob.type == SPFX_BLOB_MATERIAL) {
-    publish_material(a, e, &material);
-  } else if (blob.type == SPFX_BLOB_SCENE) {
-    e->scene = scene;
-  } else if (blob.payload.len) {
-    e->payload = bas_alloc(a->allocator, blob.payload.len);
-    memcpy(e->payload, blob.payload.ptr, blob.payload.len);
-    e->payload_size = blob.payload.len;
-  }
   e->job = (ast_job){0}; // What it made now belongs to the entry.
   show_placeholders(a, e);
   take_needs(a, e, &blob);
@@ -425,11 +438,50 @@ const ast_material *ast_get_material(spfx_assets *a, spfx_id material) {
   return e->material;
 }
 
+static spfx_prefab *read_scene(spfx_assets *a, const ast_entry *e, const void *bytes, size_t size) {
+  if (a->registry) return spfx_prefab_load(a->registry, (spfx_bytes){bytes, size}, a->diag);
+  bas_report(a->diag,
+             (spfx_diag){.severity = SPFX_ERROR,
+                         .code = "asset.no-registry",
+                         .hint = "Give ast_create the registry of the world.",
+                         .asset = e->id},
+             "A scene can't be read without the component types.");
+  return NULL;
+}
+
 spfx_prefab *ast_get_scene(spfx_assets *a, spfx_id scene, ast_state *state) {
   ast_entry *e = scene.value ? need(a, scene) : NULL;
   bool held = e && holds(a, e, SPFX_BLOB_SCENE);
-  set_state(e, held, state);
+  if (held && e->renewed) {
+    spfx_prefab *read = read_scene(a, e, e->fresh, e->fresh_size);
+    if (read) {
+      spfx_prefab_destroy(e->scene);
+      bas_free(a->allocator, e->payload, e->payload_size);
+      e->scene = read;
+      e->payload = e->fresh;
+      e->payload_size = e->fresh_size;
+      e->unreadable = false;
+    } else {
+      bas_free(a->allocator, e->fresh, e->fresh_size);
+    }
+    e->fresh = NULL;
+    e->fresh_size = 0;
+    e->renewed = false;
+  }
+  if (held && !e->scene && !e->unreadable) {
+    e->scene = read_scene(a, e, e->payload, e->payload_size);
+    e->unreadable = !e->scene;
+  }
+  set_state(e, held && e->scene, state);
   return held ? e->scene : NULL;
+}
+
+void ast_forget_scenes(spfx_assets *a) {
+  for (ast_entry *e = a->first; e; e = e->next) {
+    spfx_prefab_destroy(e->scene);
+    e->scene = NULL;
+    e->unreadable = false;
+  }
 }
 
 spfx_bytes ast_get_payload(spfx_assets *a, spfx_id asset, spfx_blob_type type, ast_state *state) {
@@ -439,25 +491,46 @@ spfx_bytes ast_get_payload(spfx_assets *a, spfx_id asset, spfx_blob_type type, a
   return held ? (spfx_bytes){e->payload, e->payload_size} : (spfx_bytes){0};
 }
 
-static void visit(spfx_assets *a, spfx_id id) {
+// A walk over assets and what they need in turn, each once however they point at each other.
+static void walk_begin(spfx_assets *a) {
+  a->walk++;
+  a->stack.count = 0;
+}
+
+static void walk_to(spfx_assets *a, spfx_id id) {
   if (!id.value) return;
   ast_entry *e = need(a, id);
-  if (e->visited == a->preload) return;
-  e->visited = a->preload;
+  if (e->visited == a->walk) return;
+  e->visited = a->walk;
   BAS_PUSH(a->allocator, &a->stack, e);
 }
 
+static const ast_entry *walk_next(spfx_assets *a) {
+  if (!a->stack.count) return NULL;
+  const ast_entry *e = a->stack.items[--a->stack.count];
+  for (uint32_t i = 0; i < e->need_count; i++) walk_to(a, e->needs[i]);
+  return e;
+}
+
 bool ast_preload(spfx_assets *a, const spfx_id *ids, size_t count) {
-  a->preload++;
-  a->stack.count = 0;
-  for (size_t i = 0; i < count; i++) visit(a, ids[i]);
+  walk_begin(a);
+  for (size_t i = 0; i < count; i++) walk_to(a, ids[i]);
   bool arrived = true;
-  while (a->stack.count) {
-    const ast_entry *e = a->stack.items[--a->stack.count];
+  for (const ast_entry *e; (e = walk_next(a));)
     if (e->state == AST_LOADING) arrived = false;
-    for (uint32_t i = 0; i < e->need_count; i++) visit(a, e->needs[i]);
-  }
   return arrived;
+}
+
+size_t ast_list_needs(spfx_assets *a, spfx_id asset, spfx_blob_type type, spfx_id *out, size_t max) {
+  walk_begin(a);
+  walk_to(a, asset);
+  size_t count = 0;
+  for (const ast_entry *e; (e = walk_next(a));) {
+    if (e->type != type || type == SPFX_BLOB_NONE) continue;
+    if (count < max) out[count] = e->id;
+    count++;
+  }
+  return count;
 }
 
 bool ast_next_change(spfx_assets *a, spfx_id *asset, spfx_blob_type *type) {

@@ -306,6 +306,30 @@ TEST(cook_gives_resources_their_slots) {
   bas_arena_free(&arena);
 }
 
+TEST(cook_names_every_buffer_of_a_shared_type) {
+  static const char source[] =
+      "struct Color { float4 value; };\n"
+      "ConstantBuffer<Color> a;\nConstantBuffer<Color> b;\nConstantBuffer<Color> d;\n" //
+      STAGES("v.p += b.value;", "c = a.value * 2 + b.value * 3 + d.value * 4;");
+  heard h;
+  shd_cooked cooked;
+  CHECK(cook("shared.slang", bas_str(source), 1, &h, &cooked));
+  CHECK_STR(h.text, "");
+  for (int target = SPFX_SHADER_TARGET_GLSL410; target <= SPFX_SHADER_TARGET_ESSL300; target++) {
+    gfx_shader_desc d;
+    if (!open_variant(&cooked, 0, (spfx_shader_target)target, &d)) {
+      test_fail(__FILE__, __LINE__, "language %d is missing", target);
+      continue;
+    }
+    CHECK_TEXT(d.vertex.code, "uniform spfx_u1\n", "spfx_u1_1.value");
+    // The factors tell the buffers apart: each block must be read through its own name.
+    CHECK_TEXT(d.fragment.code, "uniform spfx_u0\n", "uniform spfx_u1\n", "uniform spfx_u2\n", "} spfx_u0_1;",
+               "} spfx_u1_1;", "} spfx_u2_1;", "spfx_u0_1.value * 2.0", "spfx_u1_1.value * 3.0",
+               "spfx_u2_1.value * 4.0");
+  }
+  shd_cooked_free((spfx_allocator){0}, &cooked);
+}
+
 TEST(cook_gives_the_same_bytes_for_the_same_shader) {
   heard h;
   shd_cooked a, b, other;
@@ -381,6 +405,9 @@ TEST(cook_refuses_what_not_every_system_can_do) {
        "[shader(\"fragment\")] float4 fragment_main(uint n : SV_PrimitiveID) : SV_Target { return float(n); "
        "}\n",
        "w.slang:0 The shader uses a feature that isn't available everywhere (SPIR-V capability 2)."},
+      {"struct S { float4 v; };\nstruct T { S inner; };\nConstantBuffer<S> one;\nConstantBuffer<T> "
+       "two;\n" STAGES("v.p += one.v + two.inner.v;", "c += one.v;"),
+       "w.slang:3 OpenGL would see the constant buffer \"one\" differently in the two stages."},
       {"#include \"../secret.slang\"\n" STAGES("", ""), "w.slang:1 "},
       {"float x = ;\n" STAGES("", ""), "w.slang:1 "},
   };
