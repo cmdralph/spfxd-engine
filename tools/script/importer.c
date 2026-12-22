@@ -1,6 +1,6 @@
 // Cooks .luau files. This runs on a worker thread, so it uses nothing but the import's own calls: the
 // environment belongs to the thread that made it.
-#include "script/shim.h"
+#include "sheet/sheet.h"
 
 #include "script/script.h"
 
@@ -38,6 +38,5 @@ static const spfx_importer script_importer = {
     .name = "script", .version = 1, .extensions = "luau", .cook = cook_script};
 
 bool spfx_script_add_importers(spfx_project *project, spfx_script_env *env) {
-  (void)env; // For sheets, which are documents and cooked on the environment's own thread.
-  return spfx_project_add_importer(project, &script_importer);
+  return spfx_project_add_importer(project, &script_importer) && sht_add_importer(project, env);
 }
