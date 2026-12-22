@@ -1,5 +1,5 @@
 // The spfx program itself: exit status, messages, quoting and what ends up on disk.
-#include "project_fixture.h"
+#include "../commands/project_fixture.h"
 
 #ifndef _WIN32
 #include <sys/stat.h>
@@ -78,6 +78,13 @@ TEST(cli_help_reads_well) {
   CHECK_INT(SPFX(folder, "--version"), 0);
   SAYS("spfx 0.1.0");
   CHECK_INT(SPFX(folder, "--help"), 0);
+}
+
+TEST(cli_licenses_needs_no_project) {
+  char out[1 << 16], folder[1024];
+  fresh_folder("cli-licenses", folder);
+  CHECK_INT(SPFX(folder, "licenses"), 0);
+  SAYS("The licences of the software and the font in this program.");
 }
 
 TEST(cli_wrong_command_lines_exit_with_two) {

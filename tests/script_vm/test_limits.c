@@ -298,6 +298,7 @@ TEST(heap_lets_a_script_pass_the_limit_once) {
 
 // Counts what is really held, with both copies of a block that is being moved.
 typedef struct held {
+  spfx_allocator base;
   size_t now, most;
 } held;
 
@@ -306,9 +307,7 @@ static void *held_alloc(void *user, void *ptr, size_t old_size, size_t new_size)
   if (!ptr) old_size = 0;
   h->most = BAS_MAX(h->most, h->now + new_size);
   h->now = h->now - old_size + new_size;
-  if (new_size) return realloc(ptr, new_size);
-  free(ptr);
-  return NULL;
+  return h->base.fn(h->base.user, ptr, old_size, new_size);
 }
 
 // The program's memory is not a script's to use up. Nothing gets past twice the limit.
@@ -342,8 +341,8 @@ TEST(limit_memory_is_a_wall) {
     rig r;
     rig_open_with(&r, NULL,
                   (spfx_scripts_desc){.memory_limit = limit, .step_limit = 3000000, .time_limit_ms = 500});
-    // From here on; what there is already was made by the C heap as well.
-    held memory = {.now = r.scripts->heap.used, .most = r.scripts->heap.used};
+    // From here on. What there is already came from the same allocator, which goes on doing the work.
+    held memory = {.base = r.scripts->heap.base, .now = r.scripts->heap.used, .most = r.scripts->heap.used};
     for (int c = 0; c < 2; c++)
       memory.now += r.scripts->heap.free_count[c] * (((size_t)(16 << c) << 10) - 24);
     r.scripts->heap.base = (spfx_allocator){held_alloc, &memory};

@@ -20,3 +20,7 @@ On macOS and Linux, `./dev` lists the everyday commands.
 ## Licence
 
 MIT. Dependencies keep their own licences, listed in [deps/deps.json](deps/deps.json).
+
+A build writes all their texts to `Licenses.txt` in its folder, such as `build/dev/Licenses.txt`. A C program that
+links the library has to go out with that file; an exported game has it inside, and `spfx licenses` prints what
+`spfx` itself contains.

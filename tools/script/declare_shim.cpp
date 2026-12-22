@@ -651,8 +651,8 @@ static bool readable(const sct_reporter &out, const sct_source *source) {
   return !problem;
 }
 
-bool sct_read(const sct_source *source, const sct_names *names, bas_arena *arena, spfx_diag_sink diag,
-              spfx_script_declaration *declaration, spfx_bytes *code, bool strip) {
+static bool read_here(const sct_source *source, const sct_names *names, bas_arena *arena, spfx_diag_sink diag,
+                      spfx_script_declaration *declaration, spfx_bytes *code, bool strip) {
   *declaration = spfx_script_declaration{};
   if (code) *code = spfx_bytes{};
   sct_reporter out = {*source, diag};
@@ -681,5 +681,16 @@ bool sct_read(const sct_source *source, const sct_names *names, bas_arena *arena
   } catch (const std::exception &) {
     out.report(SPFX_ERROR, "script.too-complex", Location(), too_large, "This script can't be compiled.");
   }
+  return false;
+}
+
+bool sct_read(const sct_source *source, const sct_names *names, bas_arena *arena, spfx_diag_sink diag,
+              spfx_script_declaration *declaration, spfx_bytes *code, bool strip) {
+  bool ok = false;
+  sct_reporter out = {*source, diag};
+  if (sct_deep([&] { ok = read_here(source, names, arena, diag, declaration, code, strip); }, &out))
+    return ok;
+  *declaration = spfx_script_declaration{};
+  if (code) *code = spfx_bytes{};
   return false;
 }
