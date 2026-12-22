@@ -131,6 +131,19 @@ TEST(command_scene_new_refuses_a_bad_or_taken_path) {
   rig_stop(&r);
 }
 
+// An allocator that counts what is not yet given back.
+static void *counting_heap(void *user, void *memory, size_t old_size, size_t new_size) {
+  (void)old_size;
+  int *live = user;
+  if (!new_size) {
+    if (memory) --*live;
+    free(memory);
+    return NULL;
+  }
+  if (!memory) ++*live;
+  return realloc(memory, new_size);
+}
+
 TEST(command_every_one_is_described) {
   spfx_commands *all = spfx_commands_create((spfx_allocator){0});
   const char *previous = "";
@@ -160,7 +173,15 @@ TEST(command_every_one_is_described) {
   CHECK(strstr(docs, "| `name` | What to call it. |") != NULL);
   CHECK(strstr(docs, "Example: `spfx set scenes/level1.scene.toml Lights/Torch light.range 8`") != NULL);
   CHECK(strstr(docs, "Only in the editor.") != NULL);
-  free(docs);
+  free(docs); // The C heap's, as a caller without an allocator expects. Windows is where that can differ.
+  // With one, the text is all that stays allocated, and it is the allocator's to take back.
+  int live = 0;
+  spfx_allocator counting = {counting_heap, &live};
+  docs = spfx_commands_write_docs(all, counting);
+  CHECK(docs != NULL);
+  CHECK_INT(live, 1);
+  if (docs) counting.fn(counting.user, docs, strlen(docs) + 1, 0);
+  CHECK_INT(live, 0);
   spfx_commands_destroy(all);
 }
 
