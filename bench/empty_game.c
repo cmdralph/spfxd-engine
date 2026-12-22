@@ -4,11 +4,14 @@
 // The game is what `spfx new` makes, exported for macOS. Size and one launch time are the real player's. The
 // player has no option to hide its window and keep running, so for memory and processor time a second export
 // holds this program in the player's place. It runs the player's own main loop, hidden, which draws every
-// tick into a texture, and asks for the first picture only to say when it is there.
+// tick into a texture, and asks for the first picture only to say when it is there. Memory is measured twice:
+// as the game is, and with its square moving in every tick, because drivers hold more once data is copied to
+// the graphics card in every frame. The promise is only about the first.
 #include "bench.h"
 
 #include <SDL3/SDL.h>
 #include <spfx/app.h>
+#include <spfx/math.h>
 #include <string.h>
 
 #ifdef __APPLE__
@@ -21,6 +24,7 @@
 #include <unistd.h>
 
 #define STAND_IN    "--as-player"
+#define MOVING      "--moving"
 #define DRAWN       "drawn"
 #define LAUNCHES    6 // The first is reported apart: the system has never seen the program before.
 #define WAIT_MS     20000.0
@@ -43,9 +47,20 @@ static void ask_for_a_picture(spfx_app *app, void *state) {
   spfx_app_capture(app, drawn, NULL);
 }
 
+static void move_the_square(spfx_app *app, void *state, float dt) {
+  (void)state, (void)dt;
+  spfx_world *world = spfx_app_world(app);
+  float turn = (float)(SDL_GetTicks() % 4000) / 4000.0f * 6.2831853f;
+  spfx_teleport(world, spfx_find(world, (spfx_entity){0}, "Square"), SPFX_VEC3(SDL_cosf(turn) * 3, -1, 0));
+}
+
 static int stand_in(int argc, char **argv) {
+  bool moving = argc > 2 && strcmp(argv[2], MOVING) == 0;
   return spfx_run(argc, argv,
-                  &(spfx_app_desc){.needs_pack = true, .hidden = true, .start = ask_for_a_picture});
+                  &(spfx_app_desc){.needs_pack = true,
+                                   .hidden = true,
+                                   .start = ask_for_a_picture,
+                                   .tick = moving ? move_the_square : NULL});
 }
 
 // ---- Folders ----
@@ -144,8 +159,8 @@ static void stop(SDL_Process *process) {
 }
 
 // Starts the stand-in and returns when it has drawn its first picture; NULL if it never did.
-static SDL_Process *start_drawn(const char *program, double *ms, int *width, int *height) {
-  const char *args[] = {program, STAND_IN, NULL};
+static SDL_Process *start_drawn(const char *program, bool moving, double *ms, int *width, int *height) {
+  const char *args[] = {program, STAND_IN, moving ? MOVING : NULL, NULL};
   double start = bench_ms();
   SDL_Process *process = SDL_CreateProcess(args, true);
   if (!process) return NULL;
@@ -242,7 +257,7 @@ static bool measure_first_picture(const char *real, const char *stand, const cha
       bench_add(&whole, ms);
     else
       cold_whole = ms;
-    SDL_Process *process = start_drawn(stand, &ms, &width, &height);
+    SDL_Process *process = start_drawn(stand, false, &ms, &width, &height);
     if (!process) return false;
     stop(process);
     if (i)
@@ -262,7 +277,7 @@ static bool measure_first_picture(const char *real, const char *stand, const cha
 static bool measure_idle(const char *stand, bool *within) {
   double ms;
   int width, height;
-  SDL_Process *process = start_drawn(stand, &ms, &width, &height);
+  SDL_Process *process = start_drawn(stand, false, &ms, &width, &height);
   if (!process) return false;
   int pid = (int)SDL_GetNumberProperty(SDL_GetProcessProperties(process), SDL_PROP_PROCESS_PID_NUMBER, 0);
   SDL_Delay(SETTLE_MS);
@@ -286,6 +301,23 @@ static bool measure_idle(const char *stand, bool *within) {
   bench_info("processor time in 10 idle s (still drawn each tick)", &cpu, "ms");
   bench_info("  share of one core", &share, "%");
   bench_info("  wake-ups", &wakeups, "/s");
+  return true;
+}
+
+static bool measure_moving(const char *stand) {
+  double ms;
+  int width, height;
+  SDL_Process *process = start_drawn(stand, true, &ms, &width, &height);
+  if (!process) return false;
+  int pid = (int)SDL_GetNumberProperty(SDL_GetProcessProperties(process), SDL_PROP_PROCESS_PID_NUMBER, 0);
+  SDL_Delay(SETTLE_MS);
+  usage now = {0};
+  bool ok = read_usage(pid, &now);
+  stop(process);
+  if (!ok) return false;
+  bench_series memory = {0};
+  bench_add(&memory, now.footprint / MEGABYTE);
+  bench_info("memory after 3 s with one sprite always moving", &memory, "MB");
   return true;
 }
 
@@ -316,7 +348,8 @@ static int measure(void) {
   if (made) {
     ok = measure_size(work) && ok;
     bool within = false;
-    bool launched = measure_first_picture(real, stand, work) && measure_idle(stand, &within);
+    bool launched =
+        measure_first_picture(real, stand, work) && measure_idle(stand, &within) && measure_moving(stand);
     if (!launched) printf("The game did not start, draw or stay running, so it was not measured.\n");
     ok = launched && within && ok;
   }
