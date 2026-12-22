@@ -107,10 +107,13 @@ prj_take prj_take_in(spfx_project *project, prj_file *file, const void *text, si
   spfx_store *store = project->store;
   tls_sha256 hash = tls_sha256_of(text, size);
   if (same_hash(&hash, &file->hash)) {
-    file->refused = (tls_sha256){0};
     spfx_doc_state state = spfx_store_state(store, file->id);
+    bool mended = state == SPFX_DOC_OK && (prj_damaged(file) || !same_hash(&file->refused, &(tls_sha256){0}));
+    file->refused = (tls_sha256){0};
     if (state == SPFX_DOC_OK) file->faulty = (tls_sha256){0};
-    if (state != SPFX_DOC_MISSING) return PRJ_TAKE_SAME;
+    // Nothing is new, but whoever was told of the damage has to hear that it's gone.
+    if (mended) prj_event(project, SPFX_PROJECT_RELOADED, file->id);
+    if (state != SPFX_DOC_MISSING) return mended ? PRJ_TAKE_DONE : PRJ_TAKE_SAME;
   }
   if (prj_examine(project, file, text, size)) {
     file->refused = hash;

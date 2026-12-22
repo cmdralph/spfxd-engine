@@ -161,7 +161,7 @@ static void take_scene_event(ses_session *ses, spfx_project_event_type type) {
   if (type != SPFX_PROJECT_REMOVED || spfx_store_state(ses->store, ses->scene) != SPFX_DOC_NONE) return;
   ses_play_stop(ses);
   ses_say(ses, SPFX_WARNING, "editor.scene-gone", "Open another scene, or put the file back.",
-          "The file of %s is gone.", ses_scene_name(ses));
+          "The scene %s is gone.", ses_scene_name(ses));
   ses_scene_close(ses);
 }
 

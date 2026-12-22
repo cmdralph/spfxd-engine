@@ -61,6 +61,13 @@ TEST(outside_damage_keeps_the_last_good_version) {
   write_scene(&f, "speed = 8\n");
   CHECK(wait_for(&f, SPFX_PROJECT_RELOADED, id_of(SCENE_ID)));
   CHECK_INT(speed_of(&f, "speed"), 8);
+  // Taking the mistake back gives the very text this program knows. Whoever was told of the damage must hear
+  // it.
+  write_scene(&f, "speed = = 5\n");
+  CHECK(wait_for(&f, SPFX_PROJECT_DAMAGED, id_of(SCENE_ID)));
+  write_scene(&f, "speed = 8\n");
+  CHECK(wait_for(&f, SPFX_PROJECT_RELOADED, id_of(SCENE_ID)));
+  CHECK_INT(speed_of(&f, "speed"), 8);
   fixture_end(&f);
 }
 

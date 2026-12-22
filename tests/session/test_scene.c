@@ -532,7 +532,7 @@ TEST(the_scene_file_can_go_away) {
     SDL_Delay(5);
   }
   CHECK_INT(ses_scene(r.ses).value, 0);
-  CHECK_INT(problems_with(&r, "The file of one is gone.", NULL), 1);
+  CHECK_INT(problems_with(&r, "The scene one is gone.", NULL), 1);
   CHECK(ses_open_scene(r.ses, id_of(SECOND)));
   rig_end(&r);
 }

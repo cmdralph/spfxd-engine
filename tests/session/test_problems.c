@@ -512,6 +512,8 @@ TEST(a_scene_damaged_outside_stays_said_after_play) {
   ses_play_stop(r.ses);
   rig_frames(&r, 5);
   CHECK_INT(problems_with(&r, "can't be read", NULL), 1);
+  rig_write(&r, "scenes/one.scene.toml", good); // The mistake is taken back, to the letter.
+  wait_for(&r, "can't be read", 0);
   free(good);
   rig_end(&r);
 }
