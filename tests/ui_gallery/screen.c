@@ -145,7 +145,9 @@ static void inspector(spfx_ui *ui, screen_page *page) {
   spfx_ui_button(ui, "Keep", BOX(.style = SPFX_UI_STYLE_PRIMARY));
   spfx_ui_button(ui, "Discard", BOX(.style = SPFX_UI_STYLE_QUIET));
   spfx_ui_spacer(ui);
-  spfx_ui_button(ui, "Delete", BOX(.style = SPFX_UI_STYLE_DANGER, .icon = SPFX_UI_ICON_TRASH));
+  spfx_ui_button(ui, "Delete",
+                 BOX(.style = SPFX_UI_STYLE_DANGER, .icon = SPFX_UI_ICON_TRASH,
+                     .tip = "Takes the fox out of the scene. Undo brings it back."));
   spfx_ui_end(ui);
   spfx_ui_end(ui);
 }
@@ -201,7 +203,9 @@ void build_screen_page(spfx_ui *ui, void *user) {
   static const spfx_ui_menu_item menus[] = {{.label = "File", .items = file, .count = BAS_COUNT(file)},
                                             {.label = "Edit", .items = file, .count = BAS_COUNT(file)},
                                             {.label = "View", .items = file, .count = BAS_COUNT(file)}};
-  spfx_ui_begin(ui, BOX(.id = "window", FILL));
+  uint16_t window =
+      spfx_ui_style_set(ui, "window", &(spfx_ui_style){.normal = {.fill = {.token = SPFX_UI_C_SURFACE_0}}});
+  spfx_ui_begin(ui, BOX(.id = "window", .style = window, FILL));
   spfx_ui_menu_bar(ui, menus, BAS_COUNT(menus));
   spfx_ui_separator(ui);
   spfx_ui_begin(ui, BOX(.id = "middle", .layout = SPFX_UI_ROW, FILL));
