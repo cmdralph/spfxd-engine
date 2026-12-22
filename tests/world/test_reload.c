@@ -226,6 +226,25 @@ TEST(a_loaded_prefab_learns_that_a_field_was_renamed) {
   core_close(&c);
 }
 
+TEST(advice_about_a_lost_field_fits_who_declared_it) {
+  core c;
+  core_open(&c);
+  spfx_registry *r = spfx_world_registry(c.w);
+  static const char *const names[] = {"patrol", "script:000000000w03"};
+  for (int i = 0; i < 2; i++) {
+    declare_one(r, names[i], NULL, "pace", NULL, 1, 0);
+    c.told = 0;
+    spfx_prefab *prefab = load_blob(&c, blob_with(names[i], "speed", 7));
+    placed_value(&c, prefab, names[i]);
+    CHECK(core_told(&c, "cooked.unknown-field"));
+    // Nobody who writes event sheets can list an old name.
+    CHECK((strstr(c.hint, "\"was\"") == NULL) == (i == 1));
+    CHECK((strstr(c.hint, "Set the value again") != NULL) == (i == 1));
+    spfx_prefab_destroy(prefab);
+  }
+  core_close(&c);
+}
+
 TEST(a_loaded_prefab_finds_a_type_that_arrives_under_a_new_name) {
   core c;
   core_open(&c);

@@ -166,8 +166,7 @@ static void bind_column(binder *b, const ckd_type *from, spfx_type type, prefab_
   wld_plan *plan = wld_plan_make_without(arena->allocator, &from->info, to, SPFX_FIELD_TRANSIENT);
   uint32_t next = 0;
   for (const spfx_field_info *gone; (gone = wld_plan_dropped(plan, &next)) != NULL;)
-    ckd_warn(b->log, (spfx_id){0}, "cooked.unknown-field",
-             "If it was renamed, list its old name under \"was\". If not, cook the scene again.",
+    ckd_warn(b->log, (spfx_id){0}, "cooked.unknown-field", wld_renamed_hint(to),
              "\"%s\" no longer has a field called \"%s\". Its values were left out.", to->name, gone->name);
 
   wld_convert_report first = {0};

@@ -18,7 +18,7 @@ typedef struct core {
   long long bytes; // Outstanding.
   int calls;       // Allocations and growths; giving memory back is not counted.
   int told;
-  char code[64], message[1024], path[256];
+  char code[64], message[1024], hint[256], path[256];
   int line;
   spfx_id object;
 } core;
@@ -39,6 +39,7 @@ static inline void core_diag(void *user, const spfx_diag *diag) {
   c->told++;
   snprintf(c->code, sizeof(c->code), "%s", diag->code);
   snprintf(c->message, sizeof(c->message), "%s", diag->message);
+  snprintf(c->hint, sizeof(c->hint), "%s", diag->hint ? diag->hint : "");
   snprintf(c->path, sizeof(c->path), "%s", diag->path ? diag->path : "");
   c->line = diag->line;
   c->object = diag->object;

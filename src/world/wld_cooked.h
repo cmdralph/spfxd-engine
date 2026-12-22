@@ -101,6 +101,9 @@ typedef struct wld_short_name {
   char text[80];
 } wld_short_name;
 wld_short_name wld_shorten(const char *name);
+// What to do about values that a changed type can't hold. Those of scripts and event sheets have no "was"
+// list.
+const char *wld_renamed_hint(const spfx_type_info *type);
 
 static inline uint32_t wld_field_count(const spfx_field_info *f) {
   return f->count ? f->count : 1;

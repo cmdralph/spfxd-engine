@@ -72,6 +72,12 @@ wld_short_name wld_shorten(const char *name) {
   return out;
 }
 
+const char *wld_renamed_hint(const spfx_type_info *type) {
+  if (!strncmp(type->name, "script:", 7))
+    return "Set the value again on the object if it was renamed. Scripts can also keep it with `spfx.was`.";
+  return "If a field or a choice was renamed, list its old name under \"was\". Then cook the scene again.";
+}
+
 // The shortest text that reads back as the same number.
 static int format_number(spfx_kind kind, double value, char *out, size_t size) {
   if (kind == SPFX_KIND_BOOL) return snprintf(out, size, "%s", value != 0 ? "true" : "false");
@@ -444,8 +450,7 @@ void wld_pool_convert(spfx_world *w, spfx_type type, const wld_plan *plan, const
   if (!lost) return;
   char more[64] = "";
   if (lost > 1) snprintf(more, sizeof(more), " %u other values of this type changed too.", lost - 1);
-  wld_report_always(w, "convert.value", first_entity, NULL, 0,
-                    "If a field or a choice was renamed, list its old name under \"was\".",
+  wld_report_always(w, "convert.value", first_entity, NULL, 0, wld_renamed_hint(to),
                     "\"%s\" of \"%s\" on \"%s\" held %s and %s, because the type changed.%s",
                     first.first_field, to->name, wld_shorten(spfx_entity_name(w, first_entity)).text,
                     first.first_value, first.first_fate, more);
