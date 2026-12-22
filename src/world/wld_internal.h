@@ -31,7 +31,7 @@ enum {
 typedef struct wld_types {
   uint16_t few[6];
   uint16_t count, capacity; // capacity is that of `more`.
-  uint16_t *more;           // Entries from the seventh on.
+  uint16_t *more;           // Entries from the seventh on. Kept when the slot is freed, for its next entity.
 } wld_types;
 
 typedef struct wld_record {
@@ -39,7 +39,9 @@ typedef struct wld_record {
   uint32_t flags;
   uint32_t name;  // Index into the world's counted name table; 0: unnamed.
   uint32_t order; // Position in tree order; valid unless world->order_stale.
-  uint16_t depth;
+  uint32_t born_flush,
+      born;       // The flush count and the number of earlier spawns since that flush, at spawning.
+  uint16_t depth; // 1 for a root, at most SPFX_MAX_DEPTH.
   spfx_id stable_id;
   wld_types types;
 } wld_record;
@@ -64,9 +66,10 @@ typedef struct wld_entity_page {
 
 // ---- Component storage ----
 
+// A removed row keeps its data and its sparse entry until the flush, so adding the type again finds it.
 enum { WLD_ROW_REMOVED = 1 << 0, WLD_ROW_OFF = 1 << 1 };
 
-// Pages never move or shrink. Page k holds min(8 << k, 256) rows.
+// Pages never move or shrink. Page k holds min(8 << k, 256) rows. The three blocks are separate allocations.
 typedef struct wld_page {
   spfx_entity *entities;
   uint8_t *skip;       // WLD_ROW_*
@@ -82,7 +85,7 @@ typedef struct wld_pool {
   uint32_t **sparse; // [slot / WLD_PAGE][slot % WLD_PAGE] = row + 1
   uint32_t sparse_pages;
   BAS_ARRAY(wld_page) pages;
-  BAS_ARRAY(uint32_t) holes; // Rows to compact at the flush.
+  BAS_ARRAY(uint32_t) holes; // Rows that were removed. Some may be in use again, or listed twice.
 } wld_pool;
 
 // ---- The world ----
@@ -100,9 +103,10 @@ struct spfx_world {
   uint8_t serial;
   wld_phase phase;
   uint64_t tick;
-  uint32_t flush_count; // Stale cursors notice a flush.
+  uint32_t flush_count; // Never zero. Stale cursors notice a flush.
+  uint32_t born;        // Entities spawned since the last flush.
   float alpha;
-  bas_slots slots;
+  bas_slots slots; // Entities, the dying included.
   BAS_ARRAY(wld_entity_page *) entities;
   uint32_t first_root, last_root;
   BAS_ARRAY(uint32_t) graveyard, dirty, moved, snapped, framed; // slots
@@ -110,7 +114,8 @@ struct spfx_world {
   bas_map stable;                                               // spfx_id.value -> handle
   bas_map instances; // Blob id -> times instantiated, for derived stable ids.
   wld_names *names;
-  wld_pool *pools[SPFX_MAX_TYPES];
+  wld_pool *pools[SPFX_MAX_TYPES]; // NULL until the type is first used. Never one for the transform.
+  BAS_ARRAY(spfx_type) holed;      // Pools with holes.
   wld_events *events;
   wld_diag *diag;
   _Alignas(16) unsigned char scratch[SPFX_MAX_COMPONENT_SIZE];
@@ -128,27 +133,68 @@ static inline wld_pose *wld_pose_at(const spfx_world *w, uint32_t slot) {
 }
 
 // ---- entity.c, tree.c ----
+//
+// Reclaiming a slot sets its record's flags to zero and spawning starts them afresh, so a list of slots may
+// hold stale ones: go by the flags. Links between entities are slot + 1, and so are the arguments of
+// wld_walk.
 
-spfx_entity wld_handle_at(const spfx_world *w, uint32_t slot);
+// The next link in a walk of the subtree under `root`, parents first; WLD_NONE at its end. `skip` passes over
+// the children of `at`.
+static inline uint32_t wld_walk(const spfx_world *w, uint32_t at, uint32_t root, bool skip) {
+  const wld_record *r = wld_record_at(w, at - 1);
+  if (r->first_child && !skip) return r->first_child;
+  while (at != root && !r->next) {
+    at = r->parent;
+    r = wld_record_at(w, at - 1);
+  }
+  return at == root ? WLD_NONE : r->next;
+}
+
+spfx_entity wld_handle_at(const spfx_world *w, uint32_t slot); // Zero for a free slot.
 // True for a living entity, and for a dying one while events are being delivered. Silent.
 bool wld_find(const spfx_world *w, spfx_entity e, uint32_t *slot);
-// True only for a living entity; otherwise reports who is writing and, if known, who despawned it.
+// True only for a living entity; otherwise reports who is writing and, if known, who despawned it. `doing`
+// comes before the entity's name in the message: "wrote to the transform of", "moved".
 bool wld_find_write(spfx_world *w, spfx_entity e, uint32_t *slot, const char *file, int line,
                     const char *doing);
+// True if `extra` more entities can be spawned before SPFX_MAX_ENTITIES is reached. Silent.
+bool wld_entities_fit(const spfx_world *w, uint32_t extra);
+void wld_link(spfx_world *w, uint32_t slot, uint32_t parent, uint32_t before); // Links; no checks.
+void wld_unlink(spfx_world *w, uint32_t slot);                                 // Keeps the parent link.
+void wld_names_create(spfx_world *w);
+void wld_names_destroy(spfx_world *w);
+const char *wld_name_at(const spfx_world *w, uint32_t slot); // "" if unnamed.
 void wld_reclaim(spfx_world *w); // Frees dying slots not marked WLD_AWAIT, then clears the mark.
 
 // ---- diag.c ----
 
-// Delivers each (code, file, line) once. file NULL: the current author supplies path and line.
-void wld_report(spfx_world *w, const char *code, spfx_entity entity, const char *file, int line,
+void wld_diag_create(spfx_world *w, spfx_diag_sink sink);
+void wld_diag_destroy(spfx_world *w);
+// Delivers each (code, file, line) once. The current author, if there is one, replaces file and line. Only
+// for the world's own thread. The sink may call back into the world.
+void wld_report(const spfx_world *w, const char *code, spfx_entity entity, const char *file, int line,
                 const char *hint, const char *format, ...) SPFX_PRINTF(7, 8);
+// The same, every time. For what happens once per request, such as a reload or a load.
+void wld_report_always(const spfx_world *w, const char *code, spfx_entity entity, const char *file, int line,
+                       const char *hint, const char *format, ...) SPFX_PRINTF(7, 8);
+// Who is acting, to begin a message with: "coins.c:31", "player.luau:12" or "Something".
+typedef struct wld_site {
+  char text[64];
+} wld_site;
+wld_site wld_site_text(const spfx_world *w, const char *file, int line);
+void wld_despawn_note(spfx_world *w, uint32_t slot, const char *file, int line); // For later messages.
+void wld_dead_write(const spfx_world *w, spfx_entity e, const char *file, int line, const char *doing);
 
 // ---- registry.c ----
 
+extern const spfx_schema *const wld_engine_schemas[]; // gen/engine_schemas.c
+extern const uint32_t wld_engine_schema_count;
 const spfx_type_info *wld_type_info(const spfx_registry *r, spfx_type type); // NULL if unknown
 void wld_registry_attach(spfx_registry *r, spfx_world *w);                   // Also gives the world a serial.
 void wld_registry_detach(spfx_registry *r, spfx_world *w);
-uint32_t wld_registry_layout_epoch(const spfx_registry *r); // Rises whenever an existing layout changes.
+// Rises whenever an existing type gets another layout, name or id.
+uint32_t wld_registry_layout_epoch(const spfx_registry *r);
+spfx_allocator wld_registry_allocator(const spfx_registry *r);
 
 // ---- pool.c, component.c ----
 
@@ -158,6 +204,14 @@ void *wld_component_put(spfx_world *w, uint32_t slot, spfx_type type);
 void wld_components_despawn(spfx_world *w, uint32_t slot); // Marks rows removed; data stays readable.
 void wld_components_set_off(spfx_world *w, uint32_t slot, bool off);
 void wld_pools_compact(spfx_world *w); // Before wld_reclaim.
+void wld_pools_clear(spfx_world *w);   // Drops every row and keeps the memory.
+// Gives types other ids: remap[old] is the new one. `remap` has SPFX_MAX_TYPES entries, each id once.
+void wld_pools_rekey(spfx_world *w, const spfx_type *remap);
+wld_pool *wld_pool_of(spfx_world *w, spfx_type type); // Makes it on first use.
+bool wld_types_have(const wld_types *types, spfx_type type);
+static inline spfx_type wld_types_at(const wld_types *types, uint32_t i) {
+  return i < 6 ? types->few[i] : types->more[i - 6];
+}
 void wld_pools_reserve(spfx_world *w, spfx_type type, uint32_t extra);
 void wld_pools_destroy(spfx_world *w);
 
@@ -180,24 +234,29 @@ void wld_events_destroy(spfx_world *w);
 void wld_events_despawned(spfx_world *w, spfx_entity e); // Queues `despawned` if anyone listens.
 void wld_events_deliver(spfx_world *w);                  // Up to 8 waves.
 void wld_events_hold(spfx_world *w); // Marks WLD_AWAIT on dying entities that queued events are about.
-void wld_events_forget(spfx_world *w, spfx_entity e); // Ends subscriptions on a reclaimed entity.
-void wld_events_clear(spfx_world *w);
+void wld_events_forget(spfx_world *w, spfx_entity e);      // Ends subscriptions on a reclaimed entity.
+void wld_events_clear(spfx_world *w);                      // Drops queued events and keeps subscriptions.
+void wld_events_drop(spfx_world *w, spfx_event_type type); // Drops queued events of a type that changed.
 
 // ---- convert.c ----
 
 // How to turn one layout into another, matched by field and value names.
 typedef struct wld_plan wld_plan;
 typedef struct wld_convert_report {
-  uint32_t lost;           // Values that took the default because they could not be carried over.
+  uint32_t lost;           // Values not carried over whole: reset to the default, clamped or cut short.
   const char *first_field; // The first such field, for the message.
+  const char *first_fate;  // What happened to it, such as "went back to its default".
+  char first_value[48];    // Its old value as text.
 } wld_convert_report;
 
+// The plan points into both descriptions: free it before either of them.
 wld_plan *wld_plan_make(spfx_allocator a, const spfx_type_info *from, const spfx_type_info *to);
 // `to` starts as the new defaults. `from` is valid memory of from->size bytes; values may be hostile.
 void wld_plan_apply(const wld_plan *plan, const void *from, void *to, wld_convert_report *report);
 void wld_plan_free(wld_plan *plan);
 bool wld_plan_is_copy(const wld_plan *plan); // True when a memcpy does it.
-// Converts one type's rows in one world. Pointers into the pool become invalid.
+// Converts one type's rows in one world, the removed ones included: row numbers stay. Pointers into the pool
+// become invalid.
 void wld_pool_convert(spfx_world *w, spfx_type type, const wld_plan *plan, const spfx_type_info *to);
 
 #endif
