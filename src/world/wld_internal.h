@@ -253,6 +253,8 @@ void wld_transforms_update(spfx_world *w); // Dirty subtrees, parents first, wit
 void wld_transforms_tick_begin(spfx_world *w);
 void wld_transforms_tick_end(spfx_world *w);
 void wld_transforms_frame_sync(spfx_world *w);
+// Called by tree.c after relinking: shows the entity under its new parent at once.
+void wld_transform_reparented(spfx_world *w, uint32_t slot);
 // Called by tree.c after relinking: rewrites the local transform so that the world matrix stays `world`.
 void wld_transform_keep(spfx_world *w, uint32_t slot, const wld_affine *world);
 wld_affine wld_transform_current(const spfx_world *w, uint32_t slot); // Composes up a dirty chain.

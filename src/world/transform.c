@@ -451,6 +451,10 @@ void wld_transform_keep(spfx_world *w, uint32_t slot, const wld_affine *world) {
     set_local(&next, &local);
     if (finite3(next.local.scale) && finite3(next.local.rotation)) *wld_pose_at(w, slot) = next;
   }
+  wld_transform_reparented(w, slot);
+}
+
+void wld_transform_reparented(spfx_world *w, uint32_t slot) {
   snap(w, slot); // The previous pose was relative to the old parent.
   wld_transform_mark(w, slot);
 }

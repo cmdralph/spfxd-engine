@@ -135,7 +135,7 @@ costs nothing. Reading a world value through a dirty chain composes it on the sp
 Independent subtrees can be split across jobs; with zero threads the same code runs inline.
 
 * **Reparenting** keeps the world pose by default. Shear (non-uniform scale under rotation) cannot be held in
-  position, rotation and scale; it is approximated.
+  position, rotation and scale; it is approximated. Either way the entity is shown under its new parent at once.
 * **Physics poses** (`spfx_set_world_pose`) keep the exact rotation and fill in the matching angles. The exact
   rotation stays until someone writes different angles.
 * Reads here follow `get`: nothing for a dead entity, except inside a handler (section 8).

@@ -656,6 +656,35 @@ TEST(reparenting_a_moving_entity_does_not_slide_it) {
   spfx_world_destroy(w);
 }
 
+TEST(reparenting_without_keeping_the_place_does_not_slide_either) {
+  seen s = {0};
+  spfx_world *w = make(&s);
+  spfx_entity hand = spawn(w, (spfx_entity){0}, SPFX_VEC3(10, 0, 0));
+  spfx_entity sword = spawn(w, (spfx_entity){0}, SPFX_VEC3(500, 0, 0));
+  spfx_entity mover = spawn(w, (spfx_entity){0}, SPFX_VEC3(0, 0, 0));
+  tick(w);
+  spfx_world_tick_begin(w);
+  CHECK(spfx_set_parent_at(w, sword, hand, (spfx_entity){0}, false, SPFX_SITE));
+  spfx_transform_edit(w, sword)->position = SPFX_VEC3(0, 1, 0);
+  spfx_move(w, mover, SPFX_VEC3(4, 0, 0));
+  spfx_world_tick_end(w);
+  const float alphas[] = {0, 0.5f, 1};
+  for (int i = 0; i < 3; i++) {
+    frame_at(w, alphas[i]);
+    CHECK_VEC3(spfx_render_position(w, sword), 10, 1, 0);
+    spfx_world_frame_end(w);
+  }
+  // In a frame, with an entity that moved in the last tick.
+  frame_at(w, 0);
+  CHECK(spfx_set_parent_at(w, mover, hand, (spfx_entity){0}, false, SPFX_SITE));
+  CHECK_VEC3(spfx_world_position(w, mover), 14, 0, 0);
+  CHECK_VEC3(spfx_render_position(w, mover), 14, 0, 0);
+  spfx_world_frame_sync(w);
+  CHECK_VEC3(spfx_render_position(w, mover), 14, 0, 0);
+  spfx_world_frame_end(w);
+  spfx_world_destroy(w);
+}
+
 TEST(transforms_of_dead_entities_are_reported_or_silent) {
   seen s = {0};
   spfx_world *w = make(&s);
