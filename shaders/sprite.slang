@@ -40,6 +40,7 @@ Varyings vertex_main(Vertex v) {
 float4 fragment_main(Varyings v) : SV_Target {
   bool sharp = (v.page_flags.y & SPFX_SPRITE_SHARP) != 0;
   float4 base = spfx_sample_image(v.texel, v.bounds, v.page_flags.x, sharp) * v.color;
+  float3 normal = spfx_face_viewer(normalize(v.normal), v.world);
 #ifdef SPFX_CUTOUT
   if (base.a < spfx_material.surface.z) discard;
   base.a = 1.0;
@@ -51,7 +52,7 @@ float4 fragment_main(Varyings v) : SV_Target {
     } else {
       Surface s = {};
       s.albedo = base;
-      s.normal = normalize(v.normal);
+      s.normal = normal;
       s.roughness = spfx_material.surface.x;
       s.world_position = v.world;
       rgb = spfx_light_surface(s, v.clip.xy);

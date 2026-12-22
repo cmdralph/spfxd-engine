@@ -10,7 +10,7 @@
 //
 // One device serves every window and world. All calls belong to the thread that created it. Handles are
 // bas_slots handles; zero is none. A dead handle files one diagnostic and does nothing. A zeroed descriptor
-// field means none or default.
+// field means none or default. The same mistake with the same resource is reported once.
 #ifndef GFX_GFX_H
 #define GFX_GFX_H
 
@@ -102,6 +102,7 @@ void gfx_wait_idle(gfx_device *gfx);
 uint64_t gfx_window_flags(const gfx_device *gfx);
 // The first window attached with vsync paces the frame. Others never add a second wait.
 bool gfx_window_attach(gfx_device *gfx, SDL_Window *window, bool vsync);
+// Outside a pass, and before the window is destroyed. This frame's image of it is dead afterwards.
 void gfx_window_detach(gfx_device *gfx, SDL_Window *window);
 // This frame's image of a window, sized to its pixels. It can only be a pass's colour target, its old content
 // is undefined until cleared, and it is shown at frame end. Zero when minimised or not ready: skip the window
@@ -120,7 +121,7 @@ typedef struct gfx_texture_desc {
   uint32_t width, height;
   uint32_t layers; // 0 is a plain 2D texture, 1 or more a 2D array.
   gfx_format format;
-  bool target; // Can be rendered into.
+  bool target; // Can be rendered into. Only without layers, and never RGBA32F.
   const char *name;
 } gfx_texture_desc;
 
@@ -173,7 +174,7 @@ typedef enum gfx_cull { GFX_CULL_BACK = 0, GFX_CULL_NONE, GFX_CULL_FRONT } gfx_c
 typedef struct gfx_pipeline_desc {
   gfx_shader shader;
   gfx_attribute attributes[GFX_ATTRIBUTES]; // The index is the shader location.
-  uint16_t stride[2];                       // Per vertex, per instance.
+  uint16_t stride[2];                       // Per vertex, per instance. Multiples of 4, like the offsets.
   gfx_format color_format;                  // NONE: depth only.
   gfx_format depth_format;                  // NONE: the pass has no depth.
   gfx_depth depth;
@@ -185,7 +186,8 @@ typedef struct gfx_pipeline_desc {
 gfx_buffer gfx_buffer_create(gfx_device *gfx, const gfx_buffer_desc *desc);
 // Destroying is always safe: the release waits for the GPU. The same holds for every resource.
 void gfx_buffer_destroy(gfx_device *gfx, gfx_buffer buffer);
-// Copies data in. Allowed while loading or inside a frame, never inside a pass.
+// Copies data in. Allowed while loading or inside a frame, never inside a pass. The offset is a multiple of
+// 4, and so is the length unless it reaches the buffer's end.
 bool gfx_buffer_write(gfx_device *gfx, gfx_buffer buffer, uint32_t offset, const void *data, uint32_t bytes);
 
 gfx_texture gfx_texture_create(gfx_device *gfx, const gfx_texture_desc *desc);
@@ -260,8 +262,10 @@ typedef struct gfx_sampler {
 
 // Redundant binds are dropped, so callers never track state.
 void gfx_set_pipeline(gfx_device *gfx, gfx_pipeline pipeline);
-void gfx_set_vertices(gfx_device *gfx, uint32_t buffer, gfx_slice slice); // Buffer 0 or 1.
-void gfx_set_indices(gfx_device *gfx, gfx_slice slice, bool wide);        // wide: 32-bit.
+// Buffer 0 or 1. The offset is a multiple of 4.
+void gfx_set_vertices(gfx_device *gfx, uint32_t buffer, gfx_slice slice);
+// wide: 32-bit. The offset is a multiple of the index size.
+void gfx_set_indices(gfx_device *gfx, gfx_slice slice, bool wide);
 // A declared slot left unset reads a dummy of the right shape. A texture the current pass renders into is
 // refused.
 void gfx_set_texture(gfx_device *gfx, gfx_stage stage, uint32_t slot, gfx_texture texture,
@@ -269,7 +273,8 @@ void gfx_set_texture(gfx_device *gfx, gfx_stage stage, uint32_t slot, gfx_textur
 // std140 data for one slot, seen by both stages, kept until set again or the frame ends. More than
 // SPFX_SHADER_MAX_UNIFORM_BYTES is refused on every backend.
 void gfx_set_uniforms(gfx_device *gfx, uint32_t slot, const void *data, uint32_t bytes);
-// The only draw: indexed triangles. Instance data starts where buffer 1 was bound.
+// The only draw: indexed triangles. Instance data starts where buffer 1 was bound. Skipped, with a
+// diagnostic, while something the pipeline needs is unset or was refused.
 void gfx_draw(gfx_device *gfx, uint32_t first_index, uint32_t index_count, uint32_t instance_count);
 
 // ---- Readback ----
