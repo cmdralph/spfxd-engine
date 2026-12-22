@@ -504,10 +504,28 @@ static void *window_attach(void *context, SDL_Window *handle, bool vsync) {
 static void window_detach(void *context, void *object) {
   sdl_ctx *ctx = context;
   sdl_window *window = object;
-  // A command buffer that shows an image of this window must be gone before SDL frees what it points to.
-  if (ctx->commands && window->acquired_frame == ctx->frame) gfx_sdl_split_frame(ctx);
+  // Its command buffer points into what SDL frees here. The frame isn't submitted yet, so the window is shown
+  // nothing of it.
+  gfx_sdl_show(ctx, window);
   SDL_ReleaseWindowFromGPUDevice(ctx->device, window->window);
+  if (window->image) texture_destroy(ctx, window->image);
   BAS_DELETE(ctx->allocator, window);
+}
+
+// Makes the window's own image match the screen's.
+static bool fit_window_image(sdl_ctx *ctx, sdl_window *window, gfx_format format) {
+  if (window->image && window->image_width == window->width && window->image_height == window->height &&
+      window->image->format == format)
+    return true;
+  if (window->image) texture_destroy(ctx, window->image);
+  window->image = texture_create(ctx, &(gfx_texture_desc){.width = window->width,
+                                                          .height = window->height,
+                                                          .format = format,
+                                                          .target = true,
+                                                          .name = "window"});
+  window->image_width = window->width;
+  window->image_height = window->height;
+  return window->image != NULL;
 }
 
 static bool window_acquire(void *context, void *object, bool may_wait, gfx_window_image *out) {
@@ -529,30 +547,34 @@ static bool window_acquire(void *context, void *object, bool may_wait, gfx_windo
     window->mode = mode;
   }
 
-  SDL_GPUTexture *texture = NULL;
-  Uint32 image_width = 0, image_height = 0;
-  bool ok = may_wait ? SDL_WaitAndAcquireGPUSwapchainTexture(ctx->commands, window->window, &texture,
-                                                             &image_width, &image_height)
-                     : SDL_AcquireGPUSwapchainTexture(ctx->commands, window->window, &texture, &image_width,
-                                                      &image_height);
-  if (!ok) return false;
-  if (!texture) { // Not ready, which is no error.
-    SDL_ClearError();
+  SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(ctx->device);
+  if (!commands) return false;
+  SDL_GPUTexture *screen = NULL;
+  Uint32 width_now = 0, height_now = 0;
+  bool ok =
+      may_wait
+          ? SDL_WaitAndAcquireGPUSwapchainTexture(commands, window->window, &screen, &width_now, &height_now)
+          : SDL_AcquireGPUSwapchainTexture(commands, window->window, &screen, &width_now, &height_now);
+  if (!ok || !screen) {
+    SDL_CancelGPUCommandBuffer(commands);
+    if (ok) SDL_ClearError(); // Not ready, which is no error.
     return false;
   }
-  window->acquired_frame = ctx->frame;
   SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(ctx->device, window->window);
-  if (format != SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM && format != SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
-    return SDL_SetError("The window has a pixel format the engine doesn't know (%d)", (int)format);
-  window->image = (sdl_texture){
-      .gpu = texture,
-      .format = format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM ? GFX_BGRA8 : GFX_RGBA8,
-      .target = true,
-  };
-  *out = (gfx_window_image){.texture = &window->image,
-                            .width = image_width,
-                            .height = image_height,
-                            .format = window->image.format};
+  bool bgra = format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
+  if (!bgra && format != SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
+    ok = SDL_SetError("The window has a pixel format the engine doesn't know (%d)", (int)format);
+  window->width = width_now;
+  window->height = height_now;
+  if (!ok || !width_now || !height_now || !fit_window_image(ctx, window, bgra ? GFX_BGRA8 : GFX_RGBA8)) {
+    SDL_SubmitGPUCommandBuffer(commands); // An acquired image can only be given back.
+    return false;
+  }
+  window->showing = commands;
+  window->screen = screen;
+  BAS_PUSH(ctx->allocator, &ctx->showing, window);
+  *out = (gfx_window_image){
+      .texture = window->image, .width = width_now, .height = height_now, .format = window->image->format};
   return true;
 }
 
@@ -695,6 +717,7 @@ static void destroy(void *context) {
     if (ctx->staging) SDL_ReleaseGPUTransferBuffer(ctx->device, ctx->staging);
     SDL_DestroyGPUDevice(ctx->device);
   }
+  BAS_ARRAY_FREE(ctx->allocator, &ctx->showing);
   SDL_QuitSubSystem(SDL_INIT_VIDEO);
   BAS_DELETE(ctx->allocator, ctx);
 }
