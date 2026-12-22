@@ -14,6 +14,10 @@ static void hear(void *user, const spfx_diag *d) {
 
 static bool read_common(void *user, const char *path, spfx_str *text) {
   (void)user;
+  if (strcmp(path, "shaders/shader.slang") == 0) {
+    *text = SPFX_STR("module shader; public float half_of(float c) { return c * 0.5; }\n");
+    return true;
+  }
   if (strcmp(path, "shaders/broken.slang") == 0) {
     *text = SPFX_STR("module broken; public float f() { return nothing; }\n");
     return true;
@@ -98,6 +102,21 @@ TEST(slang_tells_of_calls_that_fit_nothing) {
   CHECK(!compile(slang, "import broken;\n[shader(\"fragment\")] float4 fs() : SV_Target { return f(); }\n",
                  NULL, "fs", &r, &h));
   CHECK_STR(h.text, "shaders/broken.slang:1:42 Undefined identifier 'nothing'.");
+  shd_slang_close(slang);
+}
+
+// The shader itself is loaded as a module too, under a name that no file of the project can have.
+TEST(slang_imports_a_file_called_shader) {
+  heard h = {0};
+  shd_slang *slang = shd_slang_open((spfx_allocator){0}, (spfx_diag_sink){hear, &h});
+  CHECK(slang != NULL);
+  if (!slang) return;
+  shd_slang_result r;
+  CHECK(compile(slang,
+                "import shader;\n[shader(\"fragment\")] float4 fs() : SV_Target { return half_of(1); }\n",
+                NULL, "fs", &r, &h));
+  CHECK_STR(h.text, "");
+  shd_slang_result_free(slang, &r);
   shd_slang_close(slang);
 }
 

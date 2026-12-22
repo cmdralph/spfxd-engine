@@ -167,7 +167,8 @@ bool shd_slang_compile(shd_slang *slang, const shd_slang_desc *desc, shd_slang_r
     source[desc->source.len] = 0;
     IModule *module = nullptr; // Owned by the session.
     if (SLANG_SUCCEEDED(slang->global->createSession(session_desc, session.out())))
-      module = session->loadModuleFromSourceString("shader", desc->path, source, messages.out());
+      // The name holds a colon, which no import can spell: a file of any name stays importable.
+      module = session->loadModuleFromSourceString("spfx:root", desc->path, source, messages.out());
     report_blob(messages.ptr, desc);
     ok = module != nullptr;
 
