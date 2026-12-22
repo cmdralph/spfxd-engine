@@ -85,9 +85,17 @@ void doc_object_label(const doc_object *object, doc_text *out);
 
 // ---- Steps (history.c) ----
 
+// A document that was made while the step was open. Cancel and undo take it out of the store.
+typedef struct doc_born {
+  spfx_id id;
+  char *text;            // As it was made: undo takes it away only while it reads so again.
+  struct doc_file *held; // The document while it is out of the store, else NULL.
+} doc_born;
+
 typedef struct doc_step {
   char *label, *merge_key; // merge_key may be NULL.
   doc_changes changes;
+  BAS_ARRAY(doc_born) born;
   bas_map last; // Hash of what was changed to the index + 1 of its last change.
   BAS_ARRAY(spfx_id) docs;
   uint64_t time;   // Of its last commit.
@@ -100,6 +108,8 @@ typedef struct doc_step {
 void doc_step_free(spfx_store *store, doc_step *step);
 // Adds a change to the open step, or folds it into an earlier one. Takes over the change.
 void doc_step_record(spfx_store *store, doc_change *change);
+// Notes a document that was made while a step is open.
+void doc_step_born(spfx_store *store, spfx_id doc);
 // The last change of a field in the open step, or NULL.
 const doc_change *doc_step_last(const spfx_store *store, spfx_at at, const char *key);
 
@@ -109,7 +119,7 @@ typedef struct doc_file {
   doc_tree *tree;
   char *saved; // The text on disk as far as known; NULL if it was never saved.
   size_t saved_size;
-  uint64_t revision;         // Rises with every change to the tree or the saved text.
+  uint64_t revision;         // New with every change to the tree or the saved text, and never used twice.
   uint64_t checked_revision; // The one dirty was worked out for.
   bool dirty;
 } doc_file;
@@ -141,13 +151,21 @@ struct spfx_store {
   BAS_ARRAY(doc_step) steps;
   size_t history_bytes;
   uint64_t order;
-  uint64_t serial; // Rises where the next step must not join the last: undo, redo, changes from disk.
+  uint64_t serial;    // Rises where the next step must not join the last: undo, redo, changes from disk.
+  uint64_t revisions; // The last one handed out to a file.
 };
 
 doc_file *doc_file_find(const spfx_store *store, spfx_id doc);
 // The file, if it may be edited now. NULL, with a diagnostic, if not.
 doc_file *doc_file_editable(spfx_store *store, spfx_id doc);
 void doc_file_set_saved(spfx_store *store, doc_file *file, const void *text, size_t size);
+// The revision of an open document; zero if it isn't open. The same number means the same document with the
+// same text, saved text and state.
+uint64_t doc_store_revision(const spfx_store *store, spfx_id doc);
+// Takes a document out of the store without freeing it, and puts it back.
+void doc_file_detach(spfx_store *store, doc_file *file);
+void doc_file_attach(spfx_store *store, doc_file *file);
+void doc_file_free(spfx_store *store, doc_file *file);
 bool doc_file_dirty(const spfx_store *store, doc_file *file);
 // False, with a diagnostic, if a listener is the caller.
 bool doc_store_enter(spfx_store *store);

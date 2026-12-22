@@ -1,4 +1,5 @@
 #include "document/store.h"
+#include "os/os.h"
 
 #include <stdio.h>
 
@@ -12,6 +13,12 @@ void doc_step_free(spfx_store *store, doc_step *step) {
   if (step->label) bas_free(a, step->label, strlen(step->label) + 1);
   if (step->merge_key) bas_free(a, step->merge_key, strlen(step->merge_key) + 1);
   doc_changes_free(a, &step->changes);
+  for (int i = 0; i < step->born.count; i++) {
+    doc_born *born = &step->born.items[i];
+    bas_free(a, born->text, strlen(born->text) + 1);
+    if (born->held) doc_file_free(store, born->held);
+  }
+  BAS_ARRAY_FREE(a, &step->born);
   BAS_ARRAY_FREE(a, &step->docs);
   bas_map_free(&step->last);
   *step = (doc_step){0};
@@ -192,6 +199,81 @@ const doc_change *doc_step_last(const spfx_store *store, spfx_at at, const char 
   return change && same_thing(&change->edit, &edit) ? change : NULL;
 }
 
+// ---- Documents made in a step ----
+
+void doc_step_born(spfx_store *store, spfx_id doc) {
+  doc_text text = {store->allocator};
+  doc_tree_write(doc_file_find(store, doc)->tree, &text);
+  doc_born born = {.id = doc, .text = copy_text(store->allocator, text.ptr ? text.ptr : "")};
+  doc_text_free(&text);
+  BAS_PUSH(store->allocator, &store->open.born, born);
+}
+
+// Takes the documents a step made out of the store, keeping them.
+static void take_out(spfx_store *store, doc_step *step) {
+  for (int i = step->born.count - 1; i >= 0; i--) {
+    doc_born *born = &step->born.items[i];
+    doc_file *file = born->held ? NULL : doc_file_find(store, born->id);
+    if (!file) continue;
+    doc_file_detach(store, file);
+    born->held = file;
+  }
+}
+
+static void put_back(spfx_store *store, doc_step *step) {
+  for (int i = 0; i < step->born.count; i++) {
+    doc_born *born = &step->born.items[i];
+    if (born->held) doc_file_attach(store, born->held);
+    born->held = NULL;
+  }
+}
+
+static bool reads_as_made(const spfx_store *store, const doc_born *born) {
+  const doc_file *file = doc_file_find(store, born->id);
+  if (!file) return false;
+  doc_text text = {store->allocator};
+  doc_tree_write(file->tree, &text);
+  bool same = !strcmp(text.ptr ? text.ptr : "", born->text);
+  doc_text_free(&text);
+  return same;
+}
+
+// The open document whose file would be the same one. Letter case doesn't tell files apart everywhere.
+static bool path_taken(const spfx_store *store, const char *path) {
+  for (int i = 0; i < store->files.count; i++)
+    if (!tls_path_compare_folded(store->files.items[i]->tree->path, path)) return true;
+  return false;
+}
+
+// Why the documents of a step can't be taken away, or brought back. NULL if they can; else *born is the one.
+static const char *born_stays(const spfx_store *store, const doc_step *step, bool undo,
+                              const doc_born **born) {
+  for (int i = 0; i < step->born.count; i++) {
+    const doc_born *b = *born = &step->born.items[i];
+    if (undo) {
+      const doc_file *file = doc_file_find(store, b->id);
+      if (!file) return "its file is no longer open";
+      // Undo never deletes a file.
+      if (file->saved) return "it has been saved since";
+    } else {
+      if (!b->held || doc_file_find(store, b->id)) return "a document with its ID is open";
+      if (path_taken(store, b->held->tree->path)) return "another file has its path now";
+    }
+  }
+  return NULL;
+}
+
+static void report_born(spfx_store *store, const doc_step *step, const doc_born *born, bool undo,
+                        const char *why) {
+  const doc_file *file = born->held ? born->held : doc_file_find(store, born->id);
+  char id[SPFX_ID_TEXT_SIZE];
+  spfx_id_format(born->id, id);
+  doc_store_report(
+      store, SPFX_WARNING, undo ? "document.undo-stale" : "document.redo-stale", (spfx_at){born->id, {0}},
+      undo ? "Delete the file if it isn't wanted." : "Make it again by hand.", "\"%s\" can't be %s: %s: %s.",
+      step->label, undo ? "undone" : "redone", file ? file->tree->path : id, why);
+}
+
 // ---- Long values ----
 
 static uint64_t text_hash(const char *text, size_t length) {
@@ -291,6 +373,7 @@ static void take_back(spfx_store *store, const doc_changes *made, spfx_doc_origi
 
 static void roll_back(spfx_store *store) {
   take_back(store, &store->open.changes, SPFX_DOC_ORIGIN_UNDO);
+  take_out(store, &store->open);
   doc_step_free(store, &store->open);
 }
 
@@ -318,6 +401,8 @@ static void measure(spfx_store *store, doc_step *step) {
   store->history_bytes -= step->bytes;
   step->bytes = sizeof(doc_step) + strlen(step->label) + 1;
   step->bytes += (size_t)step->changes.capacity * sizeof(doc_change) + (size_t)step->last.capacity * 16;
+  for (int i = 0; i < step->born.count; i++)
+    step->bytes += sizeof(doc_born) + strlen(step->born.items[i].text) + 1;
   for (int i = 0; i < step->changes.count; i++) step->bytes += step->changes.items[i].size;
   store->history_bytes += step->bytes;
 }
@@ -331,6 +416,7 @@ static void seal(spfx_store *store, doc_step *step) {
 
 static void finish_changes(spfx_store *store, doc_step *step) {
   int kept = 0;
+  for (int i = 0; i < step->born.count; i++) note_document(store, step, step->born.items[i].id);
   for (int i = 0; i < step->changes.count; i++) {
     doc_change *change = &step->changes.items[i];
     if (changes_nothing(&change->edit)) {
@@ -356,6 +442,7 @@ static bool joins(const spfx_store *store, const doc_step *last, const doc_step 
 static void push_step(spfx_store *store) {
   doc_step *open = &store->open;
   uint64_t now = store->now ? store->now(store->now_user) : 0;
+  for (int i = 0; i < open->born.count; i++) note_document(store, open, open->born.items[i].id);
   for (int i = store->steps.count - 1; i >= 0; i--) {
     bool meets = false;
     for (int d = 0; d < open->docs.count; d++)
@@ -367,11 +454,13 @@ static void push_step(spfx_store *store) {
   if (last && joins(store, last, open, now)) {
     for (int i = 0; i < open->changes.count; i++) fold(store, last, open->changes.items[i]);
     open->changes.count = 0;
+    for (int i = 0; i < open->born.count; i++) BAS_PUSH(store->allocator, &last->born, open->born.items[i]);
+    open->born.count = 0;
     doc_step_free(store, open);
     finish_changes(store, last);
     last->time = now;
     last->order = ++store->order;
-    if (last->changes.count) {
+    if (last->changes.count || last->born.count) {
       measure(store, last);
     } else {
       drop_step(store, newest);
@@ -435,7 +524,7 @@ bool spfx_doc_commit(spfx_store *store) {
     roll_back(store);
   } else {
     finish_changes(store, &store->open);
-    if (store->open.changes.count) {
+    if (store->open.changes.count || store->open.born.count) {
       push_step(store);
     } else {
       doc_step_free(store, &store->open);
@@ -452,6 +541,7 @@ void spfx_doc_cancel(spfx_store *store) {
     take_back(store, &store->open.changes, SPFX_DOC_ORIGIN_UNDO);
     doc_changes_free(store->allocator, &store->open.changes);
     bas_map_clear(&store->open.last);
+    take_out(store, &store->open);
     store->failed = true;
     return;
   }
@@ -522,6 +612,16 @@ static bool step_back_or_forth(spfx_store *store, spfx_id focus, bool undo) {
   if (index < 0) return false;
   spfx_doc_origin origin = undo ? SPFX_DOC_ORIGIN_UNDO : SPFX_DOC_ORIGIN_REDO;
   doc_step *step = &store->steps.items[index];
+  const doc_born *born = NULL;
+  const char *stays = born_stays(store, step, undo, &born);
+  if (stays) {
+    report_born(store, step, born, undo, stays);
+    drop_step(store, index);
+    store->serial++;
+    doc_store_notify(store, NULL, origin);
+    return false;
+  }
+  if (!undo) put_back(store, step);
   doc_changes made = {0};
   bas_arena scratch;
   bas_arena_init(&scratch, store->allocator, 0);
@@ -553,9 +653,15 @@ static bool step_back_or_forth(spfx_store *store, spfx_id focus, bool undo) {
       report_stale(store, step, &made.items[culprit].edit, undo, "something added since stands in its way");
     }
   }
+  for (int i = 0; undo && !stale && i < step->born.count; i++) {
+    stale = !reads_as_made(store, &step->born.items[i]);
+    if (stale) report_born(store, step, &step->born.items[i], undo, "it has changed since");
+  }
   if (!stale) adopt_in_step(store, step, &made, undo, origin);
+  if (undo && !stale) take_out(store, step);
   if (stale) {
     take_back(store, &made, origin);
+    if (!undo) take_out(store, step);
     drop_step(store, index);
   } else {
     step->undone = undo;
