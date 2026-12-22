@@ -269,6 +269,65 @@ TEST(values_changed_in_the_game_are_kept_or_discarded) {
   rig_end(&r);
 }
 
+// ---- A value typed by hand replaces a tuned one ----
+
+static size_t waiting(rig *r) {
+  return spfx_tune_list(ses_inspector(r->ses), NULL, 0);
+}
+
+// Tunes the fox's speed in a game of its own and leaves it undecided.
+static void tune_in_a_game(rig *r, double value) {
+  spfx_property p;
+  play(r);
+  CHECK(property_of(r, "script.walker.speed", &p));
+  CHECK(set_number(r, &p, value, SES_EDIT_DONE));
+  ses_play_stop(r->ses);
+  rig_frames(r, 2);
+  CHECK_INT(waiting(r), 1);
+}
+
+TEST(a_value_typed_by_hand_replaces_the_tuned_one) {
+  rig r;
+  start(&r, "tune-typed");
+  select_only(&r, FOX);
+  spfx_property p, other;
+  tune_in_a_game(&r, 12);
+  // Another property, and a change that is given up, leave it waiting.
+  CHECK(property_of(&r, "transform.position", &other));
+  CHECK(ses_property_set(r.ses, &other, &SPFX_VEC3(1, 0, 0), SES_EDIT_DONE));
+  CHECK(property_of(&r, "script.walker.speed", &p));
+  CHECK(set_number(&r, &p, 7, SES_EDIT_LIVE));
+  CHECK(ses_property_set(r.ses, &p, NULL, SES_EDIT_CANCEL));
+  CHECK_INT(waiting(&r), 1);
+  CHECK(set_number(&r, &p, 5, SES_EDIT_DONE));
+  CHECK_INT(waiting(&r), 0);
+  play(&r);
+  CHECK(property_of(&r, "script.walker.speed", &p));
+  CHECK_NEAR(shown_number(&r, &p), 5, 0);
+  ses_play_stop(r.ses);
+  tune_in_a_game(&r, 9);
+  CHECK(ses_undo(r.ses)); // The typed 5 goes back.
+  CHECK_INT(waiting(&r), 0);
+  tune_in_a_game(&r, 9);
+  CHECK(ses_redo(r.ses));
+  CHECK_INT(waiting(&r), 0);
+  tune_in_a_game(&r, 9);
+  CHECK(ses_save(r.ses)); // And a file changed by another program.
+  char *text = scene_text(&r), changed[4096];
+  char *speed = strstr(text, "script.walker.speed = 5.0");
+  CHECK(speed != NULL);
+  if (speed) {
+    snprintf(changed, sizeof(changed), "%.*sscript.walker.speed = 6.0%s", (int)(speed - text), text,
+             speed + strlen("script.walker.speed = 5.0"));
+    rig_write(&r, "scenes/one.scene.toml", changed);
+    for (Uint64 end = SDL_GetTicks() + 20000; waiting(&r) && SDL_GetTicks() < end; SDL_Delay(5))
+      ses_update(r.ses, 0.01f);
+  }
+  CHECK_INT(waiting(&r), 0);
+  free(text);
+  rig_end(&r);
+}
+
 // ---- Trails ----
 
 static void push(rig *r, const spfx_entity *things, int count) {

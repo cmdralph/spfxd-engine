@@ -151,3 +151,33 @@ TEST(keeping_and_saving_writes_the_file_or_nothing) {
   CHECK(strstr(fixture_file(f, SCENE_PATH), "feel.speed = 7.5") != NULL);
   fixture_close(f);
 }
+
+TEST(a_value_changed_in_the_document_replaces_the_one_that_waits) {
+  fixture *f = fixture_open_project(false);
+  tune(f, f->fox, "feel.speed", &(float){9});
+  tune(f, f->fox, "feel.lives", &(uint32_t){5});
+  tune(f, f->fox, "script.walker.jump_height", &(double){3.25});
+  spfx_at fox = fixture_object(f, f->fox);
+  CHECK(spfx_doc_set(store(f), fixture_object(f, f->pond), "feel.speed", "2.0")); // Another thing.
+  CHECK_INT(fixture_changes(f, NULL, 0), 3);
+  CHECK(spfx_doc_begin(store(f), "Given up"));
+  CHECK(spfx_doc_set(store(f), fox, "feel.speed", "6.0"));
+  spfx_doc_cancel(store(f));
+  CHECK_INT(fixture_changes(f, NULL, 0), 3);
+  CHECK(spfx_doc_set(store(f), fox, "feel.speed", "5.0"));
+  CHECK_INT(fixture_changes(f, NULL, 0), 2);
+  tune(f, f->fox, "feel.speed", &(float){9});
+  CHECK(spfx_doc_undo(store(f), (spfx_id){0}));
+  CHECK_INT(fixture_changes(f, NULL, 0), 2);
+  CHECK(spfx_doc_redo(store(f), (spfx_id){0}));
+  CHECK_INT(fixture_changes(f, NULL, 0), 2);
+  CHECK(spfx_doc_set(store(f), fox, "script.walker.jump_height", "2.0"));
+  CHECK_INT(fixture_changes(f, NULL, 0), 1);
+  // Without the script there is nothing left that the value could belong to.
+  tune(f, f->fox, "script.walker.jump_height", &(double){3.25});
+  CHECK(spfx_doc_remove_component(store(f), fox, "script.walker"));
+  spfx_tuned left = {0};
+  CHECK_INT(fixture_changes(f, &left, 1), 1);
+  CHECK_STR(left.property.key, "feel.lives");
+  fixture_close(f);
+}

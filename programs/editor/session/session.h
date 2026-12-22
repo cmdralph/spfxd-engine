@@ -202,7 +202,8 @@ ses_play ses_play_state(const ses_session *ses);
 // Plays a copy of the scene as it is now, unsaved changes included. False, with the reason among the
 // problems, if it can't start.
 bool ses_play_start(ses_session *ses);
-// Back to editing, with the same things selected. Tuned values stay listed until kept or discarded.
+// Back to editing, with the same things selected. Tuned values stay listed until kept or discarded, or until the
+// same property is changed in the scene, which then counts.
 void ses_play_stop(ses_session *ses);
 void ses_play_pause(ses_session *ses, bool paused);
 void ses_play_step(ses_session *ses);
