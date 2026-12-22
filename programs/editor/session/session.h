@@ -37,6 +37,9 @@ bool ses_busy(const ses_session *ses);
 
 const char *ses_project_name(const ses_session *ses);
 size_t ses_files(const ses_session *ses, spfx_asset_info *out, size_t max);
+bool ses_file(const ses_session *ses, spfx_id id, spfx_asset_info *out);
+// A small picture of an image file, or zero if it has none (yet).
+spfx_texture ses_picture(ses_session *ses, spfx_id file);
 
 spfx_id ses_scene(const ses_session *ses);
 const char *ses_scene_name(const ses_session *ses);
@@ -46,7 +49,7 @@ bool ses_open_scene(ses_session *ses, spfx_id scene);
 bool ses_unsaved(const ses_session *ses);
 bool ses_save(ses_session *ses);
 
-// What the step would be called: "Move Fox". NULL: nothing to undo.
+// What the step would be called: "Move Fox". NULL: nothing to undo, and always while playing.
 const char *ses_undo_label(const ses_session *ses);
 const char *ses_redo_label(const ses_session *ses);
 bool ses_undo(ses_session *ses);
@@ -92,6 +95,21 @@ size_t ses_selection(const ses_session *ses, ses_item *out, size_t max);
 bool ses_selected(const ses_session *ses, ses_item item);
 void ses_select_item(ses_session *ses, ses_item item, ses_select how);
 void ses_select_none(ses_session *ses);
+// The thing under the pointer, in a list or in the viewport: both sides light it up.
+void ses_set_hovered(ses_session *ses, ses_item item);
+ses_item ses_hovered(const ses_session *ses);
+
+typedef struct ses_new { // Something that can be added to the scene.
+  const char *name;      // For ses_create.
+  const char *label;     // "Sprite", "stone.png"
+  ses_kind kind;
+  spfx_id file; // The image or model it shows; zero: none.
+} ses_new;
+
+// The basic kinds first, then the project's images and models.
+size_t ses_creatable(ses_session *ses, ses_new *out, size_t max);
+// Adds one and selects it, in one step. `pixel` is a place in the viewport; NULL: the middle of the view.
+bool ses_create(ses_session *ses, const char *name, ses_item parent, const spfx_vec2 *pixel);
 
 // Each is one step that can be undone. Not while playing.
 bool ses_rename(ses_session *ses, ses_item item, const char *name);
@@ -131,7 +149,12 @@ bool ses_remove_component(ses_session *ses, spfx_type type);
 // Opens the script or sheet of a component in the person's own editor, at a line (0: none).
 bool ses_open_outside(ses_session *ses, spfx_id file, int line);
 
+// Values changed while playing: spfx_tune_list on this inspector, or SPFX_TUNED_ALL as the index.
 spfx_inspector *ses_inspector(ses_session *ses);
+bool ses_tune_keep(ses_session *ses, size_t index);
+void ses_tune_discard(ses_session *ses, size_t index);
+// Whether this property of the selection is among them, and where.
+bool ses_property_tuned(ses_session *ses, const spfx_property *property, size_t *index);
 
 // ---- Playing ----
 
@@ -159,9 +182,11 @@ void ses_view_set_mode(ses_session *ses, ses_view_mode mode);
 // 1: one image pixel is one screen point.
 float ses_view_zoom(const ses_session *ses);
 void ses_view_set_zoom(ses_session *ses, float zoom);
-// Moves the camera smoothly to the selection, or to everything if nothing is selected. `shift` leaves room
-// for a panel: the middle of the picture moves by so many pixels.
-void ses_view_frame(ses_session *ses, spfx_vec2 shift);
+// Brings the selection, or everything if nothing is selected, into a part of the window that no panel covers.
+// Without `zoom` it only moves, and only if it isn't inside already. `seconds` 0: at once.
+void ses_view_frame(ses_session *ses, spfx_rect free, bool zoom, float seconds);
+// Lines at every unit behind the scene, or on the ground in 3D, further apart when zoomed out.
+void ses_view_set_grid(ses_session *ses, bool on, spfx_color color);
 float ses_view_snap(const ses_session *ses); // World units; 0: off.
 void ses_view_set_snap(ses_session *ses, float snap);
 
@@ -210,20 +235,30 @@ bool ses_view_box(const ses_session *ses, spfx_rect *out);
 bool ses_view_axes(ses_session *ses, spfx_vec2 *origin, spfx_vec2 ends[3]);
 bool ses_view_to_pixel(ses_session *ses, spfx_vec3 point, spfx_vec2 *out);
 
-// ---- Problems ----
+// Where the selected thing went during its last 4 seconds of play, in window pixels, oldest first. Run 0 is
+// this or the last play and 1 the one before, so an old jump can be compared with a new one. They stay after
+// Stop.
+size_t ses_view_trail(ses_session *ses, int run, spfx_vec2 *out, size_t max);
+
+// ---- Problems, and what scripts print ----
 
 typedef struct ses_problem {
-  spfx_severity severity;
-  const char *what;  // One sentence.
-  const char *where; // "guard.luau, line 12", "Level 1, Door"
-  const char *hint;  // What to do. NULL: nothing known.
-  int count;         // How often it happened.
-  ses_item item;     // Zero: none.
+  uint64_t key;           // The same for as long as it's the same problem.
+  spfx_severity severity; // SPFX_NOTE: something a script printed.
+  double time;            // Seconds into the play; 0 while editing.
+  const char *what;       // One sentence.
+  const char *where;      // "guard.luau, line 12", "Level 1, Door"
+  const char *hint;       // What to do. NULL: nothing known.
+  const char *fix;        // What ses_fix_problem would do: "Use gate_creak.wav". NULL: it can't.
+  int count;              // How often it happened.
+  ses_item item;          // Zero: none.
   spfx_id file;
   int line;
 } ses_problem;
 
 size_t ses_problems(const ses_session *ses, ses_problem *out, size_t max);
+// In one step that can be undone.
+bool ses_fix_problem(ses_session *ses, size_t index);
 // Selects the thing, or opens the sheet row or the script's line.
 bool ses_go_to_problem(ses_session *ses, size_t index);
 
