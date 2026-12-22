@@ -396,7 +396,7 @@ struct sct_checker {
   }
 };
 
-sct_checker *sct_checker_create(spfx_str definitions, spfx_diag_sink diag) {
+static sct_checker *create_here(spfx_str definitions, spfx_diag_sink diag) {
   const sct_source source = {{0}, nullptr, definitions};
   sct_reporter out = {source, diag};
   const char *hint = "Look at the names of the project's components and functions.";
@@ -433,6 +433,14 @@ sct_checker *sct_checker_create(spfx_str definitions, spfx_diag_sink diag) {
                "The definitions for scripts can't be used.");
   }
   return nullptr;
+}
+
+sct_checker *sct_checker_create(spfx_str definitions, spfx_diag_sink diag) {
+  const sct_source source = {{0}, nullptr, definitions};
+  sct_reporter out = {source, diag};
+  sct_checker *made = nullptr;
+  sct_deep([&] { made = create_here(definitions, diag); }, &out);
+  return made;
 }
 
 void sct_checker_destroy(sct_checker *checker) {
@@ -497,7 +505,7 @@ static size_t run(sct_checker *checker, const sct_source *source, const sct_repo
   return count;
 }
 
-size_t sct_checker_run(sct_checker *checker, const sct_source *source, spfx_diag_sink diag) {
+static size_t run_here(sct_checker *checker, const sct_source *source, spfx_diag_sink diag) {
   sct_reporter out = {*source, diag};
   size_t count = 0;
   try {
@@ -512,5 +520,12 @@ size_t sct_checker_run(sct_checker *checker, const sct_source *source, spfx_diag
   } catch (const std::exception &) {
     // Nothing was found to forget.
   }
+  return count;
+}
+
+size_t sct_checker_run(sct_checker *checker, const sct_source *source, spfx_diag_sink diag) {
+  sct_reporter out = {*source, diag};
+  size_t count = 1;
+  sct_deep([&] { count = run_here(checker, source, diag); }, &out);
   return count;
 }

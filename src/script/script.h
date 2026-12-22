@@ -170,6 +170,7 @@ typedef struct scr_limits {
   uint32_t heavy;   // Library calls in progress that run long between safepoints: check the clock every time.
   scr_trip tripped; // Every later safepoint of this entry raises again, so pcall cannot swallow it.
   scr_site where;   // Where it went over: a script may have caught the error and gone on from there.
+  uintptr_t stack_from; // Where the stack was when the outermost entry began.
 } scr_limits;
 
 typedef enum scr_phase { SCR_IDLE, SCR_LOADING, SCR_TICKING, SCR_FRAMING } scr_phase;
@@ -215,6 +216,11 @@ static inline spfx_scripts *scr_of(lua_State *L) {
 
 bool scr_vm_open(spfx_scripts *scripts); // Sandboxed. False out of memory.
 void scr_vm_close(spfx_scripts *scripts);
+
+// Entries inside one another: a script calls C, which calls a script. The same number in every build, so that
+// runs with the same input stay alike. How much stack they take is watched as well.
+#define SCR_MAX_NESTED 32
+bool scr_has_room(const spfx_scripts *scripts); // False if one more would go too deep.
 
 // Resumes a thread with `args` values on its stack: the only way script code runs. Never raises. `from` is
 // the state that is calling, or NULL. Returns Luau's status.
