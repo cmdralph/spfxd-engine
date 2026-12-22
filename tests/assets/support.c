@@ -19,6 +19,7 @@ spfx_allocator heap_allocator(heap *h) {
 
 static void take_report(void *user, const spfx_diag *diag) {
   reports *r = user;
+  if (!strcmp(diag->code, "gfx.software-driver")) return; // Tells about the computer, not about the test.
   r->count++;
   snprintf(r->code, sizeof(r->code), "%s", diag->code);
   snprintf(r->message, sizeof(r->message), "%s", diag->message);
