@@ -171,9 +171,25 @@ struct local_names : AstVisitor {
   }
 };
 
+// The part before the dot or bracket of the expression at a place.
+struct owner_finder : AstVisitor {
+  Location at;
+  AstExpr *owner = nullptr;
+
+  explicit owner_finder(const Location &where) : at(where) {}
+  bool found(AstExpr *node, AstExpr *before) {
+    if (node->location == at) owner = before;
+    return true;
+  }
+  bool visit(AstExprIndexName *node) override { return found(node, node->expr); }
+  bool visit(AstExprIndexExpr *node) override { return found(node, node->expr); }
+};
+
 struct translator {
   const sct_source &source;
   std::vector<const char *> names; // Globals and locals.
+  AstStatBlock *root = nullptr;
+  ModulePtr module = nullptr;
 
   // The source at a place, if it's short enough to repeat.
   std::string text_at(const Location &at) const {
@@ -253,6 +269,14 @@ struct translator {
     return out;
   }
 
+  // Luau names all of `a.b.c`, also when `a.b` is what can be nil.
+  Location missing(const OptionalValueAccess &error, const Location &at) const {
+    owner_finder finder(at);
+    if (root) root->visit(&finder);
+    const TypeId *type = finder.owner && module ? module->astTypes.find(finder.owner) : nullptr;
+    return type && follow(*type) == follow(error.optional) ? finder.owner->location : at;
+  }
+
   told tell(const TypeError &error) const {
     told out;
     if (const UnknownProperty *e = get<UnknownProperty>(error)) return no_property(e->table, e->key);
@@ -264,8 +288,8 @@ struct translator {
     if (const PropertyAccessViolation *e = get<PropertyAccessViolation>(error)) return wrong_access(*e);
     if (const UnknownSymbol *e = get<UnknownSymbol>(error)) return unknown_name(*e);
     if (const CountMismatch *e = get<CountMismatch>(error)) return wrong_count(*e, error.location);
-    if (get<OptionalValueAccess>(error)) {
-      std::string value = text_at(error.location);
+    if (const OptionalValueAccess *e = get<OptionalValueAccess>(error)) {
+      std::string value = text_at(missing(*e, error.location));
       out.code = "script.maybe-nil";
       out.message = (value.empty() ? "This" : "`" + value + "`") + " can be nothing (nil).";
       out.hint = value.empty() ? "Check it first." : "Check it first: `if " + value + " then`.";
@@ -319,6 +343,7 @@ struct sct_checker {
   static FrontendOptions options() {
     FrontendOptions out;
     out.moduleTimeLimitSec = time_limit;
+    out.retainFullTypeGraphs = true; // The words for an error look at types. Forgotten after each file.
     return out;
   }
   sct_checker() : frontend(SolverMode::New, &files, &config, options()) {
@@ -403,6 +428,8 @@ static size_t run(sct_checker *checker, const sct_source *source, const sct_repo
   std::stable_sort(result.errors.begin(), result.errors.end(), [](const TypeError &a, const TypeError &b) {
     return a.location.begin < b.location.begin;
   });
+  words.root = parsed ? parsed->root : nullptr;
+  words.module = frontend.moduleResolver.getModule(module_name);
   size_t count = 0;
   for (const TypeError &error : result.errors) {
     if (error.moduleName != module_name) continue;

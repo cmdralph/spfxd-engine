@@ -68,7 +68,8 @@ TEST(every_kind_of_field) {
 TEST(other_ways_to_write_values) {
   fixture *f = fixture_open();
   const spfx_script_declaration *d = fixture_declare(
-      f, FIELDS("a = -2, b = (3), c = vector.zero, d = vector.one, e = color.yellow, f = color.rgb(0, 0.5, 1, 0.25),\n"
+      f, FIELDS("a = -2, b = (3), c = vector.zero, d = vector.one, e = color.yellow, f = color.rgb(0, 0.5, "
+                "1, 0.25),\n"
                 "g = color.hex('#FF000080'), h = [[long]], i = 0x10, j = 'x' :: string, k = spfx.image(),\n"
                 "l = spfx.int(1, 1), m = vector.create(1, -2), n = -0"));
   CHECK_INT(d->field_count, 14);
@@ -301,5 +302,28 @@ TEST(too_many_fields_are_refused) {
     if (count == 253) CHECK(spfx_script_declare_type(f->env, SCRIPT_ID, f->registry) != 0);
     spfx_script_free(f->env, payload);
   }
+  fixture_close(f);
+}
+
+TEST(a_comment_line_with_a_hole_is_the_sentence) {
+  fixture *f = fixture_open();
+  const spfx_script_declaration *d = fixture_declare(f, FIELDS("-- How high the fox jumps.\n"
+                                                               "-- Jumps {} high.\n"
+                                                               "jump_height = 2,\n"
+                                                               "-- From {} to {}\n"
+                                                               "a = 1,\n"
+                                                               "--[[ Runs at {}\n"
+                                                               "  and tires. ]]\n"
+                                                               "b = 1,\n"
+                                                               "-- Only {}.\n"
+                                                               "c = 1,"));
+  CHECK_STR(field(d, "jump_height")->doc, "How high the fox jumps.");
+  CHECK_STR(field(d, "jump_height")->says, "Jumps {} high");
+  CHECK_STR(field(d, "a")->doc, "From {} to {}"); // Two holes: just text.
+  CHECK(!field(d, "a")->says);
+  CHECK_STR(field(d, "b")->says, "Runs at {}");
+  CHECK_STR(field(d, "b")->doc, "and tires.");
+  CHECK_STR(field(d, "c")->says, "Only {}");
+  CHECK(!field(d, "c")->doc);
   fixture_close(f);
 }
