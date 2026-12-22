@@ -1,4 +1,5 @@
 // When ticks and frames happen, and in which order.
+#include "app/app.h"
 #include "support.h"
 
 #include <spfx/blob.h>
@@ -100,6 +101,32 @@ static void open_running(play *p) {
   spfx_app_desc desc = play_prepare(p);
   p->hooks = (play_hooks){.tick = run, .frame = measure_drawn};
   play_start(p, &desc);
+}
+
+static void pause_at_once(play *p) {
+  spfx_set_paused(p->app, true);
+}
+
+TEST(a_paused_program_without_a_screen_rests) {
+  play p;
+  spfx_app_desc desc = play_prepare(&p);
+  p.hooks.tick = pause_at_once;
+  play_start(&p, &desc);
+  spfx_app_update(p.app, 0.1); // Six ticks are due and the first one pauses.
+  CHECK_INT(p.ticks, 1);
+  for (int i = 0; i < 10; i++) {
+    CHECK(app_rest_ns(p.app) >= 10000000u);
+    spfx_app_update(p.app, 0.01);
+  }
+  spfx_step(p.app);
+  CHECK_INT(app_rest_ns(p.app), 0);
+  spfx_app_update(p.app, 0);
+  CHECK_INT(p.ticks, 2);
+  p.hooks.tick = NULL;
+  spfx_set_paused(p.app, false);
+  spfx_app_update(p.app, 0);
+  CHECK(p.ticks <= 3); // What was due before the pause isn't made up for after it.
+  play_close(&p);
 }
 
 TEST(frames_lie_between_the_last_two_ticks) {

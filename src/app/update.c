@@ -46,6 +46,8 @@ static void run_ticks(spfx_app *app, double elapsed) {
     app->owed = BAS_MAX(app->owed - length, 0.0);
     run_tick(app);
   }
+  // Paused by one of several ticks that were due: the others aren't made up for when the game goes on.
+  if (app->paused) app->owed = BAS_MIN(app->owed, 1.0 / app->settings.tick_rate);
 }
 
 // ---- The frame ----
@@ -205,6 +207,7 @@ uint64_t app_rest_ns(const spfx_app *app) {
     return until < LOOK_AGAIN_NS ? (uint64_t)until : LOOK_AGAIN_NS;
   }
   if (shown) return 0; // The screen sets the pace.
+  if (app->paused) return app->step ? 0 : app->scenes.waiting ? LOADING_NS : LOOK_AGAIN_NS;
   double wait = 1.0 / app->settings.tick_rate - app->owed;
   return wait > 0 ? (uint64_t)(wait * 1e9) : 0;
 }
