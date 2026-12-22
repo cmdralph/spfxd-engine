@@ -19,7 +19,7 @@ depend on the load much.
 | 10,000 units: the world's share under 0.3 ms a tick | `move50k` | 0.86 and 0.93 ms | 0.54 ms | misses |
 | Instantiate a prefab of 100 entities under 20 µs | `spawn` | 16.2 and 12.6 µs | 11.8 µs | keeps |
 | 10,000 scripted objects, one tick in 2 ms | `script10k` | 1.66 ms | 1.59 ms | keeps |
-| Interface of 2,000 boxes in 1 ms | `ui_boxes` | 1.4 to 2.0 ms | 0.99 ms | misses in the middle, busy machine |
+| Interface of 2,000 boxes in 1 ms | `ui_boxes` | 0.92 to 1.6 ms | 0.89 ms | keeps in some runs, busy machine (load 38 to 46) |
 | Empty game 15 MB on disk | `empty_game` | 7.18 MB | | keeps |
 | Empty game 80 MB of memory | `empty_game` | 61 MB (hidden window, nothing moves) | | keeps |
 | Empty game 5 MB compressed on the web | | not measured | | |
