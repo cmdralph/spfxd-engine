@@ -625,11 +625,48 @@ bool gen_read_file(bas_arena *arena, const char *path, spfx_diag_sink diag, gen_
 // Larger than any output, so a longer file on disk counts as changed.
 #define OUTPUT_LIMIT (4u * 1024u * 1024u)
 
+static bool is_output(const gen_outputs *outputs, const char *path) {
+  for (int i = 0; i < outputs->count; i++)
+    if (strcmp(outputs->items[i].path, path) == 0) return true;
+  return false;
+}
+
+// Sources are found by folder, so the files of a schema that was removed or renamed would still be built. The
+// last run's list of schemas, engine_schemas.c, says which there were.
+static void check_left_over(gen_context *g, const char *root, const gen_outputs *outputs) {
+  size_t size = 0;
+  const char *list = read_bytes(g->arena, gen_printf(g->arena, "%s/src/world/gen/engine_schemas.c", root),
+                                OUTPUT_LIMIT, &size);
+  if (!list || strncmp(list, GEN_MARK, strlen(GEN_MARK)) != 0) return;
+  static const char include[] = "#include <spfx/";
+  static const char *const formats[] = {"include/spfx/%s.h", "src/world/gen/%s_reflect.c",
+                                        "tools/gen/%s_meta.c"};
+  for (const char *at = list; (at = strstr(at, include)) != NULL;) {
+    at += sizeof(include) - 1;
+    size_t length = strspn(at, "abcdefghijklmnopqrstuvwxyz0123456789_");
+    if (!length || strncmp(at + length, ".h>", 3) != 0) continue;
+    const char *stem = bas_arena_strdup(g->arena, (spfx_str){at, length});
+    for (int i = 0; i < BAS_COUNT(formats); i++) {
+      // The formats are the literals above, each holding one %s.
+      const char *mark = strstr(formats[i], "%s");
+      const char *file =
+          gen_printf(g->arena, "%.*s%s%s", (int)(mark - formats[i]), formats[i], stem, mark + 2);
+      if (is_output(outputs, file)) continue;
+      const char *path = gen_printf(g->arena, "%s/%s", root, file);
+      const char *old = read_bytes(g->arena, path, strlen(GEN_MARK), &size);
+      if (old && strncmp(old, GEN_MARK, strlen(GEN_MARK)) == 0)
+        gen_error(g, "schema.stale", path, (gen_pos){0}, "Delete it, or give its schema file too.",
+                  "No schema given makes this file any more.");
+    }
+  }
+}
+
 bool gen_write(bas_arena *arena, const char *root, const gen_outputs *outputs, spfx_diag_sink diag,
                int *written) {
   gen_context g = {.arena = arena, .diag = diag};
   const char **changed = BAS_ARENA_ARRAY(arena, const char *, outputs->count);
   // Look at every file before writing any, so a refusal leaves the tree as it was.
+  check_left_over(&g, root, outputs);
   for (int i = 0; i < outputs->count; i++) {
     const gen_output *o = &outputs->items[i];
     const char *path = gen_printf(arena, "%s/%s", root, o->path);

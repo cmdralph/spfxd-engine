@@ -31,6 +31,7 @@ typedef struct gl_texture {
   GLenum target;
   gfx_format format;
   uint32_t width, height, layers;
+  uint32_t samples;           // More than 1: `name` is a renderbuffer, which only framebuffers can use.
   GLuint framebuffer;         // Draws into this texture, or reads it. 0 until needed.
   uint64_t framebuffer_depth; // Serial of the depth texture attached to it, or 0.
 } gl_texture;
@@ -97,6 +98,7 @@ typedef struct gl_device {
   GLuint unset_uniforms;
 
   bool drop_depth;             // The pass doesn't keep its depth.
+  const gl_texture *resolve;   // Receives the pass's samples when it ends, or NULL.
   uint32_t enabled_attributes; // One bit per location.
   struct {
     GLuint buffer;
@@ -136,6 +138,8 @@ bool gfx_gl_texture_write(void *ctx, void *texture, const gfx_region *region, co
 // The framebuffer that has this texture as its only colour or depth attachment, or 0 with the reason in
 // SDL_GetError(). A colour texture's one may also hold the depth texture of its last pass.
 GLuint gfx_gl_texture_framebuffer(gl_device *gl, gl_texture *texture);
+// Attaches a texture to the framebuffer that is bound, or with NULL takes away what is there.
+void gfx_gl_attach(gl_device *gl, GLenum attachment, const gl_texture *texture);
 void *gfx_gl_shader_create(void *ctx, const gfx_shader_desc *desc);
 void gfx_gl_shader_destroy(void *ctx, void *shader);
 void *gfx_gl_pipeline_create(void *ctx, const gfx_pipeline_desc *desc, void *shader);
@@ -149,7 +153,7 @@ void *gfx_gl_stream_map(void *ctx, void *stream);
 void gfx_gl_stream_flush(void *ctx, void *stream, uint32_t from, uint32_t to);
 bool gfx_gl_frame_begin(void *ctx);
 bool gfx_gl_frame_end(void *ctx);
-void gfx_gl_pass_begin(void *ctx, const gfx_pass_desc *desc, void *color, void *depth);
+void gfx_gl_pass_begin(void *ctx, const gfx_pass_desc *desc, void *color, void *depth, void *resolve);
 void gfx_gl_pass_end(void *ctx);
 void gfx_gl_viewport(void *ctx, int32_t x, int32_t y, uint32_t width, uint32_t height);
 void gfx_gl_scissor(void *ctx, int32_t x, int32_t y, uint32_t width, uint32_t height);

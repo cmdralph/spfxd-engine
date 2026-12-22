@@ -56,7 +56,9 @@ TEST(a_broken_save_is_one_message_and_the_old_code_keeps_running) {
   int before = slice_count(&g.files, SPFX_ERROR);
   // Line 3 of the new text is where it stops making sense.
   if (!slice_edit(&g.files, "scripts/fox.luau", "--!strict\n", "--!strict\nlocal =\n")) return;
-  run_until_frame(&g, UINT32_MAX - 1, 600);
+  for (int i = 0; i < 50 && slice_count(&g.files, SPFX_ERROR) == before; i++)
+    run_until_frame(&g, UINT32_MAX - 1, 100);
+  run_until_frame(&g, UINT32_MAX - 1, 300); // No second message may follow.
   CHECK_INT(slice_count(&g.files, SPFX_ERROR) - before, 1);
   const heard *h = NULL;
   for (int i = 0; i < g.files.count && i < MOST_HEARD; i++)

@@ -16,21 +16,59 @@ static const gfx_texture_record *find_target(gfx_device *gfx, gfx_texture textur
   return NULL;
 }
 
+static uint32_t samples_of(const gfx_texture_record *t) {
+  return BAS_MAX(t->desc.samples, 1u);
+}
+
+// Checks the rules for several samples per pixel. `size` is the colour target, or else the depth.
+static bool samples_agree(gfx_device *gfx, const gfx_pass_desc *desc, const char *name,
+                          const gfx_texture_record *color, const gfx_texture_record *depth,
+                          const gfx_texture_record *resolve) {
+  uint64_t subject = gfx_subject(name);
+  if (color && depth && samples_of(color) != samples_of(depth))
+    return gfx_refuse(gfx, "gfx.pass-samples", subject, "Make both with the same number of samples.",
+                      "The pass \"%s\" has %u samples per pixel for colour, but %u for depth.", name,
+                      samples_of(color), samples_of(depth));
+  bool several = color && samples_of(color) > 1;
+  if (several != (resolve != NULL))
+    return gfx_refuse(
+        gfx, "gfx.pass-resolve", subject, "Set resolve exactly when the colour target has several samples.",
+        several ? "The pass \"%s\" has several samples per pixel, but nothing to resolve them into."
+                : "The pass \"%s\" has no samples to resolve.",
+        name);
+  if (!several) return true;
+  const gfx_texture_desc *from = &color->desc, *to = &resolve->desc;
+  if (samples_of(resolve) > 1 || to->format != from->format || to->width != from->width ||
+      to->height != from->height)
+    return gfx_refuse(gfx, "gfx.pass-resolve", subject,
+                      "Resolve into a target with one sample, and the same size and format.",
+                      "%s can't receive the samples of the pass \"%s\".",
+                      gfx_label(GFX_KIND_TEXTURE, resolve->base.name).text, name);
+  if (desc->color_load == GFX_LOAD_KEEP)
+    return gfx_refuse(gfx, "gfx.pass-resolve", subject, "Clear it, or draw everything in one pass.",
+                      "The pass \"%s\" can't keep samples that were already resolved.", name);
+  return true;
+}
+
 static bool pass_open(gfx_device *gfx, const gfx_pass_desc *desc, const char *name) {
   uint64_t subject = gfx_subject(name);
   if (!desc->color.id && !desc->depth.id)
     return gfx_refuse(gfx, "gfx.pass-empty", subject, "Give it a colour or a depth texture.",
                       "The pass \"%s\" has nothing to draw into.", name);
-  const gfx_texture_record *color = NULL, *depth = NULL;
+  const gfx_texture_record *color = NULL, *depth = NULL, *resolve = NULL;
   if (desc->color.id && !(color = find_target(gfx, desc->color, false))) return false;
   if (desc->depth.id && !(depth = find_target(gfx, desc->depth, true))) return false;
+  if (desc->resolve.id && !(resolve = find_target(gfx, desc->resolve, false))) return false;
   const gfx_texture_desc *size = color ? &color->desc : &depth->desc;
   if (depth && (depth->desc.width != size->width || depth->desc.height != size->height))
     return gfx_refuse(gfx, "gfx.pass-size", subject, "Make both the same size.",
                       "The pass \"%s\" draws into %u x %u pixels with a depth texture of %u x %u.", name,
                       size->width, size->height, depth->desc.width, depth->desc.height);
+  if (!samples_agree(gfx, desc, name, color, depth, resolve)) return false;
   gfx->color = desc->color;
   gfx->depth = desc->depth;
+  gfx->resolve = desc->resolve;
+  gfx->samples = samples_of(color ? color : depth);
   gfx->color_format = color ? color->desc.format : GFX_FORMAT_NONE;
   gfx->depth_format = depth ? depth->desc.format : GFX_FORMAT_NONE;
   gfx->width = size->width;
@@ -38,7 +76,8 @@ static bool pass_open(gfx_device *gfx, const gfx_pass_desc *desc, const char *na
   gfx_streams_flush(gfx);
   gfx_pass_desc d = *desc;
   d.name = name;
-  gfx->ops->pass_begin(gfx->ctx, &d, color ? color->base.object : NULL, depth ? depth->base.object : NULL);
+  gfx->ops->pass_begin(gfx->ctx, &d, color ? color->base.object : NULL, depth ? depth->base.object : NULL,
+                       resolve ? resolve->base.object : NULL);
   return true;
 }
 
@@ -80,7 +119,7 @@ void gfx_pass_end(gfx_device *gfx) {
   }
   if (gfx->pass == GFX_PASS_OPEN) gfx->ops->pass_end(gfx->ctx);
   gfx->pass = GFX_PASS_NONE;
-  gfx->color = gfx->depth = (gfx_texture){0};
+  gfx->color = gfx->depth = gfx->resolve = (gfx_texture){0};
   gfx_doomed_destroy(gfx);
 }
 
@@ -153,9 +192,11 @@ void gfx_set_pipeline(gfx_device *gfx, gfx_pipeline pipeline) {
     bind_refused(gfx, GFX_BIND_PIPELINE);
     return;
   }
-  if (p->desc.color_format != gfx->color_format || p->desc.depth_format != gfx->depth_format) {
-    gfx_refuse(gfx, "gfx.pipeline-target", pipeline.id, "Create a pipeline for each combination of formats.",
-               "%s was made for other target formats than this pass has.",
+  if (p->desc.color_format != gfx->color_format || p->desc.depth_format != gfx->depth_format ||
+      BAS_MAX(p->desc.samples, 1u) != gfx->samples) {
+    gfx_refuse(gfx, "gfx.pipeline-target", pipeline.id,
+               "Create a pipeline for each combination of formats and samples.",
+               "%s was made for other target formats or samples than this pass has.",
                gfx_label(GFX_KIND_PIPELINE, p->base.name).text);
     bind_refused(gfx, GFX_BIND_PIPELINE);
     return;
@@ -248,13 +289,14 @@ void gfx_set_texture(gfx_device *gfx, gfx_stage stage, uint32_t slot, gfx_textur
   }
   const gfx_texture_record *t = gfx_record_find(gfx, GFX_KIND_TEXTURE, texture.id);
   void *object = t ? t->base.object : NULL;
-  if (t && (same_texture(texture, gfx->color) || same_texture(texture, gfx->depth))) {
+  if (t && (same_texture(texture, gfx->color) || same_texture(texture, gfx->depth) ||
+            same_texture(texture, gfx->resolve))) {
     gfx_refuse(gfx, "gfx.texture-feedback", t->window ? 1 : texture.id,
                "Draw into one texture and read from another.",
                "%s can't be read by the pass that draws into it.",
                t->window ? "A window's image" : gfx_label(GFX_KIND_TEXTURE, t->base.name).text);
     object = NULL;
-  } else if (t && (t->window || t->desc.format == GFX_DEPTH)) {
+  } else if (t && (t->window || t->desc.format == GFX_DEPTH || samples_of(t) > 1)) {
     gfx_refuse(gfx, "gfx.texture-unreadable", t->window ? 1 : texture.id, "Bind a colour texture.",
                "%s can only be drawn into, not read by a shader.",
                t->window ? "A window's image" : gfx_label(GFX_KIND_TEXTURE, t->base.name).text);
@@ -369,8 +411,11 @@ void gfx_draw(gfx_device *gfx, uint32_t first_index, uint32_t index_count, uint3
   gfx_draw_state *s = &gfx->state;
   uint32_t later[2];
   for (int stage = 0; stage < 2; stage++) {
-    uint32_t declared = (1u << p->textures.count[stage]) - 1;
-    later[stage] = s->texture_dirty[stage] & ~declared;
+    // A gap below the count is not read, so its slot waits for a pipeline that does.
+    uint32_t read = 0;
+    for (uint32_t slot = 0; slot < p->textures.count[stage]; slot++)
+      if (p->textures.kinds[stage][slot] != SPFX_SHADER_TEXTURE_UNUSED) read |= 1u << slot;
+    later[stage] = s->texture_dirty[stage] & ~read;
   }
   if ((s->dirty & GFX_DIRTY_PIPELINE) || s->texture_dirty[0] != later[0] || s->texture_dirty[1] != later[1])
     check_texture_kinds(gfx, p);
@@ -379,7 +424,7 @@ void gfx_draw(gfx_device *gfx, uint32_t first_index, uint32_t index_count, uint3
   s->pipeline_desc = &p->desc;
   gfx->ops->draw(gfx->ctx, s, first_index, index_count, instance_count);
   s->dirty = 0;
-  // Slots this pipeline does not declare stay dirty for the next one that does.
+  // Slots this pipeline does not read stay dirty for the next one that does.
   s->texture_dirty[0] = later[0];
   s->texture_dirty[1] = later[1];
   gfx->counting.draws++;

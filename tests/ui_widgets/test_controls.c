@@ -159,6 +159,24 @@ TEST(a_choice_works_by_keys_and_gives_the_focus_back) {
   ui_fixture_close(&f);
 }
 
+TEST(keys_choose_from_the_list_while_the_pointer_rests_on_an_option) {
+  page a = {.size = 100};
+  ui_fixture f;
+  open_page(&f, &a);
+  CHECK(act(&f, "Mode", SPFX_UI_ACT_FOCUS, NULL));
+  press(&f, SPFX_UI_KEY_ENTER, 0);
+  settle(&f);
+  spfx_vec2 p = middle_of(&f, "Three");
+  pointer(&f, SPFX_UI_EVENT_POINTER_MOVE, p.x, p.y);
+  settle(&f);
+  press(&f, SPFX_UI_KEY_DOWN, 0);
+  wait_ms(&f, 600);
+  press(&f, SPFX_UI_KEY_ENTER, 0);
+  settle(&f);
+  CHECK_INT(a.mode, 1);
+  ui_fixture_close(&f);
+}
+
 TEST(a_choice_takes_actions_and_refuses_unknown_values) {
   page a = {.size = 100};
   ui_fixture f;

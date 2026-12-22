@@ -6,13 +6,20 @@
 
 typedef struct table {
   int64_t count;
-  int64_t added; // Rows put in at the front; keys keep naming the same things.
+  int64_t added;   // Rows put in at the front; keys keep naming the same things.
+  int64_t removed; // The place + 1 of a row taken out; 0: none.
   bool keyed, stick;
+  bool reversed; // Sorted the other way round.
 } table;
 
+// What the row at this place names.
+static int64_t item_at(const table *a, int64_t row) {
+  if (a->reversed) row = a->count - 1 - row;
+  return (a->removed && row >= a->removed - 1 ? row + 1 : row) - a->added;
+}
+
 static uint64_t key_of(void *user, int64_t row) {
-  const table *a = user;
-  return (uint64_t)(row - a->added + 1000);
+  return (uint64_t)(item_at(user, row) + 100000);
 }
 
 static void list_build(spfx_ui *ui, void *user) {
@@ -28,7 +35,7 @@ static void list_build(spfx_ui *ui, void *user) {
   int64_t row;
   while (spfx_ui_list_next(ui, &row)) {
     char text[32];
-    snprintf(text, sizeof(text), "row %lld", (long long)(row - a->added));
+    snprintf(text, sizeof(text), "row %lld", (long long)item_at(a, row));
     spfx_ui_label(ui, text, NULL);
   }
   spfx_ui_list_end(ui);
@@ -141,11 +148,12 @@ TEST(a_keyed_focus_follows_its_row_and_ends_with_it) {
   a.count = 2;
   spfx_ui_invalidate(f.ui, f.surface);
   settle(&f);
-  LACKS(&f, "focused");
+  SEES(&f, "pos=2/2 focused");
   a.count = 0;
   spfx_ui_invalidate(f.ui, f.surface);
   settle(&f);
   LACKS(&f, "listitem");
+  LACKS(&f, "focused");
   ui_fixture_close(&f);
 }
 
@@ -165,6 +173,107 @@ TEST(a_log_follows_its_end_until_the_reader_leaves_it) {
   settle(&f);
   SEES(&f, "label \"row 0\"");
   LACKS(&f, "label \"row 129\"");
+  ui_fixture_close(&f);
+}
+
+TEST(deleting_the_focused_row_passes_the_focus_to_its_neighbour) {
+  for (int keyed = 0; keyed < 2; keyed++) {
+    table a = {.count = 50, .keyed = keyed};
+    ui_fixture f;
+    open_table(&f, &a);
+    click(&f, "row 3");
+    a.removed = 4;
+    a.count = 49;
+    spfx_ui_invalidate(f.ui, f.surface);
+    settle(&f);
+    SEES(&f, "pos=4/49 focused");
+    press(&f, SPFX_UI_KEY_DOWN, 0);
+    settle(&f);
+    SEES(&f, "pos=5/49 focused");
+    press(&f, SPFX_UI_KEY_END, 0);
+    settle(&f);
+    a.count = 48; // The last row goes while it has the focus.
+    spfx_ui_invalidate(f.ui, f.surface);
+    settle(&f);
+    SEES(&f, "pos=48/48 focused");
+    ui_fixture_close(&f);
+  }
+}
+
+// ---- The row at the top stays ----
+
+// The row across the top edge of the box, or NULL.
+static const ui_node *top_node(ui_fixture *f, const char *box) {
+  spfx_rect view = ui_rect_at(f, box);
+  ui_surface *s = ui_inner(f);
+  for (int i = 0; i < s->order.count; i++) {
+    const ui_node *n = ui_at(s, s->order.items[i]);
+    if (n->decl.widget != UI_W_ROW && n->decl.widget != UI_W_TREE_ROW) continue;
+    if (n->rect.y <= view.y + 0.5f && n->rect.y + n->rect.h > view.y + 0.5f) return n;
+  }
+  return NULL;
+}
+
+// Its number (of a list's row), and how far into it the edge is, as a share.
+static int64_t top_row(ui_fixture *f, const char *box, double *into) {
+  const ui_node *n = top_node(f, box);
+  if (n && into) *into = (double)(ui_rect_at(f, box).y - n->rect.y) / (double)n->rect.h;
+  return n ? n->decl.position : -1;
+}
+
+// What it shows: a row's key names it.
+static uint64_t top_key(ui_fixture *f, const char *box) {
+  const ui_node *n = top_node(f, box);
+  return n ? n->decl.box.key : 0;
+}
+
+static void scroll_to_the_middle(ui_fixture *f, const char *box) {
+  spfx_rect view = ui_rect_at(f, box);
+  wheel(f, view.x + 20, view.y + 20, 137.4f);
+}
+
+static void rescale(ui_fixture *f, float text_scale) {
+  spfx_ui_set_prefs(f->ui, &(spfx_ui_prefs){.text_scale = text_scale});
+  settle(f);
+}
+
+TEST(a_long_list_keeps_its_top_row_when_the_text_size_changes) {
+  table a = {.count = 1000};
+  ui_fixture f;
+  open_table(&f, &a);
+  scroll_to_the_middle(&f, "Items");
+  double before = 0, after = 0;
+  int64_t top = top_row(&f, "Items", &before);
+  CHECK(top > 100);
+  rescale(&f, 1.5f);
+  CHECK_INT(top_row(&f, "Items", &after), top);
+  CHECK_NEAR(after, before, 0.05);
+  rescale(&f, 1);
+  CHECK_INT(top_row(&f, "Items", NULL), top);
+  ui_fixture_close(&f);
+}
+
+TEST(a_long_list_keeps_its_top_row_when_rows_come_and_go_above_it) {
+  table a = {.count = 1000, .keyed = true};
+  ui_fixture f;
+  open_table(&f, &a);
+  scroll_to_the_middle(&f, "Items");
+  int64_t top = top_row(&f, "Items", NULL);
+  a.added = 600; // More than the focus search looks through.
+  a.count = 1600;
+  spfx_ui_invalidate(f.ui, f.surface);
+  settle(&f);
+  CHECK_INT(top_row(&f, "Items", NULL), top + 600);
+  a.removed = 3;
+  a.count = 1599;
+  rescale(&f, 1.5f);
+  CHECK_INT(top_row(&f, "Items", NULL), top + 599);
+  a.removed = 0;
+  a.added = 0;
+  a.count = 1000;
+  spfx_ui_invalidate(f.ui, f.surface);
+  settle(&f);
+  CHECK_INT(top_row(&f, "Items", NULL), top);
   ui_fixture_close(&f);
 }
 
@@ -423,5 +532,75 @@ TEST(a_large_tree_builds_only_what_shows) {
   open_world(&f, &w);
   CHECK(count_of(&f, "treeitem") <= 22);
   SEES(&f, "pos=1/100003");
+  close_world(&f, &w);
+}
+
+TEST(sorting_a_list_leaves_the_view_where_it_is) {
+  table a = {.count = 300, .keyed = true};
+  ui_fixture f;
+  open_table(&f, &a);
+  scroll_to_the_middle(&f, "Items");
+  int64_t top = top_row(&f, "Items", NULL);
+  CHECK(top > 160); // So that the row's new place is within reach of the search.
+  a.reversed = true;
+  spfx_ui_invalidate(f.ui, f.surface);
+  settle(&f);
+  CHECK_INT(top_row(&f, "Items", NULL), top);
+  ui_fixture_close(&f);
+}
+
+TEST(a_tree_keeps_its_top_node_when_sizes_change_and_rows_open_above_it) {
+  world w = {.many = 1000, .version = 1};
+  ui_fixture f;
+  open_world(&f, &w);
+  scroll_to_the_middle(&f, "Scene");
+  uint64_t top = top_key(&f, "Scene");
+  CHECK(top > 1000);
+  rescale(&f, 1.5f);
+  CHECK_INT(top_key(&f, "Scene"), top);
+  spfx_ui_tree_set_open(w.tree, 1, true); // Its two children go in above.
+  spfx_ui_invalidate(f.ui, f.surface);
+  settle(&f);
+  CHECK_INT(top_key(&f, "Scene"), top);
+  w.many = 500; // The row at the top goes: what is now in its place shows.
+  w.version++;
+  wheel(&f, 30, 30, 100000);
+  spfx_ui_invalidate(f.ui, f.surface);
+  settle(&f);
+  CHECK(top_node(&f, "Scene") != NULL);
+  close_world(&f, &w);
+}
+
+TEST(closing_a_branch_above_the_view_leaves_the_branch_at_the_top) {
+  world w = {.many = 1000, .version = 1};
+  ui_fixture f;
+  open_world(&f, &w);
+  spfx_ui_tree_set_open(w.tree, 1, true);
+  spfx_ui_invalidate(f.ui, f.surface);
+  settle(&f);
+  spfx_rect view = ui_rect_at(&f, "Scene");
+  float height = ui_rect_at(&f, "Alpha").h;
+  wheel(&f, view.x + 20, view.y + 20,
+        height * 1.5f / 48); // Notches: the first child of Alpha is at the edge.
+  CHECK(top_key(&f, "Scene") != 1);
+  CHECK(top_key(&f, "Scene") < 1000);
+  spfx_ui_tree_set_open(w.tree, 1, false);
+  spfx_ui_invalidate(f.ui, f.surface);
+  settle(&f);
+  CHECK_INT(top_key(&f, "Scene"), 1);
+  close_world(&f, &w);
+}
+
+TEST(typing_finds_a_node_in_another_script_in_either_case) {
+  world w = {0};
+  ui_fixture f;
+  open_world(&f, &w);
+  w.things[w.count++] = (thing){4, 0, "\xD0\x9C\xD0\xB0\xD1\x81\xD0\xBA\xD0\xB0"};
+  spfx_ui_invalidate(f.ui, f.surface);
+  settle(&f);
+  click(&f, "Alpha");
+  write_text(&f, "\xD0\xBC");
+  settle(&f);
+  CHECK(w.selected[4]);
   close_world(&f, &w);
 }

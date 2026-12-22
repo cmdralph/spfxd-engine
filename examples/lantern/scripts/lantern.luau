@@ -4,7 +4,7 @@
 
 local fields = spfx.fields({
     -- Burns with {} times the light of a plain lamp.
-    brightness = spfx.range(1.8, 0.1, 10),
+    brightness = spfx.range(2.8, 0.1, 10),
     -- Flickers by {} of its brightness.
     flicker = spfx.range(0.12, 0, 0.5),
     -- Flickers about {} times a second.

@@ -374,8 +374,8 @@ spfx_vec3 rig_shade(const rig_surface *s, spfx_vec3 to_eye, spfx_vec3 to_light, 
 }
 
 float rig_falloff(float distance, float range) {
-  float x = spfx_clamp(1.0f - (distance / range) * (distance / range), 0.0f, 1.0f);
-  return x * x;
+  float part = distance / range, x = spfx_clamp(1.0f - part * part, 0.0f, 1.0f);
+  return x * x / (1.0f + 10.0f * part * part);
 }
 
 spfx_vec3 rig_shade_light(const rig_surface *s, spfx_vec3 to_eye, const rnd_light *light) {

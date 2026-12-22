@@ -263,6 +263,28 @@ TEST(a_mixed_field_starts_empty) {
   ui_fixture_close(&f);
 }
 
+TEST(the_return_that_ends_a_composition_is_the_input_methods_even_after_its_text) {
+  form a = {0};
+  ui_fixture f;
+  open_form(&f, &a);
+  click(&f, "Name");
+  spfx_ui_feed(f.ui, f.surface,
+               &(spfx_ui_event){.type = SPFX_UI_EVENT_COMPOSITION, .text = "ni", .sel_start = 2});
+  settle(&f);
+  ui_feed_text(&f, "NI"); // Wayland sends the text first and the empty composition after it.
+  spfx_ui_feed(f.ui, f.surface,
+               &(spfx_ui_event){.type = SPFX_UI_EVENT_COMPOSITION, .text = "", .sel_start = -1});
+  press(&f, SPFX_UI_KEY_ENTER, 0);
+  settle(&f);
+  CHECK_STR(a.name, "NI");
+  CHECK_STR(a.name_story.text, "BC");
+  CHECK(spfx_ui_is_editing(f.ui));
+  press(&f, SPFX_UI_KEY_ENTER, 0);
+  settle(&f);
+  CHECK(!spfx_ui_is_editing(f.ui));
+  ui_fixture_close(&f);
+}
+
 // The caret as it was drawn: the narrow quad in the accent colour.
 static const ui_quad *drawn_caret(ui_fixture *f) {
   const ui_draw_list *list = ui_surface_list(f->ui, f->surface);

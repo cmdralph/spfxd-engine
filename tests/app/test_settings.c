@@ -100,6 +100,46 @@ TEST(damaged_settings_leave_the_app_running) {
   play_close(&p);
 }
 
+// The program is there before its settings, which come in only later.
+static void open_before_settings(play *p) {
+  spfx_app_desc desc = play_prepare(p);
+  play_item(p, SETTINGS)->path = NULL;
+  play_start(p, &desc);
+  play_item(p, SETTINGS)->path = "project.toml";
+  play_item(p, SETTINGS)->state = SPFX_LOAD_PENDING;
+  app_settings_find(p->app, 0);
+  play_expect(p, "app.settings-late");
+  spfx_app_update(p->app, 0.1);
+  CHECK_INT(p->ticks, 6);
+}
+
+TEST(late_settings_apply_when_they_arrive) {
+  play p;
+  open_before_settings(&p);
+  CHECK_INT(spfx_current_scene(p.app).value, 0);
+  play_put_settings(&p, 100, FIRST_SCENE);
+  for (int i = 0; i < 3; i++) spfx_app_update(p.app, 0);
+  CHECK_INT(spfx_current_scene(p.app).value, FIRST_SCENE);
+  int ticks = p.ticks;
+  spfx_app_update(p.app, 0.1);
+  CHECK_INT(p.ticks, ticks + 10);
+  send_key(&p, SPFX_KEY_SPACE, true);
+  spfx_app_update(p.app, 0.1);
+  CHECK(spfx_action_held(p.app, "jump"));
+  play_close(&p);
+}
+
+TEST(late_settings_leave_the_scene_the_game_chose) {
+  play p;
+  open_before_settings(&p);
+  CHECK(spfx_load_scene(p.app, "scenes/second.scene"));
+  spfx_app_update(p.app, 0);
+  play_put_settings(&p, 100, FIRST_SCENE);
+  for (int i = 0; i < 3; i++) spfx_app_update(p.app, 0);
+  CHECK_INT(spfx_current_scene(p.app).value, SECOND_SCENE);
+  play_close(&p);
+}
+
 TEST(changed_settings_apply_at_once) {
   play p;
   play_open(&p);

@@ -57,8 +57,8 @@ static bool make(rnd_renderer *r, const gfx_pipeline_desc *desc, gfx_pipeline *o
   return out->id != 0;
 }
 
+// Makes those that are still missing.
 static bool create_canvas(rnd_renderer *r, gfx_format format, rnd_canvas *canvas) {
-  canvas->tried = true;
   gfx_pipeline_desc sprite = {.shader = r->sprite_shader,
                               .color_format = format,
                               .cull = GFX_CULL_NONE,
@@ -75,8 +75,10 @@ static bool create_canvas(rnd_renderer *r, gfx_format format, rnd_canvas *canvas
   gfx_pipeline_desc grid = composite;
   grid.shader = r->grid_shader;
   grid.name = "grid";
-  return make(r, &sprite, &canvas->sprite) && make(r, &composite, &canvas->composite) &&
-         make(r, &grid, &canvas->grid);
+  canvas->failed = !((canvas->sprite.id || make(r, &sprite, &canvas->sprite)) &&
+                     (canvas->composite.id || make(r, &composite, &canvas->composite)) &&
+                     (canvas->grid.id || make(r, &grid, &canvas->grid)));
+  return !canvas->failed;
 }
 
 static bool create_scene(rnd_renderer *r) {
@@ -85,6 +87,8 @@ static bool create_scene(rnd_renderer *r) {
                               .depth_format = GFX_DEPTH,
                               .depth = GFX_DEPTH_TEST_WRITE,
                               .cull = GFX_CULL_NONE,
+                              .samples = r->samples,
+                              .alpha_to_coverage = r->samples > 1,
                               .name = "world sprites"};
   sprite_layout(&sprite);
   gfx_pipeline_desc grid = {.shader = r->grid_shader,
@@ -94,6 +98,7 @@ static bool create_scene(rnd_renderer *r) {
                             .depth_format = GFX_DEPTH,
                             .depth = GFX_DEPTH_TEST,
                             .cull = GFX_CULL_NONE,
+                            .samples = r->samples,
                             .name = "grid among meshes"};
   if (!make(r, &sprite, &r->scene_sprite) || !make(r, &grid, &r->scene_grid)) return false;
 
@@ -104,13 +109,16 @@ static bool create_scene(rnd_renderer *r) {
       [RND_MESH_PLAIN] = {GFX_CULL_BACK, "meshes", "cut-out meshes"},
       [RND_MESH_MIRRORED] = {GFX_CULL_FRONT, "mirrored meshes", "mirrored cut-out meshes"},
       [RND_MESH_DOUBLE_SIDED] = {GFX_CULL_NONE, "double-sided meshes", "double-sided cut-out meshes"}};
-  gfx_pipeline_desc mesh = {
-      .color_format = r->scene_format, .depth_format = GFX_DEPTH, .depth = GFX_DEPTH_TEST_WRITE};
+  gfx_pipeline_desc mesh = {.color_format = r->scene_format,
+                            .depth_format = GFX_DEPTH,
+                            .depth = GFX_DEPTH_TEST_WRITE,
+                            .samples = r->samples};
   mesh_layout(&mesh);
   for (int i = 0; i < RND_MESH_PIPELINES; i++) {
     bool cutout = i >= RND_MESH_CUTOUT;
     mesh.shader = cutout ? r->mesh_cutout_shader : r->mesh_shader;
     mesh.cull = kinds[i % RND_MESH_CUTOUT].cull;
+    mesh.alpha_to_coverage = cutout && r->samples > 1;
     mesh.name = cutout ? kinds[i % RND_MESH_CUTOUT].cutout_name : kinds[i].name;
     if (!make(r, &mesh, &r->scene_mesh[i])) return false;
   }
@@ -163,6 +171,7 @@ const rnd_canvas *rnd_canvas_for(rnd_renderer *r, gfx_format format) {
     return NULL;
   }
   rnd_canvas *canvas = format == GFX_BGRA8 ? &r->canvas_bgra : &r->canvas_rgba;
-  if (!canvas->tried) create_canvas(r, format, canvas);
-  return canvas->sprite.id && canvas->composite.id && canvas->grid.id ? canvas : NULL;
+  // The grid's is made last, so the others are there if it is.
+  if (canvas->grid.id || (!canvas->failed && create_canvas(r, format, canvas))) return canvas;
+  return NULL;
 }

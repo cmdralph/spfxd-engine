@@ -11,6 +11,8 @@
 #define RND_SCENE_TARGETS       8 // View sizes with 3D content that one frame can use without remaking them.
 #define RND_SCENE_UNUSED_FRAMES 60u
 
+#define RND_DEAD_MATERIALS 32 // After so many different ones nobody needs another message.
+
 #define RND_MATERIAL_INDEX_BITS 20u
 #define RND_MATERIAL_INDEX_MASK ((1u << RND_MATERIAL_INDEX_BITS) - 1u)
 
@@ -24,6 +26,8 @@ typedef struct rnd_material_slot {
 } rnd_material_slot;
 
 typedef struct rnd_scene_target {
+  gfx_texture
+      samples; // What is drawn into and then averaged into `color` or `overlay`. Zero with one sample.
   gfx_texture color, depth;
   gfx_texture overlay; // The grid's. Made when first needed.
   uint32_t width, height;
@@ -43,7 +47,7 @@ typedef enum rnd_mesh_pipeline {
 // The pipelines that draw into one format of canvas.
 typedef struct rnd_canvas {
   gfx_pipeline sprite, composite, grid;
-  bool tried; // So that a failure is reported once, not every frame.
+  bool failed; // Tried again later, not in every frame.
 } rnd_canvas;
 
 // Everything a draw needs from one mesh batch. No padding: compared and hashed as bytes.
@@ -63,6 +67,7 @@ struct rnd_renderer {
   spfx_allocator allocator;
   spfx_diag_sink diag;
   gfx_format scene_format;
+  uint32_t samples; // Per pixel of the scene.
 
   gfx_shader sprite_shader, sprite_cutout_shader, mesh_shader, mesh_cutout_shader, composite_shader,
       grid_shader;
@@ -89,7 +94,9 @@ struct rnd_renderer {
   uint64_t frame;
   uint32_t draws, sprites, meshes, light_count, lights_dropped;
   float cpu_ms;
-  uint32_t reported_material; // The last dead handle named.
+  uint32_t dead_materials[RND_DEAD_MATERIALS]; // Handles in use that were already spoken about.
+  int dead_material_count;
+  bool reported_material; // Since a material was last destroyed.
   bool reported_lights, reported_target;
 };
 
