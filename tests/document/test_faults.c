@@ -254,3 +254,51 @@ TEST(faults_undo_puts_a_field_back_above_the_first_line) {
   CHECK(!spfx_store_dirty(f.store, doc));
   fixture_stop(&f);
 }
+
+// Edits as data may carry lines that say something else than their values do.
+TEST(faults_a_header_edit_with_foreign_lines_can_be_taken_back) {
+  fixture f;
+  const char *start = HEAD "\n\n# more\n[entity." A "]\n";
+  spfx_id doc = open_text(&f, start);
+  spfx_doc_edit header = {.kind = SPFX_DOC_EDIT_SET,
+                          .at = AT(doc, A),
+                          .key = "",
+                          .before = "\n\n# more\n",
+                          .before_line = "\n\n# more\n[entity." A "]\n",
+                          .after_line = "\n[entity." A "]\n"};
+  CHECK(spfx_doc_begin(f.store, "Header"));
+  CHECK_INT(spfx_doc_apply(f.store, &header, 1, "Header", NULL, 0), 0);
+  check_reads_back(&f, doc);
+  spfx_doc_cancel(f.store);
+  CHECK_TEXT(&f, doc, start);
+  fixture_stop(&f);
+}
+
+static void *counted(void *user, void *ptr, size_t old_size, size_t new_size) {
+  (void)old_size;
+  *(size_t *)user += new_size;
+  if (new_size) return realloc(ptr, new_size);
+  free(ptr);
+  return NULL;
+}
+
+// Reading a large object again for every change of a step makes undoing it take seconds. What is allocated
+// stands for that work.
+TEST(faults_undoing_a_large_step_reads_each_object_once) {
+  size_t allocated = 0;
+  spfx_store *store = spfx_store_create(&(spfx_store_desc){.allocator = {counted, &allocated}});
+  const char *start = HEAD E(A);
+  spfx_id doc = spfx_store_load(store, "a.scene.toml", (spfx_id){0}, start, strlen(start));
+  CHECK(spfx_doc_begin(store, "Many"));
+  for (int i = 0; i < 400; i++) {
+    char key[32];
+    snprintf(key, sizeof(key), "later.f%d", i);
+    CHECK(spfx_doc_set(store, AT(doc, A), key, "1"));
+  }
+  CHECK(spfx_doc_commit(store));
+  allocated = 0;
+  CHECK(spfx_doc_undo(store, doc));
+  CHECK(spfx_doc_redo(store, doc));
+  CHECK(allocated < 8u << 20);
+  spfx_store_destroy(store);
+}

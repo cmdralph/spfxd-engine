@@ -366,6 +366,18 @@ static doc_outcome change_line(maker *m, doc_object *object, const char *key, co
 
 // ---- Comments above a header, and the header line ----
 
+// Takes the header line out of the lines of a header edit, the comment block above it being known. False, with
+// out untouched, if they are not that block and then one line: edits as data may say anything.
+static bool header_in(const char *lines, spfx_str above, spfx_str *out) {
+  spfx_str all = bas_str(lines);
+  if (all.len <= above.len || (above.len && memcmp(all.ptr, above.ptr, above.len) != 0)) return false;
+  spfx_str rest = {all.ptr + above.len, all.len - above.len};
+  const char *end = memchr(rest.ptr, '\n', rest.len);
+  if (end && end != rest.ptr + rest.len - 1) return false;
+  *out = rest;
+  return true;
+}
+
 static doc_outcome make_header(maker *m, doc_object *object) {
   const spfx_doc_edit *edit = m->edit;
   bool root = object == &m->tree->root;
@@ -375,14 +387,10 @@ static doc_outcome make_header(maker *m, doc_object *object) {
   if (!pick(m->mode, now, before, after, &above)) return refuse(m, "its comment has changed since");
   // The header's own comment repeats the object's name, so a difference there is never worth a refusal.
   spfx_str header = root ? (spfx_str){0} : object->header;
-  if (!root && edit->before_line && edit->after_line) {
-    spfx_str old = bas_str(edit->before_line), new = bas_str(edit->after_line);
-    if (old.len >= before.len && new.len >= after.len) {
-      old = (spfx_str){old.ptr + before.len, old.len - before.len};
-      new = (spfx_str){new.ptr + after.len, new.len - after.len};
-      pick(m->mode, header, old, new, &header);
-    }
-  }
+  spfx_str old, new;
+  if (!root && edit->before_line && edit->after_line && header_in(edit->before_line, before, &old) &&
+      header_in(edit->after_line, after, &new))
+    pick(m->mode, header, old, new, &header);
   if (bas_str_eq(above, now) && (root || bas_str_eq(header, object->header))) return DOC_HELD;
 
   m->done.before = bas_arena_strdup(&m->scratch, now);

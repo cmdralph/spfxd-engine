@@ -395,14 +395,14 @@ static void push_step(spfx_store *store) {
   }
 }
 
-// Whether every object the open step wrote lines into still reads back as it is in memory. Reports the first
-// that would not.
-static bool step_reads_back(spfx_store *store) {
+// The first change that wrote lines into an object which now is too large or would not read back as it is in
+// memory, or -1. Each object is read once: a step may change one a thousand times.
+static int first_unreadable(const spfx_store *store, const doc_changes *made) {
   bas_map seen;
   bas_map_init(&seen, store->allocator);
-  bool good = true;
-  for (int i = 0; i < store->open.changes.count && good; i++) {
-    const spfx_doc_edit *edit = &store->open.changes.items[i].edit;
+  int bad = -1;
+  for (int i = 0; i < made->count && bad < 0; i++) {
+    const spfx_doc_edit *edit = &made->items[i].edit;
     if (edit->kind != SPFX_DOC_EDIT_SET && edit->kind != SPFX_DOC_EDIT_MOVE) continue;
     uint64_t key = bas_hash_u64(edit->at.doc.value) ^ edit->at.object.value;
     key += !key;
@@ -410,13 +410,20 @@ static bool step_reads_back(spfx_store *store) {
     bas_map_set(&seen, key, 1);
     const doc_file *file = doc_file_find(store, edit->at.doc);
     const doc_object *object = file ? doc_find(file->tree, edit->at.object) : NULL;
-    good = !object || doc_object_reads_back(&store->context, file->tree, object);
-    if (!good)
-      doc_store_report(store, SPFX_ERROR, "document.edit-refused", edit->at, NULL,
-                       "Nothing was changed, because the file would not read back as it is shown.");
+    if (object && !(doc_object_fits(object) && doc_object_reads_back(&store->context, file->tree, object)))
+      bad = i;
   }
   bas_map_free(&seen);
-  return good;
+  return bad;
+}
+
+// Whether the open step may be kept. Reports why not.
+static bool step_reads_back(spfx_store *store) {
+  int bad = first_unreadable(store, &store->open.changes);
+  if (bad >= 0)
+    doc_store_report(store, SPFX_ERROR, "document.edit-refused", store->open.changes.items[bad].edit.at, NULL,
+                     "Nothing was changed, because the file would not read back as it is shown.");
+  return bad < 0;
 }
 
 bool spfx_doc_commit(spfx_store *store) {
@@ -479,20 +486,6 @@ static void report_stale(spfx_store *store, const doc_step *step, const spfx_doc
   doc_text_free(&name);
 }
 
-// Whether every line that came back can stand beside what is there now.
-static bool still_valid(const spfx_store *store, const doc_changes *made, int *culprit) {
-  for (int i = 0; i < made->count; i++) {
-    const spfx_doc_edit *edit = &made->items[i].edit;
-    const doc_file *file = doc_file_find(store, edit->at.doc);
-    const doc_object *object = file ? doc_find(file->tree, edit->at.object) : NULL;
-    if (!object || (edit->kind != SPFX_DOC_EDIT_SET && edit->kind != SPFX_DOC_EDIT_MOVE)) continue;
-    if (doc_object_fits(object) && doc_object_reads_back(&store->context, file->tree, object)) continue;
-    *culprit = i;
-    return false;
-  }
-  return true;
-}
-
 // Children that come to a parent the step brought back, or that the step's lines name, have to leave it again
 // the other way, so the moves join the step: undo goes through it from the end, redo from the start.
 static void adopt_in_step(spfx_store *store, doc_step *step, doc_changes *made, bool undo,
@@ -552,8 +545,10 @@ static bool step_back_or_forth(spfx_store *store, spfx_id focus, bool undo) {
       doc_store_settle(store, &seen, &edit, origin, &made);
     }
     bas_map_free(&seen);
-    int culprit = 0;
-    if (!still_valid(store, &made, &culprit)) {
+    int culprit;
+    // Every line that came back must stand beside what is there now.
+    culprit = first_unreadable(store, &made);
+    if (culprit >= 0) {
       stale = true;
       report_stale(store, step, &made.items[culprit].edit, undo, "something added since stands in its way");
     }
