@@ -24,6 +24,8 @@
 #define UI_SCROLL_MEMORY  1024
 #define UI_NODE_BLOCK     256u
 #define UI_HELD_KEYS      32
+#define UI_SLOP_MOUSE     4.0f // How far a pointer moves before a press becomes a drag, points.
+#define UI_SLOP_TOUCH     8.0f
 
 typedef enum ui_widget { // What made the box; decides its default role, style, keys and cursor.
   UI_W_BOX = 0,
@@ -225,6 +227,10 @@ struct ui_surface {
   spfx_vec2 pointer, press_at, drag;
   uint8_t press_mods, press_clicks;
   uint8_t mods; // As of the last pointer event.
+  // Whoever acted last leads: true once the pointer moved, pressed or scrolled after the last key, pad press
+  // or text. A pointer that only rests doesn't take over from keys.
+  bool pointer_led;
+  uint32_t takeovers; // Counts each change of pointer_led.
   bool dragging;
   uint8_t feed_down, feed_taken; // Buttons held, as spfx_ui_feed saw them, and those the UI took.
   bool game_drag;                // A press the UI didn't take is held, so nothing here is hovered.

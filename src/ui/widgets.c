@@ -143,6 +143,37 @@ void ui_draw_track(spfx_ui_draw *draw, spfx_rect r, float filled, spfx_color res
   if (filled > 0) spfx_ui_draw_rect(draw, (spfx_rect){r.x, r.y, filled, r.h}, fill, r.h / 2, 0, fill);
 }
 
+// The small letter of a capital, else the letter itself: the alphabets that have two cases and whose two lie
+// a fixed way apart.
+static uint32_t small_letter(uint32_t c) {
+  static const struct {
+    uint32_t first, last, add;
+    bool pairs; // Capital and small alternate, the capital first.
+  } ranges[] = {{'A', 'Z', 32, false},     {0xC0, 0xD6, 32, false},   {0xD8, 0xDE, 32, false},
+                {0x100, 0x137, 1, true},   {0x139, 0x148, 1, true},   {0x14A, 0x177, 1, true},
+                {0x179, 0x17E, 1, true},   {0x386, 0x386, 38, false}, {0x388, 0x38A, 37, false},
+                {0x38C, 0x38C, 64, false}, {0x38E, 0x38F, 63, false}, {0x391, 0x3A1, 32, false},
+                {0x3A3, 0x3AB, 32, false}, {0x400, 0x40F, 80, false}, {0x410, 0x42F, 32, false},
+                {0x460, 0x481, 1, true},   {0x48A, 0x4BF, 1, true},   {0x531, 0x556, 48, false}};
+  if (c == 0x3C2) return 0x3C3; // The Greek s that ends a word.
+  for (int i = 0; i < BAS_COUNT(ranges); i++) {
+    if (c < ranges[i].first || c > ranges[i].last) continue;
+    if (ranges[i].pairs && (c - ranges[i].first) % 2) return c;
+    return c + ranges[i].add;
+  }
+  return c;
+}
+
+bool ui_starts_with(const char *text, spfx_str start) {
+  spfx_str name = bas_str(text);
+  size_t at = 0, i = 0;
+  while (i < start.len) {
+    if (at >= name.len) return false;
+    if (small_letter(bas_utf8_next(name, &at)) != small_letter(bas_utf8_next(start, &i))) return false;
+  }
+  return true;
+}
+
 void ui_part(spfx_ui *ui, spfx_ui_box box) {
   box.role = SPFX_UI_ROLE_HIDDEN;
   ui_open(ui, &box, UI_W_BOX, NULL);

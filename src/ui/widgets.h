@@ -66,6 +66,9 @@ void ui_keep_room(const spfx_ui *ui, ui_node *node, float content);
 // panel's colour with an edge, and the filled part lies inside.
 void ui_draw_track(spfx_ui_draw *draw, spfx_rect track, float filled, spfx_color rest, spfx_color fill,
                    bool outlined);
+// Whether `text` begins with `start`, letter by letter, capitals and small letters being the same in the
+// Latin, Greek, Cyrillic and Armenian alphabets.
+bool ui_starts_with(const char *text, spfx_str start);
 // A child that is only drawn: screen readers and dumps have the widget's own name instead.
 void ui_part(spfx_ui *ui, spfx_ui_box box);
 
@@ -159,6 +162,24 @@ typedef struct ui_rows {
   int extra_next;
 } ui_rows;
 
+// The row that lay across the top edge at the last build. It stays there when rows change height, or are
+// added or removed above it; a view at its very start stays at the start.
+typedef struct ui_anchor {
+  bool held;
+  uint64_t key;           // Of that row; this and the two beside it are the caller's to set.
+  uint64_t before, after; // Its neighbours' keys, or 0.
+  int64_t row, count;     // Where it was, and among how many.
+  double into;            // The share of the row above the edge.
+  double scroll, height;
+} ui_anchor;
+
+// Notes the top row of the container as planned.
+void ui_anchor_take(ui_anchor *anchor, const ui_node *container, int64_t count, double height);
+// Whether the noted row, found at `row` between these keys, is still with a neighbour, as rows are when
+// others come and go above them. One that was moved by itself, as by sorting or dragging, isn't followed.
+bool ui_anchor_follows(const ui_anchor *anchor, int64_t row, uint64_t before, uint64_t after);
+// Scrolls so that the noted row, now at `row`, is where it was. What was scrolled since is kept.
+void ui_anchor_hold(const ui_anchor *anchor, ui_node *container, int64_t row, double height);
 // Works out which rows the container shows, and tells the layout how long they all are.
 void ui_rows_plan(ui_rows *rows, ui_node *container, int64_t count, double height);
 void ui_rows_keep(ui_rows *rows, int64_t row); // Builds this one too.

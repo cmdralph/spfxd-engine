@@ -3,7 +3,7 @@
 #include "ui/widgets.h"
 
 #define OVERSCAN 4   // Rows built beyond each edge.
-#define SEARCH   256 // How far a focused row is looked for when the data shifts.
+#define SEARCH   256 // How far a row is looked for, by its key, when the data shifts.
 
 // ---- Rows ----
 
@@ -68,6 +68,27 @@ ui_node *ui_rows_open(spfx_ui *ui, const ui_rows *rows, int64_t row, spfx_ui_box
   return n;
 }
 
+void ui_anchor_take(ui_anchor *anchor, const ui_node *container, int64_t count, double height) {
+  double scroll = container->scroll[UI_Y], at = scroll - container->pad[UI_Y][0];
+  *anchor = (ui_anchor){.count = count, .height = height, .scroll = scroll};
+  if (at <= 0 || !count) return;
+  anchor->held = true;
+  anchor->row = BAS_MIN((int64_t)(at / height), count - 1);
+  anchor->into = at / height - (double)anchor->row;
+}
+
+bool ui_anchor_follows(const ui_anchor *anchor, int64_t row, uint64_t before, uint64_t after) {
+  return row == anchor->row || (before && before == anchor->before) || (after && after == anchor->after);
+}
+
+void ui_anchor_hold(const ui_anchor *anchor, ui_node *container, int64_t row, double height) {
+  double scroll = container->scroll[UI_Y], pad = container->pad[UI_Y][0];
+  // Nothing moved it, or it has been scrolled back to the start since.
+  if (!anchor->held || (row == anchor->row && !(fabs(height - anchor->height) > 0)) || scroll <= pad) return;
+  double since = (scroll - anchor->scroll) * (height / anchor->height);
+  container->scroll[UI_Y] = pad + ((double)row + anchor->into) * height + since;
+}
+
 bool ui_rows_show(ui_node *container, double height, int64_t row) {
   double view = container->size[UI_Y] - pads_of(container), at = container->scroll[UI_Y];
   double top = (double)row * height;
@@ -117,7 +138,9 @@ typedef struct ui_list {
   int64_t reveal, target; // Row + 1: to be scrolled to; to be focused when built.
   int64_t heir;           // Row that takes the focus from the list itself.
   uint64_t heir_id;
-  double extent; // Of the last build.
+  int64_t successor; // Row + 1: takes the focus from a row that is no longer there.
+  double extent;     // Of the last build.
+  ui_anchor anchor;
 } ui_list;
 
 static void list_drop(spfx_ui *ui, void *state) {
@@ -135,6 +158,35 @@ static void set_cursor(ui_list *l, int64_t row) {
   l->has_cursor = true;
 }
 
+// The row with `key` that was at `near`, or -1. It is looked for around that place, and around where it is if
+// as many rows were added or removed above it as the list has gained or lost.
+static int64_t find_key(const ui_list *l, int64_t count, uint64_t key, int64_t near) {
+  int64_t shifted = near + count - l->anchor.count;
+  for (int64_t d = 0; d <= SEARCH; d++)
+    for (int side = 0; side < 4; side++) {
+      int64_t row = (side < 2 ? near : shifted) + (side % 2 ? d : -d);
+      if (row >= 0 && row < count && row_key(l, row) == key) return row;
+    }
+  return -1;
+}
+
+// The keys beside a row, 0 past the ends.
+static uint64_t key_before(const ui_list *l, int64_t row) {
+  return row > 0 ? row_key(l, row - 1) : 0;
+}
+
+static uint64_t key_after(const ui_list *l, int64_t row, int64_t count) {
+  return row + 1 < count ? row_key(l, row + 1) : 0;
+}
+
+// Where the row that was at the top is now; else its old place, for whatever has moved into it.
+static int64_t top_row(const ui_list *l, int64_t count) {
+  int64_t row = l->key ? find_key(l, count, l->anchor.key, l->anchor.row) : -1;
+  if (row >= 0 && ui_anchor_follows(&l->anchor, row, key_before(l, row), key_after(l, row, count)))
+    return row;
+  return BAS_MIN(l->anchor.row, count - 1);
+}
+
 // Finds the cursor's row again after the data changed. False if it is gone.
 static bool find_cursor(ui_list *l, int64_t count) {
   if (!count) return false;
@@ -142,14 +194,9 @@ static bool find_cursor(ui_list *l, int64_t count) {
     set_cursor(l, BAS_MIN(l->cursor, count - 1));
     return true;
   }
-  for (int64_t d = 0; d <= SEARCH; d++)
-    for (int side = 0; side < 2; side++) {
-      int64_t row = side ? l->cursor + d : l->cursor - d;
-      if (row < 0 || row >= count || row_key(l, row) != l->cursor_key) continue;
-      l->cursor = row;
-      return true;
-    }
-  return false;
+  int64_t row = find_key(l, count, l->cursor_key, l->cursor);
+  if (row >= 0) l->cursor = row;
+  return row >= 0;
 }
 
 static int64_t row_at(const ui_list *l, const ui_node *row) {
@@ -164,20 +211,23 @@ static void list_placed(spfx_ui *ui, ui_surface *s, ui_node *n) {
   l->reveal = 0;
 }
 
-// The focus moves among the rows by keys and pad. This happens before the rows are built.
-static void list_keys(ui_surface *s, ui_node *n, ui_list *l, int64_t count, double height) {
+// The focus moves among the rows by keys and pad. This happens before the rows are built. True if the list
+// scrolled for it.
+static bool list_keys(ui_surface *s, ui_node *n, ui_list *l, int64_t count, double height) {
   const spfx_ui_event *e = &s->routed.e;
-  if (e->type != SPFX_UI_EVENT_KEY_DOWN && e->type != SPFX_UI_EVENT_NAV) return;
+  if (e->type != SPFX_UI_EVENT_KEY_DOWN && e->type != SPFX_UI_EVENT_NAV) return false;
   const ui_node *told = ui_node_by_id(s, s->signal_id);
-  if (!told || told->parent != n->index || told->decl.widget != UI_W_ROW) return;
+  if (!told || told->parent != n->index || told->decl.widget != UI_W_ROW) return false;
   ui_rows all = {.count = count, .height = height};
   int64_t to = ui_rows_step(&all, n, e, row_at(l, told));
   if (to >= 0) {
     l->target = to + 1;
-    ui_rows_show(n, height, to);
-  } else if (e->type == SPFX_UI_EVENT_NAV) {
-    ui_focus_move(s, (spfx_ui_nav)e->nav); // A pad leaves the list at its ends.
+    l->successor = 0;
+    return ui_rows_show(n, height, to);
   }
+  if (e->type == SPFX_UI_EVENT_NAV)
+    ui_focus_move(s, (spfx_ui_nav)e->nav); // A pad leaves the list at its ends.
+  return false;
 }
 
 void spfx_ui_list_begin(spfx_ui *ui, const char *name, const spfx_ui_list_desc *desc) {
@@ -202,15 +252,27 @@ void spfx_ui_list_begin(spfx_ui *ui, const char *name, const spfx_ui_list_desc *
     l->cursor_key = held->decl.box.key;
     l->has_cursor = true;
   }
-  if (l->has_cursor && !find_cursor(l, count)) {
-    l->has_cursor = false;
-    if (held) ui_focus_set(s, 0); // The row is gone, and its focus and edit end with it.
-    held = edited = NULL;
+  l->successor = 0;
+  if (l->has_cursor) {
+    bool found = find_cursor(l, count);
+    if (held && count && (!found || l->cursor_key != held->decl.box.key)) {
+      // The focused row is gone: the one now in its place, or the last, takes over. Its edit ends.
+      set_cursor(l, BAS_MIN(l->cursor, count - 1));
+      l->successor = l->cursor + 1;
+      held = edited = NULL;
+    } else if (!found) {
+      l->has_cursor = false;
+      if (held) ui_focus_set(s, 0); // No row is left to take it.
+      held = edited = NULL;
+    }
   }
-  if (!held) n->decl.box.flags |= SPFX_UI_FOCUSABLE; // While a row has it, Tab passes the list by.
-  list_keys(s, n, l, count, height);
+  // While a row has the focus, Tab passes the list by.
+  if (!held && !l->successor) n->decl.box.flags |= SPFX_UI_FOCUSABLE;
 
   bool at_end = n->scroll[UI_Y] >= l->extent + pads_of(n) - n->size[UI_Y] - 0.5;
+  if (l->anchor.held && count) ui_anchor_hold(&l->anchor, n, top_row(l, count), height);
+  if (list_keys(s, n, l, count, height))
+    at_end = n->scroll[UI_Y] >= (double)count * height + pads_of(n) - n->size[UI_Y] - 0.5;
   if (desc->stick_to_end && at_end) n->scroll[UI_Y] = (double)count * height + pads_of(n);
   l->extent = (double)count * height;
   if (l->reveal > count) l->reveal = count;
@@ -220,6 +282,12 @@ void spfx_ui_list_begin(spfx_ui *ui, const char *name, const spfx_ui_list_desc *
   }
   int64_t edited_row = edited ? row_at(l, edited) : -1;
   ui_rows_plan(&l->rows, n, count, height);
+  ui_anchor_take(&l->anchor, n, count, height);
+  if (l->anchor.held) {
+    l->anchor.key = row_key(l, l->anchor.row);
+    l->anchor.before = key_before(l, l->anchor.row);
+    l->anchor.after = key_after(l, l->anchor.row, count);
+  }
 
   l->heir = -1;
   l->heir_id = 0;
@@ -230,6 +298,7 @@ void spfx_ui_list_begin(spfx_ui *ui, const char *name, const spfx_ui_list_desc *
   }
   if (l->has_cursor && held) ui_rows_keep(&l->rows, l->cursor);
   ui_rows_keep(&l->rows, l->target - 1);
+  ui_rows_keep(&l->rows, l->successor - 1);
   ui_rows_keep(&l->rows, edited_row);
   n->decl.placed = list_placed;
 }
@@ -276,6 +345,11 @@ bool spfx_ui_list_next(spfx_ui *ui, int64_t *row) {
     ui_focus_set(s, r->id);
     set_cursor(l, at);
     l->target = 0;
+  }
+  if (l->successor == at + 1) {
+    s->focus = r->id; // Without scrolling: the view may have been moved elsewhere.
+    s->dirty = true;
+    l->successor = 0;
   }
   if (l->heir == at) l->heir_id = r->id;
   *row = at;
