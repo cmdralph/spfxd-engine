@@ -1,0 +1,41 @@
+000000000v01 score starts as 0
+000000000v02 goal starts as 7
+000000000v03 reach starts as 0.75
+1111111111r1 Always: set coin to nearest("coin", self.position).
+  000000000v04 coin starts empty
+  222222222a01 Set coin to nearest("coin", self.position)
+  1111111111r2 If coin and vector.magnitude(coin.position …: add 1 to score, then destroy coin.
+    222222222c01 coin and vector.magnitude(coin.position …
+    222222222a02 Add 1 to score
+    222222222a03 Destroy coin
+1111111111r3 If score is at least goal (only once): write “You found all {goal} coins!” to the log, wait 2 s, then set its color to color.yellow.
+  222222222c02 score is at least goal
+  222222222a04 Write “You found all {goal} coins!” to the log
+  222222222a05 Wait 2 s
+  222222222a06 Set its color to color.yellow
+
+6 000000000v01
+7 000000000v02
+8 000000000v03
+9 1111111111r3
+17 1111111111r1
+18 1111111111r1
+19 1111111111r1 000000000v04
+20 1111111111r1 222222222a01
+21 1111111111r2
+22 1111111111r2 222222222c01
+23 1111111111r2 222222222a02
+24 1111111111r2 222222222a03
+25 1111111111r2
+26 1111111111r1
+27 1111111111r3
+28 1111111111r3 222222222c02
+29 1111111111r3
+30 1111111111r3
+31 1111111111r3
+32 1111111111r3 222222222a04
+33 1111111111r3 222222222a05
+34 1111111111r3 222222222a06
+35 1111111111r3
+36 1111111111r3
+37 1111111111r3

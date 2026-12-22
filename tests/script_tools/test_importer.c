@@ -13,13 +13,20 @@ struct spfx_import {
   size_t size;
 };
 struct spfx_project {
-  const spfx_importer *importer;
+  const spfx_importer *importer, *sheets;
 };
 
 bool spfx_project_add_importer(spfx_project *project, const spfx_importer *importer) {
-  if (project->importer) return false;
-  project->importer = importer;
+  const spfx_importer **place = importer->document_type ? &project->sheets : &project->importer;
+  if (*place) return false;
+  *place = importer;
   return true;
+}
+bool spfx_import_document(const spfx_import *io, const spfx_store **store, spfx_id *doc) {
+  (void)io;
+  (void)store;
+  (void)doc;
+  return false; // Everything cooked here is a file.
 }
 const char *spfx_import_path(const spfx_import *io) {
   (void)io;
@@ -67,6 +74,9 @@ TEST(the_importer_cooks_scripts) {
   CHECK(!spfx_script_add_importers(&project, f->env));
   CHECK_STR(project.importer->extensions, "luau");
   CHECK(!project.importer->document_type);
+  CHECK_STR(project.sheets->document_type, "sheet");
+  CHECK(!project.sheets->extensions);
+  CHECK(project.sheets->user == f->env);
 
   char *source = load_file("script_tools/scripts/walker.luau", NULL);
   spfx_import io = {.source = source};
