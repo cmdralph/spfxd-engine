@@ -1,5 +1,7 @@
-// Where everything in the view is, for panels that must not cover it.
+// Where everything in the view is, for panels that must not cover it, and what a hand can take hold of there.
 #include "support.h"
+
+#include <SDL3/SDL.h>
 
 #define CHECK_BOUNDS(b, px, py, width, height)                                                               \
   do {                                                                                                       \
@@ -223,4 +225,71 @@ TEST(a_sprite_lying_flat_is_cut_too) {
   look_from(&r, SPFX_VEC3(0, 2, 50), -10, 180);
   CHECK_INT(outline(&r, &shape), 0);
   rig_end(&r);
+}
+
+// ---- Held while the scene goes away ----
+
+static void lose_the_scene(rig *r) {
+  rig_remove(r, "scenes/one.scene.toml");
+  for (int i = 0; i < 1000 && ses_scene(r->ses).value; i++) {
+    ses_update(r->ses, 0.01f);
+    SDL_Delay(5);
+  }
+  CHECK_INT(ses_scene(r->ses).value, 0);
+}
+
+static void press_with(rig *r, int button, float x, float y) {
+  ses_pointer p = at_pixel(x, y);
+  p.button = button;
+  ses_view_press(r->ses, &p);
+}
+
+typedef enum held_as { A_RECTANGLE, A_PRESS, A_PAN } held_as;
+
+typedef enum ending { BY_LETTING_GO, BY_GIVING_UP, BY_OPENING_ANOTHER } ending;
+
+static void hold_and_lose(held_as how, ending then) {
+  rig r;
+  rig_start(&r, "held-gone");
+  if (how == A_RECTANGLE) {
+    press(&r, 610, 200);
+    move(&r, 500, 340);
+    CHECK_INT(r.ses->held.hold, SES_HOLD_BOX);
+  } else if (how == A_PRESS) {
+    press(&r, 560, 236);
+  } else {
+    press_with(&r, SPFX_BUTTON_MIDDLE, 100, 100);
+  }
+  lose_the_scene(&r);
+  if (then == BY_OPENING_ANOTHER) { // Without the pointer having been heard of.
+    CHECK(ses_open_scene(r.ses, id_of(SECOND)));
+    CHECK_INT(r.ses->held.hold, SES_HOLD_NONE);
+    CHECK(!spfx_doc_step_open(r.ses->store));
+    rig_end(&r);
+    return;
+  }
+  CHECK(!ses_view_box(r.ses, NULL));
+  move(&r, 300, 100);
+  move(&r, 320, 130);
+  CHECK(!ses_view_box(r.ses, NULL));
+  if (then == BY_GIVING_UP)
+    ses_view_cancel(r.ses);
+  else if (how == A_PAN) {
+    ses_pointer p = at_pixel(320, 130);
+    p.button = SPFX_BUTTON_MIDDLE;
+    ses_view_release(r.ses, &p);
+  } else {
+    release(&r, 320, 130);
+  }
+  CHECK_INT(r.ses->held.hold, SES_HOLD_NONE);
+  CHECK_INT(ses_selection(r.ses, NULL, 0), 0);
+  CHECK(!spfx_doc_step_open(r.ses->store));
+  CHECK(ses_open_scene(r.ses, id_of(SECOND)));
+  rig_end(&r);
+}
+
+TEST(the_scene_can_go_away_under_a_held_button) {
+  for (int how = A_RECTANGLE; how <= A_PAN; how++)
+    for (int then = BY_LETTING_GO; then <= BY_OPENING_ANOTHER; then++)
+      hold_and_lose((held_as)how, (ending)then);
 }

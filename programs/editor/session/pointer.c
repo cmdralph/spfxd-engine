@@ -278,7 +278,7 @@ static void select_box(ses_session *ses) {
 }
 
 bool ses_view_box(const ses_session *ses, spfx_rect *out) {
-  if (ses->held.hold != SES_HOLD_BOX || !ses->held.far) return false;
+  if (!ses->edit || ses->held.hold != SES_HOLD_BOX || !ses->held.far) return false;
   if (out) *out = box_now(&ses->held);
   return true;
 }
@@ -288,6 +288,12 @@ bool ses_view_box(const ses_session *ses, spfx_rect *out) {
 static void let_go(ses_held *held) {
   held->hold = SES_HOLD_NONE;
   held->grab = SES_GRAB_NONE;
+}
+
+// The scene's file can go while a button is down, and what was held is gone with it. Never in the middle of a
+// move: the project takes nothing in while a step is open.
+static void drop_if_gone(ses_session *ses) {
+  if (!ses->edit) let_go(&ses->held);
 }
 
 static void look(ses_session *ses, ses_grab grab) {
@@ -402,6 +408,7 @@ static ses_grab hover(ses_session *ses, spfx_vec2 pixel) {
 
 ses_grab ses_view_move(ses_session *ses, const ses_pointer *p) {
   ses_held *held = &ses->held;
+  drop_if_gone(ses);
   if (!finite2(p->position)) return held->grab;
   if (held->hold == SES_HOLD_NONE) return hover(ses, p->position);
   spfx_vec2 by = spfx_vec2_sub(p->position, held->last);
@@ -434,6 +441,7 @@ ses_grab ses_view_move(ses_session *ses, const ses_pointer *p) {
 
 void ses_view_release(ses_session *ses, const ses_pointer *p) {
   ses_held *held = &ses->held;
+  drop_if_gone(ses);
   if (held->hold == SES_HOLD_NONE || p->button != held->button) return;
   if (p->position.x != held->last.x || p->position.y != held->last.y) ses_view_move(ses, p);
   ses_hold hold = held->hold;
@@ -457,7 +465,7 @@ bool ses_view_cancel(ses_session *ses) {
   if (hold == SES_HOLD_NONE) return false;
   let_go(&ses->held);
   if (hold == SES_HOLD_MOVE) spfx_doc_cancel(ses->store);
-  if (hold == SES_HOLD_BOX) restore_selection(ses);
+  if (hold == SES_HOLD_BOX && ses->edit) restore_selection(ses);
   return true;
 }
 
