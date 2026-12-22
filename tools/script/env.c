@@ -86,9 +86,10 @@ bool sct_env_serve(const spfx_script_env *env, void (*work)(void *user), void *u
     SDL_WaitSemaphore(call.asked);
     if (!call.path) break;
     relay->call = NULL; // What the program calls meanwhile is work of its own.
+    bool nested = relay->finding;
     relay->finding = true;
     call.found = relay->find(relay->user, call.path);
-    relay->finding = false;
+    relay->finding = nested;
     relay->call = &call;
     SDL_SignalSemaphore(call.answered);
   }
@@ -361,8 +362,8 @@ static void check(void *user) {
   if (!env->checker) return;
   sheet_sink sheet = {file, env->diag};
   spfx_diag_sink diag = file->lines ? (spfx_diag_sink){report_row, &sheet} : env->diag;
-  sct_check_callbacks(&file->source, diag);
-  job->errors = sct_checker_run(env->checker, &file->source, diag);
+  if (sct_check_callbacks(&file->source, diag))
+    job->errors = sct_checker_run(env->checker, &file->source, diag);
 }
 
 size_t spfx_script_check(spfx_script_env *env, spfx_id script) {

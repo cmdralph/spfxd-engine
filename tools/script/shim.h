@@ -54,8 +54,9 @@ bool sct_read(const sct_source *source, const sct_names *names, bas_arena *arena
 
 // ---- callbacks_shim.cpp ----
 
-// Warns about callbacks that will never be called because of their name, and about an untyped `self`.
-void sct_check_callbacks(const sct_source *source, spfx_diag_sink diag);
+// Warns about callbacks that will never be called because of their name, and about an untyped `self`. False,
+// reported, if there is no thread to do it on.
+bool sct_check_callbacks(const sct_source *source, spfx_diag_sink diag);
 
 // ---- check_shim.cpp ----
 

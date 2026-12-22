@@ -99,7 +99,8 @@ TEST(without_a_thread_a_script_is_refused_and_every_callback_stays_at_home) {
       expect(first, count);
       CHECK(spfx_script_check(env, script) > 0);
       hit = SDL_GetAtomicInt(&asked) > first;
-      CHECK(hit ? h.no_thread > 0 : h.others > 0);
+      CHECK_INT(h.no_thread, hit); // Once, however many of its steps get none.
+      if (!hit) CHECK(h.others > 0);
       CHECK_INT(h.away, 0);
       spfx_script_env_destroy(env);
     }

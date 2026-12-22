@@ -220,3 +220,38 @@ TEST(a_script_stays_while_a_path_in_it_is_looked_up) {
   spfx_script_env_destroy(b.env);
   fixture_close(f);
 }
+
+// Reads another script, whose path is then looked up in the middle of the first look, before it asks.
+static spfx_id find_by_compiling(void *user, const char *path) {
+  busy *b = user;
+  if (!strcmp(path, "art/other.png")) return (spfx_id){78};
+  b->calls++;
+  spfx_bytes other = spfx_script_compile(b->env, OTHER_ID, false);
+  CHECK(other.len > 0);
+  spfx_script_free(b->env, other);
+  b->refused = false;
+  CHECK(!spfx_script_env_set_file(b->env, SCRIPT_ID, NULL, NULL, 0));
+  return (spfx_id){77};
+}
+
+TEST(a_script_stays_though_another_was_read_during_the_look) {
+  fixture *f = fixture_open();
+  busy b = {0};
+  b.env = spfx_script_env_create(&(spfx_script_env_desc){
+      .diag = {note_refusal, &b}, .registry = f->registry, .find = find_by_compiling, .user = &b});
+  static const char other[] = "local fields = spfx.fields({ art = spfx.image('art/other.png') })\n"
+                              "return { fields = fields }\n";
+  static const char source[] = "local fields = spfx.fields({ art = spfx.image('art/hero.png') })\n"
+                               "return { fields = fields }\n";
+  CHECK(spfx_script_env_set_file(b.env, OTHER_ID, "scripts/b.luau", other, strlen(other)));
+  CHECK(spfx_script_env_set_file(b.env, SCRIPT_ID, "scripts/a.luau", source, strlen(source)));
+  CHECK(b.calls > 0);
+  spfx_bytes payload = spfx_script_compile(b.env, SCRIPT_ID, false);
+  CHECK(payload.len > 0);
+  spfx_script_free(b.env, payload);
+  CHECK(b.refused);
+  // Afterwards it may go.
+  CHECK(spfx_script_env_set_file(b.env, SCRIPT_ID, NULL, NULL, 0));
+  spfx_script_env_destroy(b.env);
+  fixture_close(f);
+}

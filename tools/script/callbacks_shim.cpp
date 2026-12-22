@@ -126,7 +126,7 @@ static void check_here(const sct_source *source, spfx_diag_sink diag) {
   }
 }
 
-void sct_check_callbacks(const sct_source *source, spfx_diag_sink diag) {
+bool sct_check_callbacks(const sct_source *source, spfx_diag_sink diag) {
   sct_reporter out = {*source, diag};
-  sct_deep([&] { check_here(source, diag); }, &out);
+  return sct_deep([&] { check_here(source, diag); }, &out);
 }
