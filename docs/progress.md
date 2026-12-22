@@ -21,12 +21,15 @@ Updated with every commit that finishes something. Newest facts replace older on
 | Project files: IDs, references, reading and writing without losing a byte | done, tested on macOS |
 | Edits, undo, comparing and reloading project files | done; thousands of random edits undo to identical bytes |
 | Graphics on Metal and OpenGL 4.1 | done; the same conformance tests pass exactly on both, on macOS |
-| Graphics on Vulkan and OpenGL ES | written; asset drawing passes on Linux software drivers, the full tests haven't run yet |
+| Graphics on Vulkan and OpenGL ES | done; every drawing test passes on Linux with software drivers; no real graphics card tried yet |
 | Text: shaping, mixed directions, wrapping, fallback fonts, glyph atlas | done, tested on macOS; the Windows and Linux font code hasn't run yet |
 | Choosing the graphics backend | done; prefers a real graphics card with OpenGL over software Vulkan, tested only with a stand-in |
 | Renderer: lit and unlit sprites, meshes, cut-out materials, lights, several views, editor grid | done; checked pixel by pixel on Metal and OpenGL, on macOS |
 | Script tools: declared fields, type checks in plain words, compiling | done; the importer still has to run in a real project |
-| Project folders, UI, script runtime, event sheets, app loop, commands, tuning, editor logic | being built |
+| Project folders: finding files, saving safely, cooking with a cache, packs, changes by other programs | done, tested on macOS |
+| Importers for images, glTF models, materials, settings and scenes; worlds that follow every edit | done, tested on macOS; no prefabs, skinning or animation yet |
+| Opening a project with its scripts known everywhere | done for scripts; event sheets follow |
+| UI, script runtime, event sheets, app loop, commands, tuning, editor logic | being built |
 | Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; three directions drafted, not yet in the engine |
 | Editor screen, player, sample project, export | next; interfaces fixed |
 
