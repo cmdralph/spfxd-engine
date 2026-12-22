@@ -3,10 +3,8 @@
 // the names and the flipped clip space the cooker produces.
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
-#include <stdlib.h>
 
-#include "gfx/gfx.h"
-#include "test.h"
+#include "gpu_backends.h"
 
 #define SIZE 64
 
@@ -22,10 +20,11 @@ static void hear(void *user, const spfx_diag *diag) {
   snprintf(h->message, sizeof(h->message), "%s", diag->message);
 }
 
-// NULL if the tests should leave this backend alone. Fails the test if it should work and doesn't.
+// NULL if SPFX_GPU_TESTS leaves this backend out, by the rule of gpu_backends.h. Fails the test if it should
+// work and doesn't.
 static gfx_device *open_gl(heard *h) {
   const char *wanted = getenv("SPFX_GPU_TESTS");
-  if (wanted && !strstr(wanted, "gl")) return NULL;
+  if (wanted && wanted[0] && (gpu_named(wanted, "none") || !gpu_named(wanted, "gl"))) return NULL;
   // The tests must never come to the front or take the keyboard from whoever uses this computer.
   SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
   SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");

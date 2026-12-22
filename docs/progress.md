@@ -19,8 +19,11 @@ Updated with every commit that finishes something. Newest facts replace older on
 | Engine shaders cooked to SPIR-V, Metal, GLSL and ESSL, built into the library | done, tested on macOS |
 | Assets: images, meshes, materials, scenes and scripts by ID, hot replacement, pack reader | done, tested on macOS |
 | Project files: IDs, references, reading and writing without losing a byte | done, tested on macOS |
-| Edits and undo, project folders, graphics backends, text, UI, scripts | being built |
-| Renderer | being built; the part without a GPU is done and tested |
+| Edits, undo, comparing and reloading project files | done; thousands of random edits undo to identical bytes |
+| Graphics on Metal and OpenGL 4.1 | done; the same conformance tests pass exactly on both, on macOS |
+| Graphics on Vulkan and OpenGL ES | written; asset drawing passes on Linux software drivers, the full tests haven't run yet |
+| Text: shaping, mixed directions, wrapping, fallback fonts, glyph atlas | done, tested on macOS; the Windows and Linux font code hasn't run yet |
+| Project folders, UI, scripts, renderer | being built |
 | Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; three directions drafted, not yet in the engine |
 | App loop, sheets, commands, tuning, editor, player, sample project, export | next; interfaces fixed |
 
