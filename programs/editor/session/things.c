@@ -80,7 +80,7 @@ static spfx_vec3 new_place(ses_session *ses, const spfx_vec2 *pixel) {
   spfx_vec3 place, normal = flat ? SPFX_VEC3(0, 0, 1) : SPFX_VEC3(0, 1, 0);
   // On the ground in 3D, unless that is behind the camera or further away than anyone looks.
   if (!ses_lens_on_plane(&lens, at, SPFX_VEC3(0, 0, 0), normal, &place) ||
-      (!flat && spfx_vec3_distance(place, lens.position) > ses->view.pose.distance * 8)) {
+      (!flat && spfx_vec3_distance(place, lens.position) > ses->view.pose.distance * SES_FARTHEST)) {
     if (!ses_lens_on_plane(&lens, at, ses->view.pose.focus, lens.forward, &place)) place = ses->view.pose.focus;
   }
   float snap = ses->view.snap;

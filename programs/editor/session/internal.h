@@ -380,6 +380,8 @@ const char *ses_property_key(ses_session *ses, ses_item item, const spfx_propert
 bool ses_write_assets(ses_session *ses, spfx_at at, const char *key, const spfx_property *p,
                       const void *value);
 
+#define SES_FARTHEST 8.0f // Times the camera's distance: further away than that nobody looks.
+
 // Writes a position into a scene without digits that nobody can see. `precision` is a length in its units.
 spfx_vec3 ses_tidy(spfx_vec3 v, float precision);
 bool ses_set_vec3(ses_session *ses, spfx_id object, const char *key, spfx_vec3 value);

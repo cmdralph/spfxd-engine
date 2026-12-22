@@ -383,3 +383,64 @@ TEST(a_game_draws_no_marks_so_they_stay_behind) {
   CHECK_STR(under_pointer(&r, 400, 300), "Fox");
   rig_end(&r);
 }
+
+// ---- What is dragged stays under the pointer ----
+
+// Pulls a thing in small steps from a pixel towards another. At every step the place that was taken is under
+// the pointer, or the thing waits; it is never further away than one can see, and never goes back.
+static void pull_far(rig *r, const char *object, spfx_vec2 from, spfx_vec2 by, int steps) {
+  spfx_vec3 start = world_of(r, object);
+  press(r, from.x, from.y);
+  float furthest = 0;
+  int moved = 0, waited = 0;
+  spfx_vec3 last = start;
+  for (int i = 1; i <= steps; i++) {
+    move(r, from.x + by.x * (float)i, from.y + by.y * (float)i);
+    spfx_vec3 now = world_of(r, object);
+    ses_lens lens = ses_lens_edit(r->ses);
+    float depth = spfx_vec3_dot(spfx_vec3_sub(now, lens.position), lens.forward);
+    if (!(depth > 0 && depth <= 90))
+      test_fail(__FILE__, __LINE__, "step %d: %g deep, at %g %g %g", i, (double)depth, (double)now.x,
+                (double)now.y, (double)now.z);
+    float far = spfx_vec3_distance(now, start);
+    if (far < furthest - 1e-3f)
+      test_fail(__FILE__, __LINE__, "step %d: back to %g from %g", i, (double)far, (double)furthest);
+    furthest = spfx_max(furthest, far);
+    moved += spfx_vec3_distance(now, last) > 0;
+    waited += spfx_vec3_distance(now, last) == 0;
+    last = now;
+  }
+  CHECK(moved > 10 && waited > 10);
+  CHECK(furthest > 20); // It goes a long way first.
+  release(r, from.x + by.x * (float)steps, from.y + by.y * (float)steps);
+  CHECK(ses_undo(r->ses));
+}
+
+TEST(a_handle_pulled_past_where_its_line_vanishes_stays_ahead) {
+  rig r;
+  rig_start_with(&r, "handle-far", "\n[entity." FOX "]\nname = \"Spot\"\n");
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  r.ses->view.pose = (ses_pose){.zoom = 1, .distance = 10, .pitch = -12, .yaw = 15};
+  ses_view_show_axes(r.ses, true);
+  select_only(&r, FOX);
+  spfx_vec2 origin, ends[3];
+  CHECK(ses_view_axes(r.ses, &origin, ends));
+  spfx_vec2 along = spfx_vec2_sub(ends[2], origin);
+  spfx_vec2 grab = spfx_vec2_add(origin, spfx_vec2_scale(along, 0.8f));
+  spfx_vec2 away = spfx_vec2_scale(along, -1 / spfx_vec2_length(along));
+  CHECK_INT(move(&r, grab.x, grab.y), SES_GRAB_AXIS_Z);
+  pull_far(&r, FOX, grab, away, 400);
+  rig_end(&r);
+}
+
+TEST(the_ground_does_not_throw_things_to_the_horizon) {
+  rig r;
+  rig_start_with(&r, "ground-far",
+                 "\n[entity." FOX "]\nname = \"Knight\"\nmesh.mesh = \"@" KNIGHT " models/knight.glb\"\n");
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  r.ses->view.pose = (ses_pose){.zoom = 1, .distance = 10, .pitch = -22};
+  spfx_vec2 middle = seen(&r, SPFX_VEC3(0, 0.1f, 0));
+  CHECK_STR(under_pointer(&r, middle.x, middle.y), "Knight");
+  pull_far(&r, FOX, middle, SPFX_VEC2(0, -0.75f), 400); // Over the horizon.
+  rig_end(&r);
+}

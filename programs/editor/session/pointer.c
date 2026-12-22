@@ -74,7 +74,8 @@ static ses_grab axis_at(ses_session *ses, spfx_vec2 pixel) {
   return grab;
 }
 
-// How far along a handle's line the place nearest to the pointer is. False when looking straight along it.
+// How far along a handle's line the place nearest to the pointer is. False when looking straight along it, and
+// beyond where the line vanishes, because what is nearest there lies behind the eye.
 static bool along_axis(const ses_lens *lens, spfx_vec2 pixel, spfx_vec3 at, spfx_vec3 axis, float *out) {
   spfx_vec3 origin, direction;
   ses_lens_ray(lens, pixel, &origin, &direction);
@@ -82,7 +83,16 @@ static bool along_axis(const ses_lens *lens, spfx_vec2 pixel, spfx_vec3 at, spfx
   float b = spfx_vec3_dot(axis, direction), apart = 1 - b * b;
   if (apart < 1e-3f) return false;
   *out = (b * spfx_vec3_dot(direction, w) - spfx_vec3_dot(axis, w)) / apart;
-  return isfinite(*out);
+  return isfinite(*out) && (lens->flat || spfx_vec3_dot(direction, w) + b * *out > 0);
+}
+
+// Near where a line or the ground vanishes, a pixel is miles long. What is dragged waits there rather than
+// leave for where nobody can see it. What was taken further off than that may still go as far again.
+static bool in_sight(const ses_session *ses, const ses_lens *lens, spfx_vec3 to, spfx_vec3 from) {
+  if (lens->flat) return true;
+  float deep = spfx_vec3_dot(spfx_vec3_sub(to, lens->position), lens->forward);
+  float was = spfx_vec3_dot(spfx_vec3_sub(from, lens->position), lens->forward);
+  return deep > 0 && deep <= spfx_max(ses->view.pose.distance * SES_FARTHEST, 2 * was);
 }
 
 // ---- Dragging ----
@@ -166,13 +176,17 @@ static void drag(ses_session *ses, const ses_pointer *pointer) {
   bool axis = is_axis(held->grab);
   spfx_vec3 by = {0};
   if (axis) {
+    spfx_vec3 line = axis_of(held->grab);
     float t;
-    if (!along_axis(&lens, pointer->position, held->origin, axis_of(held->grab), &t)) return;
-    by = spfx_vec3_scale(axis_of(held->grab), t - held->along);
+    if (!along_axis(&lens, pointer->position, held->origin, line, &t)) return;
+    by = spfx_vec3_scale(line, t - held->along);
+    spfx_vec3 from = spfx_vec3_add(held->origin, spfx_vec3_scale(line, held->along));
+    if (!in_sight(ses, &lens, spfx_vec3_add(from, by), from)) return;
   } else {
     spfx_vec3 now;
     // Above the horizon there is no ground under the pointer, so the thing waits where it was.
     if (!ses_lens_on_plane(&lens, pointer->position, held->anchor, held->normal, &now)) return;
+    if (!in_sight(ses, &lens, now, held->anchor)) return;
     by = spfx_vec3_sub(now, held->anchor);
     if (flat) by.z = 0;
     if (ground) by.y = 0;
