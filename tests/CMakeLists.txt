@@ -14,3 +14,4 @@ function(spfx_test name)
 endfunction()
 
 spfx_test(base SOURCES base/test_containers.c base/test_math.c base/test_text.c)
+spfx_test(platform SOURCES platform/test_jobs.c LINK dep::sdl)

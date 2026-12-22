@@ -1,0 +1,110 @@
+#include "platform/jobs.h"
+#include "test.h"
+
+#include <SDL3/SDL.h>
+#include <stdatomic.h>
+
+enum { ITEMS = 10000 };
+
+typedef struct {
+  atomic_int hits[ITEMS];
+  atomic_int lane_busy[64];
+  atomic_int shared_lanes;
+  int lanes;
+} loop_state;
+
+static void count_items(void *user, int begin, int end, int lane) {
+  loop_state *s = user;
+  if (lane < 0 || lane >= s->lanes || atomic_fetch_add(&s->lane_busy[lane], 1))
+    atomic_fetch_add(&s->shared_lanes, 1);
+  for (int i = begin; i < end; i++) atomic_fetch_add(&s->hits[i], 1);
+  atomic_fetch_sub(&s->lane_busy[lane], 1);
+}
+
+static void check_loops(int workers) {
+  static loop_state s;
+  plt_jobs *jobs = plt_jobs_create((spfx_allocator){0}, workers);
+  static const int counts[] = {0, 1, 7, 64, 65, 1000, ITEMS};
+  static const int chunks[] = {0, 1, 64, 5000};
+  for (int round = 0; round < 40; round++) {
+    int count = counts[round % BAS_COUNT(counts)], chunk = chunks[round % BAS_COUNT(chunks)];
+    memset(&s, 0, sizeof(s));
+    s.lanes = plt_jobs_lanes(jobs);
+    plt_jobs_for(jobs, count, chunk, count_items, &s);
+    int wrong = 0;
+    for (int i = 0; i < ITEMS; i++) wrong += atomic_load(&s.hits[i]) != (i < count);
+    CHECK_INT(wrong, 0);
+    CHECK_INT(atomic_load(&s.shared_lanes), 0);
+  }
+  plt_jobs_destroy(jobs);
+}
+
+TEST(loop_visits_every_item_once_without_workers) {
+  check_loops(0);
+}
+TEST(loop_visits_every_item_once_with_one_worker) {
+  check_loops(1);
+}
+TEST(loop_visits_every_item_once_with_many_workers) {
+  check_loops(8);
+}
+
+typedef struct {
+  plt_jobs *jobs;
+  SDL_ThreadID main;
+  atomic_int worked;
+  int done, wrong_thread, chained;
+} background_state;
+
+static void background_work(void *user) {
+  atomic_fetch_add(&((background_state *)user)->worked, 1);
+}
+static void background_done(void *user) {
+  background_state *s = user;
+  s->wrong_thread += SDL_GetCurrentThreadID() != s->main;
+  s->done++;
+  if (s->chained > 0) {
+    s->chained--;
+    plt_jobs_background(s->jobs, background_work, background_done, s);
+  }
+}
+
+static void check_background(int workers) {
+  background_state s = {
+      .jobs = plt_jobs_create((spfx_allocator){0}, workers), .main = SDL_GetCurrentThreadID(), .chained = 20};
+  for (int i = 0; i < 100; i++) plt_jobs_background(s.jobs, background_work, background_done, &s);
+  CHECK_INT(s.done, 0);
+  // Loops must keep working while background jobs run.
+  static loop_state loop;
+  memset(&loop, 0, sizeof(loop));
+  loop.lanes = plt_jobs_lanes(s.jobs);
+  plt_jobs_for(s.jobs, ITEMS, 16, count_items, &loop);
+  CHECK_INT(atomic_load(&loop.shared_lanes), 0);
+  for (int i = 0; i < 2000 && plt_jobs_busy(s.jobs); i++) {
+    if (!plt_jobs_pump(s.jobs, 1.0)) SDL_Delay(1);
+  }
+  CHECK_INT(s.done, 120);
+  CHECK_INT(atomic_load(&s.worked), 120);
+  CHECK_INT(s.wrong_thread, 0);
+  plt_jobs_destroy(s.jobs);
+}
+
+TEST(background_jobs_finish_on_the_owner_without_workers) {
+  check_background(0);
+}
+TEST(background_jobs_finish_on_the_owner_with_one_worker) {
+  check_background(1);
+}
+TEST(background_jobs_finish_on_the_owner_with_many_workers) {
+  check_background(6);
+}
+
+TEST(destroy_delivers_what_is_still_waiting) {
+  for (int workers = 0; workers < 4; workers++) {
+    background_state s = {.jobs = plt_jobs_create((spfx_allocator){0}, workers),
+                          .main = SDL_GetCurrentThreadID()};
+    for (int i = 0; i < 10; i++) plt_jobs_background(s.jobs, background_work, background_done, &s);
+    plt_jobs_destroy(s.jobs);
+    CHECK_INT(s.done, 10);
+  }
+}

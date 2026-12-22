@@ -10,6 +10,7 @@ projects. Read `docs/architecture.md` before changing anything, and `docs/progre
 ./dev build [target] build only
 ./dev test [regex]   run the tests whose names match
 ./dev asan           everything again with address and undefined-behaviour sanitizers
+./dev tsan [regex]   the same with the thread sanitizer
 ./dev fmt            format changed files
 ```
 

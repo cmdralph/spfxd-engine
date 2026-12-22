@@ -29,6 +29,7 @@ command=${1:-help}
 case $command in
   check) build dev; run_tests dev ;;
   asan) build asan; run_tests asan "$@" ;;
+  tsan) build tsan; run_tests tsan "$@" ;;
   release) build release "$@" ;;
   build) build dev "$@" ;;
   test) build dev; run_tests dev "$@" ;;
