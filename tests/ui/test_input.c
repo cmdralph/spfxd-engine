@@ -327,6 +327,54 @@ TEST(the_cursor_follows_the_box_under_it) {
   ui_fixture_close(&s.f);
 }
 
+static spfx_ui_cursor cursor_at(screen *s, spfx_ui_event_type type, float x, float y) {
+  feed(s, type, x, y);
+  ui_step(&s->f);
+  return ui_inner(&s->f)->cursor;
+}
+
+TEST(a_scene_that_lets_the_pointer_through_still_shows_its_cursor) {
+  SHOW(s,
+       {.box = {.id = "scene",
+                AT(0, 0, 200, 200),
+                .flags = SPFX_UI_PASSTHROUGH,
+                .cursor = SPFX_UI_CURSOR_CROSSHAIR}},
+       {.box =
+            {.id = "handle", AT(0, 0, 20, 20), .flags = SPFX_UI_PASSTHROUGH, .cursor = SPFX_UI_CURSOR_HAND}},
+       {.box = {.id = "panel", AT(150, 0, 50, 200), .style = SPFX_UI_STYLE_PANEL}});
+  CHECK_INT(cursor_at(&s, MOVE, 50, 50), SPFX_UI_CURSOR_CROSSHAIR);
+  CHECK(!feed(&s, MOVE, 60, 60));                              // It takes nothing.
+  CHECK_INT(cursor_at(&s, MOVE, 10, 10), SPFX_UI_CURSOR_HAND); // The one in front.
+  CHECK_INT(cursor_at(&s, MOVE, 170, 50), SPFX_UI_CURSOR_ARROW);
+  // A drag that began in the scene keeps its cursor over everything, and the scene may change it.
+  CHECK_INT(cursor_at(&s, DOWN, 50, 50), SPFX_UI_CURSOR_CROSSHAIR);
+  CHECK_INT(cursor_at(&s, MOVE, 10, 10), SPFX_UI_CURSOR_CROSSHAIR);
+  CHECK_INT(cursor_at(&s, MOVE, 170, 50), SPFX_UI_CURSOR_CROSSHAIR);
+  s.things[0].box.cursor = SPFX_UI_CURSOR_HAND;
+  CHECK_INT(cursor_at(&s, MOVE, 171, 50), SPFX_UI_CURSOR_HAND);
+  CHECK_INT(cursor_at(&s, UP, 171, 50), SPFX_UI_CURSOR_ARROW);
+  // One that began on a panel doesn't take the scene's.
+  CHECK(feed(&s, DOWN, 170, 50));
+  CHECK_INT(cursor_at(&s, UP, 170, 50), SPFX_UI_CURSOR_ARROW);
+  s.things[0].box.fade = 1;
+  CHECK_INT(cursor_at(&s, MOVE, 50, 50), SPFX_UI_CURSOR_ARROW);
+  ui_fixture_close(&s.f);
+}
+
+TEST(a_dialog_hides_the_cursor_of_the_scene_behind_it) {
+  screen s = {.things = {{.box = {.id = "scene",
+                                  AT(0, 0, 200, 200),
+                                  .flags = SPFX_UI_PASSTHROUGH,
+                                  .cursor = SPFX_UI_CURSOR_CROSSHAIR}},
+                         {.box = {.id = "item", AT(0, 0, 50, 20), .flags = SPFX_UI_CLICKABLE}}},
+              .popup = 1,
+              .open_popup = true,
+              .modal = true};
+  show(&s);
+  CHECK_INT(cursor_at(&s, MOVE, 50, 50), SPFX_UI_CURSOR_ARROW);
+  ui_fixture_close(&s.f);
+}
+
 #define POPUP_SCREEN(s, is_modal)                                                                            \
   screen s = {.things = {{.box = {.id = "a", AT(0, 0, 50, 50), .flags = SPFX_UI_CLICKABLE}},                 \
                          {.box = {.id = "item", AT(0, 0, 50, 20), .flags = SPFX_UI_CLICKABLE}}},             \

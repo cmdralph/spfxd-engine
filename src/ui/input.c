@@ -93,14 +93,29 @@ static uint64_t tip_at(const ui_surface *s, spfx_vec2 point) {
   return 0;
 }
 
+uint64_t ui_through(const ui_surface *surface, spfx_vec2 point) {
+  for (int i = surface->order.count - 1; i >= 0; i--) {
+    const ui_node *n = ui_at(surface, surface->order.items[i]);
+    if (n->passthrough && n->decl.box.cursor && !n->invisible && ui_contains(n->rect, point) &&
+        ui_contains(n->clip, point))
+      return n->id;
+  }
+  return 0;
+}
+
 void ui_hover(spfx_ui *ui, ui_surface *surface) {
   uint64_t hot = 0, over = 0, under = 0;
+  // Whoever works in the scene keeps its cursor until they let go, wherever that takes them.
+  uint64_t through = surface->game_drag ? surface->through : 0;
   int bar = 0;
   if (surface->pointer_locked) {
     hot = under = surface->active;
   } else if (surface->pointer_inside && !surface->game_drag && !surface->bar_node && !surface->panning) {
     ui_hit hit = ui_hit_test(ui, surface, surface->pointer, false);
-    if (hit.node) under = hit.node->id;
+    if (hit.node)
+      under = hit.node->id;
+    else if (!hit.blocked)
+      through = ui_through(surface, surface->pointer);
     bar = hit.bar;
     const ui_node *target = hit.bar ? NULL : ui_click_target(surface, hit.node);
     // While a box holds the pointer, no other one lights up.
@@ -109,6 +124,7 @@ void ui_hover(spfx_ui *ui, ui_surface *surface) {
   }
   surface->hot = hot;
   surface->under = under;
+  surface->through = through;
   surface->under_bar = bar;
   if (surface->over == over) return;
   surface->over = over;

@@ -192,7 +192,8 @@ typedef struct spfx_ui_box {
   uint8_t anchor;       // spfx_ui_anchor, inside a STACK parent.
   uint8_t role;         // spfx_ui_role
   uint8_t icon;         // spfx_ui_icon, drawn before the text in its colour.
-  uint8_t cursor;       // spfx_ui_cursor while the pointer is over it; 0: the widget's own.
+  uint8_t cursor;       // spfx_ui_cursor while the pointer is over it; 0: the widget's own. Also shown over a
+                        // PASSTHROUGH box, where nothing else is under the pointer.
   spfx_vec2 offset;     // Points, from the anchor.
   float text_size;      // Points; 0: from the style.
   float fade;           // 0 opaque to 1 invisible, with all inside. At 1 it takes no input.

@@ -227,7 +227,8 @@ struct ui_surface {
   uint64_t hot, active, focus; // The clickable box under the pointer, the one holding it, the keyboard's.
   uint64_t under;              // Front-most box under the pointer that takes it.
   int under_bar;               // Axis + 1 when the pointer is on that box's scrollbar.
-  uint64_t over;               // Front-most box under the pointer that has a tip, taking it or not.
+  uint64_t through; // Front-most box there with a cursor that lets the pointer through, if none takes it.
+  uint64_t over;    // Front-most box under the pointer that has a tip, taking it or not.
   uint64_t over_since_ns;
   uint64_t editing;   // The field or number being edited. The widget sets and clears it.
   bool was_editing;   // As of the last finished build.
@@ -406,6 +407,8 @@ typedef struct ui_hit {
   bool blocked;  // A modal popup is in front of everything there.
 } ui_hit;
 ui_hit ui_hit_test(const spfx_ui *ui, const ui_surface *surface, spfx_vec2 point, bool secondary);
+// The front-most box there that lets the pointer through but has a cursor, or 0.
+uint64_t ui_through(const ui_surface *surface, spfx_vec2 point);
 ui_node *ui_click_target(const ui_surface *surface, ui_node *hit); // Innermost clickable box, or NULL.
 ui_node *ui_context_target(const ui_surface *surface,
                            ui_node *hit);        // Innermost with a context menu, or NULL.
