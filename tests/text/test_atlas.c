@@ -156,3 +156,79 @@ TEST(neighbours_in_the_atlas_never_touch) {
   }
   fixture_close(&f);
 }
+
+// Fills with a pattern that starts at *user, and counts its calls by raising that.
+static void fill_pattern(void *user, int w, int h, uint8_t *coverage) {
+  int *start = user;
+  for (int i = 0; i < w * h; i++) coverage[i] = (uint8_t)(*start + i);
+  ++*start;
+}
+
+static void fill_nothing(void *user, int w, int h, uint8_t *coverage) {
+  (void)user;
+  for (int i = 0; i < w * h; i++) CHECK_INT(coverage[i], 0);
+}
+
+TEST(pictures_are_drawn_once_and_kept) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  int start = 7;
+  txt_glyph a, b;
+  CHECK(txt_atlas_picture(f.txt, 0x100000010, 20, 12, fill_pattern, &start, &a));
+  CHECK(a.uw == 20 && a.vh == 12 && a.w == 20 && a.h == 12 && a.x == 0 && a.y == 0);
+  txt_atlas atlas = atlas_of(&f);
+  CHECK(atlas.dirty_x == a.u && atlas.dirty_y == a.v && atlas.dirty_w == 20 && atlas.dirty_h == 12);
+  CHECK_INT(atlas.pixels[a.v * atlas.width + a.u], 7);
+  CHECK_INT(atlas.pixels[(a.v + 1) * atlas.width + a.u + 3], 7 + 23);
+  CHECK_INT(atlas.pixels[(a.v - 1) * atlas.width + a.u], 0);
+
+  int calls = f.calls;
+  CHECK(txt_atlas_picture(f.txt, 0x100000010, 20, 12, fill_pattern, &start, &b));
+  CHECK(!memcmp(&a, &b, sizeof(a)));
+  CHECK_INT(start, 8);
+  CHECK_INT(f.calls, calls);
+  // Either half of the key and the size tell pictures apart.
+  CHECK(txt_atlas_picture(f.txt, 0x200000010, 20, 12, fill_pattern, &start, &b));
+  CHECK(txt_atlas_picture(f.txt, 0x100000011, 20, 12, fill_pattern, &start, &b));
+  CHECK(txt_atlas_picture(f.txt, 0x100000010, 12, 20, fill_pattern, &start, &b));
+  CHECK_INT(start, 11);
+  CHECK(txt_atlas_picture(f.txt, 1, 5, 5, fill_nothing, NULL, &b));
+  fixture_close(&f);
+}
+
+TEST(pictures_of_impossible_sizes_are_refused) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  int start = 0;
+  int sizes[][2] = {{0, 5}, {5, 0}, {-1, 5}, {TXT_ATLAS_MAX - 1, 5}, {5, TXT_ATLAS_MAX - 1}, {70000, 70000}};
+  uint32_t epoch = atlas_of(&f).epoch;
+  for (int i = 0; i < BAS_COUNT(sizes); i++) {
+    txt_glyph g = {.uw = 9};
+    CHECK(!txt_atlas_picture(f.txt, 1, sizes[i][0], sizes[i][1], fill_pattern, &start, &g));
+    CHECK_INT(g.uw, 0);
+  }
+  CHECK_INT(start, 0);
+  CHECK_INT(atlas_of(&f).epoch, epoch); // Nothing else was thrown out for them.
+  fixture_close(&f);
+}
+
+TEST(pictures_come_back_after_the_atlas_starts_over) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  int start = 0;
+  txt_glyph icon, large, again;
+  CHECK(txt_atlas_picture(f.txt, 1, 16, 16, fill_pattern, &start, &icon));
+  txt_glyph letter = draw_size(&f, 20);
+  uint32_t epoch = atlas_of(&f).epoch;
+  // The largest picture there can be needs the atlas for itself.
+  CHECK(txt_atlas_picture(f.txt, 2, TXT_ATLAS_MAX - 2, TXT_ATLAS_MAX - 2, fill_pattern, &start, &large));
+  CHECK_INT(atlas_of(&f).epoch, epoch + 1);
+  CHECK_INT(start, 2);
+  CHECK(txt_atlas_picture(f.txt, 1, 16, 16, fill_pattern, &start, &again));
+  CHECK_INT(atlas_of(&f).epoch, epoch + 2);
+  CHECK_INT(start, 3);
+  txt_atlas a = atlas_of(&f);
+  CHECK_INT(a.pixels[again.v * a.width + again.u + 1], 3);
+  CHECK_INT(draw_size(&f, 20).uw, letter.uw);
+  fixture_close(&f);
+}

@@ -207,6 +207,10 @@ static txt_layout *finish(txt_system *txt, txt_build *b) {
   float gap = roundf(m.gap * scale), above = ceilf(m.ascent * scale - 0.01f);
   layout->size.ascent = floorf(gap / 2) + above;
   layout->size.line_height = gap + above + ceilf(m.descent * scale - 0.01f);
+  if (b->key->line_height > 0) {
+    layout->size.ascent += floorf((b->key->line_height - layout->size.line_height) / 2);
+    layout->size.line_height = b->key->line_height;
+  }
   layout->size.width = width * scale;
   layout->size.height = layout->size.line_height * (float)line_count;
   layout->size.lines = line_count;
@@ -274,6 +278,9 @@ static void make_key(txt_system *txt, const txt_layout_desc *desc, txt_key *key,
   key->weight = desc->weight ? (uint16_t)BAS_MAX(1, BAS_MIN(1000, desc->weight)) : 400;
   if (key->flags & (TXT_WRAP | TXT_ELLIPSIS)) key->max_width = sane(desc->max_width, 1e7f);
   if (key->flags & TXT_WRAP) key->max_lines = BAS_MAX(0, desc->max_lines);
+  float line_height = sane(desc->line_height, PX_MAX);
+  // Text of size zero takes no room, whatever its lines would.
+  if (line_height > 0 && px > 0) key->line_height = BAS_MAX(1.0f, roundf(line_height));
 
   size_t language = desc->language ? strlen(desc->language) : 0;
   if (language && language < TXT_LANGUAGE_MAX)

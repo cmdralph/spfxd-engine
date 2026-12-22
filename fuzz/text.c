@@ -94,7 +94,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                             .flags = data[4],
                             .max_width = data[5],
                             .max_lines = data[6] % 5,
-                            .language = languages[data[7] % 5]};
+                            .language = languages[data[7] % 5],
+                            .line_height = (float)(data[6] / 5)};
   check_layout(txt, &layout);
   layout.flags ^= TXT_WRAP;
   check_layout(txt, &layout);
