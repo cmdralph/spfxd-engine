@@ -69,6 +69,36 @@ TEST(a_field_change_keeps_what_the_game_changed) {
   fixture_stop(&f);
 }
 
+TEST(an_unknown_field_is_mentioned_when_it_comes_back) {
+  fixture f;
+  CHECK(fixture_start(&f, "misspelt",
+                      "\n[entity.59zt24mnpzx4]\nname = \"Lamp\"\nlight.wattage = 60\nlight.range = 3.0\n"
+                      "light.colour = \"red\"\n"
+                      "\n[entity.25b9ee0zbgj0]\nname = \"Player\"\n"
+                      "script.player.source = \"@" SCRIPT_ID "\"\nscript.player.sped = 6.5\n"));
+  view *v = view_new(&f);
+  if (!v->world) return;
+  spfx_at lamp = at_of(&f, "59zt24mnpzx4"), player = at_of(&f, "25b9ee0zbgj0");
+  reports_clear(&f.reports);
+  CHECK(spfx_doc_set(f.store, lamp, "light.wattage", NULL));
+  CHECK(spfx_doc_set_float(f.store, lamp, "light.range", 4));
+  CHECK_INT(f.reports.count, 0); // Neither says anything about the other lines.
+  CHECK(spfx_doc_undo(f.store, (spfx_id){0}));
+  CHECK_INT(f.reports.count, 0);
+  CHECK(spfx_doc_undo(f.store, (spfx_id){0}));
+  CHECK_INT(f.reports.count, 1);
+  CHECK(strstr(f.reports.all, "light.wattage") != NULL);
+
+  reports_clear(&f.reports);
+  CHECK(spfx_doc_set(f.store, player, "script.player.sped", NULL));
+  CHECK_INT(f.reports.count, 0);
+  CHECK(spfx_doc_undo(f.store, (spfx_id){0}));
+  CHECK_INT(f.reports.count, 1);
+  CHECK(strstr(f.reports.all, "script.player.sped") != NULL);
+  view_free(&f, v);
+  fixture_stop(&f);
+}
+
 TEST(entities_come_go_and_move_with_their_objects) {
   fixture f;
   CHECK(fixture_start(&f, "tree", SCENE));
