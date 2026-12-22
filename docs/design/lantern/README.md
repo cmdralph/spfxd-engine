@@ -31,9 +31,9 @@ Metres, front towards +z, the middle of the foot at the origin.
 
 | File | Size | Notes |
 |---|---|---|
-| `models/arch.glb` | 3.8 x 4.1 x 1 m | Opening 2 x 3 m. Turned by about 20 degrees, so that a second side shows |
+| `models/arch.glb` | 3.8 x 4.1 x 1 m | Opening 2 x 3 m. Turned by -20 degrees about Y. At +20 the left pillar stays black |
 | `models/gate.glb` | 1.9 x 2.9 x 0.2 m | Stands in the arch and turns with it. Opens by sinking 3 m into the ground, behind the ground picture |
-| `models/well.glb` | 2 x 2.5 x 2 m | Turned by about 30 degrees |
+| `models/well.glb` | 2 x 2.5 x 2 m | Turned by -30 degrees about Y |
 
 Every block has cut edges. They light up one after the other as the lantern walks past, and that is the moment the
 whole scene is made for.
