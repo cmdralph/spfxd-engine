@@ -112,17 +112,30 @@ TEST(a_field_of_a_script_changed_from_outside_counts_in_the_next_tick) {
 TEST(a_scene_whose_script_was_broken_starts_over_once_it_is_mended) {
   play p;
   open_scripted(&p, broken);
-  CHECK(p.reports.count > 0);
-  CHECK_INT(p.starts, 1); // The game runs, without the script.
+  play_expect(&p, "script.error"); // And nothing about a type the scene has and the game doesn't.
+  CHECK_INT(p.starts, 1);          // The game runs, without the script.
   spfx_app_update(p.app, 3.0 / 60);
   CHECK_NEAR(walked(&p), 0, 0);
-  p.reports = (reports){0};
   put_script(&p, walk);
   fake_announce(p.source, WALKER);
   spfx_app_update(p.app, 1.0 / 60); // Puts the scene in place anew.
   spfx_app_update(p.app, 1.0 / 60);
   CHECK(walked(&p) >= 2);
   CHECK_INT(p.starts, 1);
+  play_close(&p);
+}
+
+TEST(a_wrong_repair_does_not_start_the_scene_over) {
+  play p;
+  open_scripted(&p, broken);
+  play_expect(&p, "script.error");
+  spfx_world *w = spfx_app_world(p.app);
+  spfx_entity e = spfx_find(w, (spfx_entity){0}, "Walker");
+  put_script(&p, "local T = {}\nerror('still broken')\n");
+  fake_announce(p.source, WALKER);
+  for (int i = 0; i < 3; i++) spfx_app_update(p.app, 1.0 / 60);
+  play_expect(&p, "script.error");
+  CHECK(spfx_alive(w, e));
   play_close(&p);
 }
 
