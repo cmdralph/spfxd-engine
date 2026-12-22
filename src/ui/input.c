@@ -231,7 +231,7 @@ static const char *copy_text(ui_surface *s, const char *text) {
   return bas_arena_strdup(&s->event_text, str);
 }
 
-static float finite(float v) {
+static float sane(float v) {
   return v >= -1e7f && v <= 1e7f ? v : v > 1e7f ? 1e7f : v < -1e7f ? -1e7f : 0; // The last is NaN.
 }
 
@@ -275,10 +275,10 @@ bool spfx_ui_feed(spfx_ui *ui, spfx_ui_surface surface, const spfx_ui_event *eve
   ui_event ev = {.e = *event};
   spfx_ui_event *e = &ev.e;
   bool wheel = e->type == SPFX_UI_EVENT_SCROLL;
-  e->x = finite(e->x) / s->scale;
-  e->y = finite(e->y) / s->scale;
-  e->dx = finite(e->dx) / (wheel ? 1 : s->scale);
-  e->dy = finite(e->dy) / (wheel ? 1 : s->scale);
+  e->x = sane(e->x) / s->scale;
+  e->y = sane(e->y) / s->scale;
+  e->dx = sane(e->dx) / (wheel ? 1 : s->scale);
+  e->dy = sane(e->dy) / (wheel ? 1 : s->scale);
   if (e->key >= 'A' && e->key <= 'Z') e->key += 'a' - 'A';
   spfx_vec2 at = {e->x, e->y};
   uint8_t bit = (uint8_t)(e->button <= 2 ? 1u << e->button : 0);
