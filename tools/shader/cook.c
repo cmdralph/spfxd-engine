@@ -24,6 +24,14 @@ static bool read_file(void *user, const char *path, spfx_str *text) {
   return true;
 }
 
+static bool same_members(const shd_resource *a, const shd_resource *b) {
+  if (a->bytes != b->bytes || a->member_count != b->member_count) return false;
+  for (int i = 0; i < a->member_count; i++)
+    if (a->members[i].offset != b->members[i].offset || strcmp(a->members[i].name, b->members[i].name) != 0)
+      return false;
+  return true;
+}
+
 // Drivers refuse a pair of stages that disagree, but only once a game loads them.
 static bool check_pair(const cook *c, const shd_unit *vertex, const shd_unit *fragment) {
   for (int i = 0; i < fragment->input_count; i++) {
@@ -36,6 +44,18 @@ static bool check_pair(const cook *c, const shd_unit *vertex, const shd_unit *fr
     shd_refuse(&c->sources, in->name, "Let the vertex stage return the struct that the fragment stage takes.",
                "The vertex stage doesn't provide \"%s\" the way the fragment stage reads it.", in->name);
     return false;
+  }
+  // Slang wraps a buffer's struct in another one if some other buffer of that stage holds the same struct.
+  // OpenGL then sees two layouts under one name and doesn't link the stages.
+  for (int i = 0; i < fragment->block_count; i++) {
+    const shd_resource *block = &fragment->blocks[i];
+    for (int k = 0; k < vertex->block_count; k++) {
+      if (strcmp(vertex->blocks[k].name, block->name) != 0 || same_members(&vertex->blocks[k], block))
+        continue;
+      shd_refuse(&c->sources, block->name, "Give it a struct that no other constant buffer has as a member.",
+                 "OpenGL would see the constant buffer \"%s\" differently in the two stages.", block->name);
+      return false;
+    }
   }
   return true;
 }

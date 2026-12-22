@@ -73,9 +73,11 @@ static bool rename_all(spvc_compiler compiler, spvc_resources resources, spvc_re
   for (size_t i = 0; i < count; i++) {
     char name[32];
     snprintf(name, sizeof(name), "%s%u", prefix, spvc_compiler_get_decoration(compiler, items[i].id, number));
-    // OpenGL knows a constant buffer by the name of its type.
-    bool block = type == SPVC_RESOURCE_TYPE_UNIFORM_BUFFER;
-    spvc_compiler_set_name(compiler, block ? items[i].base_type_id : items[i].id, name);
+    spvc_compiler_set_name(compiler, items[i].id, name);
+    // A constant buffer is declared under the name of its type, but several can share a type. Without that
+    // name, SPIRV-Cross takes the one of the buffer itself.
+    if (type == SPVC_RESOURCE_TYPE_UNIFORM_BUFFER)
+      spvc_compiler_set_name(compiler, items[i].base_type_id, "");
   }
   return true;
 }

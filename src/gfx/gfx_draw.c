@@ -98,16 +98,16 @@ static bool same_area(gfx_area a, gfx_area b) {
 
 void gfx_viewport(gfx_device *gfx, int32_t x, int32_t y, uint32_t width, uint32_t height) {
   if (!drawing(gfx, "gfx_viewport")) return;
-  // Beyond this, drivers disagree about what happens.
-  int64_t limit = 2 * (int64_t)gfx->caps.max_texture_size;
   gfx->viewport_empty = !width || !height;
   if (gfx->viewport_empty) return;
-  if (x < -limit || y < -limit || x + (int64_t)width > limit || y + (int64_t)height > limit ||
-      width > gfx->caps.max_texture_size || height > gfx->caps.max_texture_size) {
+  // SDL ignores a viewport that leaves the target when it validates and accepts it when it does not, so the
+  // same program would draw different pictures.
+  if (x < 0 || y < 0 || x + (int64_t)width > gfx->width || y + (int64_t)height > gfx->height) {
     gfx->viewport_empty = true;
-    gfx_refuse(gfx, "gfx.viewport", 0, "Keep it close to the size of the target.",
-               "A viewport of %u x %u pixels at %d, %d is out of range, so nothing is drawn in it.", width,
-               height, x, y);
+    gfx_refuse(
+        gfx, "gfx.viewport", 0, "Keep it inside, and crop with the projection or the scissor.",
+        "A viewport of %u x %u pixels at %d, %d leaves the target (%u x %u), so nothing is drawn in it.",
+        width, height, x, y, gfx->width, gfx->height);
     return;
   }
   gfx_area area = {x, y, width, height};
@@ -171,21 +171,21 @@ void gfx_set_pipeline(gfx_device *gfx, gfx_pipeline pipeline) {
   bind_accepted(gfx, GFX_BIND_PIPELINE);
 }
 
-// The buffer behind a slice, or NULL after a diagnostic.
+// The buffer behind a slice, or NULL after a diagnostic. Every draw comes through here, so names are only put
+// together for a message.
 static const gfx_buffer_record *find_slice(gfx_device *gfx, gfx_slice slice, bool index, uint32_t alignment) {
   const gfx_buffer_record *b = gfx_record_find(gfx, GFX_KIND_BUFFER, slice.buffer.id);
   if (!b) return NULL;
-  gfx_label_text label = gfx_label(GFX_KIND_BUFFER, b->base.name);
   if (b->index != index) {
     gfx_refuse(gfx, "gfx.buffer-kind", slice.buffer.id, "Keep vertices and indices in separate buffers.",
-               "%s holds %s, but was bound for %s.", label.text, b->index ? "indices" : "vertices",
-               index ? "indices" : "vertices");
+               "%s holds %s, but was bound for %s.", gfx_label(GFX_KIND_BUFFER, b->base.name).text,
+               b->index ? "indices" : "vertices", index ? "indices" : "vertices");
     return NULL;
   }
   if (slice.offset >= b->bytes || slice.offset % alignment) {
     gfx_refuse(gfx, "gfx.slice-offset", slice.buffer.id, "Check the offset of the slice.",
-               "%s holds %u bytes and can't be bound at %u. The offset must be a multiple of %u.", label.text,
-               b->bytes, slice.offset, alignment);
+               "%s holds %u bytes and can't be bound at %u. The offset must be a multiple of %u.",
+               gfx_label(GFX_KIND_BUFFER, b->base.name).text, b->bytes, slice.offset, alignment);
     return NULL;
   }
   return b;
