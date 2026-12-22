@@ -389,6 +389,11 @@ path table for code that loads by name, blobs. The runtime gets both through `sp
 `find`, `changed`. A plain C program passes `spfx_project_source()` and has hot reload; an exported game
 passes the pack's source and behaves the same.
 
+Only a model's cook tells which parts it has, and `get` is asked by ID alone. Scenes that are cooked or linked
+say whose part each reference means. For any other ID the project's source cooks every file that can have
+parts and answers PENDING until that is done; only then is the ID unknown. A part of a damaged model fails
+with the model, whose one report says why.
+
 **Watching** uses FSEvents, inotify or ReadDirectoryChangesW (SDL has no watcher or file lock). Events are
 only hints: after 30 ms of quiet the named files are stat'ed and hashed, our own writes are recognised by
 hash, and everything is rescanned on window focus and when the system reports dropped events. A failed

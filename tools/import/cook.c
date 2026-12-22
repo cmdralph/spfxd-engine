@@ -536,16 +536,20 @@ void cok_report_notes(spfx_project *project, const cok_result *result) {
   }
 }
 
+void cok_learn_reference(spfx_project *project, const char *text) {
+  spfx_ref ref;
+  if (parse_asset_ref(text, &ref) && ref.part[0])
+    bas_map_set(&project->cook->owners, id_of_ref(&ref).value, ref.asset.value);
+}
+
 void cok_learn_parts(spfx_project *project, const cok_result *result) {
   bas_map *owners = &project->cook->owners;
   for (int i = 0; i < result->outputs.count; i++)
     if (result->outputs.items[i].part[0])
       bas_map_set(owners, result->outputs.items[i].id.value, result->asset.value);
   for (int i = 0; i < result->dependencies.count; i++) {
-    spfx_ref ref;
     const cok_dependency *dependency = &result->dependencies.items[i];
-    if (dependency->kind == COK_ASK_FIND && parse_asset_ref(dependency->text, &ref) && ref.part[0])
-      bas_map_set(owners, id_of_ref(&ref).value, ref.asset.value);
+    if (dependency->kind == COK_ASK_FIND) cok_learn_reference(project, dependency->text);
   }
 }
 

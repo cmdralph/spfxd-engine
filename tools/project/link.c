@@ -1,10 +1,12 @@
 // Live worlds: a scene filled into a world which then follows every edit of the document, previews, undo and
 // changes from outside included.
+#include "import/cook.h"
 #include "import/import.h"
 #include "project/project.h"
 
 typedef struct live {
   imp_scene scene;
+  spfx_project *project;
   uint32_t token;
   const spfx_doc_schema *rules;
   bas_map used;    // Assets the scene's values name, so that a changed script is noticed.
@@ -22,8 +24,9 @@ typedef struct links {
 static const char ATTACHED = 0;
 
 static void used(void *user, const char *reference, spfx_id asset) {
-  (void)reference;
   live *l = user;
+  // The world asks for a part by its ID alone, which doesn't tell whose it is.
+  cok_learn_reference(l->project, reference);
   bas_map_set(&l->used, asset.value, 1);
 }
 
@@ -189,6 +192,7 @@ bool spfx_project_link(spfx_project *project, spfx_id scene, spfx_world *world) 
   }
   spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
   live *l = BAS_NEW(heap, live);
+  l->project = project;
   l->scene =
       (imp_scene){.store = store, .doc = scene, .world = world, .diag = diag, .uses = used, .uses_user = l};
   find_path(l);
