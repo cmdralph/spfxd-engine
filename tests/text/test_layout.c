@@ -45,6 +45,58 @@ TEST(damaged_sizes_count_as_zero) {
   fixture_close(&f);
 }
 
+// At 32 px the font's own line is 38 px high with its baseline at 30.
+TEST(line_height_is_split_above_and_below) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  txt_layout_desc d = {.text = SPFX_STR("n\nn"), .px = 32, .flags = TXT_WRAP, .line_height = 48};
+  const txt_layout *l = txt_layout_get(f.txt, &d);
+  txt_size size = txt_layout_size(l);
+  CHECK_NEAR(size.line_height, 48, 0);
+  CHECK_NEAR(size.ascent, 35, 0);
+  CHECK_NEAR(size.height, 96, 0);
+  txt_glyph own[2], wide[2], tight[2];
+  txt_layout_glyphs(f.txt, lay_out(&f, "n\nn", 32, TXT_WRAP, 0), 0, 0, own, 2);
+  CHECK_INT(txt_layout_glyphs(f.txt, l, 0, 0, wide, 2), 2);
+  CHECK_NEAR(wide[0].y, own[0].y + 5, 0);
+  CHECK_NEAR(wide[1].y, wide[0].y + 48, 0);
+  // The caret, clicks and selections use the same lines.
+  spfx_rect caret = txt_layout_caret(l, (txt_pos){2, false}), r[2];
+  CHECK_NEAR(caret.y, 48, 0);
+  CHECK_NEAR(caret.h, 48, 0);
+  CHECK_INT(txt_layout_hit(l, 0, 47).byte, 0);
+  CHECK_INT(txt_layout_hit(l, 0, 49).byte, 2);
+  CHECK_INT(txt_layout_rects(l, 0, 3, r, 2), 2);
+  CHECK_NEAR(r[1].y, 48, 0);
+  CHECK_NEAR(r[1].h, 48, 0);
+
+  // Lower than the font's: the lines overlap and stay centred.
+  d.line_height = 20;
+  l = txt_layout_get(f.txt, &d);
+  CHECK_NEAR(txt_layout_size(l).height, 40, 0);
+  CHECK_NEAR(txt_layout_size(l).ascent, 21, 0);
+  CHECK_INT(txt_layout_glyphs(f.txt, l, 0, 0, tight, 2), 2);
+  CHECK_NEAR(tight[1].y, tight[0].y + 20, 0);
+  // Baselines need whole pixels, and a line at least one.
+  d.line_height = 47.6f;
+  CHECK_NEAR(txt_layout_size(txt_layout_get(f.txt, &d)).line_height, 48, 0);
+  d.line_height = 0.1f;
+  CHECK_NEAR(txt_layout_size(txt_layout_get(f.txt, &d)).line_height, 1, 0);
+  float bad[] = {0, -5, NAN, INFINITY, -INFINITY};
+  for (int i = 0; i < BAS_COUNT(bad); i++) {
+    d.line_height = bad[i];
+    CHECK_NEAR(txt_layout_size(txt_layout_get(f.txt, &d)).line_height, 38, 0);
+  }
+  d.line_height = 48;
+  d.px = 0;
+  CHECK_NEAR(txt_layout_size(txt_layout_get(f.txt, &d)).height, 0, 0);
+  // Large text is made smaller and scaled up, but its lines are given in final pixels.
+  d.px = 1024;
+  d.line_height = 1500;
+  CHECK_NEAR(txt_layout_size(txt_layout_get(f.txt, &d)).line_height, 1500, 0);
+  fixture_close(&f);
+}
+
 TEST(large_text_is_scaled_up) {
   fixture f = {0};
   fixture_open(&f, false);
@@ -264,7 +316,7 @@ TEST(every_part_of_the_description_makes_a_different_layout) {
   fixture f = {0};
   fixture_open(&f, false);
   txt_layout_desc base = {.text = SPFX_STR("abc def"), .px = 20, .flags = TXT_WRAP, .max_width = 50};
-  txt_layout_desc other[7];
+  txt_layout_desc other[8];
   for (int i = 0; i < BAS_COUNT(other); i++) other[i] = base;
   other[0].text = SPFX_STR("abc deg");
   other[1].px = 21;
@@ -273,6 +325,7 @@ TEST(every_part_of_the_description_makes_a_different_layout) {
   other[4].max_lines = 1;
   other[5].language = "ja";
   other[6].weight = 700;
+  other[7].line_height = 40;
   const txt_layout *l = txt_layout_get(f.txt, &base);
   for (int i = 0; i < BAS_COUNT(other); i++) CHECK(txt_layout_get(f.txt, &other[i]) != l);
   CHECK(txt_layout_get(f.txt, &base) == l);

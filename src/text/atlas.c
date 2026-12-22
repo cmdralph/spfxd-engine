@@ -169,15 +169,33 @@ static outcome draw_outline(txt_system *txt, txt_glyph_entry *entry) {
   return DRAWN;
 }
 
-// The place of a glyph in the atlas, drawing it first if needed. NULL if the atlas is full.
-static const txt_glyph_entry *glyph_get(txt_system *txt, const txt_glyph_key *key) {
-  txt_glyph_cache *atlas = &txt->atlas;
+static uint64_t hash_key(const txt_glyph_key *key) {
   uint64_t hash = bas_hash(key, sizeof(*key), 0);
-  hash = hash ? hash : 1;
+  return hash ? hash : 1;
+}
+
+static const txt_glyph_entry *find_entry(const txt_glyph_cache *atlas, const txt_glyph_key *key) {
   uint64_t first = 0;
-  bas_map_get(&atlas->map, hash, &first);
+  bas_map_get(&atlas->map, hash_key(key), &first);
   for (uint32_t i = (uint32_t)first; i; i = atlas->entries.items[i - 1].same_hash)
     if (!memcmp(&atlas->entries.items[i - 1].key, key, sizeof(*key))) return &atlas->entries.items[i - 1];
+  return NULL;
+}
+
+static const txt_glyph_entry *add_entry(txt_system *txt, txt_glyph_entry entry) {
+  txt_glyph_cache *atlas = &txt->atlas;
+  uint64_t hash = hash_key(&entry.key), first = 0;
+  bas_map_get(&atlas->map, hash, &first);
+  entry.same_hash = (uint32_t)first;
+  BAS_PUSH(txt->allocator, &atlas->entries, entry);
+  bas_map_set(&atlas->map, hash, (uint64_t)atlas->entries.count);
+  return &atlas->entries.items[atlas->entries.count - 1];
+}
+
+// The place of a glyph in the atlas, drawing it first if needed. NULL if the atlas is full.
+static const txt_glyph_entry *glyph_get(txt_system *txt, const txt_glyph_key *key) {
+  const txt_glyph_entry *known = find_entry(&txt->atlas, key);
+  if (known) return known;
 
   txt_glyph_entry entry = {.key = *key, .scale = 1};
   outcome result = key->glyph == TXT_BOX ? draw_box(txt, &entry) : draw_outline(txt, &entry);
@@ -186,11 +204,37 @@ static const txt_glyph_entry *glyph_get(txt_system *txt, const txt_glyph_key *ke
     entry = (txt_glyph_entry){.key = *key, .scale = 1};
     result = draw_box(txt, &entry);
   }
-  if (result == NO_ROOM) return NULL;
-  entry.same_hash = (uint32_t)first;
-  BAS_PUSH(txt->allocator, &atlas->entries, entry);
-  bas_map_set(&atlas->map, hash, (uint64_t)atlas->entries.count);
-  return &atlas->entries.items[atlas->entries.count - 1];
+  return result == NO_ROOM ? NULL : add_entry(txt, entry);
+}
+
+bool txt_atlas_picture(txt_system *txt, uint64_t key, int w, int h, txt_fill_fn fill, void *user,
+                       txt_glyph *out) {
+  *out = (txt_glyph){0};
+  int most = TXT_ATLAS_MAX - 2; // The clear texels around it.
+  if (w <= 0 || h <= 0 || w > most || h > most) return false;
+  txt_glyph_entry made = {.key = {.style = {.face = (uint16_t)w, .weight = (uint16_t)h},
+                                  .glyph = (uint32_t)(key >> 32),
+                                  .phase = (uint32_t)key},
+                          .w = (uint16_t)w,
+                          .h = (uint16_t)h,
+                          .scale = 1};
+  const txt_glyph_entry *entry = find_entry(&txt->atlas, &made.key);
+  if (!entry) {
+    if (!find_room(txt, &made)) {
+      reset(&txt->atlas);
+      if (!find_room(txt, &made)) return false;
+    }
+    size_t size = (size_t)w * (size_t)h;
+    uint8_t *coverage = bas_alloc_zero(txt->allocator, size);
+    fill(user, w, h, coverage);
+    for (int y = 0; y < h; y++)
+      memcpy(texel(&txt->atlas, made.x, made.y + y), coverage + (size_t)y * (size_t)w, (size_t)w);
+    bas_free(txt->allocator, coverage, size);
+    entry = add_entry(txt, made);
+  }
+  *out =
+      (txt_glyph){.w = (float)w, .h = (float)h, .u = entry->x, .v = entry->y, .uw = entry->w, .vh = entry->h};
+  return true;
 }
 
 // ---- Glyphs of a layout ----
