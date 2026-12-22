@@ -167,8 +167,9 @@ static bool run_set(spfx_call *call) {
   for (int i = 0; i < count; i++) {
     if (!check_key(call, at[i], key)) return false;
     const char *text = value_text(call, at[i], key, value);
+    const char *before = label(call, at[i]); // The name may be what is set.
     if (!text || !spfx_doc_set(call->store, at[i], key, text)) return false;
-    say(call, "Set %s of %s to %s.", key, label(call, at[i]), value);
+    say(call, "Set %s of %s to %s.", key, before, value);
   }
   return true;
 }
@@ -238,9 +239,11 @@ static bool run_entity_move(spfx_call *call) {
     return fail(call, "Name a child of the new parent, or leave parent out.", "%s is not below %s.",
                 label(call, after), label(call, parent));
   }
-  spfx_id previous = has_after ? after.object : first ? SPFX_DOC_FIRST : (spfx_id){0};
+  spfx_id previous = has_after ? after.object : (spfx_id){0};
   spfx_at *at;
   int count = targets(call, &at);
+  // Put first, each goes first among its own neighbours, behind those of them moved before it.
+  spfx_id *moved_below = BAS_ARENA_ARRAY(&call->arena, spfx_id, count);
   for (int i = 0; i < count; i++) {
     if (!check_entity(call, at[i])) return false;
     if (has_after && at[i].object.value == after.object.value)
@@ -250,8 +253,15 @@ static bool run_entity_move(spfx_call *call) {
       below = spfx_doc_parent(call->store, after);
     else if (!has_parent && first)
       below = spfx_doc_parent(call->store, at[i]);
+    if (first) previous = SPFX_DOC_FIRST;
+    for (int k = i - 1; first && k >= 0; k--) {
+      if (moved_below[k].value != below.value) continue;
+      previous = at[k].object;
+      break;
+    }
+    moved_below[i] = below;
     if (!spfx_doc_move(call->store, at[i], below, previous)) return false;
-    if (has_after || first) previous = at[i].object;
+    if (has_after) previous = at[i].object;
     say(call, "Moved %s.", label(call, at[i]));
   }
   return true;
