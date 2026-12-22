@@ -395,5 +395,14 @@ TEST(command_check_says_each_problem_once) {
   CHECK_INT(times(r.seen.codes, "project.link"), 1);
 #endif
   CHECK(strstr(r.seen.text, "The project has 1 problem.") != NULL);
+  // Once per command, not once for as long as the project is open: asking again lists them again.
+  for (int i = 0; i < 2; i++) {
+    seen_clear(&r.seen);
+    CHECK(!spfx_command_run(r.commands, &r.context, "check"));
+    CHECK_INT(times(r.seen.codes, "project.repeated-id"), 1);
+#ifndef _WIN32
+    CHECK_INT(times(r.seen.codes, "project.link"), 1);
+#endif
+  }
   rig_stop(&r);
 }

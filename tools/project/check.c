@@ -65,6 +65,15 @@ void prj_check_forget_all(spfx_project *project) {
   for (int i = 0; i < project->files.count; i++) prj_check_forget(project, project->files.items[i]);
 }
 
+void prj_command_over(spfx_project *project) {
+  if (--project->in_command) return;
+  for (int i = 0; i < project->files.count; i++) {
+    prj_file *file = project->files.items[i];
+    file->said_problem = PRJ_FINE;
+    file->copy_said = false;
+  }
+}
+
 // ---- Reading one file ----
 
 typedef struct reading {

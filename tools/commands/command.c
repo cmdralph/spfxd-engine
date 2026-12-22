@@ -315,7 +315,7 @@ static bool run_call(spfx_call *call, int argc, const char *const *argv) {
     else
       spfx_doc_cancel(call->store);
   }
-  if (project) project->in_command--;
+  if (project) prj_command_over(project);
   return done;
 }
 

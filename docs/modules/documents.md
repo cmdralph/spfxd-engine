@@ -323,8 +323,8 @@ letter case are refused.
 Save writes **every unsaved document**, as one unit:
 
 A new document is only made (`scene.new`) where the save will take it: the two ask the same question
-(nothing there, letter case aside; no hidden or export folder; names short enough). A left-behind settings
-file is only removed if no file has taken its name meanwhile.
+(nothing there, letter case aside, also no folder another unsaved document needs; no hidden or export folder;
+names short enough). A left-behind settings file is only removed if no file has taken its name meanwhile.
 
 1. A file whose hash differs from what was read is taken in first (below). If it no longer parses, stop and
    say where. If that produced conflicts, copy the disk version to `.spfx/backup/`.
@@ -445,7 +445,7 @@ overrides when the entity came from a prefab.
   and reports the rest.
 * **Check** reports damaged files, missing references, repeated IDs, orphaned overrides and cycles, each
   with the file, object, line and a fix, and warns about settings of the project that nothing reads. Export
-  refuses while it finds errors. A named command doesn't repeat what opening the project already said. What a
+  refuses while it finds errors. A named command doesn't repeat what was said since the one before it, such as while the project was opened. What a
   check read and parsed of a file is kept until the file or its unsaved document changes, so a second check
   costs one walk of the folder.
 * **Upgrade** lists what changes, copies those files to `.spfx/backup/<date>/`, converts in memory and

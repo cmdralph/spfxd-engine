@@ -130,8 +130,8 @@ struct spfx_project {
   spfx_diag_sink outer_diag;
   spfx_diag_sink diag; // Counts errors and passes everything on.
   size_t errors;
-  // Above zero while a named command runs. Whoever runs one has heard what the project said so far, so its
-  // check counts that without saying it again.
+  // Above zero while a named command runs. Whoever runs one has heard what the project said since the last
+  // one ended, so its check counts that without saying it again.
   int in_command;
   prj_reading reading;
   bool scanned;          // The files there were at the start are known.
@@ -276,6 +276,8 @@ void prj_each_reference(const char *text, size_t size,
 
 // ---- Check (check.c) ----
 
+// Ends a named command: the next one says again what it finds, though it was said before.
+void prj_command_over(spfx_project *project);
 // Forgets what the last checks learned of a file, or of all, so that the next one reads them again.
 void prj_check_forget(spfx_project *project, prj_file *file);
 void prj_check_forget_all(spfx_project *project);

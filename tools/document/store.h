@@ -160,7 +160,7 @@ doc_file *doc_file_find(const spfx_store *store, spfx_id doc);
 doc_file *doc_file_editable(spfx_store *store, spfx_id doc);
 void doc_file_set_saved(spfx_store *store, doc_file *file, const void *text, size_t size);
 // The revision of an open document; zero if it isn't open. The same number means the same document with the
-// same text, saved text and state.
+// same text and saved text.
 uint64_t doc_store_revision(const spfx_store *store, spfx_id doc);
 // Takes a document out of the store without freeing it, and puts it back.
 void doc_file_detach(spfx_store *store, doc_file *file);
