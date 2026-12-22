@@ -1,0 +1,8 @@
+* text=auto eol=lf
+# Test data is compared byte for byte.
+fuzz/corpus/** -text
+tests/data/** -text
+*.png binary
+*.jpg binary
+*.ttf binary
+*.glb binary
