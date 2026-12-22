@@ -19,9 +19,11 @@ extern "C" {
 // spfx_blob_header.layout for this payload: a runtime with another value refuses the blob.
 #define SPFX_SCRIPT_LAYOUT ((uint64_t)SPFX_SCRIPT_VERSION << 32 | SPFX_SCRIPT_LUAU)
 
-#define SPFX_SCRIPT_MAX_BYTES  (16u << 20)
-#define SPFX_SCRIPT_MAX_FIELDS 256u
-#define SPFX_SCRIPT_MAX_LINES  200000u
+#define SPFX_SCRIPT_MAX_BYTES   (16u << 20)
+#define SPFX_SCRIPT_MAX_FIELDS  256u
+#define SPFX_SCRIPT_MAX_CHOICES 256u // Of one field.
+#define SPFX_SCRIPT_MAX_NAME    64u  // Bytes of a field, choice or component name, without the NUL.
+#define SPFX_SCRIPT_MAX_LINES   200000u
 
 typedef enum spfx_script_section {
   SPFX_SCRIPT_SECTION_NONE = 0,
@@ -58,15 +60,20 @@ typedef struct spfx_script_info {
   int32_t order;  // lower ticks first; ties by script id
 } spfx_script_info;
 
-// One declared field. It becomes one field of the script's component type.
+// One declared field. It becomes one field of the script's component type, after `source`, `disabled` and
+// `started`, which every script's component has (schema/script_component.toml).
+//
+// name, was, asset_kind and the names in NEEDS match [a-z][a-z0-9_]*. No two fields share a name, and these
+// are taken: entity, run, run_once, stop, source, disabled, started and everything starting with spfx_.
+// Together the fields take at most SPFX_MAX_COMPONENT_SIZE bytes. Parts a kind does not use are zero.
 typedef struct spfx_script_field {     // 72 bytes
   uint32_t name, was;                  // string offsets; was is 0 unless renamed
-  uint8_t kind;                        // spfx_kind
+  uint8_t kind;                        // BOOL, I32, F64, VEC3, COLOR, ENUM, STRING, ENTITY or ASSET
   uint8_t flags;                       // SPFX_FIELD_* from spfx/reflect.h
   uint16_t capacity;                   // STRING: bytes including the NUL
   uint32_t first_choice, choice_count; // ENUM: range in the CHOICES section
   uint32_t asset_kind;                 // ASSET: string offset, "image", "audio", "prefab"...
-  double number[4];                    // default: number or bool in [0], vector, or colour
+  double number[4];                    // default: number, bool or index of the choice in [0], vector, colour
   spfx_id asset;                       // default asset
   uint32_t text;                       // default string: string offset
   uint32_t zero;
