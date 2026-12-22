@@ -38,7 +38,8 @@ static void project_diag(void *user, const spfx_diag *diag) {
 
 // Looks for references that lead nowhere, in all files.
 static void check_references(ses_session *ses) {
-  static const char *const codes[] = {"project.missing-asset", "project.missing-object", "project.lost-sidecar"};
+  static const char *const codes[] = {"project.missing-asset", "project.missing-object",
+                                      "project.lost-sidecar"};
   ses->unchecked = false;
   for (int i = 0; i < 3; i++) ses_problems_forget_code(ses, codes[i]);
   spfx_project_check(ses->project);
@@ -74,13 +75,12 @@ ses_session *ses_open(const ses_desc *desc) {
   ses->updates = 1;
   spfx_diag_sink diag = {project_diag, ses};
   ses->registry = spfx_registry_create(a, diag);
-  ses->project = spfx_project_open(&(spfx_project_desc){
-      .root = desc->project,
-      .allocator = a,
-      .diag = diag,
-      .user_dir = desc->user_dir,
-      .workers = -1,
-      .watch = true});
+  ses->project = spfx_project_open(&(spfx_project_desc){.root = desc->project,
+                                                        .allocator = a,
+                                                        .diag = diag,
+                                                        .user_dir = desc->user_dir,
+                                                        .workers = -1,
+                                                        .watch = true});
   if (ses->project) {
     ses->root = ses_copy(a, desc->project);
     ses->store = spfx_project_store(ses->project);
@@ -101,7 +101,8 @@ ses_session *ses_open(const ses_desc *desc) {
   ses_assets_init(ses);
   spfx_id settings = spfx_project_find(ses->project, "project.toml");
   char name[256];
-  if (!settings.value || !spfx_doc_get_string(ses->store, (spfx_at){settings, {0}}, "name", name, sizeof(name)))
+  if (!settings.value ||
+      !spfx_doc_get_string(ses->store, (spfx_at){settings, {0}}, "name", name, sizeof(name)))
     snprintf(name, sizeof(name), "%s", ses_file_stem(ses, desc->project));
   ses->name = ses_copy(a, name);
   ses_assets_update(ses);
@@ -176,6 +177,7 @@ static void take_events(ses_session *ses) {
   if (any) {
     ses->unsaved_known = false;
     ses_problems_refresh(ses);
+    if (ses->app) spfx_app_redraw(ses->app); // What is shown of files may be different now.
   }
   ses->events++;
   if (ses->unchecked && !spfx_doc_step_open(ses->store)) check_references(ses);
@@ -200,8 +202,8 @@ void ses_update(ses_session *ses, float dt) {
 }
 
 bool ses_busy(const ses_session *ses) {
-  return ses->waiting || ses->view.moving || ses->view.zoom_left != 0 || ses->game.state == SES_STARTING ||
-         ses->game.state == SES_PLAYING;
+  return ses->waiting || (ses->reading && ses->updates <= ses->reading) || ses->view.moving ||
+         ses->view.zoom_left != 0 || ses->game.state == SES_STARTING || ses->game.state == SES_PLAYING;
 }
 
 // ---- Files ----

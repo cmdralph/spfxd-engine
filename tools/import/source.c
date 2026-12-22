@@ -340,6 +340,28 @@ const spfx_asset_source *spfx_project_source(spfx_project *project) {
   return &project->cook->source;
 }
 
+// ---- What is inside a file ----
+
+size_t spfx_project_parts(spfx_project *project, spfx_id file, spfx_asset_part *out, size_t capacity) {
+  cok_state *cook = project->cook;
+  prj_flush_changes(project);
+  const prj_file *known = file.value ? prj_file_of(project, file) : NULL;
+  if (!known) return 0;
+  cok_asset *asset = asset_for(cook, file);
+  // Nobody waits for a blob, so it isn't noted as asked for, and a file nobody can cook is no fault here.
+  if (asset->stale && cok_exists(project, known) && cok_importer_for(project, known)) request(cook, asset);
+  size_t count = asset->good ? (size_t)asset->good->outputs.count : 0;
+  for (size_t i = 0; i < count && i < capacity; i++) {
+    const cok_output *output = &asset->good->outputs.items[i];
+    out[i] = (spfx_asset_part){output->id, output->part, output->type};
+  }
+  return count;
+}
+
+spfx_id spfx_project_file_of(const spfx_project *project, spfx_id id) {
+  return id.value ? cok_owner_of(project, id) : (spfx_id){0};
+}
+
 // ---- Importers ----
 
 static bool shares_ending(const char *endings, const char *others) {
