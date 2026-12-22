@@ -66,6 +66,15 @@ spfx_str sct_definitions(const spfx_registry *registry, const spfx_meta *const *
 // The names spfx.need accepts, in the order of the definitions.
 const char *const *sct_components(const spfx_registry *registry, bas_arena *arena, size_t *count);
 
+// The Luau type of one of those components, such as "Sprite". In the arena.
+const char *sct_component_type(bas_arena *arena, const char *name);
+
+// Whether scripts can call a function of the schema, and if so, whether as entity:name() or as name().
+bool sct_function_offered(const spfx_function_info *function, bool *method);
+
+// The names every entity has, which hide components and functions of the same name. Ends with NULL.
+const char *const *sct_entity_members(void);
+
 // ---- compile.c ----
 
 // Where one generated line of a sheet came from.
