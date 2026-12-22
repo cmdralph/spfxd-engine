@@ -19,12 +19,15 @@ typedef struct rnd_view {
   spfx_entity camera;
   uint32_t width, height; // Pixels.
   float pixels_per_unit;  // Size of sprites that don't give one. 0 is 100.
+  spfx_color grid;        // As in rnd_environment.
 } rnd_view;
 
 // Resets the list and fills it with everything the camera can see. Call after the world's frame_sync. The
 // result doesn't depend on the number of workers. What is out of sight leaves a hidden slot or none. Without
 // a living camera the list stays empty.
-void rnd_gather(rnd_gatherer *gatherer, rnd_list *list, const rnd_view *view);
+//
+// False if something is still loading, so that the picture will change without anything else happening.
+bool rnd_gather(rnd_gatherer *gatherer, rnd_list *list, const rnd_view *view);
 
 // The camera a world is seen with: the switched-on one with the highest priority, the first in the tree among
 // equals. Zero if there is none.

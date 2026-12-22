@@ -47,6 +47,7 @@ struct rnd_gatherer {
   BAS_ARRAY(made_material) materials;
   BAS_ARRAY(sprite_job) sprites;
   BAS_ARRAY(mesh_job) meshes;
+  bool loading; // Something this view shows hasn't arrived.
 };
 
 typedef struct gather_frame { // What the workers read.
@@ -263,6 +264,7 @@ static void gather_sprites(rnd_gatherer *g, rnd_list *list, spfx_assets *assets,
       if (sprites[i].image.id.value != last.value) {
         last = sprites[i].image.id;
         image = ast_get_image(assets, last);
+        g->loading = g->loading || image->state == AST_LOADING;
       }
       g->sprites.items[g->sprites.count++] = (sprite_job){&sprites[i], image, span.entities[i]};
     }
@@ -285,10 +287,13 @@ static rnd_material material_for(rnd_gatherer *g, spfx_assets *assets, spfx_id i
   }
   made_material *made = &g->materials.items[index];
   const ast_material *source = made->source;
+  g->loading =
+      g->loading || source->state == AST_LOADING || (made->image && made->image->state == AST_LOADING);
   bool same = made->image && made->source_version == source->version;
   if (same && made->image_version == made->image->version) return made->material;
 
   made->image = ast_get_image(assets, source->image);
+  g->loading = g->loading || made->image->state == AST_LOADING;
   made->source_version = source->version;
   made->image_version = made->image->version;
   rnd_material_desc desc = {.albedo = made->image->texture,
@@ -298,7 +303,8 @@ static rnd_material material_for(rnd_gatherer *g, spfx_assets *assets, spfx_id i
                             .emissive = source->emissive,
                             .roughness = source->roughness,
                             .metallic = source->metallic,
-                            .double_sided = source->flags & SPFX_MATERIAL_DOUBLE_SIDED};
+                            .double_sided = source->flags & SPFX_MATERIAL_DOUBLE_SIDED,
+                            .cutout = source->flags & SPFX_MATERIAL_CUTOUT};
   if (made->material.id)
     rnd_material_update(g->renderer, made->material, &desc);
   else
@@ -351,6 +357,7 @@ static void gather_meshes(rnd_gatherer *g, rnd_list *list, spfx_assets *assets, 
     for (uint32_t i = 0; i < span.count; i++) {
       if (span.skip[i] || meshes[i].hidden) continue;
       const ast_mesh *model = ast_get_mesh(assets, meshes[i].mesh.id);
+      g->loading = g->loading || (meshes[i].mesh.id.value && model->state == AST_LOADING);
       if (!model->part_count || slots > INT_MAX - (int)model->part_count) continue;
       g->meshes.items[g->meshes.count++] = (mesh_job){&meshes[i], model, span.entities[i], slots};
       slots += (int)model->part_count;
@@ -399,13 +406,14 @@ static spfx_vec3 upright_axis(spfx_vec3 right, spfx_vec3 back) {
   return spfx_vec3_length(side) < 1e-3f ? SPFX_VEC3(1, 0, 0) : spfx_vec3_normalize(side);
 }
 
-void rnd_gather(rnd_gatherer *g, rnd_list *list, const rnd_view *view) {
+bool rnd_gather(rnd_gatherer *g, rnd_list *list, const rnd_view *view) {
   rnd_camera camera;
   if (!rnd_camera_read(view->world, view->camera, &camera)) {
     rnd_list_reset(list, NULL, NULL);
-    return;
+    return true;
   }
-  rnd_environment environment = {.clear = spfx_camera_get(view->world, view->camera)->background};
+  rnd_environment environment = {.clear = spfx_camera_get(view->world, view->camera)->background,
+                                 .grid = view->grid};
   spfx_environment_row row = {0};
   if (spfx_environment_next(view->world, &row)) {
     environment.ambient = row.environment->ambient;
@@ -425,7 +433,9 @@ void rnd_gather(rnd_gatherer *g, rnd_list *list, const rnd_view *view) {
 
   // Puts the tree in order now, so that the workers only read it.
   spfx_tree_order(view->world, view->camera);
+  g->loading = false;
   gather_sprites(g, list, view->assets, &f);
   gather_meshes(g, list, view->assets, &f);
   gather_lights(list, view->world);
+  return !g->loading;
 }

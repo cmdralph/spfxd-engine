@@ -60,17 +60,20 @@ static void stage_close(stage *s) {
   fake_destroy(s->source);
 }
 
-static void look(stage *s, float alpha) {
+// False if something was still loading.
+static bool look(stage *s, float alpha) {
   spfx_world_frame_begin(s->world, alpha);
   spfx_world_frame_sync(s->world);
-  rnd_gather(s->gatherer, s->list,
-             &(rnd_view){.world = s->world,
-                         .assets = s->assets,
-                         .camera = s->camera,
-                         .width = 200,
-                         .height = 100,
-                         .pixels_per_unit = s->pixels_per_unit});
+  bool complete = rnd_gather(s->gatherer, s->list,
+                             &(rnd_view){.world = s->world,
+                                         .assets = s->assets,
+                                         .camera = s->camera,
+                                         .width = 200,
+                                         .height = 100,
+                                         .pixels_per_unit = s->pixels_per_unit,
+                                         .grid = {0.5f, 0.25f, 1, 0.75f}});
   spfx_world_frame_end(s->world);
+  return complete;
 }
 
 static int sprites_shown(const stage *s) {
@@ -349,6 +352,8 @@ TEST(gather_reads_lights_and_surroundings) {
   look(&s, 1);
   CHECK_NEAR(s.list->environment.ambient.r, 0.5, 0);
   CHECK_NEAR(s.list->environment.ambient_2d.g, 0.25, 0);
+  CHECK_NEAR(s.list->environment.grid.g, 0.25, 0);
+  CHECK_NEAR(s.list->environment.grid.a, 0.75, 0);
   stage_close(&s);
 }
 
@@ -383,6 +388,7 @@ TEST(gather_places_every_part_of_a_mesh) {
   // The same materials next time, also after one of them changed.
   spfx_material_payload rough = plain_material(PICTURE);
   rough.roughness = 0.9f;
+  rough.flags = SPFX_MATERIAL_CUTOUT;
   fake_put(s.source, MATERIAL, SPFX_LOAD_READY,
            make_blob(SPFX_BLOB_MATERIAL, MATERIAL, NULL, 0, &rough, sizeof(rough)));
   fake_announce(s.source, MATERIAL);
@@ -391,8 +397,46 @@ TEST(gather_places_every_part_of_a_mesh) {
   CHECK_INT(s.list->meshes.items[0].material.id, first.id);
   uint32_t slot = rnd_material_slot_of(renderer, first);
   CHECK_NEAR(renderer->materials.items[slot].gpu.surface[0], 0.9, 1e-6);
+  CHECK(renderer->materials.items[slot].cutout);
+  CHECK(!renderer->materials.items[rnd_material_slot_of(renderer, second)].cutout);
 
   stage_close(&s);
+  rnd_destroy(renderer);
+  recording_close(&r);
+}
+
+TEST(gather_says_when_something_is_still_loading) {
+  recording r;
+  gfx_device *gfx = recording_open(&r);
+  rnd_renderer *renderer = rnd_create(&(rnd_desc){.gfx = gfx});
+  CHECK(renderer);
+  if (!renderer) return;
+  enum { LATE = 40 };
+  for (int kind = 0; kind < 3; kind++) {
+    stage s = stage_open(renderer, NULL);
+    CHECK(look(&s, 1));
+    fake_put(s.source, LATE, SPFX_LOAD_PENDING, (blob){0});
+    if (kind == 0) put_sprite(&s, SPFX_VEC3(0, 0, 0), (spfx_sprite){ONE_METRE, .image.id = {LATE}});
+    if (kind == 1) put_mesh(&s, SPFX_VEC3(0, 0, 0), (spfx_mesh){.materials = {{{LATE}}, {{LATE}}}});
+    if (kind == 2) {
+      spfx_entity e = spfx_spawn(s.world, NULL);
+      spfx_mesh_add(s.world, e, &(spfx_mesh){.mesh.id = {LATE}});
+    }
+    for (int i = 0; i < 3; i++) {
+      CHECK(!look(&s, 1));
+      ast_update(s.assets, true);
+    }
+    fake_put(s.source, LATE, SPFX_LOAD_READY,
+             kind == 0   ? image_blob(LATE, 4, 4, 1)
+             : kind == 1 ? material_blob(LATE, 0)
+                         : mesh_blob(LATE, 3));
+    for (int i = 0; i < 3; i++) {
+      ast_update(s.assets, true);
+      look(&s, 1);
+    }
+    CHECK(look(&s, 1));
+    stage_close(&s);
+  }
   rnd_destroy(renderer);
   recording_close(&r);
 }
