@@ -33,6 +33,7 @@ bool ses_run(ses_session *ses, const char *line, void (*print)(void *user, const
                                                        .print = print,
                                                        .print_user = user},
                                line);
+  ses_problems_locate(ses); // A command may have checked the project again.
   ses_selection_update(ses);
   return good;
 }

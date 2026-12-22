@@ -5,6 +5,7 @@
 #include <stdlib.h>
 
 #define CLUMSY_ID "3pm5q1nxw1rn"
+#define BROKEN_ID "6hd2m9t4kqvw"
 
 static size_t list(rig *r, ses_problem *out, size_t max) {
   ses_update(r->ses, 0);
@@ -289,6 +290,230 @@ TEST(a_warning_stays_when_only_a_comment_changes) {
   CHECK_INT(problems_with(&r, "\"sprite.wobble\".", NULL), 1);
   free(now);
   free(before);
+  rig_end(&r);
+}
+
+// ---- A problem belongs to one document, thing and field ----
+
+#define MISSING_IMAGE "sprite.image = \"@3pm5q1nxw1rn art/stones.png\"\n"
+
+TEST(moving_or_renaming_a_thing_keeps_what_is_wrong_with_it) {
+  rig r;
+  rig_start_with(&r, "stays",
+                 "\n[entity." FOX "]\nname = \"Fox\"\n" MISSING_IMAGE
+                 "sprite.wobble = 3\nlight.energy = -4.0\n"
+                 "\n[entity." OAK "]\nname = \"Oak\"\n");
+  ses_problem missing = {0}, now = {0};
+  CHECK_INT(problems_with(&r, "isn't in the project", &missing), 1);
+  spfx_vec3 before = local_of(&r, FOX);
+  drag(&r, 400, 300, 464, 300);
+  CHECK(local_of(&r, FOX).x > before.x + 1);
+  ses_update(r.ses, 0);
+  CHECK_INT(problems_with(&r, "isn't in the project", &now), 1);
+  CHECK_INT(now.key, missing.key);
+  CHECK_STR(now.where, "one, Fox");
+  CHECK_STR(now.fix, "Use stone.png");
+  CHECK(ses_rename(r.ses, item_of(FOX), "Vixen"));
+  CHECK(ses_move_item(r.ses, item_of(FOX), item_of(OAK), (ses_item){0}));
+  CHECK(ses_save(r.ses));
+  ses_run(r.ses, "check", NULL, NULL);
+  ses_update(r.ses, 0);
+  CHECK_INT(problems_with(&r, "isn't in the project", &now), 1);
+  CHECK_INT(now.key, missing.key);
+  CHECK_STR(now.where, "one, Vixen");
+  CHECK_INT(problems_with(&r, "\"sprite.wobble\"", NULL), 1);
+  CHECK_INT(problems_with(&r, "light.energy", NULL), 1);
+  spfx_property p;
+  select_only(&r, FOX);
+  CHECK(property_of(&r, "sprite.image", &p));
+  spfx_id stone = id_of(STONE);
+  CHECK(ses_property_set(r.ses, &p, &stone, SES_EDIT_DONE));
+  ses_update(r.ses, 0);
+  CHECK_INT(problems_with(&r, "isn't in the project", NULL), 0); // Only now is that place right.
+  CHECK(ses_undo(r.ses));
+  ses_update(r.ses, 0);
+  CHECK_INT(problems_with(&r, "isn't in the project", NULL), 1);
+  rig_end(&r);
+}
+
+TEST(a_fix_repairs_the_field_its_problem_is_about) {
+  rig r;
+  rig_start_with(&r, "right-field",
+                 "\n[entity." FOX "]\nname = \"Fox\"\n" MISSING_IMAGE
+                 "mesh.mesh = \"@2vgs9zm5h3bv models/knights.glb\"\nlight.energy = -4.0\n");
+  ses_problem p[8] = {0};
+  CHECK_INT(list(&r, p, 8), 3);
+  size_t light = 9, mesh = 9;
+  for (size_t i = 0; i < 3; i++) {
+    if (strstr(p[i].what, "light.energy")) {
+      light = i;
+      CHECK(p[i].fix == NULL);
+    } else {
+      bool model = p[i].fix && !strcmp(p[i].fix, "Use knight.glb");
+      if (model) mesh = i;
+      if (!model) CHECK_STR(p[i].fix, "Use stone.png");
+    }
+  }
+  CHECK(light < 3 && mesh < 3);
+  CHECK(!ses_fix_problem(r.ses, light));
+  CHECK(ses_fix_problem(r.ses, mesh));
+  spfx_at fox = {id_of(SCENE), id_of(FOX)};
+  CHECK(strstr(spfx_doc_get(r.ses->store, fox, "mesh.mesh"), "models/knight.glb") != NULL);
+  CHECK(strstr(spfx_doc_get(r.ses->store, fox, "sprite.image"), "art/stones.png") != NULL);
+  CHECK_INT(list(&r, p, 8), 2);
+  CHECK_INT(problems_with(&r, "light.energy", NULL), 1);
+  CHECK_INT(problems_with(&r, "isn't in the project", NULL), 1);
+  rig_end(&r);
+}
+
+// Whether every problem of `before` is listed as it was, with its thing and fix.
+static void still_listed(rig *r, const ses_problem *before, size_t count, const char *when) {
+  ses_problem after[16] = {0};
+  size_t total = list(r, after, 16);
+  for (size_t i = 0; i < count; i++) {
+    bool found = false;
+    for (size_t k = 0; k < total && k < 16 && !found; k++)
+      found = !strcmp(before[i].what, after[k].what) && !strcmp(before[i].where, after[k].where) &&
+              before[i].item.id.value == after[k].item.id.value &&
+              (ses_playing(r->ses) || !before[i].fix == !after[k].fix); // None is offered in a game.
+    if (!found)
+      test_fail(__FILE__, __LINE__, "%s: \"%s\" (%s) is gone", when, before[i].what, before[i].where);
+  }
+}
+
+// The words and places are copied, because what the list points to lasts one update.
+static size_t remember(rig *r, ses_problem *out) {
+  static char what[16][256], where[16][128];
+  size_t count = list(r, out, 16);
+  for (size_t i = 0; i < count && i < 16; i++) {
+    snprintf(what[i], sizeof(what[i]), "%s", out[i].what);
+    snprintf(where[i], sizeof(where[i]), "%s", out[i].where);
+    out[i].what = what[i];
+    out[i].where = where[i];
+  }
+  return count;
+}
+
+// Updates until a change made outside has been taken in.
+static void wait_for(rig *r, const char *words, size_t count) {
+  Uint64 end = SDL_GetTicks() + 20000;
+  while (problems_with(r, words, NULL) != count && SDL_GetTicks() < end) {
+    ses_update(r->ses, 0.01f);
+    SDL_Delay(5);
+  }
+  CHECK_INT(problems_with(r, words, NULL), count);
+}
+
+TEST(pressing_play_leaves_the_scenes_problems) {
+  rig r;
+  rig_start_with(
+      &r, "play-keeps",
+      "\n[entity." FOX "]\nname = \"Fox\"\n" MISSING_IMAGE "sprite.wobble = 3\nlight.energy = -4.0\n"
+      "\n[entity." OAK "]\nname = \"Oak\"\nscript.broken.source = \"@" BROKEN_ID " scripts/broken.luau\"\n");
+  rig_write(&r, "scripts/broken.luau", "-- spfx:id " BROKEN_ID "\nlocal Broken = {\n");
+  rig_close(&r);
+  rig_open(&r);
+  rig_ready(&r);
+  rig_play(&r);
+  ses_problem before[16] = {0};
+  size_t count = remember(&r, before);
+  CHECK_INT(problems_with(&r, "cannot be read, so it is left out", NULL), 1);
+  CHECK_INT(problems_with(&r, "isn't in the project", NULL), 1);
+  for (int round = 0; round < 2; round++) {
+    CHECK(ses_play_start(r.ses));
+    rig_playing(&r);
+    rig_frames(&r, 5);
+    still_listed(&r, before, count, "while playing");
+    ses_play_stop(r.ses);
+    rig_frames(&r, 5);
+    still_listed(&r, before, count, "after Stop");
+  }
+  // Repaired, the script's line goes once the scene has been cooked with it.
+  rig_write(&r, "scripts/broken.luau", "-- spfx:id " BROKEN_ID "\nreturn {}\n");
+  wait_for(&r, "Expected identifier", 0);
+  CHECK(ses_play_start(r.ses));
+  rig_playing(&r);
+  rig_frames(&r, 5);
+  ses_play_stop(r.ses);
+  rig_frames(&r, 5);
+  CHECK_INT(problems_with(&r, "cannot be read, so it is left out", NULL), 0);
+  rig_end(&r);
+}
+
+TEST(a_scene_damaged_outside_stays_said_after_play) {
+  rig r;
+  rig_start(&r, "play-damaged");
+  char *good = scene_text(&r), damaged[4096];
+  snprintf(damaged, sizeof(damaged), "%s\n[entity.000000000v01]\nname = [\n", good);
+  rig_write(&r, "scenes/one.scene.toml", damaged);
+  wait_for(&r, "can't be read", 1);
+  rig_play(&r);
+  CHECK(ses_play_start(r.ses));
+  rig_playing(&r);
+  rig_frames(&r, 5);
+  ses_play_stop(r.ses);
+  rig_frames(&r, 5);
+  CHECK_INT(problems_with(&r, "can't be read", NULL), 1);
+  free(good);
+  rig_end(&r);
+}
+
+TEST(a_change_made_outside_keeps_what_is_still_wrong) {
+  rig r;
+  rig_start_with(&r, "outside",
+                 "\n[entity." FOX "]\nname = \"Fox\"\nsprite.wobble = 3\nlight.energy = -4.0\n");
+  CHECK_INT(problems_with(&r, "\"sprite.wobble\"", NULL), 1);
+  char *text = scene_text(&r), changed[4096];
+  snprintf(changed, sizeof(changed), "%s\n[entity." OAK "]\nname = \"Oak\"\n", text);
+  rig_write(&r, "scenes/one.scene.toml", changed);
+  Uint64 end = SDL_GetTicks() + 20000;
+  ses_row row;
+  while (!ses_row_of(r.ses, item_of(OAK), &row) && SDL_GetTicks() < end) {
+    ses_update(r.ses, 0.01f);
+    SDL_Delay(5);
+  }
+  ses_update(r.ses, 0);
+  CHECK(ses_row_of(r.ses, item_of(OAK), &row));
+  CHECK_INT(problems_with(&r, "\"sprite.wobble\"", NULL), 1);
+  CHECK_INT(problems_with(&r, "light.energy", NULL), 1);
+  free(text);
+  rig_end(&r);
+}
+
+TEST(a_problem_stays_with_its_own_scene) {
+  rig r;
+  rig_start_with(&r, "own-scene", "\n[entity." FOX "]\nname = \"Fox\"\nlight.energy = -4.0\n");
+  ses_problem bad = {0};
+  CHECK_INT(problems_with(&r, "light.energy", &bad), 1);
+  CHECK_STR(bad.where, "one, Fox");
+  CHECK(ses_open_scene(r.ses, id_of(SECOND))); // Its Knight has Fox's ID.
+  ses_update(r.ses, 0);
+  CHECK_INT(problems_with(&r, "light.energy", &bad), 1);
+  CHECK_INT(bad.item.id.value, 0);
+  CHECK(!strncmp(bad.where, "one.scene.toml, line ", 21));
+  ses_row row = {0};
+  CHECK(ses_row_of(r.ses, item_of(FOX), &row));
+  CHECK_INT(row.problems, 0);
+  CHECK(!ses_go_to_problem(r.ses, 0));
+  CHECK_STR(only_selected(&r), "(none)");
+  CHECK(ses_open_scene(r.ses, id_of(SCENE)));
+  CHECK(ses_row_of(r.ses, item_of(FOX), &row));
+  CHECK_INT(row.problems, 1);
+  // What a game said belongs to the scene that was played.
+  spfx_diag_sink sink = ses_diag(r.ses);
+  sink.fn(sink.user, &(spfx_diag){.severity = SPFX_ERROR,
+                                  .code = "script.error",
+                                  .message = "Ouch.",
+                                  .asset = id_of(SCENE),
+                                  .object = id_of(FOX)});
+  CHECK(ses_row_of(r.ses, item_of(FOX), &row));
+  CHECK_INT(row.problems, 2);
+  CHECK(ses_open_scene(r.ses, id_of(SECOND)));
+  CHECK(ses_row_of(r.ses, item_of(FOX), &row));
+  CHECK_INT(row.problems, 0);
+  CHECK(ses_open_scene(r.ses, id_of(SCENE)));
+  CHECK(ses_row_of(r.ses, item_of(FOX), &row));
+  CHECK_INT(row.problems, 2);
   rig_end(&r);
 }
 

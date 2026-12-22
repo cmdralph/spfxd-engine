@@ -43,6 +43,7 @@ static void check_references(ses_session *ses) {
   ses->unchecked = false;
   for (int i = 0; i < 3; i++) ses_problems_forget_code(ses, codes[i]);
   spfx_project_check(ses->project);
+  ses_problems_locate(ses);
 }
 
 // ---- Opening and closing ----
@@ -169,8 +170,8 @@ static void take_events(ses_session *ses) {
   bool any = false;
   while (spfx_project_next_event(ses->project, &event)) {
     any = true;
-    if (event.type == SPFX_PROJECT_COOKED || event.type == SPFX_PROJECT_RELOADED)
-      ses_problems_forget_file(ses, event.asset);
+    if (event.type == SPFX_PROJECT_COOKED) ses_problems_forget_cooked(ses, event.asset);
+    if (event.type == SPFX_PROJECT_RELOADED) ses_problems_forget_file(ses, event.asset);
     ses->unchecked |= event.type == SPFX_PROJECT_RELOADED || event.type == SPFX_PROJECT_REMOVED;
     if (ses->edit && event.asset.value == ses->scene.value) take_scene_event(ses, event.type);
   }
