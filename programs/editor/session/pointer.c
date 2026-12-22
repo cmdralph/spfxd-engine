@@ -371,8 +371,11 @@ static void press_item(ses_session *ses, ses_item item, spfx_vec3 point, spfx_ve
   float down = asinf(spfx_clamp(-held->normal.y, -1, 1)) * SPFX_RAD_TO_DEG;
   if (ses->view.mode == SES_VIEW_3D && !held->layer && down > ses->view.feel.ground_pitch) {
     bool there = from_above(&lens, point);
-    // Something tall may be taken as high as the eye. Its own place, at its foot, still keeps to the ground.
-    if (!there && from_above(&lens, held->origin)) there = by_place = true, held->anchor = held->origin;
+    // Something tall may be taken as high as the eye. Its own place, at its foot, still keeps to the ground,
+    // unless that lies behind the eye, where no pointer can have hold of it.
+    spfx_vec2 foot;
+    if (!there && from_above(&lens, held->origin) && ses_lens_to_pixel(&lens, held->origin, &foot))
+      there = by_place = true, held->anchor = held->origin;
     if (there) held->normal = SPFX_VEC3(0, 1, 0);
   }
   spfx_vec2 middle;

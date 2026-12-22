@@ -598,6 +598,30 @@ TEST(a_child_of_a_crooked_parent_follows_in_every_view) {
   rig_end(&r);
 }
 
+// A long thing can be taken far ahead while its own place lies behind the eye. No ground drag starts there.
+TEST(a_thing_whose_place_is_behind_the_eye_does_not_jump) {
+  rig r;
+  rig_start_with(&r, "place-behind",
+                 "\n[entity." FOX "]\nname = \"Wall\"\nmesh.mesh = \"@" KNIGHT " models/knight.glb\"\n"
+                 "transform.position = [3.0, 0.0, 20.0]\n");
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  r.ses->view.pose = (ses_pose){.zoom = 1, .distance = 10, .pitch = -22};
+  ses_body body;
+  ses_lens lens = ses_lens_edit(r.ses);
+  CHECK(ses_body_of(r.ses, r.ses->edit, ses_entity(r.ses, item_of(FOX)), &lens, &body));
+  float eye = lens.position.y, top = body.centre.y + body.half[1].y;
+  select_only(&r, FOX);
+  spfx_property p;
+  CHECK(property_of(&r, "transform.scale", &p));
+  CHECK(ses_property_set(r.ses, &p, &SPFX_VEC3(1, (eye + 0.03f) / top, 80 / body.half[2].z), SES_EDIT_DONE));
+  spfx_vec3 grabbed = {body.centre.x - body.half[0].x, eye - 0.05f, -10};
+  spfx_vec2 at = seen(&r, grabbed);
+  CHECK_STR(under_pointer(&r, at.x, at.y), "Wall");
+  CHECK(ses_pick(r.ses, at, &grabbed).id != 0);
+  follows(&r, FOX, grabbed, at, SPFX_VEC2(0, 1));
+  rig_end(&r);
+}
+
 // ---- Far from the origin, and on a fine grid ----
 
 TEST(a_new_thing_lands_on_a_fine_grid) {
