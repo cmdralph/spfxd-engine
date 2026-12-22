@@ -92,8 +92,11 @@ TEST(entity_member_names_come_first) {
   spfx_script_value v;
   CHECK(spfx_script_call(r.scripts, rig_spawn(&r, "E", 2), (spfx_id){2}, "go", NULL, 0, &v));
   CHECK_NEAR(v.as.number, 5, 0);
-  // A schema function can't take the place of what every entity has.
-  CHECK_LUAU(&r, 3, "local e = self.entity e:despawn() return not e.alive");
+  // A schema function can't take the place of what every entity has. The gadget's schema tries it with "has".
+  // It couldn't be registered at all with the name of a function from the engine's own schema, such as
+  // "despawn".
+  CHECK_LUAU(&r, 3,
+             "local e = self.entity e:add('gadget') return e:has('gadget') == true and not e:has('enemy')");
   rig_close(&r);
   spfx_registry_destroy(registry);
 }
