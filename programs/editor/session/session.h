@@ -292,8 +292,22 @@ void ses_view_scroll(ses_session *ses, const ses_pointer *pointer, spfx_vec2 del
 // Arrow keys: moves the selection by one snap step (or one pixel's worth when snapping is off).
 void ses_view_nudge(ses_session *ses, int x, int y, bool ten);
 
+#define SES_OUTLINE_POINTS 16
+
+typedef struct ses_outline_point {
+  spfx_vec2 at; // In window pixels.
+  bool cut;     // The side from here to the next point is no side of the thing: it is cut off there, by the
+                // edge of the view or because the rest reaches behind the eye.
+} ses_outline_point;
+
 typedef struct ses_outline_shape {
   ses_item item;
+  // The line around it as it appears, in order. The last point is joined to the first. In a 3D view it runs
+  // around the thing's own turned box, as far as that is in the view: 3 to 10 or so points, 2 if it is seen
+  // exactly from its edge, and 0 for a sprite out of sight. A group, a mark and everything in a 2D view
+  // has 4.
+  ses_outline_point point[SES_OUTLINE_POINTS];
+  size_t point_count;
   spfx_vec2 corner[4]; // Its bounds in window pixels, in order around the shape.
   spfx_rect bounds;
   bool selected, hovered;
