@@ -31,7 +31,7 @@ Updated with every commit that finishes something. Newest facts replace older on
 | Importers for images, glTF models, materials, settings and scenes; worlds that follow every edit | done, tested on macOS; no prefabs, skinning or animation yet |
 | Opening a project with its scripts and event sheets known everywhere | done, tested on macOS |
 | Interface: layout, text input, controls, lists, trees, menus, light, dark and high contrast themes | done, tested on Metal and OpenGL on macOS; drawing 2,000 boxes takes 2 to 3 ms on a busy machine, the goal is 1 ms |
-| App loop: window, input, scenes, scripts, views, capture, drawing only on demand | done, tested hidden on Metal and OpenGL; no visible window tried yet |
+| App loop: window, input, scenes, scripts, views, capture, drawing only on demand, tool overlays with their own look | done, tested hidden on Metal and OpenGL; no visible window, gamepad or input method tried yet |
 | Live tuning: F1 panel in C programs, values survive restarts and can be kept in the project | done, tested in a hidden running app on Metal and OpenGL |
 | Script runtime: sandbox, time and memory limits, bindings, fixed order of callbacks, reload | done, tested on macOS; faults from a review are being fixed; sequences and speed not yet tested |
 | Commands, the `spfx` program and macOS export | done; a new project checks, packs, exports and runs; not tried on Windows or Linux |
