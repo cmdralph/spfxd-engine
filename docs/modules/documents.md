@@ -256,6 +256,11 @@ Folders are a suggestion; the `spfx =` line, not the path, decides what a file i
 | Luau, Slang | `-- spfx:id <id>` (`//` in Slang) in the first comment block |
 | images, models, sound, fonts | a sidecar `name.ext.meta.toml`: ID, size, content hash, import settings |
 
+The sidecar's `size` is the file's size in bytes and `hash` the first 32 hex digits of its SHA-256; both are
+written with every save of the sidecar and are never settings. In `project.toml`, `start_scene` names the
+scene a game starts with, and `export.always = ["@id path", ...]` the assets an export carries although
+nothing refers to them.
+
 A file without a written ID has one derived from the project ID and its path. That ID is the one written
 (sidecar or comment line) when the file is imported or first referenced, never because someone looked at it,
 so two people importing the same file agree. Until then the index keeps it with the file through renames.
@@ -357,8 +362,11 @@ importers run on the owning thread. With no workers, imports run one per update.
 * glTF and image input is hostile: cgltf gets our own file callback so a URI cannot leave the project, its
   result is validated, and sizes are capped.
 * **Cache key:** SHA-256 (`tools/sha256.c`) of importer and version, source hash, settings, target and
-  layout hash. An entry lists each dependency read and its hash and is used only if all still match. Written
-  by temp and rename, safe to delete, oldest dropped past 4 GB.
+  layout versions. It names the list of questions the importer asked last time: files read, paths looked up,
+  its own path or ID. That key with today's answers names the entry holding the blobs and warnings, so going
+  back to an earlier state, or a copy of a file, finds its result again. Every file carries the hash of its
+  content, which is checked before use. Failures are not kept. Written by temp and rename, safe to delete,
+  oldest dropped past 4 GiB.
 * The cache is in the **user folder**: a project must never be able to hand us compiled bytecode.
 
 **Blob** (`blob.h`): 32-byte header (magic, version, type, asset ID, layout hash, payload size, dependency
