@@ -1,6 +1,9 @@
 // The live link: whatever happens to the document, the linked world holds what a fresh one would.
+#include "assets/assets.h"
+#include "project/project.h"
 #include "support.h"
 
+#include <SDL3/SDL.h>
 #include <stdlib.h>
 
 static const char SCENE[] =
@@ -201,6 +204,58 @@ TEST(a_script_that_is_repaired_comes_back) {
   fixture_stop(&f);
 }
 
+static void look_again(const fixture *f) {
+  prj_sync(f->project, (const char *const[]){""}, 1);
+  spfx_project_update(f->project);
+}
+
+TEST(a_scene_file_that_returns_is_followed_again) {
+  fixture f;
+  CHECK(fixture_start(&f, "returns", SCENE));
+  view *v = view_new(&f);
+  if (!v->world) return;
+  char path[700], text[4096];
+  snprintf(path, sizeof(path), "%s/scenes/main.scene.toml", f.root);
+  for (int i = 0; i < 2; i++) {
+    CHECK(SDL_RemovePath(path));
+    look_again(&f);
+    // The game goes on with what it has.
+    CHECK(count_entities(v->world, (spfx_entity){0}) > 0);
+    scene_text(text, sizeof(text),
+               i ? SCENE
+                 : "\n[entity.59zt24mnpzx4]\nname = \"Camera\"\ncamera = {}\n"
+                   "\n[entity.7s3c4dwa7n36]\nname = \"New\"\nlight.range = 3.0\n");
+    fixture_write(&f, "scenes/main.scene.toml", text, strlen(text));
+    look_again(&f);
+    CHECK_INT(count_entities(v->world, (spfx_entity){0}), i ? 4 : 2);
+    CHECK_FRESH(&f, v, "the file came back");
+    float position[3] = {(float)i + 5, 2, 10};
+    CHECK(spfx_doc_set_floats(f.store, at_of(&f, "59zt24mnpzx4"), "transform.position", position, 3));
+    CHECK_NEAR(transform_of(v, &f, "59zt24mnpzx4")->position.x, i + 5, 0);
+    CHECK_FRESH(&f, v, "an edit after that");
+    CHECK(spfx_project_save(f.project));
+    look_again(&f);
+  }
+  view_free(&f, v);
+  fixture_stop(&f);
+}
+
+TEST(a_world_linked_twice_holds_the_scene_once) {
+  fixture f;
+  CHECK(fixture_start(&f, "twice", SCENE));
+  view *v = view_new(&f);
+  if (!v->world) return;
+  spfx_entity own = spfx_spawn(v->world, &(spfx_spawn_desc){.name = "Made by the game"});
+  CHECK_INT(count_entities(v->world, (spfx_entity){0}), 5);
+  CHECK(spfx_project_link(f.project, f.scene, v->world));
+  CHECK_INT(count_entities(v->world, (spfx_entity){0}), 5);
+  CHECK(spfx_alive(v->world, own));
+  spfx_despawn(v->world, own);
+  CHECK_FRESH(&f, v, "linking again");
+  view_free(&f, v);
+  fixture_stop(&f);
+}
+
 TEST(an_unlinked_world_is_left_alone) {
   fixture f;
   CHECK(fixture_start(&f, "unlink", SCENE));
@@ -368,4 +423,89 @@ TEST(after_any_edits_the_linked_world_equals_a_fresh_one) {
     view_free(&f, v);
     fixture_stop(&f);
   }
+}
+
+// ---- Parts of models ----
+
+#define ARCH_ID "3a0h5c8d3g1q"
+
+static void listen(void *user, const spfx_diag *diag) {
+  reports *r = user;
+  r->count++;
+  size_t used = strlen(r->codes);
+  snprintf(r->codes + used, sizeof(r->codes) - used, "%s ", diag->code);
+}
+
+// Loads a part of the model as a renderer does, and says how that ended.
+static ast_state load_part(fixture *f, const char *part, reports *r) {
+  spfx_assets *assets =
+      ast_create(&(ast_desc){.source = spfx_project_source(f->project), .diag = {listen, r}});
+  const ast_mesh *mesh = ast_get_mesh(assets, spfx_id_derive_name(spfx_id_parse(ARCH_ID), part));
+  Uint64 end = SDL_GetTicks() + 10000;
+  while (mesh->state == AST_LOADING && SDL_GetTicks() < end) {
+    spfx_project_update(f->project);
+    ast_update(assets, true);
+    SDL_Delay(1);
+  }
+  for (int i = 0; i < 20; i++) { // Nothing more may come after that.
+    spfx_project_update(f->project);
+    ast_update(assets, true);
+  }
+  ast_state state = mesh->state;
+  ast_destroy(assets);
+  return state;
+}
+
+static void put_model(const fixture *f, bool damaged) {
+  char folder[600];
+  snprintf(folder, sizeof(folder), "%s/models", f->root);
+  SDL_CreateDirectory(folder);
+  size_t size = 0;
+  void *model = SDL_LoadFile("examples/lantern/models/arch.glb", &size);
+  CHECK(model != NULL);
+  fixture_write(f, "models/arch.glb", model, damaged ? size / 2 : size);
+  SDL_free(model);
+  static const char sidecar[] = "spfx = \"asset 1\"\nid = \"" ARCH_ID "\"\n";
+  fixture_write(f, "models/arch.glb.meta.toml", sidecar, sizeof(sidecar) - 1);
+  look_again(f);
+}
+
+static const char ARCH[] = "\n[entity.59zt24mnpzx4]\nname = \"Arch\"\n"
+                           "mesh.mesh = \"@" ARCH_ID ":mesh/arch models/arch.glb\"\n";
+
+TEST(a_model_that_was_never_cooked_is_not_missing) {
+  for (int linked = 0; linked < 2; linked++) {
+    fixture f;
+    CHECK(fixture_start(&f, "model", ARCH));
+    put_model(&f, false);
+    reports_clear(&f.reports);
+    view *v = linked ? view_new(&f) : NULL;
+    reports r = {0};
+    CHECK_INT(load_part(&f, "mesh/arch", &r), AST_READY);
+    CHECK_STR(r.codes, "");
+    CHECK_STR(f.reports.all, "");
+    CHECK_INT(load_part(&f, "mesh/none", &r), AST_FAILED);
+    CHECK_STR(r.codes, "asset.missing ");
+    if (v) view_free(&f, v);
+    fixture_stop(&f);
+  }
+}
+
+TEST(a_damaged_model_is_reported_once_and_ends_the_wait) {
+  fixture f;
+  CHECK(fixture_start(&f, "broken", ARCH));
+  put_model(&f, true);
+  reports_clear(&f.reports);
+  view *v = view_new(&f);
+  reports r = {0};
+  CHECK_INT(load_part(&f, "mesh/arch", &r), AST_FAILED);
+  CHECK_STR(r.codes, "");
+  CHECK_INT(f.reports.count, 1);
+  CHECK(strstr(f.reports.message, "models/arch.glb") != NULL);
+  put_model(&f, false);
+  CHECK_INT(load_part(&f, "mesh/arch", &r), AST_READY);
+  CHECK_STR(r.codes, "");
+  CHECK_INT(f.reports.count, 1);
+  view_free(&f, v);
+  fixture_stop(&f);
 }

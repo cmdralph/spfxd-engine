@@ -84,13 +84,17 @@ void ui_fade(spfx_ui *ui, ui_surface *surface) {
   double shown_length = (double)ui_duration_ns(ui, SPFX_UI_D_FADE);
   float shown = shown_length > 0 ? (float)BAS_MIN(gone / shown_length, 1.0) : 1;
   const ui_node *under = ui_node_by_id(surface, surface->under);
+  // A pointer that only rests there chose nothing, and what the keys chose has to be the only thing that
+  // looks chosen. What it holds down stays pressed.
+  const ui_node *pointed = surface->pointer_led ? under : NULL;
   bool moving = false;
   for (int i = 0; i < surface->order.count; i++) {
     ui_node *n = ui_at(surface, surface->order.items[i]);
     if (n->shown_t < 1) moving |= fade_to(&n->shown_t, 1, shown);
     if (n->decl.box.flags & (SPFX_UI_SCROLL_X | SPFX_UI_SCROLL_Y))
-      moving |= fade_bars(ui, surface, n, under, shown);
-    bool hot = under && ui_hovered(surface, n), held = hot && n->id == surface->active;
+      moving |= fade_bars(ui, surface, n, pointed, shown);
+    bool over = under && ui_hovered(surface, n), hot = over && pointed,
+         held = over && n->id == surface->active;
     if (!hot && n->hover_t == 0 && n->press_t == 0) continue;
     moving |= fade_to(&n->hover_t, hot, step);
     moving |= fade_to(&n->press_t, held, step);

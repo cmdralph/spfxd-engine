@@ -11,6 +11,8 @@ typedef struct quad {
   const char *buffer;      // Members of the one buffer.
   const float *positions;  // 4 points.
   const uint16_t *indices; // 6.
+  bool own_pictures;       // `extra` has the textures and images.
+  int points;              // Of one more list of points that has no data.
 } quad;
 
 static const float SQUARE[12] = {0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0};
@@ -24,6 +26,10 @@ static const uint16_t TRIANGLES[6] = {0, 1, 2, 0, 2, 3};
 #define WOOD                                                                                                 \
   "{\"name\":\"Wood\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,0.5,0,1],"                            \
   "\"metallicFactor\":0,\"roughnessFactor\":0.5,\"baseColorTexture\":{\"index\":0}}}"
+
+#define PICTURE                                                                                              \
+  "\"textures\":[{\"source\":0,\"sampler\":0}],"                                                             \
+  "\"images\":[{\"name\":\"pic\",\"bufferView\":4,\"mimeType\":\"image/png\"}],"
 
 // Layout of the binary chunk: positions, texture coordinates, indices (and two bytes of space), normals, PNG.
 enum { AT_UV = 48, AT_INDICES = 80, AT_NORMALS = 92, AT_PICTURE = 140 };
@@ -40,18 +46,22 @@ static bytes quad_glb(quad q) {
   memcpy(bin + AT_PICTURE, png.ptr, png.size);
   char buffer[64];
   snprintf(buffer, sizeof(buffer), "\"byteLength\":%zu", AT_PICTURE + png.size);
+  char points[128] = "";
+  if (q.points)
+    snprintf(points, sizeof(points),
+             ",{\"componentType\":5126,\"count\":%d,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[0,0,0]}",
+             q.points);
   char *json = malloc(8192);
   snprintf(json, 8192,
            "{\"asset\":{\"version\":\"2.0\"},%s\"scene\":0,\"scenes\":[{\"nodes\":%s}],\"nodes\":%s,"
-           "\"meshes\":%s,\"materials\":%s,\"textures\":[{\"source\":0,\"sampler\":0}],"
+           "\"meshes\":%s,\"materials\":%s,%s"
            "\"samplers\":[{\"magFilter\":9728,\"wrapS\":33071,\"wrapT\":33071}],"
-           "\"images\":[{\"name\":\"pic\",\"bufferView\":4,\"mimeType\":\"image/png\"}],"
            "\"accessors\":["
            "{\"bufferView\":0,\"componentType\":5126,\"count\":4,\"type\":\"VEC3\",\"min\":[0,0,0],"
            "\"max\":[1,1,0]},"
            "{\"bufferView\":1,\"componentType\":5126,\"count\":4,\"type\":\"VEC2\"},"
            "{\"bufferView\":2,\"componentType\":5123,\"count\":6,\"type\":\"SCALAR\"},"
-           "{\"bufferView\":3,\"componentType\":5126,\"count\":4,\"type\":\"VEC3\"}],"
+           "{\"bufferView\":3,\"componentType\":5126,\"count\":4,\"type\":\"VEC3\"}%s],"
            "\"bufferViews\":[{\"buffer\":0,\"byteLength\":48},"
            "{\"buffer\":0,\"byteOffset\":48,\"byteLength\":32},"
            "{\"buffer\":0,\"byteOffset\":80,\"byteLength\":12},"
@@ -59,8 +69,8 @@ static bytes quad_glb(quad q) {
            "{\"buffer\":0,\"byteOffset\":140,\"byteLength\":%zu}],"
            "\"buffers\":[{%s}]}",
            q.extra ? q.extra : "", q.scene_nodes ? q.scene_nodes : "[0]", q.nodes ? q.nodes : ONE_NODE,
-           q.meshes ? q.meshes : "[" BODY "]", q.materials ? q.materials : "[" WOOD "]", png.size,
-           q.buffer ? q.buffer : buffer);
+           q.meshes ? q.meshes : "[" BODY "]", q.materials ? q.materials : "[" WOOD "]",
+           q.own_pictures ? "" : PICTURE, points, png.size, q.buffer ? q.buffer : buffer);
   bytes glb = glb_make(json, bin, AT_PICTURE + png.size);
   free(json);
   free(bin);
@@ -389,4 +399,98 @@ TEST(a_model_cut_short_anywhere_is_refused_or_cooked_whole) {
     free(copy);
   }
   free(glb.ptr);
+}
+
+// ---- Memory ----
+
+TEST(pictures_with_one_source_are_cooked_once) {
+  record *r = cooked(
+      (quad){.materials = "[{\"name\":\"A\",\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":1}}},"
+                          "{\"name\":\"B\",\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":2}}},"
+                          "{\"name\":\"C\",\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":3}}}]",
+             .extra = "\"textures\":[{\"source\":0,\"sampler\":0},{\"source\":1,\"sampler\":0},"
+                      "{\"source\":2,\"sampler\":0},{\"source\":1}],\"images\":["
+                      "{\"name\":\"a\",\"bufferView\":4,\"mimeType\":\"image/png\"},"
+                      "{\"name\":\"b\",\"bufferView\":4,\"mimeType\":\"image/png\"},"
+                      "{\"name\":\"c\",\"bufferView\":4,\"mimeType\":\"image/png\"}],",
+             .own_pictures = true},
+      true);
+  CHECK(record_part(r, "image/a") != NULL);
+  CHECK(!record_part(r, "image/b"));
+  CHECK(!record_part(r, "image/c"));
+  static const char *const parts[] = {"material/A", "material/B", "material/C"};
+  for (int i = 0; i < 3; i++) {
+    const emitted *material = record_part(r, parts[i]);
+    CHECK(material != NULL);
+    if (material) CHECK_INT(material->needs[0].value, part_id("image/a").value);
+  }
+  record_free(r);
+}
+
+// The first lines of a PNG promise a size, and nothing may be reserved or decoded before it is known to fit.
+static bytes promising_png(uint32_t width, uint32_t height) {
+  static const uint8_t PIXEL[4] = {0};
+  bytes png = png_make(1, 1, PIXEL);
+  uint8_t *head = png.ptr + 12; // "IHDR", then the sizes.
+  for (int i = 0; i < 4; i++) {
+    head[4 + i] = (uint8_t)(width >> (24 - 8 * i));
+    head[8 + i] = (uint8_t)(height >> (24 - 8 * i));
+  }
+  uint32_t crc = 0xffffffffu;
+  for (int i = 0; i < 17; i++) {
+    crc ^= head[i];
+    for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1)));
+  }
+  crc = ~crc;
+  for (int i = 0; i < 4; i++) head[17 + i] = (uint8_t)(crc >> (24 - 8 * i));
+  return png;
+}
+
+TEST(pictures_that_need_too_much_together_are_refused_before_decoding) {
+  // Each would fit. As text, so that they are two sources.
+  char extra[2048] = "\"images\":[";
+  for (int i = 0; i < 2; i++) {
+    bytes png = promising_png(12000 + (uint32_t)i, 12000);
+    static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t used = strlen(extra);
+    used += (size_t)snprintf(extra + used, sizeof(extra) - used, "%s{\"uri\":\"data:image/png;base64,",
+                             i ? "," : "");
+    for (size_t at = 0; at < png.size; at += 3) {
+      uint32_t three = 0;
+      for (size_t k = 0; k < 3; k++) three = three << 8 | (at + k < png.size ? png.ptr[at + k] : 0);
+      for (size_t k = 0; k < 4; k++)
+        extra[used++] = at + k > png.size ? '=' : digits[three >> (18 - 6 * k) & 63];
+    }
+    snprintf(extra + used, sizeof(extra) - used, "\"}");
+    free(png.ptr);
+  }
+  size_t used = strlen(extra);
+  snprintf(extra + used, sizeof(extra) - used, "],\"textures\":[{\"source\":0},{\"source\":1}],");
+  record *r = cooked((quad){.extra = extra, .own_pictures = true}, false);
+  CHECK(reported(&r->reports, "import.model-too-large"));
+  CHECK_INT(r->reports.count, 1);
+  CHECK_INT(r->count, 0);
+  record_free(r);
+}
+
+TEST(meshes_are_counted_together_before_any_is_baked) {
+  // Points without data are zero, so a small file can ask for any number of them.
+  char meshes[2048] = "[", nodes[1024] = "[", shown[128] = "[";
+  for (int i = 0; i < 5; i++) {
+    size_t used = strlen(meshes);
+    snprintf(meshes + used, sizeof(meshes) - used,
+             "%s{\"primitives\":[{\"attributes\":{\"POSITION\":4},\"material\":0}]}", i ? "," : "");
+    used = strlen(nodes);
+    snprintf(nodes + used, sizeof(nodes) - used, "%s{\"mesh\":%d}", i ? "," : "", i);
+    used = strlen(shown);
+    snprintf(shown + used, sizeof(shown) - used, "%s%d", i ? "," : "", i);
+  }
+  strcat(meshes, "]");
+  strcat(nodes, "]");
+  strcat(shown, "]");
+  record *r = cooked((quad){.meshes = meshes, .nodes = nodes, .scene_nodes = shown, .points = 999999}, false);
+  CHECK(reported(&r->reports, "import.model-too-large"));
+  CHECK_INT(r->reports.count, 1);
+  CHECK_INT(r->count, 0);
+  record_free(r);
 }

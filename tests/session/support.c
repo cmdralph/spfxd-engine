@@ -182,6 +182,15 @@ void rig_frames(rig *r, int count) {
   }
 }
 
+void rig_playing(rig *r) {
+  Uint64 end = SDL_GetTicks() + 20000;
+  while (ses_play_state(r->ses) == SES_STARTING && SDL_GetTicks() < end) {
+    rig_frames(r, 1);
+    if (ses_play_state(r->ses) == SES_STARTING) SDL_Delay(1);
+  }
+  CHECK_INT(ses_play_state(r->ses), SES_PLAYING);
+}
+
 // ---- Asking ----
 
 spfx_id id_of(const char *text) {
@@ -292,8 +301,8 @@ void check_fresh(rig *r, const char *after, const char *file, int line) {
   spfx_bytes b = spfx_cook(fresh, (spfx_entity){0}, ses->scene, heap);
   if (!a.ptr || !b.ptr || a.len != b.len || memcmp(a.ptr, b.ptr, a.len) != 0) {
     char *text = scene_text(r);
-    test_fail(file, line, "after %s: the edited world cooks to %zu bytes, a fresh one to %zu\n%s", after, a.len,
-              b.len, text);
+    test_fail(file, line, "after %s: the edited world cooks to %zu bytes, a fresh one to %zu\n%s", after,
+              a.len, b.len, text);
     free(text);
   }
   spfx_cooked_free(heap, a);

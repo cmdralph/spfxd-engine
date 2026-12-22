@@ -119,10 +119,7 @@ static bool route_press(spfx_ui *ui, ui_surface *s, const ui_event *ev) {
   if (!ev->taken) {
     if (!s->game_drag) s->through = ui_through(s, s->pointer);
     s->game_drag = true;
-    if (s->desc.on_demand)
-      ui_focus_set(s, 0); // In a tool, what lies behind the interface is a place to work in, with its keys.
-    else
-      ui_focus_click(s, NULL);
+    ui_focus_set(s, 0); // The user went to what lies below: a scene, the game or its interface.
     return false;
   }
   ui_hit hit = ui_hit_test(ui, s, s->pointer, e->button == 1);

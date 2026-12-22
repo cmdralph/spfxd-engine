@@ -1,6 +1,8 @@
 // Where the keyboard and the pad go: order, scopes, popups that borrow the focus, shortcuts and edits.
 #include "ui_fixture.h"
 
+#include <spfx/ui_widgets.h>
+
 typedef struct item {
   const char *id;
   float x, y; // Each is 40 by 20.
@@ -288,8 +290,84 @@ TEST(a_press_on_the_scene_gives_its_keys_back) {
     focus_on(&s, "a");
     CHECK(!ui_feed_pointer(&s.f, SPFX_UI_EVENT_POINTER_DOWN, 300, 300));
     ui_step(&s.f);
-    CHECK_STR(focused(&s), tool ? "nothing" : "a"); // In a game, a pad may still be steering a menu.
+    CHECK_STR(focused(&s), "nothing");
     ui_fixture_close(&s.f);
+  }
+}
+
+typedef struct layers {
+  ui_fixture f;
+  spfx_ui_surface above, below;
+  double volume, speed;
+} layers;
+
+static void build_above(spfx_ui *ui, void *user) {
+  layers *l = user;
+  spfx_ui_begin(ui, UI_BOX(.id = "panel", .style = SPFX_UI_STYLE_PANEL, .width = SPFX_UI_PT(100),
+                           .height = SPFX_UI_PT(200)));
+  spfx_ui_slider(ui, "Volume", &l->volume, 0, 10, UI_BOX(.width = SPFX_UI_PT(80)));
+  spfx_ui_list_begin(ui, "Rows", &(spfx_ui_list_desc){.box = {.height = SPFX_UI_PT(60)}, .count = 2});
+  for (int64_t row; spfx_ui_list_next(ui, &row);) spfx_ui_label(ui, "Row", NULL);
+  spfx_ui_list_end(ui);
+  spfx_ui_end(ui);
+}
+
+static void build_below(spfx_ui *ui, void *user) {
+  layers *l = user;
+  spfx_ui_begin(ui, UI_BOX(.offset = {100, 0}, .width = SPFX_UI_PT(80)));
+  spfx_ui_slider(ui, "Speed", &l->speed, 0, 10, UI_BOX(.width = SPFX_UI_PT(80)));
+  spfx_ui_end(ui);
+}
+
+// As `app` does it: the surface in front first, and what it leaves to the one behind. Zero: the game's.
+static int feed_layers(layers *l, spfx_ui_event e) {
+  int taker = spfx_ui_feed(l->f.ui, l->above, &e) ? 2 : spfx_ui_feed(l->f.ui, l->below, &e) ? 1 : 0;
+  ui_step(&l->f);
+  return taker;
+}
+
+static int press_layers(layers *l, float x, float y) {
+  int taker = feed_layers(l, (spfx_ui_event){.type = SPFX_UI_EVENT_POINTER_DOWN, .x = x, .y = y});
+  feed_layers(l, (spfx_ui_event){.type = SPFX_UI_EVENT_POINTER_UP, .x = x, .y = y});
+  return taker;
+}
+
+static int arrow_layers(layers *l) {
+  int taker = feed_layers(l, (spfx_ui_event){.type = SPFX_UI_EVENT_KEY_DOWN, .key = SPFX_UI_KEY_DOWN});
+  feed_layers(l, (spfx_ui_event){.type = SPFX_UI_EVENT_KEY_UP, .key = SPFX_UI_KEY_DOWN});
+  return taker;
+}
+
+TEST(a_press_that_falls_through_gives_the_keys_to_what_lies_below) {
+  static const char *const holders[] = {"panel/Volume", "panel/Rows"};
+  for (int i = 0; i < 2; i++) {
+    layers l = {0};
+    ui_fixture_open(&l.f, 300, 300, build_above, &l);
+    l.above = l.f.surface;
+    l.below = spfx_ui_surface_create(
+        l.f.ui, &(spfx_ui_surface_desc){.width = 300, .height = 300, .build = build_below, .user = &l});
+    ui_step(&l.f);
+    spfx_ui_id holder = ui_id_at(&l.f, holders[i]);
+    for (int game = 0; game < 2; game++) {
+      spfx_ui_focus(l.f.ui, holder);
+      ui_step(&l.f);
+      CHECK_INT(arrow_layers(&l), 2);
+      CHECK_INT(press_layers(&l, 50, 190), 2); // The panel's own ground.
+      CHECK(ui_inner(&l.f)->focus);
+      CHECK_INT(arrow_layers(&l), 2);
+
+      l.f.surface = l.below;
+      if (!game) spfx_ui_focus(l.f.ui, ui_id_at(&l.f, "Speed"));
+      spfx_rect speed = ui_rect_at(&l.f, "Speed");
+      l.f.surface = l.above;
+      if (game)
+        CHECK_INT(press_layers(&l, 250, 250), 0);
+      else
+        CHECK_INT(press_layers(&l, speed.x + 5, speed.y + 5), 1);
+      CHECK_INT(ui_inner(&l.f)->focus != 0, 0);
+      CHECK_INT(arrow_layers(&l), game ? 0 : 1);
+    }
+    ui_fixture_close(&l.f);
   }
 }
 

@@ -1,8 +1,8 @@
 // The private side of an open project: which files it has, what they are called and what is known of them.
 //
-// scan.c finds files, identity.c says what they are, damage.c which can't be read, outside.c takes in what
-// other programs did, save.c and manifest.c write. Everything here belongs to the thread that opened the
-// project.
+// scan.c finds files, identity.c says what they are, damage.c which can't be read, repair.c which were copied
+// or moved, index.c what they were last time, outside.c takes in what other programs did, save.c and
+// manifest.c write. Everything here belongs to the thread that opened the project.
 #ifndef PRJ_PROJECT_H
 #define PRJ_PROJECT_H
 
@@ -49,6 +49,15 @@ typedef struct prj_stamp {
   int64_t modified_ns;
 } prj_stamp;
 
+#define PRJ_CONTENT_HASH 16
+
+// What the bytes of a file were at some time, to find it again under another name.
+typedef struct prj_content {
+  bool known;
+  uint64_t size;
+  uint8_t hash[PRJ_CONTENT_HASH]; // The start of its SHA-256.
+} prj_content;
+
 typedef enum prj_news { // What the sync that is running found out about a file.
   PRJ_NO_NEWS = 0,
   PRJ_FRESH,   // Not known before.
@@ -66,6 +75,13 @@ typedef struct prj_file {
   bool id_wanted;  // It stood there and was lost, so the next save writes it again.
   prj_problem problem;
   prj_stamp main, sidecar;
+  prj_stamp left;      // What `main` was before the file went.
+  prj_content content; // When it was last read whole.
+  prj_content noted;   // As its sidecar says.
+
+  // Repairs that wait for the next save (repair.c).
+  spfx_id copy_of;         // The ID that stands in it, if another file holds that one.
+  const char *settings_at; // Its sidecar, left behind when it was moved. Lives as long as the project.
 
   // The text that holds the ID: the file itself, or the sidecar. Known once it was loaded into the store.
   bool known;
@@ -95,13 +111,25 @@ typedef struct prj_reading {
   bool on, known, only_errors, failed;
 } prj_reading;
 
+typedef struct prj_index_entry {
+  char *path;
+  spfx_id id;
+  prj_content content;
+} prj_index_entry;
+typedef struct prj_index {
+  spfx_id project;
+  BAS_ARRAY(prj_index_entry) items; // Sorted by path, each once.
+} prj_index;
+
 struct spfx_project {
   spfx_allocator allocator;
   spfx_diag_sink outer_diag;
   spfx_diag_sink diag; // Counts errors and passes everything on.
   size_t errors;
   prj_reading reading;
-  bool scanned; // The files there were at the start are known.
+  bool scanned;          // The files there were at the start are known.
+  prj_index index;       // Of the last time, until then.
+  tls_sha256 index_hash; // Of the index as it is on disk.
   tls_os os;
   char *root, *user_dir; // user_dir is NULL if there is none.
   bool read_only;
@@ -120,7 +148,8 @@ struct spfx_project {
   uint32_t sweep;
   size_t documents; // Open ones when the store was last searched for new ones.
   bas_arena stray_names;
-  BAS_ARRAY(const char *) strays; // Temporary files left behind more than a day ago.
+  // What the next save removes: temporary files older than a day, and sidecars whose files were moved.
+  BAS_ARRAY(const char *) strays;
 
   // Outside changes.
   tls_watch *watch;
@@ -175,6 +204,9 @@ tls_os_status prj_read_text(spfx_project *project, const prj_file *file, tls_os_
 // A script or sheet may declare other fields than before. Worlds that use it take them in at the next
 // `changed`.
 void prj_link_redeclare(spfx_project *project, spfx_id script);
+// The store has let go of a document. Worlds that show it are filled again at the first `changed` at which it
+// can be read.
+void prj_link_dropped(spfx_project *project, spfx_id doc);
 
 // ---- Files (scan.c) ----
 
@@ -193,15 +225,17 @@ void prj_sync(spfx_project *project, const char *const *paths, int count);
 prj_file *prj_file_add(spfx_project *project, const char *path, const char *type, prj_home home, spfx_id id);
 void prj_file_free(spfx_project *project, prj_file *file);
 void prj_stamp_of(prj_stamp *stamp, tls_os_status status, const tls_os_info *info);
+bool prj_stamp_equal(const prj_stamp *a, const prj_stamp *b);
 // Says why a file is no asset. Nothing for a fine one.
 void prj_report_problem(spfx_project *project, const prj_file *file);
 
 // ---- Identity (identity.c) ----
 
 typedef struct prj_identity {
-  const char *type; // NULL: the text is no project file, or a damaged one that doesn't show its type.
-  spfx_id id;       // Zero if none is written.
-  bool damaged;     // It is one of ours and has a mistake. Type and ID may be known all the same.
+  const char *type;    // NULL: the text is no project file, or a damaged one that doesn't show its type.
+  spfx_id id;          // Zero if none is written.
+  bool damaged;        // It is one of ours and has a mistake. Type and ID may be known all the same.
+  prj_content content; // What a sidecar says of the file beside it.
 } prj_identity;
 
 // Paths no project file lies at: hidden ones, exports and our own temporary files.
@@ -215,8 +249,8 @@ const char *prj_keep_type(spfx_project *project, const char *type);
 prj_identity prj_identify(spfx_project *project, const char *path, const void *text, size_t size);
 // The ID of a file that has none written.
 spfx_id prj_derived_id(const spfx_project *project, const char *path);
-// The text with its ID written into it, and for a sidecar the size and hash of the file beside it (source may
-// be NULL). Appended to out. False if the text is damaged.
+// The text with the file's ID written into it, in place of any other, and for a sidecar the size and hash of
+// the file beside it (source may be NULL). Appended to out. False if the text is damaged.
 typedef struct prj_source_facts {
   uint64_t size;
   tls_sha256 hash;
@@ -246,6 +280,52 @@ void prj_reading_begin(spfx_project *project, const prj_file *file, const tls_sh
 bool prj_reading_end(spfx_project *project, prj_file *file, const tls_sha256 *hash);
 bool prj_reading_passes(prj_reading *reading, spfx_severity severity);
 
+// ---- Copied and moved files (repair.c) ----
+
+// Whether another file's ID still stands in this one.
+bool prj_is_copy(const prj_file *file);
+// The path of the sidecar if it still lies where the file was before, else NULL.
+const char *prj_left_sidecar(const prj_file *file);
+// Makes file->content what the file holds now, reading it if need be. False if it can't be read.
+bool prj_content_read(spfx_project *project, prj_file *file);
+
+// Gives files that came without an ID the one of a file that is gone, if they are the same.
+void prj_follow_moves(spfx_project *project);
+// Which of two files with one ID is the original. The votes of references are counted when first needed.
+typedef struct prj_claims {
+  bool counted;
+  bas_map votes;
+} prj_claims;
+void prj_claims_init(prj_claims *claims, spfx_allocator a);
+void prj_claims_free(prj_claims *claims);
+bool prj_claims_more(spfx_project *project, prj_claims *claims, const prj_file *a, const prj_file *b);
+// The file's ID belongs to another one. It gets a new one or, if that can't be, is no asset; both are
+// reported.
+void prj_lose_claim(spfx_project *project, prj_file *file);
+// Copies whose original is gone take its ID, unless something unsaved refers to their own.
+void prj_return_ids(spfx_project *project);
+// Opens the documents of repaired files, from which the next save writes them. Ends every sync, since what
+// other programs did may have closed them.
+void prj_hold_repairs(spfx_project *project);
+void prj_report_copy(spfx_project *project, const prj_file *file, spfx_severity severity);
+
+// Puts the file's own ID into text from disk. False, with the text as it was, if it is damaged.
+bool prj_own_text(spfx_project *project, const prj_file *file, tls_os_data *text);
+// Reads the text of a file as its repairs make it. hash is that of the text the next save replaces.
+tls_os_status prj_read_repaired(spfx_project *project, const prj_file *file, tls_os_data *out,
+                                tls_sha256 *hash);
+
+// ---- What was there last time (index.c) ----
+
+void prj_index_encode(spfx_allocator a, const prj_index *index, tls_os_data *out);
+// False if the bytes are not exactly one whole index. Fuzzed.
+bool prj_index_decode(spfx_allocator a, const void *data, size_t size, prj_index *out);
+void prj_index_free(spfx_allocator a, prj_index *index);
+// Neither says anything if it fails. Nothing is written for a project that is only read, or without a change.
+void prj_index_load(spfx_project *project);
+void prj_index_write(spfx_project *project);
+const prj_index_entry *prj_index_at(const prj_index *index, const char *path); // NULL if it has none.
+
 // ---- Outside changes (outside.c) ----
 
 void prj_outside_start(spfx_project *project);
@@ -267,6 +347,8 @@ typedef enum prj_take {
 prj_take prj_take_in(spfx_project *project, prj_file *file, const void *text, size_t size);
 // Tells the store that a document's file is gone.
 void prj_take_removal(spfx_project *project, prj_file *file);
+// Makes the store let go of a file's document. False if it has unsaved changes.
+bool prj_drop_document(spfx_project *project, prj_file *file);
 
 // ---- Saving (save.c, manifest.c) ----
 
@@ -288,10 +370,14 @@ void prj_manifest_encode(spfx_allocator a, const prj_manifest *manifest, tls_os_
 bool prj_manifest_decode(spfx_allocator a, const void *data, size_t size, prj_manifest *out);
 void prj_manifest_free(spfx_allocator a, prj_manifest *manifest);
 
+#define PRJ_USER_NAME 64
+// The path of this project's own file in a folder of the user folder. False if there is no user folder.
+bool prj_user_file(spfx_project *project, const char *folder, const char *ending, char out[PRJ_USER_NAME]);
+
 // The manifest of a save, in the user folder, and the lock that goes with it.
 typedef struct prj_save_lock {
   tls_os_lock *lock;
-  char name[64];
+  char name[PRJ_USER_NAME];
 } prj_save_lock;
 // Whether a save of this project was cut off, or is going on in another program.
 bool prj_save_pending(spfx_project *project);

@@ -110,15 +110,19 @@ static void give_back(spfx_scripts *scripts, filler *f, int kind, int count) {
   lua_pop(scripts->L, 1);
 }
 
-// Tables given back for their entries were objects themselves. Takes the free blocks of one kind again.
+// Tables given back for their entries were objects themselves. Takes the free blocks of one kind again, until
+// a collection frees no more.
 static void refill(spfx_scripts *scripts, filler *f, int kind) {
-  close_heap(scripts, 0);
-  f->class_index = kind;
-  f->until = KEEP_MAX;
-  lua_getref(scripts->L, f->class_ref);
-  lua_pushlightuserdata(scripts->L, f);
-  lua_pcall(scripts->L, 1, 0, 0);
-  lua_settop(scripts->L, 0);
+  for (int before = -1; before != f->count;) {
+    before = f->count;
+    close_heap(scripts, 0);
+    f->class_index = kind;
+    f->until = KEEP_MAX;
+    lua_getref(scripts->L, f->class_ref);
+    lua_pushlightuserdata(scripts->L, f);
+    lua_pcall(scripts->L, 1, 0, 0);
+    lua_settop(scripts->L, 0);
+  }
   CHECK(f->count < KEEP_MAX);
 }
 
@@ -141,25 +145,60 @@ typedef struct operation {
   bool (*run)(rig *r, void *user);
   void *user;
   void (*check)(rig *r, bool ok, void *user);
+  bool catches; // It goes on after an error.
 } operation;
 
+static bool kinds_used[KIND_COUNT + 1]; // The last one is that of large blocks.
+
+static void on_allocate(lua_State *L, void *block, size_t old_size, size_t size, uint8_t category, int type,
+                        int tag) {
+  (void)L, (void)block, (void)old_size, (void)category, (void)tag;
+  int i = 0;
+  while (i < BAS_COUNT(sizes) && size > (size_t)sizes[i]) i++;
+  kinds_used[i < BAS_COUNT(sizes) ? i * 2 + (type == LUA_T_ALL) : KIND_COUNT] = true;
+}
+
+// A program whose free blocks are 80 of every kind but this one, of which there are none.
+static void open_full(rig *r, filler *f, counted *memory, int kind, void (*open)(rig *r, spfx_scripts_desc)) {
+  *memory = (counted){0};
+  *f = (filler){0};
+  open(r, (spfx_scripts_desc){.allocator = {count_alloc, memory}, .memory_limit = (size_t)256 << 20});
+  CHECK(scr_protect(r->scripts, make_filler, f));
+  close_heap(r->scripts, 0);
+  lua_getref(r->scripts->L, f->all_ref);
+  lua_pushlightuserdata(r->scripts->L, f);
+  CHECK_INT(lua_pcall(r->scripts->L, 1, 0, 0), LUA_OK);
+  for (int i = 0; i < KIND_COUNT; i++) give_back(r->scripts, f, i, i == kind ? 0 : 80);
+  if (kind < KIND_COUNT) refill(r->scripts, f, kind);
+  r->count = 0;
+}
+
+static void close_full(rig *r, const counted *memory, const char *name) {
+  r->scripts->heap.limit = (size_t)256 << 20;
+  rig_close(r);
+  if (memory->blocks || memory->bytes)
+    test_fail(__FILE__, __LINE__, "%s: %lld blocks and %lld bytes were lost", name, (long long)memory->blocks,
+              (long long)memory->bytes);
+}
+
 // Runs it with plenty of free blocks of all sizes but one, and with 0, 1, 2... of that one until it succeeds.
-// So every allocation is once the one that fails.
+// So every allocation is once the one that fails. A first run finds the sizes it uses at all.
 static int fail_everywhere(const char *name, void (*open)(rig *r, spfx_scripts_desc desc), operation op) {
+  rig r;
+  counted memory;
+  filler f;
+  open_full(&r, &f, &memory, KIND_COUNT, open);
+  close_heap(r.scripts, ROOM_MAX);
+  memset(kinds_used, 0, sizeof(kinds_used));
+  lua_callbacks(r.scripts->L)->onallocate = on_allocate;
+  CHECK(op.run(&r, op.user));
+  lua_callbacks(r.scripts->L)->onallocate = NULL;
+  close_full(&r, &memory, name);
+
   int failures = 0;
-  for (int kind = 0; kind <= KIND_COUNT; kind++) { // The last one is that of large blocks.
-    rig r;
-    counted memory = {0};
-    open(&r, (spfx_scripts_desc){.allocator = {count_alloc, &memory}, .memory_limit = (size_t)256 << 20});
-    filler f = {0};
-    CHECK(scr_protect(r.scripts, make_filler, &f));
-    close_heap(r.scripts, 0);
-    lua_getref(r.scripts->L, f.all_ref);
-    lua_pushlightuserdata(r.scripts->L, &f);
-    CHECK_INT(lua_pcall(r.scripts->L, 1, 0, 0), LUA_OK);
-    for (int i = 0; i < KIND_COUNT; i++) give_back(r.scripts, &f, i, i == kind ? 0 : 80);
-    if (kind < KIND_COUNT) refill(r.scripts, &f, kind);
-    r.count = 0;
+  for (int kind = 0; kind <= KIND_COUNT; kind++) {
+    if (!kinds_used[kind]) continue;
+    open_full(&r, &f, &memory, kind, open);
     bool done = false;
     for (int given = 0; given < 60 && !done; given++) {
       if (kind < KIND_COUNT)
@@ -169,17 +208,18 @@ static int fail_everywhere(const char *name, void (*open)(rig *r, spfx_scripts_d
       check_clean(&r, name);
       if (op.check) op.check(&r, ok, op.user);
       done = ok && !r.count;
+      // Of the blocks that are no objects, some have a size that nothing here can use up (fill_class), and
+      // some Luau only tries to get and can do without.
+      bool missable = kind < KIND_COUNT && kind % 2 == 0 && !op.catches;
+      if (given == 0 && done && missable)
+        test_fail(__FILE__, __LINE__, "%s used blocks of kind %d, but did not miss them", name, kind);
       failures += !done;
       r.count = 0;
       scr_repeats_flush(r.scripts, true);
       r.count = 0;
     }
     if (!done) test_fail(__FILE__, __LINE__, "%s never succeeded with blocks of kind %d", name, kind);
-    r.scripts->heap.limit = (size_t)256 << 20;
-    rig_close(&r);
-    if (memory.blocks || memory.bytes)
-      test_fail(__FILE__, __LINE__, "%s: %lld blocks and %lld bytes were lost", name,
-                (long long)memory.blocks, (long long)memory.bytes);
+    close_full(&r, &memory, name);
   }
   return failures;
 }
@@ -282,7 +322,8 @@ TEST(memory_runs_out_in_every_binding) {
   for (int i = 0; i < BAS_COUNT(bodies); i++) {
     char *name = (char *)(uintptr_t)bodies[i][0];
     int failures = fail_everywhere(
-        name, open_bodies, (operation){name, run_body, name, strcmp(name, "add") ? NULL : check_added});
+        name, open_bodies,
+        (operation){name, run_body, name, strcmp(name, "add") ? NULL : check_added, !strcmp(name, "catch")});
     if (failures < 3)
       test_fail(__FILE__, __LINE__, "%s failed only %d times: is anything tested?", name, failures);
   }

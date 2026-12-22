@@ -56,7 +56,7 @@ static void keep(void *user, const uint8_t *rgba, int width, int height) {
 static shot take(spfx_app *app) {
   shot s = {0};
   spfx_app_capture(app, keep, &s);
-  for (int i = 0; i < 1000 && !s.done; i++) spfx_app_update(app, 0);
+  for (Uint64 end = SDL_GetTicks() + 10000; !s.done && SDL_GetTicks() < end;) spfx_app_update(app, 0);
   CHECK(s.rgba != NULL);
   return s;
 }

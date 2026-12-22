@@ -18,6 +18,8 @@ depend on the load much.
 | 50,000 entities: blending 0.5 ms a frame | `move50k` | 2.2 and 4.9 ms | 1.2 ms | misses |
 | 10,000 units: the world's share under 0.3 ms a tick | `move50k` | 0.86 and 0.93 ms | 0.54 ms | misses |
 | Instantiate a prefab of 100 entities under 20 µs | `spawn` | 16.2 and 12.6 µs | 11.8 µs | keeps |
+| 10,000 scripted objects, one tick in 2 ms | `script10k` | 1.66 ms | 1.59 ms | keeps |
+| Interface of 2,000 boxes in 1 ms | `ui_boxes` | 1.4 to 2.0 ms | 0.99 ms | misses in the middle, busy machine |
 | Empty game 15 MB on disk | `empty_game` | 7.18 MB | | keeps |
 | Empty game 80 MB of memory | `empty_game` | 101 MB (hidden window) | | misses |
 | Empty game 5 MB compressed on the web | | not measured | | |
@@ -31,6 +33,7 @@ With no promise, so only for comparison:
 | Despawn 100 entities with sprites, then the tick that frees them | 6.5 and 5.5 µs, then 2.4 and 1.8 µs |
 | Empty game: start to first picture drawn | 0.8 and 1.8 s |
 | The same on the first launch of a new export | 6.3 and 3.3 s |
+| Copying a finished 1920 × 1080 picture to the window, showing included (`window`) | 0.30 ms on Metal, 0.55 ms on OpenGL, at a load of 25 |
 | Empty game: processor time while nothing changes | 2.4 % and 2.2 % of one core, about 92 wake-ups a second |
 
 A development build (`./dev build bench_move50k`, then `build/dev/bin/bench_move50k`) notes who wrote each transform.

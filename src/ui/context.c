@@ -378,6 +378,8 @@ spfx_ui_update_result spfx_ui_update(spfx_ui *ui, uint64_t now_ns) {
     ui_signals_clear(s);
     if (s->force_present || s->list.hash != was[i]) result.redraw = true;
     s->force_present = false;
+    // A surface built after this one may have changed what it shows, or sent it something.
+    if (s->dirty || s->event_head < s->events.count) s->wake_ns = 0;
     uint64_t wait = s->wake_ns == UINT64_MAX ? SPFX_UI_SLEEP : s->wake_ns > now_ns ? s->wake_ns - now_ns : 0;
     if (!s->desc.on_demand) wait = BAS_MIN(wait, POLL_NS);
     result.wake_after_ns = BAS_MIN(result.wake_after_ns, wait);

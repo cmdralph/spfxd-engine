@@ -49,12 +49,16 @@ typedef struct spfx_scripts_desc {
   spfx_allocator allocator; // Zero: the C heap.
   spfx_diag_sink diag;      // No function: stderr.
   spfx_script_host host;
-  size_t memory_limit;    // Bytes of script heap in use; garbage may briefly double it. 0: 64 MiB.
+  size_t memory_limit;    // Bytes of script heap in use. 0: 64 MiB. See below.
   uint32_t step_limit;    // Longest a single callback may run, in VM safepoints. 0: 10,000,000.
   uint32_t time_limit_ms; // Wall-clock backstop for the same. 0: 1000.
   uint32_t gc_budget_us;  // Garbage collection per frame. 0: 1000.
   uint64_t seed;          // For math.random. The same seed and input give the same run. 0: 1.
 } spfx_scripts_desc;
+
+// Two numbers bound the script heap. A script that still uses more than memory_limit after its garbage was
+// collected is stopped with an error. Until it can be collected, garbage may take the heap beyond that, but
+// never beyond twice memory_limit (128 MiB by default): the allocator refuses it, whatever a script does.
 
 // Makes the VM, installs the sandbox and binds every type and function of the world's registry. NULL desc
 // means all defaults. NULL, with a diagnostic, if memory runs out. The world must outlive the result.

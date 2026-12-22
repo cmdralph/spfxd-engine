@@ -25,8 +25,8 @@ local fields = spfx.fields({
     coyote_time = spfx.range(0.1, 0, 0.5, "s"),
     -- A jump pressed {} before landing still counts.
     jump_buffer = spfx.range(0.12, 0, 0.5, "s"),
-    -- Shows {} running pictures a second.
-    run_pictures = spfx.range(12, 1, 30),
+    -- Shows {} pictures a second while running.
+    run_animation = spfx.range(12, 1, 30),
     -- Bumps into things as a box {} wide.
     width = spfx.range(0.7, 0.1, 4, "m"),
     -- Bumps into things as a box {} tall.
@@ -120,7 +120,7 @@ local function animate(self: Self, dt: number)
     if not self.on_ground then
         self.sprite.frame = if self.velocity_y > 0 then 6 else 7
     elseif math.abs(self.velocity_x) > 0.5 then
-        self.strides += dt * self.run_pictures
+        self.strides += dt * self.run_animation
         self.sprite.frame = 2 + math.floor(self.strides) % 4
     else
         self.sprite.frame = math.floor(time.now * 2) % 2

@@ -300,3 +300,40 @@ TEST(before_anything_is_chosen_it_shows_a_thing_with_a_script) {
   CHECK(shows(s, "Jump height"));
   screen_close(s);
 }
+
+// The keys a game is steered with.
+static bool takes_steering(screen *s) {
+  bool space = feed_key(s, ' '), left = feed_key(s, SPFX_UI_KEY_LEFT), up = feed_key(s, SPFX_UI_KEY_UP);
+  return space || left || up;
+}
+
+static void click_at(screen *s, float x, float y) {
+  feed_pointer(s, SPFX_UI_EVENT_POINTER_MOVE, x, y);
+  feed_pointer(s, SPFX_UI_EVENT_POINTER_DOWN, x, y);
+  feed_pointer(s, SPFX_UI_EVENT_POINTER_UP, x, y);
+}
+
+TEST(using_the_panel_with_the_pointer_leaves_the_keys_to_the_game) {
+  screen *s = screen_open(800, 1200);
+  feed_key(s, SPFX_UI_KEY_F1);
+  click(s, "tuning/body/feel.heavy/value/control/Heavy");
+  CHECK(fixture_read(s->game, s->game->fox)->heavy);
+  CHECK(!takes_steering(s));
+  CHECK(fixture_read(s->game, s->game->fox)->heavy);
+
+  click(s, "tuning/body/feel.mood/value/control/Mood");
+  spfx_rect mood = rect(s, "tuning/body/feel.mood/value/control/Mood");
+  click_at(s, mood.x + mood.w / 2, mood.y + mood.h + 40); // One of the choices under it.
+  step(s);
+  CHECK(fixture_read(s->game, s->game->fox)->mood != 0);
+  CHECK(!takes_steering(s));
+
+  spfx_rect speed = rect(s, "tuning/body/feel.speed/Running speed");
+  float x = speed.x + speed.w / 2, y = speed.y + speed.h / 2;
+  feed_pointer(s, SPFX_UI_EVENT_POINTER_MOVE, x, y);
+  feed_pointer(s, SPFX_UI_EVENT_POINTER_DOWN, x, y);
+  feed_pointer(s, SPFX_UI_EVENT_POINTER_MOVE, x + 30, y);
+  feed_pointer(s, SPFX_UI_EVENT_POINTER_UP, x + 30, y);
+  CHECK(!takes_steering(s));
+  screen_close(s);
+}

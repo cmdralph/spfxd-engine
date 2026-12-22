@@ -83,6 +83,7 @@ static void check_file(check *c, prj_file *file) {
   spfx_project *project = c->project;
   prj_report_problem(project, file);
   if (file->problem != PRJ_FINE) return;
+  if (prj_is_copy(file) && !prj_file_missing(file)) prj_report_copy(project, file, SPFX_ERROR);
   char buffer[TLS_PATH_BUFFER];
   const char *path = prj_text_path(file, buffer);
   if (prj_file_missing(file) && file->sidecar.there)
