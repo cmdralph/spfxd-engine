@@ -24,6 +24,9 @@ typedef struct spfx_script_env_desc {
   const spfx_registry *registry;
   const spfx_meta *const *metas; // May be NULL: names are used where labels are missing.
   size_t meta_count;
+  // The asset at a project path; zero if there's none. NULL: paths in scripts can't be resolved.
+  spfx_id (*find)(void *user, const char *path);
+  void *user;
 } spfx_script_env_desc;
 
 // NULL if memory runs out. The registry and metas must outlive the environment.
@@ -51,7 +54,8 @@ typedef struct spfx_script_declared_field {
   double number[4];    // default, as in spfx_script_field
   spfx_id asset;
   const char *text;
-  double min, max; // both zero: unlimited
+  uint32_t capacity; // STRING: bytes including the NUL
+  double min, max;   // both zero: unlimited
   uint32_t line;
 } spfx_script_declared_field;
 
