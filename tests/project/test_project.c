@@ -226,6 +226,11 @@ TEST(project_check_finds_what_is_wrong) {
       "spfx = \"scene 1\"\nid = \"3f5kznwj47ta\"\n[entity.096q14dr9gpq]\na = = 1\n");
   drop(&f, "art/hero.png");
   look_again(&f);
+  // Who uses the picture says that it is gone. What was left beside it says nothing new.
+  f.said[0] = 0;
+  CHECK(spfx_project_check(f.project) >= 1);
+  CHECK(said(&f, "project.missing-asset"));
+  CHECK(!said(&f, "project.lost-sidecar"));
   spfx_id scene = spfx_project_find(f.project, "scenes/one.scene.toml");
   CHECK(spfx_doc_set(spfx_project_store(f.project), (spfx_at){scene, id_of("25b9ee0zbgj0")}, "sprite.texture",
                      NULL));

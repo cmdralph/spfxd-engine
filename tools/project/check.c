@@ -48,6 +48,7 @@ typedef struct check {
   bas_map read;      // Documents whose objects are known.
   bas_map strangers; // Files that aren't ours and are referred to.
   bas_map objects;   // Of those, by derive(document, object).
+  bas_map wanted;    // Files that are gone and referred to.
   BAS_ARRAY(reference) references;
   size_t repeated;  // Errors that were reported before.
   tls_os_list disk; // What the folder holds now.
@@ -303,14 +304,6 @@ static void check_file(check *c, prj_file *file) {
   }
   char buffer[TLS_PATH_BUFFER];
   const char *path = prj_text_path(file, buffer);
-  if (prj_file_missing(file) && file->sidecar.there)
-    bas_report(project->diag,
-               (spfx_diag){.severity = SPFX_WARNING,
-                           .code = "project.lost-sidecar",
-                           .hint = "Put the file back beside it, or delete it.",
-                           .path = path,
-                           .asset = file->id},
-               "The file this belongs to is gone.");
   if (!file->checked) {
     file->checked = BAS_NEW(project->allocator, struct prj_checked);
     bas_arena_init(&file->checked->arena, project->allocator, 256);
@@ -330,6 +323,21 @@ static void check_file(check *c, prj_file *file) {
     reference found = {file, &kept->mentions[i]};
     BAS_PUSH(project->allocator, &c->references, found);
   }
+}
+
+// What a file left behind that is gone, unless something refers to the file and has said so.
+static void check_leftover(const check *c, const prj_file *file) {
+  if (file->problem != PRJ_FINE || !prj_file_missing(file) || !file->sidecar.there ||
+      bas_map_get(&c->wanted, file->id.value, NULL))
+    return;
+  char path[TLS_PATH_BUFFER];
+  bas_report(c->project->diag,
+             (spfx_diag){.severity = SPFX_WARNING,
+                         .code = "project.lost-sidecar",
+                         .hint = "Put the file back beside it, or delete it.",
+                         .path = prj_text_path(file, path),
+                         .asset = file->id},
+             "The file this belongs to is gone.");
 }
 
 // The file a reference means, though it is not one of ours, or NULL. Its ID may stand nowhere.
@@ -359,6 +367,7 @@ static void check_reference(check *c, const reference *r) {
                     .object = to->object,
                     .line = to->line};
   if (!target || !cok_exists(project, target)) {
+    if (target) bas_map_set(&c->wanted, target->id.value, 1);
     const char *name = to->hint[0] ? to->hint : target ? target->path : NULL;
     if (name)
       snprintf(hint, sizeof(hint), "Put \"%.*s\" back as it was, or choose another file here.", TLS_PATH_MAX,
@@ -388,14 +397,17 @@ size_t spfx_project_check(spfx_project *project) {
   bas_map_init(&c.read, project->allocator);
   bas_map_init(&c.strangers, project->allocator);
   bas_map_init(&c.objects, project->allocator);
+  bas_map_init(&c.wanted, project->allocator);
   bas_map_init(&c.listed, project->allocator);
   list_disk(&c);
   for (int i = 0; i < project->files.count; i++) check_file(&c, project->files.items[i]);
   for (int i = 0; i < c.references.count; i++) check_reference(&c, &c.references.items[i]);
+  for (int i = 0; i < project->files.count; i++) check_leftover(&c, project->files.items[i]);
   BAS_ARRAY_FREE(project->allocator, &c.references);
   bas_map_free(&c.read);
   bas_map_free(&c.strangers);
   bas_map_free(&c.objects);
+  bas_map_free(&c.wanted);
   bas_map_free(&c.listed);
   tls_os_list_free(&c.disk);
   return project->errors - before + c.repeated;
