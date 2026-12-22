@@ -2,6 +2,7 @@
 // descriptions. The same code fills the scratch world that is cooked and follows edits into a live one, so
 // both hold the same thing.
 #include "document/model.h"
+#include "import/cook.h"
 #include "import/import.h"
 #include "inspect/value.h"
 #include "project/project.h"
@@ -285,7 +286,7 @@ static spfx_type script_type(const imp_scene *s, spfx_id object, const char *com
     s->uses(s->uses_user, text, ref.asset);
   }
   spfx_type type = s->declare ? s->declare(s->declare_user, ref.asset, spfx_world_registry(s->world)) : 0;
-  if (!type)
+  if (!type && !(s->reports_itself && s->reports_itself(s->uses_user, ref.asset)))
     note(s, SPFX_WARNING, object, "import.scene-script",
          "has \"%s\", whose script or sheet cannot be read, so it is left out", component);
   return type;
@@ -639,6 +640,13 @@ static void cook_uses(void *user, const char *reference, spfx_id asset) {
     (void)spfx_import_read(c->io, info.path, &size);
 }
 
+// The scene needs its scripts, so whoever asks for the scene has them cooked too.
+static bool cooks_itself(void *user, spfx_id script) {
+  const cooking *c = user;
+  const prj_file *file = prj_file_of(c->project, script);
+  return file && cok_exists(c->project, file) && cok_importer_for(c->project, file);
+}
+
 // The line a key stands on, or zero. Only for pointing a person at it.
 static int line_of(const char *text, size_t size, spfx_id object, const char *key) {
   char header[32], id[SPFX_ID_TEXT_SIZE];
@@ -707,6 +715,7 @@ static bool cook_scene(spfx_import *io, void *user) {
     s.declare_user = self->declare_user;
     s.uses = cook_uses;
     s.uses_user = &c;
+    s.reports_itself = cooks_itself;
     imp_scene_fill(&s);
     spfx_bytes cooked = spfx_cook(s.world, (spfx_entity){0}, spfx_import_asset(io), heap);
     good =
