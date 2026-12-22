@@ -546,7 +546,10 @@ TEST(a_model_is_chosen_by_its_name) {
     desk_frames(&d, 20);
     CHECK(desk_shows(&d, "arch.glb") && desk_shows(&d, "gate.glb") && desk_shows(&d, "None"));
     desk_picture(&d, names[way]);
-    desk_key(&d, 0, SPFX_UI_KEY_ENTER); // The one it has already.
+    // Escape closes the list and nothing else.
+    desk_key(&d, 0, SPFX_UI_KEY_ESCAPE);
+    CHECK(!desk_shows(&d, "arch.glb"));
+    CHECK_INT(ses_selection(d.ses, NULL, 0), 1);
     CHECK(model_of(&d).value == well.value);
     CHECK(!ses_unsaved(d.ses));
 
