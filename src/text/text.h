@@ -18,6 +18,9 @@
 #define TXT_ATLAS_MIN           1024
 #define TXT_ATLAS_MAX           2048
 #define TXT_GLYPH_MAX_PX        256 // Larger text is rendered at this size and scaled.
+// How long a frame may spend asking the system for fonts, in ms, beyond the one question under way.
+// Characters still waiting show as boxes, and their layout says it is pending.
+#define TXT_SYSTEM_FONT_MS 8
 
 typedef struct txt_system txt_system;
 typedef struct txt_layout txt_layout;
@@ -75,6 +78,9 @@ typedef struct txt_desc {
   spfx_bytes builtin_mono; // Empty: use builtin_ui.
   txt_os_fonts os;         // Zero: bundled and added fonts only. Owned from here on.
   const char *language;    // BCP 47; NULL: "en".
+  // What TXT_SYSTEM_FONT_MS is measured with; NULL: the system's clock. Tests pass their own.
+  uint64_t (*clock_ns)(void *user);
+  void *clock_user;
 } txt_desc;
 
 // Creates the system with its own FreeType library. NULL if the built-in face cannot be loaded.
@@ -123,6 +129,9 @@ typedef struct txt_size {
   float ascent, line_height; // Of the first line. An empty text still has them.
   int lines;
   bool cut; // Text was left out: ellipsis, max_lines or a byte limit.
+  // Some characters show as boxes or in another face for now. Ask again in later frames: the layout will
+  // change, and its size may too.
+  bool pending;
 } txt_size;
 txt_size txt_layout_size(const txt_layout *layout);
 

@@ -33,6 +33,7 @@ static bool fake_ui_face(void *user, bool monospace, uint16_t weight, txt_face_r
 static bool fake_fallback(void *user, const txt_face_request *request, txt_face_ref *out) {
   fixture *f = user;
   f->asked++;
+  f->now += f->ask_costs;
   if (request->attempt == 0 && f->asked_for_count < BAS_COUNT(f->asked_for))
     f->asked_for[f->asked_for_count++] = request->code_points[0];
   int offers = 0;
@@ -47,11 +48,18 @@ static void fake_destroy(void *user) {
   ((fixture *)user)->destroyed++;
 }
 
+// Stands still unless a test moves it, so that nothing waits for a later frame on a slow machine.
+static uint64_t fixture_clock(void *user) {
+  return ((fixture *)user)->now;
+}
+
 void fixture_open_with(fixture *f, txt_os_fonts os) {
   txt_desc desc = {.allocator = {heap_fn, f},
                    .diag = {count_report, f},
                    .builtin_ui = {txt_builtin_font, txt_builtin_font_size},
-                   .os = os};
+                   .os = os,
+                   .clock_ns = fixture_clock,
+                   .clock_user = f};
   f->txt = txt_create(&desc);
   CHECK(f->txt != NULL);
 }

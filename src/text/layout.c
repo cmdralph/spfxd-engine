@@ -230,6 +230,7 @@ static txt_layout *finish(txt_system *txt, txt_build *b) {
   layout->size.height = layout->size.line_height * (float)line_count;
   layout->size.lines = line_count;
   layout->size.cut = b->cut;
+  layout->size.pending = b->pending;
 
   placer p = {.txt = txt, .b = b, .layout = layout};
   for (int i = 0; i < line_count; i++) {
@@ -265,6 +266,14 @@ static txt_layout *build(txt_system *txt, const txt_key *key, spfx_str text) {
 }
 
 // ---- Asking for a layout ----
+
+// Whether a layout that waits for fonts is worth making anew: on its first use in a frame that has time left
+// to ask. A long one costs more to make, so it waits longer between tries.
+static bool try_again(const txt_system *txt, const txt_layout *layout) {
+  return layout->size.pending && layout->used != txt->frame &&
+         txt->frame - layout->built >= 1 + layout->key.text_len / 8192 &&
+         txt->asked_ns < (uint64_t)TXT_SYSTEM_FONT_MS * 1000000u;
+}
 
 // NaN, infinity and negative numbers count as zero.
 static float sane(float v, float max) {
@@ -319,6 +328,11 @@ const txt_layout *txt_layout_get(txt_system *txt, const txt_layout_desc *desc) {
   for (txt_layout *layout = first; layout; layout = layout->same_hash) {
     if (memcmp(&layout->key, &key, sizeof(key)) || (text.len && memcmp(layout->text, text.ptr, text.len)))
       continue;
+    if (try_again(txt, layout)) {
+      forget(txt, layout);
+      first = first_with_hash(txt, hash);
+      break;
+    }
     layout->used = txt->frame;
     if (layout != txt->newest) {
       list_remove(txt, layout);
@@ -329,7 +343,7 @@ const txt_layout *txt_layout_get(txt_system *txt, const txt_layout_desc *desc) {
   txt_layout *layout = build(txt, &key, text);
   layout->hash = hash;
   layout->same_hash = first;
-  layout->used = txt->frame;
+  layout->used = layout->built = txt->frame;
   bas_map_set(&txt->layouts, hash, (uint64_t)(uintptr_t)layout);
   list_add_newest(txt, layout);
   txt->layout_bytes += layout->block_size;

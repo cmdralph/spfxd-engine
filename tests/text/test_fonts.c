@@ -1,3 +1,4 @@
+#include "text/txt_internal.h"
 #include "text_util.h"
 
 #include <SDL3/SDL.h>
@@ -44,6 +45,78 @@ TEST(characters_no_font_has_become_boxes) {
   const uint8_t *top = a.pixels + g[0].v * a.width + g[0].u;
   CHECK_INT(top[0], 255);
   CHECK_INT(top[5 * a.width + 5], 0); // Hollow.
+  fixture_close(&f);
+}
+
+// Fifty different letters no font has, each a question of 5 ms. A frame stops asking after
+// TXT_SYSTEM_FONT_MS, shows boxes, and carries on in the next.
+TEST(asking_the_system_is_spread_over_frames) {
+  fixture f = {.ask_costs = 5000000};
+  fixture_open(&f, true);
+  char text[256];
+  int length = 0;
+  for (uint32_t c = 0x5D0; c < 0x5D0 + 20; c++) length += bas_utf8_encode(c, text + length);
+  text[length] = 0;
+  int frames = 0, per_frame = (TXT_SYSTEM_FONT_MS + 4) / 5;
+  for (; frames < 100; frames++) {
+    txt_frame(f.txt);
+    int before = f.asked;
+    const txt_layout *l = lay_out(&f, text, 20, 0, 0);
+    CHECK(f.asked - before <= per_frame);
+    CHECK_NEAR(txt_layout_size(l).width, 20 * box(20), 0.01);
+    // Within a frame it's the same layout, and costs nothing more.
+    before = f.asked;
+    CHECK(lay_out(&f, text, 20, 0, 0) == l);
+    CHECK_INT(f.asked, before);
+    if (!txt_layout_size(l).pending) break;
+  }
+  CHECK_INT(f.asked, 20); // Each was asked once; this provider has nothing to offer.
+  CHECK_INT(frames, 20 / per_frame - 1 + (20 % per_frame != 0));
+  txt_frame(f.txt);
+  CHECK(!txt_layout_size(lay_out(&f, text, 20, 0, 0)).pending);
+  CHECK_INT(f.asked, 20);
+  fixture_close(&f);
+}
+
+// A cluster whose questions don't fit in one frame goes on where it stopped, not from the start.
+TEST(a_cluster_that_takes_many_questions_is_finished_over_frames) {
+  fixture f = {.offers = {FONT_ONE, FONT_EMOJI, FONT_KANJI},
+               .ask_costs = (uint64_t)TXT_SYSTEM_FONT_MS * 1000000};
+  fixture_open(&f, true);
+  for (int frame = 1; frame <= 3; frame++) {
+    txt_frame(f.txt);
+    const txt_layout *l = lay_out(&f, KANJI, 20, 0, 0);
+    CHECK_INT(f.asked, frame);
+    CHECK(txt_layout_size(l).pending == (frame < 3));
+    CHECK_NEAR(txt_layout_size(l).width, frame < 3 ? box(20) : 20, 0.01);
+  }
+  fixture_close(&f);
+}
+
+// Text in a script the system has already named a face for is shown at once.
+TEST(a_face_that_is_open_already_is_tried_before_asking) {
+  fixture f = {.offers = {FONT_KANJI}, .ask_costs = 100000000};
+  fixture_open(&f, true);
+  CHECK(!txt_layout_size(lay_out(&f, KANJI, 20, 0, 0)).pending);
+  const txt_layout *l = lay_out(&f, "\u6975\u6E05\u5EA6", 20, 0, 0);
+  CHECK(!txt_layout_size(l).pending);
+  CHECK_NEAR(txt_layout_size(l).width, 60, 0.01);
+  CHECK_INT(f.asked, 1);
+  fixture_close(&f);
+}
+
+// Two requests can share a hash. The answer to one is not the answer to the other.
+TEST(requests_with_one_hash_are_told_apart) {
+  fixture f = {.offers = {FONT_ONE}};
+  fixture_open(&f, true);
+  CHECK_NEAR(width_of(&f, "\u05D0", 20), box(20), 0.01); // No font has it.
+  uint64_t answer = 0;
+  uint32_t alef = 0x5D0, one = 0x4E00;
+  uint16_t wanted = f.txt->builtin_ui;
+  txt_request first = {&alef, 1, wanted, 400, false, "en"}, second = {&one, 1, wanted, 400, false, "en"};
+  CHECK(bas_map_get(&f.txt->fallbacks, txt_request_hash(&first), &answer));
+  bas_map_set(&f.txt->fallbacks, txt_request_hash(&second), answer);
+  CHECK_NEAR(width_of(&f, "\u4E00", 20), 15, 0.1);
   fixture_close(&f);
 }
 
