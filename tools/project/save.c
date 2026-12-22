@@ -62,6 +62,27 @@ static bool path_holds(const spfx_project *project, const char *path, spfx_id do
   return false;
 }
 
+// Whether one of those lies inside a folder of this name, letter case aside. The folder of a document that
+// isn't saved yet is not on disk to be found.
+static bool path_holds_below(const spfx_project *project, const char *path, spfx_id doc) {
+  int depth = 0;
+  for (const char *c = path; *c; c++) depth += *c == '/';
+  for (int i = 0; i < project->files.count; i++) {
+    const prj_file *file = project->files.items[i];
+    const char *slash = strchr(file->path, '/');
+    for (int k = 0; slash && k < depth; k++) slash = strchr(slash + 1, '/');
+    char folder[TLS_PATH_MAX + 1];
+    if (!slash || (size_t)(slash - file->path) >= sizeof(folder)) continue;
+    memcpy(folder, file->path, (size_t)(slash - file->path));
+    folder[slash - file->path] = 0;
+    if (tls_path_compare_folded(folder, path) != 0) continue;
+    if (!prj_file_missing(file)) return true;
+    if (file->id.value != doc.value && spfx_store_state(project->store, file->id) != SPFX_DOC_NONE)
+      return true;
+  }
+  return false;
+}
+
 const char *prj_new_path_fault(const spfx_project *project, const char *path, spfx_id doc) {
   static const char hidden[] = "a document's name must end in .toml and not be hidden";
   if (prj_home_of(path) == PRJ_HOME_SIDECAR || prj_is_sidecar(path) || prj_ignored(path)) return hidden;
@@ -81,7 +102,7 @@ const char *prj_new_path_fault(const spfx_project *project, const char *path, sp
       return "a part of its path is not a folder";
     start = end + 1;
   }
-  if (path_holds(project, path, doc) ||
+  if (path_holds(project, path, doc) || path_holds_below(project, path, doc) ||
       project->os.info(project->os.user, project->root, path, &info) != TLS_OS_NOT_FOUND)
     return "there is already something at that path";
   return NULL;

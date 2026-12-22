@@ -49,6 +49,10 @@ TEST(command_scene_new_refuses_what_could_never_be_saved) {
   CHECK(run(&r, "scene.new scenes/two.scene.toml"));
   CHECK(!run(&r, "scene.new scenes/TWO.scene.toml"));
   CHECK(!run(&r, "scene.new scenes/two.scene.toml/x.scene.toml"));
+  // Nor the other way round: an unsaved scene already needs a folder of this name.
+  CHECK(run(&r, "scene.new scenes/three.scene.toml/inner/x.scene.toml"));
+  CHECK(!run(&r, "scene.new scenes/three.scene.toml"));
+  CHECK(!run(&r, "scene.new scenes/THREE.scene.toml"));
   CHECK(run(&r, "entity.add scenes/level1.scene.toml Lamp"));
   CHECK(spfx_project_save(r.project));
   CHECK(on_disk(&r, TWO));
