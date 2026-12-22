@@ -57,6 +57,23 @@ static int16_t on_atom(lua_State *L, const char *text, size_t len) {
 
 // ---- Limits ----
 
+// Luau stops at 200 calls of its own from C, but counts from the thread that called, not from the coroutine
+// it is in, and knows nothing of our functions and the program's in between. So the stack itself is measured.
+// Beyond this limit come at most 200 KB that Luau takes before the next safepoint, and what one function of
+// ours needs: 512 KB are enough for all of it.
+#define VM_STACK_MAX ((size_t)128 << 10)
+
+// The stack grows down on every system there is an engine for. The address of a local would not do: the
+// address sanitizer may keep locals elsewhere.
+static bool stack_is_deep(const spfx_scripts *scripts) {
+  uintptr_t here = (uintptr_t)__builtin_frame_address(0), from = scripts->limits.stack_from;
+  return here < from && from - here > VM_STACK_MAX;
+}
+
+bool scr_has_room(const spfx_scripts *scripts) {
+  return !scripts->depth || (scripts->depth < SCR_MAX_NESTED && !stack_is_deep(scripts));
+}
+
 static bool heap_is_tight(const spfx_scripts *scripts) {
   return scripts->heap.used > scripts->heap.limit / 4 * 3;
 }
@@ -101,7 +118,12 @@ static void check_limits(spfx_scripts *scripts, lua_State *L) {
 static void on_interrupt(lua_State *L, int gc) {
   if (gc >= 0) return; // Inside the collector nothing may be raised.
   spfx_scripts *scripts = scr_of(L);
-  if (++scripts->limits.steps < scripts->limits.next_check || !scripts->depth) return;
+  bool deep = stack_is_deep(scripts);
+  if ((++scripts->limits.steps < scripts->limits.next_check && !deep) || !scripts->depth) return;
+  if (deep && !scripts->limits.tripped) {
+    lua_checkstack(L, 4);
+    luaL_error(L, "C stack overflow"); // As Luau says it, so that it is told in the same words.
+  }
   check_limits(scripts, L);
 }
 
@@ -159,6 +181,7 @@ int scr_resume(spfx_scripts *scripts, lua_State *thread, lua_State *from, int ar
   if (!scripts->depth) {
     if (scripts->collector.after_oom || scripts->heap.over) recover_memory(scripts, scripts->L);
     scr_restart_steps(scripts);
+    scripts->limits.stack_from = (uintptr_t)__builtin_frame_address(0);
     scripts->entry++;
   }
   scr_running before = scripts->running;

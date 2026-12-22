@@ -4,9 +4,7 @@
       "name": "sdl",
       "version": "3.4.22",
       "license": "Zlib",
-      "license_files": [
-        "LICENSE.txt"
-      ],
+      "license_files": ["LICENSE.txt", "src/hidapi/LICENSE-bsd.txt", "src/video/yuv2rgb/LICENSE"],
       "ships": "runtime",
       "url": "https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz",
       "sha256": "60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427"
@@ -39,9 +37,7 @@
       "name": "harfbuzz",
       "version": "15.2.0",
       "license": "MIT-Modern-Variant",
-      "license_files": [
-        "COPYING"
-      ],
+      "license_files": ["COPYING", "src/ms-use/COPYING"],
       "ships": "runtime",
       "url": "https://github.com/harfbuzz/harfbuzz/archive/refs/tags/15.2.0.tar.gz",
       "sha256": "4e0a74d85b38a5ade5e4556e00d07fbfb9fa6b0ef24816949d46518fea89e2df"
@@ -120,7 +116,9 @@
       "version": "2026.24.2",
       "license": "Apache-2.0 WITH LLVM-exception",
       "license_files": [
-        "LICENSE"
+        "LICENSE", "third-party-notices/glslang-LICENSE.txt", "third-party-notices/spirv-tools-LICENSE",
+        "third-party-notices/lz4-LICENSE", "third-party-notices/miniz-LICENSE",
+        "third-party-notices/unordered_dense-LICENSE", "third-party-notices/cmark-COPYING"
       ],
       "ships": "tools",
       "platforms": {

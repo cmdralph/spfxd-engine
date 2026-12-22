@@ -258,6 +258,13 @@ Also, after 100 failures of one callback in one tick the rest of that batch is s
 such as `string.rep`, `table.concat` or `table.sort` with the default order have no safepoint; they are
 bounded only by the memory limit.
 
+**Stack.** Scripts run on the stack of the program's own thread, which may be only 1 MB (Windows). At most 32
+entries (`spfx_script_call`, `start`, `self:run`) lie inside one another, the same number in every build.
+Behind that, every safepoint compares the stack with where the outermost entry began and raises beyond 128 KB;
+this also catches coroutines, from which Luau's own limit of 200 counts anew. 512 KB are enough for
+everything. The parser, the compiler and the type checker need more for deeply nested code, so the tools run
+them on a thread of their own (`tools/script/deep.c`).
+
 **Memory.** Our own allocator, pooling Luau's 16 KiB and 32 KiB pages, with a limit (64 MiB) on what is in
 use. Nothing can be collected inside an allocation, so one that passes the limit is granted and everything is
 collected at the next safepoint. What is still over the limit then is a Luau error naming the script that holds

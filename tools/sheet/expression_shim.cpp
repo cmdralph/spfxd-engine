@@ -11,6 +11,9 @@ using namespace Luau;
 namespace {
 
 const int max_depth = 100; // Of brackets and operators in one value.
+// Bytes of a value that can't be nested deeply enough to need more stack than any thread has. Longer ones are
+// read on a thread of their own, which would be slow for every small number.
+const size_t shallow = 64;
 
 struct wrong {
   std::string problem, hint;
@@ -804,11 +807,7 @@ piece read(printer &out, spfx_str text) {
 
 } // namespace
 
-bool sht_read_value(sht_names *names, sht_form form, spfx_str text, sht_value *out) {
-  names->problem = names->hint = nullptr;
-  // Until the value turns out to be one, it's shown as it was typed.
-  *out = sht_value{};
-  out->typed = sht_quote(names->arena, spfx_str{text.ptr, BAS_MIN(text.len, size_t(SHT_MAX_VALUE))}, 0);
+static bool read_here(sht_names *names, sht_form form, spfx_str text, sht_value *out) {
   try {
     printer from = {names, text, form};
     from.finish(read(from, text), out);
@@ -819,4 +818,17 @@ bool sht_read_value(sht_names *names, sht_form form, spfx_str text, sht_value *o
   } catch (const std::exception &) {
     return fail(names, wrong{"This value is too complicated.", ""});
   }
+}
+
+bool sht_read_value(sht_names *names, sht_form form, spfx_str text, sht_value *out) {
+  names->problem = names->hint = nullptr;
+  // Until the value turns out to be one, it's shown as it was typed.
+  *out = sht_value{};
+  out->typed = sht_quote(names->arena, spfx_str{text.ptr, BAS_MIN(text.len, size_t(SHT_MAX_VALUE))}, 0);
+  if (text.len <= shallow) return read_here(names, form, text, out);
+  bool ok = false;
+  if (sct_deep([&] { ok = read_here(names, form, text, out); }, nullptr)) return ok;
+  names->problem = "This value can't be read, because the system has no thread left.";
+  names->hint = "Close other programs and try again.";
+  return false;
 }

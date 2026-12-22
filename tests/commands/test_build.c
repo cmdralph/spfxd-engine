@@ -369,7 +369,8 @@ TEST(command_licenses_prints_what_the_program_contains) {
                                       "\ntomlc17 ",
                                       "\ncgltf ",
                                       "Johannes Kuhlmann",
-                                      "\nslang "};
+                                      "\nslang ",
+                                      "Yann Collet"};
   for (size_t i = 0; i < sizeof(HOLDS) / sizeof(HOLDS[0]); i++)
     if (!strstr(printed->text, HOLDS[i])) test_fail(__FILE__, __LINE__, "\"%s\" is missing", HOLDS[i]);
   CHECK(printed->used < sizeof(printed->text));

@@ -1,5 +1,9 @@
 #include "cook/fixture.h"
 
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
 // What a new session makes of a file, and how often an importer ran for it.
 static int cooks_for(fixture *f, const char *path, const char *expected) {
   cook_open(f);
@@ -167,6 +171,30 @@ TEST(cache_cooks_damaged_entries_again) {
   CHECK_INT(cooks_for(&f, "a.txt", "good" SCENE_ID), 1);
   fixture_end(&f);
 }
+
+#ifndef _WIN32
+static void flip_and_lock(const fixture *f, const char *path) {
+  char full[1400];
+  snprintf(full, sizeof(full), "%s/%s", f->user, path);
+  CHECK_INT(chmod(full, 0644), 0);
+  flip_a_byte(f, path);
+  CHECK_INT(chmod(full, 0444), 0);
+}
+
+// Otherwise it would stay damaged, and the file would be cooked again in every session.
+TEST(cache_replaces_a_damaged_entry_that_is_read_only) {
+  fixture f;
+  fixture_new(&f, "cache-read-only");
+  put(&f, "a.txt", "say good\n");
+  CHECK_INT(cooks_for(&f, "a.txt", "good"), 1);
+  damage_at = 90;
+  CHECK(each_cached(&f, flip_and_lock) == 2);
+  CHECK_INT(cooks_for(&f, "a.txt", "good"), 1);
+  CHECK_INT(cooks_for(&f, "a.txt", "good"), 0);
+  CHECK_STR(f.said, "");
+  fixture_end(&f);
+}
+#endif
 
 TEST(cache_repeats_warnings_but_keeps_no_failures) {
   fixture f;

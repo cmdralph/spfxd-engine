@@ -33,6 +33,13 @@ typedef struct sct_names {
   size_t component_count;
 } sct_names;
 
+// ---- deep.c ----
+
+// Runs fn(user) on a thread of its own and waits for it. Luau's parser, compiler and type checker go through
+// code by recursion and take up to 2.4 MB for the deepest that the parser lets through, while the main thread
+// of a program has 1 MB on Windows. False if the system gives no thread; fn was not called then.
+bool sct_on_deep_stack(void (*fn)(void *user), void *user);
+
 // ---- declare_shim.cpp ----
 
 // Reads the declared fields into the arena and reports what's wrong with them. A syntax error elsewhere in

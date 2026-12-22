@@ -448,3 +448,50 @@ TEST(source_a_part_of_a_file_that_fails_is_no_missing_asset) {
   CHECK_STR(cooked_id(&f, wheel), "wheel");
   fixture_end(&f);
 }
+
+// ---- The same every time ----
+
+enum { CROWD = 24 };
+
+static spfx_id crowd_id(int i) { // In no order.
+  return (spfx_id){(uint64_t)(i * 7 % CROWD + 1) * 0x9e3779b97f4a7c15u >> 8};
+}
+
+// Edits many scenes in one step, and writes down in which order the source names them.
+static int crowd_order(spfx_id out[CROWD]) {
+  fixture f;
+  fixture_new(&f, "crowd");
+  char path[64], id[SPFX_ID_TEXT_SIZE], text[256];
+  for (int i = 0; i < CROWD; i++) {
+    spfx_id_format(crowd_id(i), id);
+    snprintf(path, sizeof(path), "scenes/s%02d.scene.toml", i);
+    snprintf(text, sizeof(text), "spfx = \"scene 1\"\nid = \"%s\"\nsay = \"before\"\n", id);
+    put(&f, path, text);
+  }
+  cook_open(&f);
+  for (int i = 0; i < CROWD; i++) CHECK_STR(cooked_id(&f, crowd_id(i)), "before");
+  settle(&f);
+  spfx_store *store = spfx_project_store(f.project);
+  CHECK(spfx_doc_begin(store, "All"));
+  for (int i = 0; i < CROWD; i++)
+    CHECK(spfx_doc_set_string(store, (spfx_at){.doc = crowd_id(i)}, "say", "after"));
+  CHECK(spfx_doc_commit(store));
+  const spfx_asset_source *source = spfx_project_source(f.project);
+  int count = 0;
+  spfx_id changed;
+  Uint64 end = SDL_GetTicks() + 10000;
+  while (count < CROWD && SDL_GetTicks() < end)
+    while (source->changed(source->user, &changed))
+      if (count < CROWD) out[count++] = changed;
+  fixture_end(&f);
+  return count;
+}
+
+TEST(source_names_changes_in_the_same_order_every_time) {
+  spfx_id first[CROWD] = {0}, again[CROWD] = {0};
+  CHECK_INT(crowd_order(first), CROWD);
+  for (int run = 0; run < 3; run++) {
+    CHECK_INT(crowd_order(again), CROWD);
+    CHECK(!memcmp(first, again, sizeof(first)));
+  }
+}

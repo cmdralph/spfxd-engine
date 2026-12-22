@@ -99,7 +99,21 @@ void scr_task_finish(spfx_scripts *scripts, scr_task *task) {
   if (task->until_ref != LUA_NOREF) lua_unref(scripts->L, task->until_ref);
 }
 
+static void refuse_to_run(spfx_scripts *scripts, scr_task *task, lua_State *from) {
+  scr_report(scripts, from ? from : scripts->running.thread, SPFX_ERROR, "script.recursion",
+             "Look for scripts and functions that call each other without end, and give them a case in which "
+             "they stop.",
+             "\"%s\" was not run, because too many scripts are already running inside one another.",
+             scr_module_name(task->module));
+  if (task->callback == SCR_CALL_START) task->instance->cut_short = true;
+  scr_task_finish(scripts, task);
+}
+
 scr_outcome scr_task_run(spfx_scripts *scripts, scr_task *task, lua_State *from, int args) {
+  if (!scr_has_room(scripts)) {
+    refuse_to_run(scripts, task, from);
+    return SCR_FAILED;
+  }
   scr_running who = {.module = task->module,
                      .path = task->code->blob.path,
                      .entity = task->entity,

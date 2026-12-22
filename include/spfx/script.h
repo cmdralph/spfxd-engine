@@ -60,6 +60,10 @@ typedef struct spfx_scripts_desc {
 // collected is stopped with an error. Until it can be collected, garbage may take the heap beyond that, but
 // never beyond twice memory_limit (128 MiB by default): the allocator refuses it, whatever a script does.
 
+// Scripts run on the stack of the thread that calls these functions, which should have 512 KB left. Scripts
+// that call themselves, or each other through functions of the program, are stopped with an error before that
+// is used up. What the program's own functions take in between counts as well.
+
 // Makes the VM, installs the sandbox and binds every type and function of the world's registry. NULL desc
 // means all defaults. NULL, with a diagnostic, if memory runs out. The world must outlive the result.
 SPFX_API spfx_scripts *spfx_scripts_create(spfx_world *world, const spfx_scripts_desc *desc);

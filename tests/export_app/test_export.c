@@ -287,6 +287,9 @@ TEST(export_carries_the_licences_of_what_the_game_contains) {
   static const char *const HOLDS[][2] = {
       {"\nSPFXD Engine (MIT)\n", "MIT License"},
       {"\nsdl ", "Sam Lantinga"},
+      {"\nsdl ", "Signal 11 Software"}, // Parts of a dependency that come from others.
+      {"\nsdl ", "Adrien Descamps"},
+      {"\nharfbuzz ", "Copyright (c) Microsoft Corporation."},
       {"\nluau ", "Roblox Corporation"},
       {"\nluau ", "Lua.org, PUC-Rio"},
       {"\nfreetype ", "The FreeType Project LICENSE"},
