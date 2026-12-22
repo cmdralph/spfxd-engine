@@ -1,6 +1,7 @@
 // Exporting the sample project. The bundle is checked on every system with a stand-in for the player; on
 // macOS the real player is exported too, judged by Apple's tool and started.
 #include "../commands/project_fixture.h"
+#include "os/os.h"
 
 #include <spfx/tools/command.h>
 #include <spfx/tools/export.h>
@@ -225,6 +226,29 @@ TEST(export_takes_any_name) {
   CHECK(strstr(plist, "<string>Tom&apos;s &quot;\xc3\x9c&quot; \xf0\x9f\x8e\xae: a/b &amp; "
                       "&lt;c&gt;.</string>") != NULL);
   SDL_free(plist);
+  rig_stop(&r);
+}
+
+// Characters that no file name may hold can come along when a name is pasted: the file goes without them.
+TEST(export_leaves_out_of_the_file_name_what_no_name_may_hold) {
+  rig r;
+  // U+0085 and U+009F are control characters; U+FFFE, U+FDD0 and U+10FFFF are no characters at all.
+  rig_start(&r, "export-odd-name", "name = \"Coin Cave\"",
+            "name = \"Co\xc2\x85in\xc2\x9f\xef\xbf\xbe \xef\xb7\x90""Ca\xf4\x8f\xbf\xbfve\"");
+  CHECK(export_done(&r));
+  CHECK(exists(&r, "Coin Cave.app/Contents/MacOS/Coin Cave"));
+  rig_stop(&r);
+}
+
+// What the system still refuses is the name's doing, and the hint has to say so. U+0378 stands for nothing yet,
+// which some file systems refuse.
+TEST(export_blames_the_name_for_a_name_the_disk_refuses) {
+  rig r;
+  rig_start(&r, "export-refused-name", "name = \"Coin Cave\"", "name = \"Coin \xcd\xb8\"");
+  if (!export_with(&r, r.player)) {
+    CHECK(strstr(r.seen.text, "name in project.toml") != NULL);
+    CHECK(strstr(r.seen.text, "space left on the disk") == NULL);
+  }
   rig_stop(&r);
 }
 

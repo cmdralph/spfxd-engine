@@ -50,8 +50,12 @@ static bool fail(const builder *b, const char *code, const char *hint, const cha
 }
 
 static bool fail_write(const builder *b, const char *path, tls_os_status status) {
-  return fail(b, "export.write", "Check the folder's permissions and the space left on the disk.",
-              "%s/%s can't be written: %s.", b->out_dir, path, tls_os_explain(status));
+  // Every path below the output folder is fixed but for the game's name.
+  const char *hint = status == TLS_OS_BAD_PATH
+                         ? "The disk refuses the file name made from the game's name. Give the game a plainer "
+                           "name in project.toml, then export again."
+                         : "Check the folder's permissions and the space left on the disk.";
+  return fail(b, "export.write", hint, "%s/%s can't be written: %s.", b->out_dir, path, tls_os_explain(status));
 }
 
 // ---- What the project says ----
@@ -62,7 +66,9 @@ static const char *file_name_for(builder *b, const char *name) {
   char *out = bas_arena_alloc(&b->arena, MAX_NAME + 8);
   uint32_t c;
   while ((c = bas_utf8_next((spfx_str){name, length}, &at)) != 0) {
-    if (c < 0x20 || c == 0x7f) continue;
+    // Control characters and code points that are no characters can come along when a name is pasted.
+    if (c < 0x20 || (c >= 0x7f && c <= 0x9f) || (c >= 0xfdd0 && c <= 0xfdef) || (c & 0xfffe) == 0xfffe)
+      continue;
     if (c == '"') c = '\'';
     if (c == '<') c = '(';
     if (c == '>') c = ')';
