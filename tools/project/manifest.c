@@ -238,9 +238,12 @@ static bool finish_item(spfx_project *project, const prj_manifest_item *item) {
     if (ok) {
       prj_sync_folder_of(project, item->path);
     } else {
+      tls_os_info info;
+      bool locked = os->info(os->user, project->root, item->path, &info) == TLS_OS_OK && info.read_only;
       diag.severity = SPFX_ERROR;
       diag.code = "save.unfinished";
-      diag.hint = "Close programs that have the file open, then save or open the project again.";
+      diag.hint = locked ? "Make the file writable, then save or open the project again."
+                         : "Close programs that have the file open, then save or open the project again.";
       bas_report(project->diag, diag, "An earlier save of this file can't be finished yet: %s.",
                  tls_os_explain(status));
     }

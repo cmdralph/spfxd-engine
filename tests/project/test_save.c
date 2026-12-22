@@ -334,3 +334,46 @@ TEST(save_ignores_a_damaged_list) {
   CHECK(strstr(text_of(&f, "scenes/one.scene.toml"), "speed = 2\n") != NULL);
   fixture_end(&f);
 }
+
+// Someone made the file read-only after the save was cut off.
+TEST(save_finishes_an_earlier_one_when_the_file_can_be_written) {
+  static const char after[] = "spfx = \"scene 1\"\nid = \"" SCENE_ID "\"\nspeed = 2\n";
+  char path[] = "scenes/one.scene.toml";
+  spfx_allocator a = bas_allocator_or_default((spfx_allocator){0});
+  fixture f;
+  fixture_new(&f, "unfinished");
+  fixture_open(&f);
+  prj_save_lock lock;
+  CHECK(prj_save_lock_take(f.project, &lock));
+  prj_save_lock_drop(f.project, &lock);
+  fixture_close(&f);
+  const char *before = text_of(&f, path);
+  prj_manifest_item item = {path, tls_sha256_of(before, strlen(before)), tls_sha256_of(after, strlen(after))};
+  prj_manifest manifest = {.project = id_of(PROJECT_ID)};
+  BAS_PUSH(a, &manifest.items, item);
+  tls_os_data list;
+  prj_manifest_encode(a, &manifest, &list);
+  put_bytes(f.user, lock.name, list.bytes, list.size);
+  tls_os_data_free(a, &list);
+  BAS_ARRAY_FREE(a, &manifest.items);
+  put(&f, "scenes/one.scene.toml" TLS_TEMP_SUFFIX, after);
+  set_read_only(&f, path, true);
+
+  fixture_open(&f);
+  CHECK(said(&f, "save.unfinished"));
+  CHECK(strstr(f.message, "read-only") != NULL);
+  CHECK(strstr(f.hint, "writable") != NULL);
+  CHECK(prj_save_pending(f.project));
+  CHECK_STR(text_of(&f, path), before);
+  CHECK_STR(text_of(&f, "scenes/one.scene.toml" TLS_TEMP_SUFFIX), after); // The new version isn't lost.
+  fixture_close(&f);
+
+  set_read_only(&f, path, false);
+  f.said[0] = 0;
+  fixture_open(&f);
+  CHECK(!said(&f, "save.unfinished"));
+  CHECK(!prj_save_pending(f.project));
+  CHECK_STR(text_of(&f, path), after);
+  CHECK(!there(&f, "scenes/one.scene.toml" TLS_TEMP_SUFFIX));
+  fixture_end(&f);
+}
