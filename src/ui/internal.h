@@ -133,6 +133,7 @@ struct ui_node {
 
   double pos[2], size[2], pad[2][2], gap; // Layout, before snapping to pixels.
   double fit[2], least[2];                // The size it wants, and how far it shrinks when space is short.
+  double base;                            // Its first text's baseline below its top; negative: none.
   double safe[2][2];                      // Insets it overlaps, from the last layout.
   const txt_layout *text;                 // NULL, or valid while text_frame is the current one.
   uint64_t text_frame;
@@ -140,6 +141,11 @@ struct ui_node {
   int text_lines;   // Most lines; 0: all.
 
   float hover_t, press_t; // Built-in fades, 0..1.
+  float shown_t;          // A popup or tooltip that has just opened fades in; 1 for every other box.
+  float bar_t;            // How much its scrollbars show, 0..1.
+  float bar_hot_t[2];     // Per axis: the pointer is on the bar or holds it, 0..1.
+  double scroll_seen[2];  // To notice that it scrolled, and when.
+  uint64_t scrolled_ns;
   ui_animation *animations;
   void *state; // spfx_ui_state
   size_t state_size;
@@ -194,7 +200,9 @@ struct ui_surface {
   int event_head;
   bas_arena event_text;
 
-  uint64_t hot, active, focus; // Under the pointer, holding it, with the keyboard.
+  uint64_t hot, active, focus; // The clickable box under the pointer, the one holding it, the keyboard's.
+  uint64_t under;              // Front-most box under the pointer that takes it.
+  int under_bar;               // Axis + 1 when the pointer is on that box's scrollbar.
   uint64_t over;               // Front-most box under the pointer that has a tip, taking it or not.
   uint64_t over_since_ns;
   uint64_t editing;   // The field or number being edited. The widget sets and clears it.
@@ -334,6 +342,8 @@ void ui_content_of(spfx_ui *ui, const ui_surface *surface, ui_node *node, spfx_r
 double ui_text_width(spfx_ui *ui, const ui_surface *surface, ui_node *node);
 double ui_text_height(spfx_ui *ui, const ui_surface *surface, ui_node *node, double width, double *least);
 void ui_text_cut(spfx_ui *ui, const ui_surface *surface, ui_node *node, double height);
+// How far below the top of a box of this height the baseline of its own text is; negative without text.
+double ui_text_base(spfx_ui *ui, const ui_surface *surface, ui_node *node, double height);
 float ui_text_points(const spfx_ui *ui, const ui_node *node); // Its text size with the user's scale.
 // A row height as whole pixels, in points and exact enough to multiply by ten million. A row token grows with
 // the user's text size.
@@ -388,6 +398,9 @@ ui_use ui_use_of(const ui_surface *surface, const spfx_ui_event *event);
 // when any event was applied.
 bool ui_route(spfx_ui *ui, ui_surface *surface, bool *consumed);
 void ui_signals_clear(ui_surface *surface);
+// True for a clickable box while the pointer is over it or anything in it, so a row keeps its look while the
+// pointer is on a button inside. False while the pointer is held by a box elsewhere.
+bool ui_hovered(const ui_surface *surface, const ui_node *node);
 // What happened to the box, for this build only. The build told of a release still sees `dragging` and the
 // final `drag`, so the last movement counts. A double click is reported with its second activation.
 spfx_ui_signal ui_signal_of(const ui_surface *surface, const ui_node *node);
@@ -433,5 +446,17 @@ const char *ui_name_of(const ui_node *node);  // Accessible name; "" if it has n
 
 // Writes `quads`, `cmds` and `list`, with its hash, from the final layout.
 void ui_record(spfx_ui *ui, ui_surface *surface);
+
+// What a draw or paint callback draws with.
+struct spfx_ui_draw {
+  spfx_ui *ui;
+  ui_surface *surface;
+  uint16_t clip[4]; // Surface pixels: x0, y0, x1, y1.
+  float alpha;      // Multiplied into every colour: popups fade with all they hold.
+};
+
+// Text laid out by a widget itself, with its top left rounded to a whole pixel.
+void ui_draw_layout(spfx_ui_draw *draw, const txt_layout *layout, spfx_vec2 top_left, spfx_color color);
+void ui_draw_mark(spfx_ui_draw *draw, spfx_ui_mark mark, spfx_rect rect, spfx_color color);
 
 #endif

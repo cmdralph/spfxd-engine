@@ -4,6 +4,13 @@
 
 // ---- Under the pointer ----
 
+bool ui_hovered(const ui_surface *surface, const ui_node *node) {
+  if (!(node->decl.box.flags & SPFX_UI_CLICKABLE) || node->disabled) return false;
+  const ui_node *under = ui_node_by_id(surface, surface->under);
+  const ui_node *active = ui_node_by_id(surface, surface->active);
+  return under && ui_within(under, node) && (!active || ui_within(active, node));
+}
+
 static ui_node *up(const ui_surface *s, const ui_node *n) {
   return n->parent ? ui_at(s, n->parent) : NULL;
 }
@@ -65,17 +72,22 @@ static uint64_t tip_at(const ui_surface *s, spfx_vec2 point) {
 }
 
 void ui_hover(spfx_ui *ui, ui_surface *surface) {
-  uint64_t hot = 0, over = 0;
+  uint64_t hot = 0, over = 0, under = 0;
+  int bar = 0;
   if (surface->pointer_locked) {
-    hot = surface->active;
+    hot = under = surface->active;
   } else if (surface->pointer_inside && !surface->game_drag && !surface->bar_node && !surface->panning) {
     ui_hit hit = ui_hit_test(ui, surface, surface->pointer, false);
+    if (hit.node) under = hit.node->id;
+    bar = hit.bar;
     const ui_node *target = hit.bar ? NULL : ui_click_target(surface, hit.node);
     // While a box holds the pointer, no other one lights up.
     if (target && (!surface->active || surface->active == target->id)) hot = target->id;
     if (!surface->active && !surface->touch) over = tip_at(surface, surface->pointer);
   }
   surface->hot = hot;
+  surface->under = under;
+  surface->under_bar = bar;
   if (surface->over == over) return;
   surface->over = over;
   surface->over_since_ns = ui->now_ns;
@@ -98,7 +110,9 @@ static bool text_key(const ui_surface *s, const ui_node *focus, const spfx_ui_ev
   if (e->key >= SPFX_UI_KEY_LEFT || !e->key) return false;
   if (!(e->mods & (SPFX_UI_MOD_CTRL | SPFX_UI_MOD_SUPER | SPFX_UI_MOD_PRIMARY))) return true; // It types.
   if (e->mods & SPFX_UI_MOD_ALT) return false;
-  if (e->mods & SPFX_UI_MOD_PRIMARY) return strchr("acvxyz", (int)(e->key < 128 ? e->key : '?')) != NULL;
+  // Undo is the field's own only during an edit; after that it's the program's.
+  if ((e->mods & SPFX_UI_MOD_PRIMARY) && (e->key == 'z' || e->key == 'y')) return s->editing == focus->id;
+  if (e->mods & SPFX_UI_MOD_PRIMARY) return e->key == 'a' || e->key == 'c' || e->key == 'v' || e->key == 'x';
   return e->mods & SPFX_UI_MOD_CTRL && (e->key == 'a' || e->key == 'e'); // Line ends on macOS.
 }
 

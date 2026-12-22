@@ -22,7 +22,7 @@ void ui_signals_clear(ui_surface *surface) {
 spfx_ui_signal ui_signal_of(const ui_surface *surface, const ui_node *node) {
   if (!node->id) return (spfx_ui_signal){0};
   spfx_ui_signal out = surface->signal_id == node->id ? surface->signal : (spfx_ui_signal){0};
-  out.hovered = surface->hot == node->id;
+  out.hovered = ui_hovered(surface, node);
   out.held = surface->active == node->id;
   out.focused = surface->focus == node->id;
   out.focus_ring = out.focused && surface->focus_visible;
@@ -119,7 +119,10 @@ static bool route_press(spfx_ui *ui, ui_surface *s, const ui_event *ev) {
   s->focus_visible = false;
   if (!ev->taken) {
     s->game_drag = true;
-    ui_focus_click(s, NULL);
+    if (s->desc.on_demand)
+      ui_focus_set(s, 0); // In a tool, what lies behind the interface is a place to work in, with its keys.
+    else
+      ui_focus_click(s, NULL);
     return false;
   }
   ui_hit hit = ui_hit_test(ui, s, s->pointer, e->button == 1);

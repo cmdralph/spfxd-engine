@@ -55,16 +55,40 @@ static bool fade_to(float *value, float target, float step) {
   return *value != target;
 }
 
+#define BAR_LINGER_NS 1000000000ull // A scrollbar stays this long after the last movement.
+
+static bool fade_bars(const spfx_ui *ui, ui_surface *surface, ui_node *n, const ui_node *under, float step) {
+  if (n->scroll[UI_X] != n->scroll_seen[UI_X] || n->scroll[UI_Y] != n->scroll_seen[UI_Y]) {
+    memcpy(n->scroll_seen, n->scroll, sizeof(n->scroll));
+    n->scrolled_ns = ui->now_ns;
+  }
+  bool held = surface->bar_node == n->id, over = held || (under && ui_within(under, n));
+  bool recent = n->scrolled_ns && ui->now_ns - n->scrolled_ns < BAR_LINGER_NS;
+  if (recent && !over) surface->wake_ns = BAS_MIN(surface->wake_ns, n->scrolled_ns + BAR_LINGER_NS);
+  bool moving = fade_to(&n->bar_t, over || recent, step);
+  for (int axis = 0; axis < 2; axis++) {
+    bool on = held ? surface->bar_axis == axis : under == n && surface->under_bar == axis + 1;
+    moving |= fade_to(&n->bar_hot_t[axis], on, step);
+  }
+  return moving;
+}
+
 void ui_fade(spfx_ui *ui, ui_surface *surface) {
   // The first step after a rest covers no time, or the fade would be over before it was seen.
   double gone =
       surface->fading && ui->now_ns > surface->fade_ns ? (double)(ui->now_ns - surface->fade_ns) : 0;
   double length = (double)ui_duration_ns(ui, SPFX_UI_D_HOVER);
   float step = length > 0 ? (float)BAS_MIN(gone / length, 1.0) : 1;
+  double shown_length = (double)ui_duration_ns(ui, SPFX_UI_D_FADE);
+  float shown = shown_length > 0 ? (float)BAS_MIN(gone / shown_length, 1.0) : 1;
+  const ui_node *under = ui_node_by_id(surface, surface->under);
   bool moving = false;
   for (int i = 0; i < surface->order.count; i++) {
     ui_node *n = ui_at(surface, surface->order.items[i]);
-    bool hot = n->id == surface->hot, held = hot && n->id == surface->active;
+    if (n->shown_t < 1) moving |= fade_to(&n->shown_t, 1, shown);
+    if (n->decl.box.flags & (SPFX_UI_SCROLL_X | SPFX_UI_SCROLL_Y))
+      moving |= fade_bars(ui, surface, n, under, shown);
+    bool hot = under && ui_hovered(surface, n), held = hot && n->id == surface->active;
     if (!hot && n->hover_t == 0 && n->press_t == 0) continue;
     moving |= fade_to(&n->hover_t, hot, step);
     moving |= fade_to(&n->press_t, held, step);
