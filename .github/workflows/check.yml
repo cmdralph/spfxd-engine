@@ -1,0 +1,83 @@
+# One job per platform, on pull requests only. Everything draws on software drivers.
+name: Check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SPFX_CACHE_DIR: ${{ github.workspace }}/.cache
+  CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+  CCACHE_NOHASHDIR: 1
+  CCACHE_MAXSIZE: 500M
+  CMAKE_C_COMPILER_LAUNCHER: ccache
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-24.04 }
+          - { name: macOS, os: macos-15 }
+          - { name: Windows, os: windows-2025 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cache/pkg
+            .cache/ccache
+          key: ${{ matrix.os }}-${{ hashFiles('deps/**', 'cmake/SpfxDeps.cmake') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ matrix.os }}-${{ hashFiles('deps/**', 'cmake/SpfxDeps.cmake') }}-
+            ${{ matrix.os }}-
+
+      - name: Install tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends clang ninja-build ccache \
+            mesa-vulkan-drivers vulkan-validationlayers libvulkan1 libgl1-mesa-dri libegl1 libegl-dev libgles-dev \
+            libgl-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
+            libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libdrm-dev libgbm-dev \
+            libdbus-1-dev libibus-1.0-dev libudev-dev fonts-noto-core fonts-noto-cjk fontconfig
+
+      - name: Install tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install --quiet ninja ccache
+
+      - name: Install tools (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          command -v ninja || choco install -y --no-progress ninja
+          command -v ccache || choco install -y --no-progress ccache
+          clang --version
+
+      - name: Build and test
+        run: cmake --workflow --preset check
+
+      - name: Keep test output
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-output-${{ matrix.name }}
+          path: |
+            build/dev/test-output
+            build/dev/Testing/Temporary/LastTest.log
+            .cache/tmp/*.log
+          if-no-files-found: ignore

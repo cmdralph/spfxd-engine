@@ -17,3 +17,6 @@ enable_testing()
 foreach(dep sdl luau freetype harfbuzz sheenbidi libunibreak tomlc17 wuffs cgltf spirv-cross slang)
   spfx_dep(${dep})
 endforeach()
+
+add_subdirectory(src)
+add_subdirectory(tests)

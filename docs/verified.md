@@ -17,6 +17,33 @@ Each entry was tested or read in the pinned source on the date shown. Anything n
   reports false errors there, so it stays off.
 * Slang ships without its 150 MB LLVM library, leaving about 44 MB. It still needs `slang-glslang`.
 
+## Graphics on a real Mac (22 December 2026, Apple M5, macOS 27.3)
+
+* One Slang shader (textured, lit, depth-tested cube) gave byte-identical 512 × 512 images through SDL's Metal
+  backend and Apple's OpenGL 4.1, with Metal API and shader validation clean.
+* That needs `FLIP_VERTEX_Y` and `FIXUP_DEPTH_CONVENTION` in SPIRV-Cross for GLSL, and `glFrontFace(GL_CW)` where
+  Metal uses counter-clockwise. Render targets then have the same row order on both backends.
+* For MSL, `MSL_ENABLE_DECORATION_BINDING` keeps Slang's binding numbers, which is what SDL expects.
+* Column-major matrices with `mul(M, v)` in Slang read correctly on both. The GLSL says `row_major`; that's right.
+* Compiling Metal source costs about 0.1–0.3 s per shader the first time (measured on a busy machine), and about
+  1 ms on later launches, because macOS caches it per program. Eight in parallel took 0.35 s. So keep shader
+  variants few and create them in parallel.
+* SDL's Metal backend needs the `cocoa` video driver; `offscreen` finds no GPU backend. No visible window is needed.
+* `slangc` warns that SPIR-V 1.0 is old (E50011). The output is correct.
+
+## Text on a real Mac (22 December 2026)
+
+* FreeType and HarfBuzz on `SFNS.ttf` match CoreText's glyph shapes and line widths at 13 and 16 px. Blend coverage
+  in display space, not linear light, and raise it by `a + a(1 − a)k` with k ≈ 0.5 to match Apple's weight. Linear
+  blending makes dark text on light far too thin.
+* The `opsz` axis must follow the point size, or large text gets small-text spacing.
+* The system's Chinese font (PingFang) stores outlines only in Apple's `hvgl` table. FreeType reads it through
+  `libhvf`, which exists from macOS 15.4, so it's linked weakly.
+* One fallback font per run isn't enough: PingFang has no Japanese kana. Choose fallback per grapheme cluster.
+* SDL delivers composition and commit correctly through macOS's text input protocol, and reports the candidate
+  window position given to `SDL_SetTextInputArea`. `UNVERIFIED`: a real Japanese input method, and dead-key accents,
+  which need a focused window.
+
 ## Scripting and physics (22 December 2026)
 
 * Luau embeds from C with `LUAU_EXTERN_C=ON`. Errors are then raised with `longjmp`, so a binding must not hold
