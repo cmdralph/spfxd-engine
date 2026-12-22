@@ -46,6 +46,8 @@ static void run_ticks(spfx_app *app, double elapsed) {
     app->owed = BAS_MAX(app->owed - length, 0.0);
     run_tick(app);
   }
+  // Paused by one of several ticks that were due: the others aren't made up for when the game goes on.
+  if (app->paused) app->owed = BAS_MIN(app->owed, 1.0 / app->settings.tick_rate);
 }
 
 // ---- The frame ----
@@ -72,7 +74,7 @@ static void draw(spfx_app *app) {
   if (target.id) {
     app->arriving = false;
     app_views_draw(app, target, width, height);
-    if (app->ui.screen.id) ui_render(app->ui.ui, app->ui.screen, target, false);
+    app_ui_draw(app, target);
     app->pictures++;
     // After a capture the window still shows the picture before it.
     app->stale = canvas && w->handle;
@@ -154,7 +156,7 @@ static void finish(spfx_app *app, double seconds) {
 void app_update_held_up(spfx_app *app) {
   bool inside = app->in_frame;
   // The picture must fit the window as it is now, or it's stretched while the edge is dragged.
-  if (app_window_refresh(app)) app_ui_resize(app);
+  app_window_follow(app);
   app->pumping = false;
   if (!inside) begin(app);
   app->stale = true;
@@ -205,6 +207,7 @@ uint64_t app_rest_ns(const spfx_app *app) {
     return until < LOOK_AGAIN_NS ? (uint64_t)until : LOOK_AGAIN_NS;
   }
   if (shown) return 0; // The screen sets the pace.
+  if (app->paused) return app->step ? 0 : app->scenes.waiting ? LOADING_NS : LOOK_AGAIN_NS;
   double wait = 1.0 / app->settings.tick_rate - app->owed;
   return wait > 0 ? (uint64_t)(wait * 1e9) : 0;
 }

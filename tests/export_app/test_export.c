@@ -275,6 +275,27 @@ static int program_run(const char *const *args, char *out, size_t size) {
   return status;
 }
 
+// Only a Mac builds a macOS player. Elsewhere what stands beside the program is a Linux one, or on Windows
+// nothing of that name.
+#ifdef __APPLE__
+static const bool MAC_PLAYER_BESIDE = true;
+#else
+static const bool MAC_PLAYER_BESIDE = false;
+#endif
+
+TEST(export_without_a_named_player_needs_a_mac_one_beside_it) {
+  rig r;
+  rig_start(&r, "export-beside", NULL, NULL);
+  CHECK(export_with(&r, NULL) == MAC_PLAYER_BESIDE);
+  if (!MAC_PLAYER_BESIDE) {
+    CHECK(strstr(r.seen.codes, "export.player") != NULL);
+    CHECK(strstr(r.seen.text, "There is no macOS player beside spfx") != NULL);
+    CHECK(strstr(r.seen.text, "Build the player on a Mac, then name it with player=<file>.") != NULL);
+  }
+  CHECK(exists(&r, "Coin Cave.app") == MAC_PLAYER_BESIDE);
+  rig_stop(&r);
+}
+
 // The player is run on every system, without a window: it refuses the option before it needs one.
 TEST(export_player_writes_plain_line_ends) {
   char program[1100], out[4096];

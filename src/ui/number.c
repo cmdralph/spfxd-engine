@@ -262,6 +262,23 @@ static void typed(number_call *c, const ui_event *ev) {
   if (did & (UI_LINE_ESCAPE | UI_LINE_ENTER)) let_go(c);
 }
 
+// Copy, cut, paste and select all on a number that isn't being typed into. Copying leaves it so; the others
+// open it, as Delete does.
+static void clipboard_key(number_call *c, const ui_event *ev) {
+  uint32_t key = ev->e.key;
+  if (key == 'c') {
+    char text[64];
+    format_full(text, sizeof(text), *c->value);
+    if (!c->mixed) ui_clipboard_write(c->ui, text);
+  } else if (key == 'v') {
+    ui_clipboard_read(c->ui, c->s); // What it reads arrives as a paste.
+  } else {
+    c->d->by_click = false;
+    start_typing(c); // With everything selected.
+    if (key == 'x') typed(c, ev);
+  }
+}
+
 // The pad and the arrows leave a number sideways or up and down, whichever they don't use to change it.
 static bool moves_away(number_call *c, const spfx_ui_event *e) {
   if (e->type == SPFX_UI_EVENT_NAV) {
@@ -302,7 +319,10 @@ static void number_event(number_call *c, const ui_event *ev) {
     typed(c, ev);
     return;
   }
-  if (pressed && (e->key == SPFX_UI_KEY_UP || e->key == SPFX_UI_KEY_DOWN)) {
+  if (pressed && (e->mods & SPFX_UI_MOD_PRIMARY) &&
+      (e->key == 'c' || e->key == 'x' || e->key == 'v' || e->key == 'a')) {
+    clipboard_key(c, ev);
+  } else if (pressed && (e->key == SPFX_UI_KEY_UP || e->key == SPFX_UI_KEY_DOWN)) {
     nudge(c, e->key == SPFX_UI_KEY_UP ? 1 : -1);
   } else if (pad && (e->nav == SPFX_UI_NAV_LEFT || e->nav == SPFX_UI_NAV_RIGHT)) {
     nudge(c, e->nav == SPFX_UI_NAV_RIGHT ? 1 : -1);
@@ -332,7 +352,9 @@ static void number_drag(number_call *c, const spfx_ui_signal *signal) {
     d->editing = true;
     d->original = d->current = *c->value;
     d->raw = isfinite(*c->value) ? *c->value : 0;
-    d->drag_x = 0;
+    // What it took to start the drag moves nothing, so that the first step is as small as any other.
+    float slop = c->s->touch ? UI_SLOP_TOUCH : UI_SLOP_MOUSE;
+    d->drag_x = copysignf(BAS_MIN(fabsf(signal->drag.x), slop), signal->drag.x);
     c->flags |= SPFX_UI_EDIT_BEGAN;
     ui_pointer_lock(c->ui, c->s, true);
   }
@@ -463,7 +485,9 @@ uint32_t spfx_ui_number(spfx_ui *ui, const char *name, double *value, const spfx
 // ---- Slider ----
 
 typedef struct ui_slider {
-  bool dragging, spent;
+  bool dragging, spent; // Held, and done with until it is let go.
+  bool editing;         // The hold has changed the value.
+  float grab;           // Where on the handle it was taken, from the handle's middle.
   double original, current;
   float fraction;
   bool mixed;
@@ -486,7 +510,7 @@ bool ui_slider_handle(const spfx_ui *ui, const ui_node *node, spfx_rect *out) {
 static void slider_paint(spfx_ui_draw *draw, const ui_node *n) {
   spfx_ui *ui = draw->ui;
   spfx_rect r = n->rect, handle;
-  bool outlined = ui->prefs.high_contrast, has_handle = ui_slider_handle(ui, n, &handle);
+  bool outlined = ui->scheme->prefs.high_contrast, has_handle = ui_slider_handle(ui, n, &handle);
   float middle = r.y + r.h / 2;
   spfx_color filled = ui_color(ui, n->disabled ? SPFX_UI_C_TEXT_DISABLED
                                    : outlined  ? SPFX_UI_C_ACCENT_FILL
@@ -564,20 +588,32 @@ uint32_t spfx_ui_slider(spfx_ui *ui, const char *name, double *value, double min
   slider_call c = {.d = d, .value = value, .min = min, .max = max};
   bool disabled = ui_declared_disabled(ui);
   spfx_ui_signal signal = ui_signal_of(s, n);
-  if (d->dragging) *value = d->current;
+  if (d->editing) *value = d->current;
   if (!signal.held) d->spent = false;
   if (!disabled && signal.pressed && !d->spent) {
     d->dragging = true;
-    d->original = d->current = *value;
-    c.flags |= SPFX_UI_EDIT_BEGAN;
+    d->editing = false;
+    spfx_rect handle;
+    d->grab = 0; // On the track, the handle jumps to the pointer.
+    if (ui_slider_handle(ui, n, &handle)) {
+      float off = signal.pointer.x - (handle.x + handle.w / 2 - n->rect.x);
+      if (fabsf(off) <= handle.w / 2) d->grab = off;
+    }
   }
   const ui_event *ev = disabled ? NULL : ui_event_of(ui, n);
   bool done = false, cancelled = false;
   if (d->dragging) {
     float side = BAS_MIN(spfx_ui_points(ui, SPFX_UI_N_MARK), n->rect.h), travel = n->rect.w - side;
-    bool moved = signal.pressed || signal.dragging;
-    if (moved && travel > 0 && max > min)
-      slide_to(&c, min + (max - min) * limit((double)((signal.pointer.x - side / 2) / travel), 0, 1));
+    bool moved = (signal.pressed && !(fabsf(d->grab) > 0)) || signal.dragging;
+    if (moved && travel > 0 && max > min) {
+      double before = *value, at = (double)((signal.pointer.x - d->grab - side / 2) / travel);
+      slide_to(&c, min + (max - min) * limit(at, 0, 1));
+      if (!d->editing && (c.flags & SPFX_UI_EDIT_CHANGED)) {
+        d->editing = true;
+        d->original = before;
+        c.flags |= SPFX_UI_EDIT_BEGAN;
+      }
+    }
     cancelled = ev && ((ev->e.type == SPFX_UI_EVENT_KEY_DOWN && ev->e.key == SPFX_UI_KEY_ESCAPE) ||
                        (ev->e.type == SPFX_UI_EVENT_NAV && ev->e.nav == SPFX_UI_NAV_CANCEL));
     done = !signal.held || disabled || (s->commit_edit && s->editing == n->id);
@@ -585,19 +621,21 @@ uint32_t spfx_ui_slider(spfx_ui *ui, const char *name, double *value, double min
     slider_key(&c, ev);
   }
   if (cancelled) {
-    *value = d->original;
-    c.flags |= SPFX_UI_EDIT_CANCELLED | SPFX_UI_EDIT_CHANGED;
+    if (d->editing) {
+      *value = d->original;
+      c.flags |= SPFX_UI_EDIT_CANCELLED | SPFX_UI_EDIT_CHANGED;
+    }
     d->spent = true;
   } else if (done) {
-    c.flags |= SPFX_UI_EDIT_COMMITTED;
+    if (d->editing) c.flags |= SPFX_UI_EDIT_COMMITTED;
     d->spent = signal.held;
   }
   if (d->dragging && (done || cancelled)) {
-    d->dragging = false;
+    d->dragging = d->editing = false;
     if (s->editing == n->id) s->editing = 0;
     s->dirty = true;
   }
-  if (d->dragging) s->editing = n->id;
+  if (d->dragging) s->editing = n->id; // Also before it moves, so that Escape comes here.
 
   d->mixed = box.flags & SPFX_UI_MIXED;
   d->fraction = max > min ? (float)limit((*value - min) / (max - min), 0, 1) : 0;

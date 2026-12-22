@@ -1,5 +1,6 @@
 // Drawing without a visible window, on every graphics API of this machine.
 #include "app/app.h"
+#include "app/overlay.h"
 #include "support.h"
 
 #include <SDL3/SDL.h>
@@ -63,6 +64,42 @@ TEST(a_hidden_app_draws_its_scene) {
     CHECK(!close_to(&pic, 285, 95, 26, 31, 41, 12)); // The mesh.
     CHECK(spfx_render_get_stats(p.app).draws > 0);
     free(pic.rgba);
+    play_close(&p);
+  }
+}
+
+static void build_bar(spfx_ui *ui, void *user) {
+  const float *width = user;
+  spfx_ui_leaf(ui, &(spfx_ui_box){.id = "bar",
+                                  .style = SPFX_UI_STYLE_PANEL,
+                                  .width = SPFX_UI_PT(*width),
+                                  .height = SPFX_UI_PT(60)});
+}
+
+static bool same_at(const picture *a, const picture *b, int x, int y) {
+  if (!a->rgba || !b->rgba) return false;
+  const uint8_t *c = b->rgba + ((size_t)y * (size_t)b->width + (size_t)x) * 4;
+  return close_to(a, x, y, c[0], c[1], c[2], 0);
+}
+
+TEST(an_overlay_is_drawn_over_the_games_ui) {
+  for (graphics_test g = {0}; graphics_next(&g);) {
+    play p;
+    if (!play_open_hidden(&p, &g)) continue;
+    float wide = 300, narrow = 100;
+    spfx_app_ui_screen(p.app, &(spfx_ui_surface_desc){.on_demand = true, .build = build_bar, .user = &wide});
+    for (int i = 0; i < 4; i++) spfx_app_update(p.app, 0.2);
+    spfx_set_paused(p.app, true);
+    picture before = take(&p);
+    app_ui_overlay(p.app, build_bar, &narrow, &(spfx_ui_prefs){.dark = true});
+    for (int i = 0; i < 4; i++) spfx_app_update(p.app, 0.2);
+    picture after = take(&p);
+    CHECK(!same_at(&before, &after, 20, 30));         // The tool's bar.
+    CHECK(same_at(&before, &after, 200, 30));         // The game's beside it, as bright as it was.
+    CHECK(!close_to(&after, 200, 30, 26, 31, 41, 2)); // And there at all.
+    CHECK(close_to(&after, 2, 198, 26, 31, 41, 2));   // The scene below both.
+    free(before.rgba);
+    free(after.rgba);
     play_close(&p);
   }
 }

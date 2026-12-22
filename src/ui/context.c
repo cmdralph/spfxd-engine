@@ -31,9 +31,9 @@ spfx_ui *spfx_ui_create(const spfx_ui_desc *desc) {
   ui->system_fonts = !desc->bundled_fonts_only;
   if (desc->host) ui->host = *desc->host;
   if (desc->theme)
-    ui->theme = *desc->theme;
+    ui->usual.theme = *desc->theme;
   else
-    spfx_ui_theme_default(&ui->theme);
+    spfx_ui_theme_default(&ui->usual.theme);
   bas_slots_init(&ui->surface_slots, a);
   ui_styles_init(ui);
   return ui;
@@ -55,6 +55,7 @@ static void surface_free(spfx_ui *ui, uint32_t index) {
   BAS_ARRAY_FREE(ui->allocator, &s->shortcuts);
   BAS_ARRAY_FREE(ui->allocator, &s->quads);
   BAS_ARRAY_FREE(ui->allocator, &s->cmds);
+  if (s->scheme) BAS_DELETE(ui->allocator, s->scheme);
   BAS_DELETE(ui->allocator, s);
 }
 
@@ -136,9 +137,18 @@ static void surface_measure(const spfx_ui *ui, ui_surface *s) {
   spfx_ui_surface_desc *d = &s->desc;
   d->width = positive(d->width);
   d->height = positive(d->height);
-  float scale = positive(d->scale), zoom = positive(ui->prefs.zoom);
+  float scale = positive(d->scale), zoom = positive(ui_scheme_of(ui, s)->prefs.zoom);
   s->scale = BAS_MIN(BAS_MAX((scale > 0 ? scale : 1) * (zoom > 0 ? zoom : 1), 0.1f), 32.0f);
   s->size = (spfx_vec2){d->width / s->scale, d->height / s->scale};
+}
+
+// Takes over everything but the pointers to the look, which are the caller's.
+static void surface_describe(spfx_ui *ui, ui_surface *s, const spfx_ui_surface_desc *desc) {
+  s->desc = *desc;
+  s->desc.theme = NULL;
+  s->desc.prefs = NULL;
+  ui_scheme_set(ui, s, desc->theme, desc->prefs);
+  surface_measure(ui, s);
 }
 
 spfx_ui_surface spfx_ui_surface_create(spfx_ui *ui, const spfx_ui_surface_desc *desc) {
@@ -159,14 +169,13 @@ spfx_ui_surface spfx_ui_surface_create(spfx_ui *ui, const spfx_ui_surface_desc *
   ui_surface *s = BAS_NEW(ui->allocator, ui_surface);
   ui->surfaces[index] = s;
   s->handle.id = handle;
-  s->desc = *desc;
   s->dirty = s->force_present = true;
   s->wake_ns = UINT64_MAX;
   s->cursor = SPFX_UI_CURSOR_ARROW;
   bas_map_init(&s->by_id, ui->allocator);
   for (int i = 0; i < 2; i++) bas_arena_init(&s->build_arenas[i], ui->allocator, 0);
   bas_arena_init(&s->event_text, ui->allocator, 4096);
-  surface_measure(ui, s);
+  surface_describe(ui, s, desc);
   return s->handle;
 }
 
@@ -186,12 +195,11 @@ void spfx_ui_surface_set(spfx_ui *ui, spfx_ui_surface surface, const spfx_ui_sur
   if (!s || !desc) return;
   spfx_ui_build_fn build = s->desc.build;
   void *user = s->desc.user;
-  s->desc = *desc;
+  surface_describe(ui, s, desc);
   if (!desc->build) {
     s->desc.build = build;
     s->desc.user = user;
   }
-  surface_measure(ui, s);
   s->dirty = s->force_present = true;
 }
 
@@ -342,6 +350,7 @@ spfx_ui_update_result spfx_ui_update(spfx_ui *ui, uint64_t now_ns) {
     ui_surface *s = ui->surfaces[i];
     if (!s) continue;
     was[i] = s->list.hash;
+    ui_scheme_use(ui, s);
     if (s->doomed || !update_surface(ui, s) || s->doomed) continue;
     ui_fade(ui, s);
     ui_record(ui, s);
@@ -357,9 +366,11 @@ spfx_ui_update_result spfx_ui_update(spfx_ui *ui, uint64_t now_ns) {
       ui_surface *s = ui->surfaces[i];
       if (!s || s->doomed || !s->built) continue;
       s->force_present = true;
+      ui_scheme_use(ui, s);
       ui_record(ui, s);
     }
   }
+  ui_scheme_use(ui, NULL);
 
   for (uint32_t i = 0; i < UI_MAX_SURFACES; i++) {
     ui_surface *s = ui->surfaces[i];

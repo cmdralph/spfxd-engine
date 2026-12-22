@@ -7,3 +7,8 @@ foreach(file IN LISTS files)
   add_executable(bench_${name} "${file}")
   target_link_libraries(bench_${name} PRIVATE test_private)
 endforeach()
+
+# This one exports a game, so it needs the player that goes into it.
+if(TARGET bench_empty_game AND TARGET program_player)
+  add_dependencies(bench_empty_game program_player)
+endif()

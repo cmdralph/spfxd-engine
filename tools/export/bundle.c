@@ -2,6 +2,7 @@
 // a folder beside the app's place and moved there at the end, so a failure leaves what was there before.
 #include "document/store.h"
 #include "export/codesign.h"
+#include "export/macho.h"
 #include "export/plist.h"
 #include "os/os.h"
 
@@ -120,6 +121,8 @@ static bool read_settings(builder *b) {
 
 // ---- Files ----
 
+// With no player named, the one beside spfx is taken. It is a macOS program only where spfx was built on a
+// Mac, so anything else is told what to fetch and how to name it.
 static bool read_player(builder *b, const char *player, tls_os_data *out) {
   const char *path = player;
   if (!path) {
@@ -136,9 +139,18 @@ static bool read_player(builder *b, const char *player, tls_os_data *out) {
   const char *folder =
       name == path ? "." : bas_arena_strdup(&b->arena, (spfx_str){path, (size_t)(name - path)});
   tls_os_status status = b->os.read_file(b->os.user, folder, name, MAX_PLAYER, b->allocator, out);
-  if (status == TLS_OS_OK) return true;
-  return fail(b, "export.player", "Give the macOS player with player=<file>.",
-              "The player %s can't be read: %s.", path, tls_os_explain(status));
+  if (player) {
+    return status == TLS_OS_OK || fail(b, "export.player", "Give the macOS player with player=<file>.",
+                                       "The player %s can't be read: %s.", path, tls_os_explain(status));
+  }
+  const char *needed = "Build the player on a Mac, then name it with player=<file>.";
+  if (status != TLS_OS_OK) {
+    return fail(b, "export.player", needed, "There is no macOS player beside spfx: %s can't be read: %s.",
+                path, tls_os_explain(status));
+  }
+  return exp_macho_is((spfx_bytes){out->bytes, out->size}) ||
+         fail(b, "export.player", needed, "There is no macOS player beside spfx: %s isn't a macOS program.",
+              path);
 }
 
 static bool put_file(builder *b, const char *folder, const char *path, const void *data, size_t size) {
