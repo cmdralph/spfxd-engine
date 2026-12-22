@@ -201,7 +201,9 @@ void plt_jobs_for(plt_jobs *jobs, int count, int chunk, plt_loop_fn fn, void *us
   if (count <= 0) return;
   chunk = BAS_MAX(chunk, 1);
   // Both mistakes above are ignored safely in a release build. Sharing the work out would overwrite the loop
-  // being run, or wait for the caller itself, so it's done right here, on the caller's own lane.
+  // being run, or wait for the caller itself, so a worker or the owner does it right here, on its own lane.
+  // Any other thread has no lane, and borrowing one would share what that lane keeps to itself with whoever
+  // holds it, so its loop is left out.
   if (SDL_GetCurrentThreadID() != jobs->owner || (atomic_load(&jobs->generation) & 1)) {
     int lane = own_lane(jobs);
     if (lane >= 0) run_here(count, chunk, fn, user, lane);

@@ -70,3 +70,23 @@ TEST(a_loop_started_by_a_background_job_runs_on_its_thread) {
   CHECK_INT(atomic_load(&s.inner), INNER);
   CHECK_INT(atomic_load(&s.foreign_lane), 0);
 }
+
+static int SDLCALL loop_from_a_stranger(void *user) {
+  inner_state s = {user, SDL_GetCurrentThreadID(), 0};
+  release_jobs_for(((nest_state *)user)->jobs, INNER, 7, inner_body, &s);
+  return 0;
+}
+
+TEST(a_loop_from_a_thread_with_no_lane_is_left_out) {
+  nest_state s = {.jobs = release_jobs_create((spfx_allocator){0}, 2)};
+  SDL_Thread *thread = SDL_CreateThread(loop_from_a_stranger, "stranger", &s);
+  CHECK(thread != NULL);
+  SDL_WaitThread(thread, NULL);
+  CHECK_INT(atomic_load(&s.inner), 0);
+  // The job system is as usable as before.
+  inner_state after = {&s, SDL_GetCurrentThreadID(), 0};
+  release_jobs_for(s.jobs, INNER, INNER, inner_body, &after);
+  CHECK_INT(atomic_load(&s.inner), INNER);
+  CHECK_INT(atomic_load(&s.foreign_lane), 0);
+  release_jobs_destroy(s.jobs);
+}
