@@ -33,7 +33,7 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 | Project folders: finding files, saving safely, cooking with a cache, packs, changes by other programs | done, faults of a review fixed; IDs survive copies, renames and reopening; files are handled in the same order every run |
 | Importers for images, glTF models, materials, settings and scenes; worlds that follow every edit | done; no prefabs, skinning or animation yet |
 | Opening a project with its scripts and event sheets known everywhere | done |
-| Interface: layout, text input, controls, lists, trees, menus, light, dark and high contrast themes | done, faults of a review fixed; drawing 2,000 boxes takes 0.9 ms at best and up to 1.6 ms in the middle on a busy machine (goal 1); the arrow keys pass every line of mixed left-to-right and right-to-left text once |
+| Interface: layout, text input, controls, lists, trees, menus, light, dark and high contrast themes | done, faults of a review fixed; drawing 2,000 boxes takes 0.9 ms at best and up to 1.6 ms in the middle on a busy machine (goal 1); the arrow keys, alone, by word and with Shift, pass every line of mixed left-to-right and right-to-left text once |
 | App loop: window, input, scenes, scripts, views, capture, drawing only on demand, tool overlays with their own look | done, tested hidden on Metal and OpenGL; no visible window, gamepad or input method tried yet |
 | Live tuning: F1 panel in C programs, values survive restarts and can be kept in the project | done, tested in a hidden running app on Metal and OpenGL |
 | Script runtime: sandbox, limits for steps, time, memory (64 MiB, never beyond 128) and nested calls, bindings, sequences, reload | done, faults of a review fixed; scripts need at most 512 KB of the program's stack; 10,000 scripted objects tick in 1.7 ms on a busy machine (goal 2) |
@@ -67,6 +67,10 @@ Found while building the sample:
 * New art gets its ID when the editor or a command first refers to it. A C programmer needs a command for that.
 * `spfx check` reports mistakes in scripts and sheets, `spfx_project_check` doesn't. One call should do both.
 * Half of the time to reload a script is a fixed wait of 30 ms for the file to stop changing.
+
+Found in the interface:
+
+* Moving by word stops at the end of a word on every system. Windows programs usually stop at the start of the next.
 
 Found in the script runtime:
 
