@@ -88,15 +88,6 @@ static void find_needed(spfx_app *app, spfx_id scene) {
   s->needed.count = (int)count;
 }
 
-static bool is_needed(spfx_app *app, spfx_id script) {
-  app_scenes *s = &app->scenes;
-  if (!s->current.value) return false;
-  find_needed(app, s->current);
-  for (int i = 0; i < s->needed.count; i++)
-    if (s->needed.items[i].value == script.value) return true;
-  return false;
-}
-
 // Refused ones aren't tried again until they change.
 static void load_scripts_of(spfx_app *app, spfx_id scene) {
   app_scenes *s = &app->scenes;
@@ -105,27 +96,56 @@ static void load_scripts_of(spfx_app *app, spfx_id scene) {
     if (!script_state(app, s->needed.items[i])) load_script(app, s->needed.items[i]);
 }
 
-// Whether every script that the scene needs and that runs is on something in this world, where the scene was
-// just placed. If not, the scene was cooked while the script couldn't be read, and will be cooked again.
-static bool has_scripts(spfx_app *app, const spfx_world *world, spfx_id scene) {
-  app_scenes *s = &app->scenes;
-  find_needed(app, scene);
-  for (int i = 0; i < s->needed.count; i++) {
-    spfx_type type = spfx_scripts_type(app->scripts, s->needed.items[i]);
-    if (type && !spfx_count(world, type)) return false;
-  }
-  return true;
+static bool is_lacking(const app_scenes *s, spfx_id script) {
+  for (int i = 0; i < s->lacking.count; i++)
+    if (s->lacking.items[i].value == script.value) return true;
+  return false;
 }
 
-// The same for a version of the scene that isn't in place.
-static bool would_have_scripts(spfx_app *app, spfx_prefab *prefab, spfx_id scene) {
+// Whether the script runs and is on something in this world.
+static bool is_placed(const spfx_app *app, const spfx_world *world, spfx_id script) {
+  spfx_type type = spfx_scripts_type(app->scripts, script);
+  return type && spfx_count(world, type);
+}
+
+// Notes what the scene just placed needs and doesn't have. It may have been cooked while a script couldn't be
+// read, and then has no trace of it.
+static void find_lacking(spfx_app *app) {
+  app_scenes *s = &app->scenes;
+  int failed = (int)ast_list_needs(app->assets, s->current, SPFX_BLOB_NONE, NULL, 0);
+  s->lacking.count = 0;
+  BAS_RESERVE(app->allocator, &s->lacking, failed);
+  ast_list_needs(app->assets, s->current, SPFX_BLOB_NONE, s->lacking.items, (size_t)failed);
+  s->lacking.count = failed;
+  find_needed(app, s->current);
+  for (int i = 0; i < s->needed.count; i++)
+    if (!is_placed(app, app->world, s->needed.items[i]))
+      BAS_PUSH(app->allocator, &s->lacking, s->needed.items[i]);
+}
+
+typedef enum scene_news {
+  SCENE_SAME,  // As far as scripts go.
+  SCENE_GAINS, // Has a script that the one in place lacks.
+  SCENE_LOSES  // Was cooked while a script that runs couldn't be read.
+} scene_news;
+
+// What another version of the current scene would change about its scripts.
+static scene_news compare_scripts(spfx_app *app, spfx_prefab *prefab) {
+  app_scenes *s = &app->scenes;
   spfx_world *world =
       spfx_world_create(&(spfx_world_desc){.allocator = app->allocator, .registry = app->registry});
-  if (!world) return false;
+  if (!world) return SCENE_SAME;
   spfx_instantiate(world, prefab, NULL);
-  bool has = has_scripts(app, world, scene);
+  scene_news news = SCENE_SAME;
+  find_needed(app, s->current);
+  for (int i = 0; i < s->needed.count && news != SCENE_GAINS; i++) {
+    spfx_id script = s->needed.items[i];
+    if (!spfx_scripts_type(app->scripts, script)) continue;
+    bool placed = is_placed(app, world, script), lacking = is_lacking(s, script);
+    if (placed == lacking) news = placed ? SCENE_GAINS : SCENE_LOSES;
+  }
   spfx_world_destroy(world);
-  return has;
+  return news;
 }
 
 void app_scenes_report(void *user, const spfx_diag *diag) {
@@ -136,6 +156,14 @@ void app_scenes_report(void *user, const spfx_diag *diag) {
     return;
   }
   bas_report(app->diag, *diag, "%s", diag->message);
+}
+
+// Whether a script that never cooked is on its way: the scene, cooked again, already has it.
+static bool awaits_script(const spfx_app *app) {
+  const app_scenes *s = &app->scenes;
+  for (int i = 0; s->unknown && i < s->lacking.count; i++)
+    if (!script_state(app, s->lacking.items[i])) return true;
+  return false;
 }
 
 // ---- Changes ----
@@ -150,16 +178,16 @@ static void follow_change(spfx_app *app) {
   app_scenes *s = &app->scenes;
   s->unknown = false;
   spfx_prefab *scene = ast_get_scene(app->assets, s->current, NULL); // The new version, if it can be read.
-  if (!scene || !would_have_scripts(app, scene, s->current)) return;
-  if (s->lacking) {
+  scene_news news = scene ? compare_scripts(app, scene) : SCENE_LOSES;
+  if (news == SCENE_LOSES) return;
+  if (news == SCENE_GAINS) {
     s->wanted = s->current;
     s->waiting = true;
     return;
   }
-  // A project cooks a scene again when a script it uses changed, and mostly the scene comes out the same. A
-  // script that isn't loaded is broken or about to arrive.
+  // A project cooks a scene again when a script it uses changed, and mostly the scene comes out the same.
   uint64_t content = content_of(app, s->current);
-  if (s->unknown || content == s->content) return;
+  if (awaits_script(app) || content == s->content) return;
   s->content = content;
   bas_report(app->diag,
              (spfx_diag){.severity = SPFX_NOTE,
@@ -180,8 +208,7 @@ void app_assets_take(spfx_app *app) {
   while (ast_next_change(app->assets, &id, &type)) {
     app->stale = true;
     if (type == SPFX_BLOB_SCRIPT) {
-      bool had = script_state(app, id) == SCRIPT_LOADED;
-      if (load_script(app, id) && !had && is_needed(app, id)) changed = s->lacking = true;
+      if (load_script(app, id) && is_lacking(s, id)) changed = true;
     } else if (type == SPFX_BLOB_SETTINGS && id.value == s->settings.value) {
       apply_settings(app, ast_get_payload(app->assets, id, type, NULL));
     } else if (type == SPFX_BLOB_SCENE && id.value == s->current.value) {
@@ -235,7 +262,7 @@ void app_scenes_update(spfx_app *app) {
     spfx_world_clear(app->world);
     if (scene) spfx_instantiate(app->world, scene, NULL);
     s->current = id;
-    s->lacking = scene && !has_scripts(app, app->world, id);
+    find_lacking(app);
     s->content = id.value ? content_of(app, id) : 0;
     s->said_camera = false;
   }
@@ -256,5 +283,6 @@ bool app_scenes_complete(spfx_app *app) {
 
 void app_scenes_free(spfx_app *app) {
   BAS_ARRAY_FREE(app->allocator, &app->scenes.needed);
+  BAS_ARRAY_FREE(app->allocator, &app->scenes.lacking);
   bas_map_free(&app->scenes.scripts);
 }

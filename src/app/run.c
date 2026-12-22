@@ -16,6 +16,7 @@
 typedef struct options {
   const char *capture;
   int ticks;
+  bool scaled;
 } options;
 
 // ---- The command line ----
@@ -61,10 +62,19 @@ static bool read_options(int argc, char **argv, spfx_app_desc *desc, options *ou
       if (!*value || *end || ticks < 0 || ticks > 100000000)
         return refuse(desc, arg, "Give a number of ticks, such as --ticks=60.");
       out->ticks = (int)ticks;
+    } else if ((value = value_of(arg, "--scale="))) {
+      char *end;
+      double scale = strtod(value, &end);
+      if (!*value || *end || !(scale >= (double)APP_LEAST_SCALE && scale <= (double)APP_MOST_SCALE))
+        return refuse(desc, arg, "Give a number from 0.5 to 4, such as --scale=2.");
+      desc->scale = (float)scale;
+      out->scaled = true;
     }
   }
   if (out->ticks >= 0 && !out->capture)
     return refuse(desc, "--ticks", "It says when --capture=FILE.bmp takes its picture, so give both.");
+  if (out->scaled && !out->capture)
+    return refuse(desc, "--scale", "It's for the picture that --capture=FILE.bmp takes, so give both.");
   if (out->ticks < 0) out->ticks = 1;
   return true;
 }
