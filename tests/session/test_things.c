@@ -97,18 +97,6 @@ TEST(a_running_game_lists_nothing) {
   "\n[entity." FOX "]\nname = \"Ground\"\nmesh.mesh = \"@" KNIGHT " models/knight.glb\"\n"                   \
   "transform.scale = [30.0, 0.01, 30.0]\n"
 
-static size_t outline(rig *r, ses_outline_shape *out) {
-  *out = (ses_outline_shape){0};
-  return ses_view_shapes(r->ses, out, 1);
-}
-
-// Turns the eye where it stands.
-static void look_from(rig *r, spfx_vec3 eye, float pitch, float yaw) {
-  spfx_vec3 ahead = spfx_quat_rotate(spfx_quat_from_euler(SPFX_VEC3(pitch, yaw, 0)), SPFX_VEC3(0, 0, -1));
-  r->ses->view.pose = (ses_pose){.zoom = 1, .distance = 10, .pitch = pitch, .yaw = yaw};
-  r->ses->view.pose.focus = spfx_vec3_add(eye, spfx_vec3_scale(ahead, 10));
-}
-
 TEST(a_ground_one_stands_on_is_outlined_and_caught) {
   rig r;
   rig_start_with(&r, "ground",

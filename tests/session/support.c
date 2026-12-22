@@ -342,3 +342,16 @@ void click(rig *r, float x, float y) {
   press(r, x, y);
   release(r, x, y);
 }
+
+// ---- Looking ----
+
+void look_from(rig *r, spfx_vec3 eye, float pitch, float yaw) {
+  spfx_vec3 ahead = spfx_quat_rotate(spfx_quat_from_euler(SPFX_VEC3(pitch, yaw, 0)), SPFX_VEC3(0, 0, -1));
+  r->ses->view.pose = (ses_pose){.zoom = 1, .distance = 10, .pitch = pitch, .yaw = yaw};
+  r->ses->view.pose.focus = spfx_vec3_add(eye, spfx_vec3_scale(ahead, 10));
+}
+
+size_t outline(rig *r, ses_outline_shape *out) {
+  *out = (ses_outline_shape){0};
+  return ses_view_shapes(r->ses, out, 1);
+}

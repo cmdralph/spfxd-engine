@@ -70,6 +70,11 @@ void check_undo(rig *r, const char *before, const char *label, const char *file,
 void check_fresh(rig *r, const char *after, const char *file, int line);
 #define CHECK_FRESH(r, after) check_fresh((r), (after), __FILE__, __LINE__)
 
+// Turns the editor's own camera in 3D, with its eye at a place.
+void look_from(rig *r, spfx_vec3 eye, float pitch, float yaw);
+// The outline of the only selected thing, and how many there are.
+size_t outline(rig *r, ses_outline_shape *out);
+
 ses_pointer at_pixel(float x, float y);
 void press(rig *r, float x, float y);
 ses_grab move(rig *r, float x, float y);
