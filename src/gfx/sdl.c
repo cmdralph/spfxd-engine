@@ -535,7 +535,11 @@ static bool window_acquire(void *context, void *object, bool may_wait, gfx_windo
                                                              &image_width, &image_height)
                      : SDL_AcquireGPUSwapchainTexture(ctx->commands, window->window, &texture, &image_width,
                                                       &image_height);
-  if (!ok || !texture) return false; // Without an image SDL has nothing to show, and that's no error.
+  if (!ok) return false;
+  if (!texture) { // Not ready, which is no error.
+    SDL_ClearError();
+    return false;
+  }
   window->acquired_frame = ctx->frame;
   SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(ctx->device, window->window);
   if (format != SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM && format != SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
