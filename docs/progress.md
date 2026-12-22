@@ -47,6 +47,8 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 ## Needs a person to check
 
 * Typing with a real Japanese or Chinese input method, and accents such as Option-E then E.
+* Everything in a visible window, with a real mouse, keyboard and controller. All tests use hidden windows.
+* The same on a Windows PC with a real graphics card: `checks/phase-1-windows.md`, about 15 minutes.
 
 ## Decisions waiting for the owner
 
