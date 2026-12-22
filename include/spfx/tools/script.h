@@ -142,6 +142,10 @@ SPFX_API spfx_type spfx_script_declare_type(const spfx_script_env *env, spfx_id 
 // the assets their fields name. env must outlive the project. False if already registered.
 SPFX_API bool spfx_script_add_importers(spfx_project *project, spfx_script_env *env);
 
+// The environment of an open project. It knows every script and sheet as of the last spfx_project_update,
+// unsaved edits included, and lives as long as the project.
+SPFX_API spfx_script_env *spfx_project_script_env(spfx_project *project);
+
 #ifdef __cplusplus
 }
 #endif
