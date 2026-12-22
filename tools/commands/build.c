@@ -4,6 +4,7 @@
 #include "os/os.h"
 
 #include <spfx/tools/export.h>
+#include <spfx/tools/script.h>
 
 #include <stdio.h>
 
@@ -64,10 +65,26 @@ static bool run_new(spfx_call *call) {
 
 // ---- check, id ----
 
+// The type errors in scripts, which the project's own check does not look for.
+static size_t check_code(spfx_call *call, spfx_project *project) {
+  spfx_script_env *env = spfx_project_script_env(project);
+  size_t count = spfx_project_assets(project, NULL, 0), errors = 0;
+  spfx_id *assets = BAS_ARENA_ARRAY(&call->arena, spfx_id, count);
+  spfx_project_assets(project, assets, count);
+  for (size_t i = 0; env && i < count; i++) {
+    spfx_asset_info info;
+    if (!spfx_project_asset(project, assets[i], &info) || info.missing || strcmp(info.type, "script"))
+      continue;
+    errors += spfx_script_check(env, assets[i]);
+  }
+  return errors;
+}
+
 static bool run_check(spfx_call *call) {
   spfx_project *project = need_project(call);
   if (!project) return false;
   size_t errors = spfx_project_check(project);
+  errors += check_code(call, project);
   if (errors) {
     return fail(call, "Each one is listed above with what to do about it.",
                 errors == 1 ? "The project has %zu problem." : "The project has %zu problems.", errors);
@@ -224,7 +241,7 @@ static const spfx_command new_command = {
 static const spfx_command check_command = {
     .name = "check",
     .title = "Check Project",
-    .summary = "Finds damaged files, missing references and repeated IDs.",
+    .summary = "Finds damaged files, missing references and script errors.",
     .example = "",
     .run = run_check,
 };

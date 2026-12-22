@@ -214,6 +214,23 @@ TEST(command_build_reports_a_broken_project) {
   rig_stop(&r);
 }
 
+TEST(command_check_reports_a_script_with_a_type_error) {
+  rig r;
+  rig_start(&r, "script-error");
+  CHECK(run(&r, "check"));
+  char path[1100];
+  snprintf(path, sizeof(path), "%s/scripts/broken.luau", r.root);
+  write_text(path, "local speed: number = \"fast\"\nreturn {}\n");
+  spfx_project_update(r.project);
+  spfx_project_close(r.project);
+  r.project = open_project(r.root, &r.seen);
+  r.context.project = r.project;
+  r.store = spfx_project_store(r.project);
+  CHECK(!run(&r, "check"));
+  CHECK(strstr(r.seen.text, "The project has 1 problem.") != NULL);
+  rig_stop(&r);
+}
+
 TEST(command_cook_reports_a_damaged_source) {
   char root[1024], path[1200];
   fresh_project("damaged-source", root);
