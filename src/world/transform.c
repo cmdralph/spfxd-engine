@@ -172,6 +172,7 @@ static bool has_ancestor(const spfx_world *w, uint32_t slot, uint32_t flags) {
 // Composes down from the highest entity on the way to `slot` that has one of the `stale` flags. A matrix
 // that would not be finite is replaced by the last good one, as the flush does.
 static wld_affine compose_chain(const spfx_world *w, uint32_t slot, uint32_t stale, bool drawn) {
+  if (wld_record_at(w, slot)->flags & WLD_HELD) return wld_pose_at(w, slot)->world;
   uint32_t chain[SPFX_MAX_DEPTH];
   int count = 0, top = -1;
   for (uint32_t link = slot + 1; link && count < BAS_COUNT(chain);) {
@@ -272,7 +273,9 @@ void wld_transforms_hold(spfx_world *w) {
   }
   for (int i = 0; i < w->graveyard.count; i++) {
     wld_record *rec = wld_record_at(w, w->graveyard.items[i]);
-    if (rec->flags & WLD_AWAIT) rec->flags &= ~(uint32_t)WLD_DIRTY;
+    // Smoothing ends too, or the next frame would draw it under its parent again.
+    if (rec->flags & WLD_AWAIT)
+      rec->flags = (rec->flags & ~(uint32_t)(WLD_DIRTY | WLD_MOVED | WLD_SNAP | WLD_FRAME_EDIT)) | WLD_HELD;
   }
 }
 

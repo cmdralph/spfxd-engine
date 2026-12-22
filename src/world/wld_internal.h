@@ -24,7 +24,8 @@ enum {
   WLD_MOVED = 1 << 5,      // Moved in the last tick: drawn between previous and current.
   WLD_SNAP = 1 << 6,       // Spawned or teleported: previous becomes current at the end of the tick.
   WLD_FRAME_EDIT = 1 << 7, // Its transform was saved before a write in this frame.
-  WLD_AWAIT = 1 << 8       // Dying, and a queued event is about it: not reclaimed or compacted this flush.
+  WLD_AWAIT = 1 << 8,      // Dying, and a queued event is about it: not reclaimed or compacted this flush.
+  WLD_HELD = 1 << 9        // Stayed over a flush: its world matrix is the one it had then.
 };
 
 // The component and tag types of one entity, in the order added.
@@ -206,8 +207,10 @@ const spfx_type_info *wld_type_info(const spfx_registry *r, spfx_type type); // 
 void wld_registry_attach(spfx_registry *r, spfx_world *w);                   // Also gives the world a serial.
 void wld_registry_detach(spfx_registry *r, spfx_world *w);
 // Rises whenever a prefab bound earlier could be bound differently: an existing type gets another layout,
-// name, id, default or earlier name, or a new type brings earlier names.
+// name, id, default or earlier name, or a new type brings earlier names or takes one.
 uint32_t wld_registry_layout_epoch(const spfx_registry *r);
+// The type that was called `name` before it was renamed, or zero.
+spfx_type wld_type_renamed_from(const spfx_registry *r, const char *name);
 spfx_allocator wld_registry_allocator(const spfx_registry *r);
 
 // ---- pool.c, component.c ----
@@ -255,7 +258,8 @@ void wld_transform_spawn(spfx_world *w, uint32_t slot, const spfx_spawn_desc *de
                          int line);
 void wld_transform_mark(spfx_world *w, uint32_t slot);
 void wld_transforms_update(spfx_world *w); // Dirty subtrees, parents first, without recursion.
-// Called before a flush unlinks anything: gives the dying that stay readable their last world matrix.
+// Called before a flush unlinks anything: gives the dying that stay readable their last world matrix, which
+// nothing above them changes afterwards.
 void wld_transforms_hold(spfx_world *w);
 void wld_transforms_tick_begin(spfx_world *w);
 void wld_transforms_tick_end(spfx_world *w);

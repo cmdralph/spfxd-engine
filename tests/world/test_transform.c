@@ -724,6 +724,28 @@ TEST(an_entity_despawned_in_a_frame_stays_where_its_parent_had_taken_it) {
   }
 }
 
+// A handler may run a tick after the flush, when the parent has gone on moving.
+TEST(an_entity_held_over_a_flush_does_not_follow_its_parent) {
+  seen s = {0};
+  spfx_world *w = make(&s);
+  last_places l = {0};
+  spfx_entity tank = spawn(w, (spfx_entity){0}, SPFX_VEC3(0, 0, 0));
+  l.coin = spawn(w, tank, SPFX_VEC3(1, 0, 0));
+  spfx_on(w, SPFX_EVENT_DESPAWNED, l.coin, note_places, &l);
+  tick(w);
+  frame_at(w, 0);
+  spfx_move(w, tank, SPFX_VEC3(100, 0, 0));
+  spfx_despawn(w, l.coin);
+  spfx_world_frame_end(w);
+  spfx_world_tick_begin(w);
+  spfx_move(w, tank, SPFX_VEC3(100, 0, 0));
+  spfx_world_tick_end(w);
+  CHECK_VEC3(l.coin_at, 101, 0, 0);
+  CHECK_VEC3(l.coin_drawn, 101, 0, 0);
+  CHECK_INT(s.count, 0);
+  spfx_world_destroy(w);
+}
+
 TEST(transforms_of_dead_entities_are_reported_or_silent) {
   seen s = {0};
   spfx_world *w = make(&s);
