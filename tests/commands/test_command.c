@@ -1,6 +1,10 @@
 // The document commands: what each one does, how arguments are found, and that a refusal changes nothing.
 #include "rig.h"
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 TEST(command_set_writes_values_as_people_type_them) {
   rig r;
   rig_start(&r, "set-values");

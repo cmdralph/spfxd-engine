@@ -1,6 +1,7 @@
 // The registry, and everything between a command line and a command's run function.
 #include "commands/cmd.h"
 #include "os/os.h"
+#include "project/project.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -303,11 +304,19 @@ static bool run_call(spfx_call *call, int argc, const char *const *argv) {
   if (command->enabled && !command->enabled(call)) {
     return cmd_fail(call->store, "command.disabled", NULL, "%s has nothing to do right now.", command->title);
   }
-  if (!edits) return command->run(call);
-  if (!spfx_doc_begin(call->store, command->title)) return false;
-  if (command->run(call)) return spfx_doc_commit(call->store);
-  spfx_doc_cancel(call->store);
-  return false;
+  if (project) project->in_command++;
+  bool done = false;
+  if (!edits) {
+    done = command->run(call);
+  } else if (spfx_doc_begin(call->store, command->title)) {
+    done = command->run(call);
+    if (done)
+      done = spfx_doc_commit(call->store);
+    else
+      spfx_doc_cancel(call->store);
+  }
+  if (project) project->in_command--;
+  return done;
 }
 
 bool cmd_run(spfx_commands *commands, const spfx_command_context *context, spfx_store *store, int argc,

@@ -92,6 +92,8 @@ typedef struct prj_file {
   bool stranger_said;          // Someone wanted it although it isn't ours, and was told so.
   bool conflicted;             // The text on disk holds values that the next save overwrites.
   bool unborn;                 // Its document was made here and never written: it goes if the document does.
+  prj_problem said_problem;    // The problem last reported, so that check counts it without repeating it.
+  bool copy_said;              // The same of its being a copy.
   struct prj_checked *checked; // What the last check learned of it (check.c). NULL if nothing.
   prj_news news;
   uint32_t sweep; // The last sync that covered it.
@@ -128,6 +130,9 @@ struct spfx_project {
   spfx_diag_sink outer_diag;
   spfx_diag_sink diag; // Counts errors and passes everything on.
   size_t errors;
+  // Above zero while a named command runs. Whoever runs one has heard what the project said so far, so its
+  // check counts that without saying it again.
+  int in_command;
   prj_reading reading;
   bool scanned;          // The files there were at the start are known.
   prj_index index;       // Of the last time, until then.
@@ -234,7 +239,7 @@ typedef BAS_ARRAY(spfx_id) prj_ids;
 // with BAS_ARRAY_FREE and the same allocator.
 prj_ids prj_sorted_ids(spfx_allocator a, const bas_map *map);
 // Says why a file is no asset. Nothing for a fine one.
-void prj_report_problem(spfx_project *project, const prj_file *file);
+void prj_report_problem(spfx_project *project, prj_file *file);
 
 // ---- Identity (identity.c) ----
 
@@ -320,7 +325,7 @@ void prj_return_ids(spfx_project *project);
 // Opens the documents of repaired files, from which the next save writes them. Ends every sync, since what
 // other programs did may have closed them.
 void prj_hold_repairs(spfx_project *project);
-void prj_report_copy(spfx_project *project, const prj_file *file, spfx_severity severity);
+void prj_report_copy(spfx_project *project, prj_file *file, spfx_severity severity);
 // Whether a settings file belongs to a file that is there now, as far as the project knows.
 bool prj_owned_sidecar(const spfx_project *project, const char *sidecar);
 

@@ -197,7 +197,8 @@ static spfx_id unused_id(const spfx_project *project, const prj_file *file) {
   }
 }
 
-void prj_report_copy(spfx_project *project, const prj_file *file, spfx_severity severity) {
+void prj_report_copy(spfx_project *project, prj_file *file, spfx_severity severity) {
+  file->copy_said = true;
   const prj_file *other = prj_file_of(project, file->copy_of);
   char id[SPFX_ID_TEXT_SIZE];
   spfx_id_format(file->copy_of, id);

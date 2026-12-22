@@ -634,7 +634,8 @@ static void settle(spfx_project *project) {
   }
 }
 
-void prj_report_problem(spfx_project *project, const prj_file *file) {
+void prj_report_problem(spfx_project *project, prj_file *file) {
+  file->said_problem = file->problem;
   spfx_diag diag = {.severity = SPFX_ERROR, .path = file->path, .asset = file->id};
   const prj_file *other = NULL;
   char id[SPFX_ID_TEXT_SIZE];
@@ -723,6 +724,7 @@ static void tell(spfx_project *project, prj_file *file) {
   if (news == PRJ_NO_NEWS) return;
   // Also a file whose stamps are as before may hold something else.
   prj_check_forget(project, file);
+  if (news == PRJ_TOUCHED) file->copy_said = false;
   if (file->problem != PRJ_FINE) return;
   if (news != PRJ_NAMED) file->stranger_said = false;
   if (news == PRJ_WENT) {
