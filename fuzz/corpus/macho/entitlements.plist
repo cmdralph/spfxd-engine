@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- One value of every kind -->
+  <key>com.apple.security.cs.allow-jit</key><true/>
+  <key>get-task-allow</key><false/>
+  <key>number</key><integer>-129</integer>
+  <key>text</key><string>a &amp; b</string>
+  <key>list</key><array><string>q</string><dict><key>z</key><integer>300</integer></dict><array/></array>
+</dict>
+</plist>
