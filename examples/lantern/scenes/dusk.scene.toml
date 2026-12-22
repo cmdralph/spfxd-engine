@@ -203,7 +203,7 @@ mesh.mesh = "@4w8s6d9e4h2r:mesh/well models/well.glb"
 [entity.8n0p2r4s6t7v] # Old tree
 name = "Old tree"
 parent = "7r9e1w3q5a6s"
-transform.position = [5.5, 2.0, 0.0]
+transform.position = [8.5, 2.0, 0.0]
 sprite.image = "@8t6e1y4z9c7k art/tree.png"
 sprite.layer = -5
 
@@ -239,9 +239,16 @@ name = "Lantern"
 parent = "2d4f6h8k0p1q"
 transform.position = [0.44, 0.4, 1.1]
 light.color = "#ffce8f"
-light.energy = 1.5
-light.range = 8.0
+light.energy = 1.9
+light.range = 3.0
 script.lantern.source = "@9k6n1j4k9p7x scripts/lantern.luau"
+
+[entity.5h7k9n1q3s5t] # Lantern's reach
+name = "Lantern's reach"
+parent = "3r5s7t9v1w2x"
+light.color = "#ffce8f"
+light.energy = 0.9
+light.range = 8.0
 
 [entity.4y6z8a0b2c3d] # Flame
 name = "Flame"
