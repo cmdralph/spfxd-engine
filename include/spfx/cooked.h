@@ -36,7 +36,10 @@ SPFX_API size_t spfx_prefab_assets(const spfx_prefab *prefab, spfx_asset_use *ou
 
 // Cooks the subtree under root (zero: the whole world). The same state always gives the same bytes. The
 // result is empty on failure; free it with spfx_cooked_free and the same allocator.
-SPFX_API spfx_bytes spfx_cook(const spfx_world *world, spfx_entity root, spfx_allocator allocator);
+// `asset` is the id of the scene or prefab, kept in the blob: the stable ids of its instances are derived from
+// it. Zero if it has none; loading then uses a hash of the bytes instead, so those ids change with the content.
+SPFX_API spfx_bytes spfx_cook(const spfx_world *world, spfx_entity root, spfx_id asset,
+                              spfx_allocator allocator);
 SPFX_API void spfx_cooked_free(spfx_allocator allocator, spfx_bytes data);
 
 #ifdef __cplusplus
