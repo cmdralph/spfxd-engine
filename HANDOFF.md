@@ -64,5 +64,6 @@ at. The game alone: `./dev build example_lantern && build/dev/bin/lantern exampl
 ## Commands
 
 `CLAUDE.md` lists them. The sanitizers aren't part of `./dev check`: run `./dev asan` and `./dev tsan` before a pass
-ends. Under `tsan`, `slice`, `editor` and `scene_editor` need longer than their limit, so run them directly from
-`build/tsan/bin`.
+ends. Under `tsan` ten programs need longer than their limit (`slice`, the four `*editor` programs, `session`,
+`document`, `text`, `ui_gallery`, `world`, and `fuzz_sheet`), so run them directly from `build/tsan/bin` with
+`SPFX_TEST_OUTPUT` set to a folder. They take one to two minutes each.
