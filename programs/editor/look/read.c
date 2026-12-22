@@ -82,6 +82,12 @@ spfx_ui_icon look_kind_icon(ses_kind kind) {
   return icons[kind];
 }
 
+uint8_t look_title_icon(const look *l) {
+  return (uint8_t)(!l->chosen_count       ? SPFX_UI_ICON_SCENE
+                   : l->chosen_count == 1 ? look_kind_icon(l->chosen_row.kind)
+                                          : SPFX_UI_ICON_GROUP);
+}
+
 // As the controls show it: three decimals at most, and none that say nothing.
 static const char *short_number(look *l, double number) {
   char text[352];

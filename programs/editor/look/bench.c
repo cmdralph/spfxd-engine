@@ -171,12 +171,10 @@ static void head(look *l, columns c) {
                                       .pad_x = LOOK_TOKEN(SPACE_M),
                                       .width = SPFX_UI_GROW,
                                       .height = LOOK_TOKEN(BAR_H)});
-  spfx_ui_leaf(l->ui,
-               &(spfx_ui_box){.id = "kind",
-                              .icon = l->chosen_count == 1 ? (uint8_t)look_kind_icon(l->chosen_row.kind)
-                                                           : SPFX_UI_ICON_SCENE,
-                              .style = SPFX_UI_STYLE_MUTED,
-                              .role = SPFX_UI_ROLE_HIDDEN});
+  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "kind",
+                                     .icon = look_title_icon(l),
+                                     .style = SPFX_UI_STYLE_MUTED,
+                                     .role = SPFX_UI_ROLE_HIDDEN});
   spfx_ui_label(l->ui, l->title,
                 &(spfx_ui_box){.id = "name", .style = l->classes[LOOK_STRONG], .width = SPFX_UI_GROW});
   if (l->tried_count) {

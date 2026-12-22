@@ -177,7 +177,8 @@ struct look {
   size_t names_used, names_room;
   spfx_ui_tree *tree;
   uint64_t revealed;
-  bool lit_by_list; // The thing lit up in the scene is the one under the pointer in a list.
+  uint64_t index_shows; // The same for the index of Pages.
+  bool lit_by_list;     // The thing lit up in the scene is the one under the pointer in a list.
   char filter[64];
 
   // The scene's part of the window.
@@ -216,6 +217,7 @@ void look_read(look *l); // At the start of every build.
 uint64_t look_hash(const char *text);
 const char *look_kind_word(const look *l, ses_kind kind); // "Picture", "Model"
 spfx_ui_icon look_kind_icon(ses_kind kind);
+uint8_t look_title_icon(const look *l); // Beside look.title.
 void look_open_section(look *l, spfx_type type, bool open);
 bool look_shown(const look *l, const look_section *s, const look_prop *p);
 // A stored value as a person reads it: "2.5 m", "on", "Smooth".

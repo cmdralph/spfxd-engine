@@ -189,7 +189,7 @@ shown in the gallery.
 | Panel | a titled surface | fixed (hairlines) or floating (shadow); title, one line of context, close |
 | Problem | what, where, what to do | new, repeated (× 12), fixed; goes to its cause on click |
 | Change | one value tried while playing | "Jump height 2.5 → 3.4", Keep, Discard, or why it can't be kept |
-| Scene overlay | outline, handles, trail, names | 1.5-point white line with dark edge; same size at every zoom |
+| Scene overlay | outline, handles, trail, names | 1.5-point white line with dark edge; same size at every zoom; left open where the view cuts the thing off |
 | Empty | says what belongs here | one line and one action |
 | Tooltip | name, meaning, shortcut | after 500 ms, at once for the next one |
 
@@ -209,7 +209,8 @@ and the density, in `look/theme_*.c`, plus its own arrangement. Code outside `sr
 no colour and no size. The system's accent replaces ours in Workbench. Canvas and Pages keep their own by default, since
 the accent carries their character, with a setting to follow the system.
 
-High contrast has black or white surfaces, full edges and no shadows. Touch density is for games.
+High contrast has black or white surfaces, full edges and no shadows. Whatever only a fill tells apart otherwise gets
+an edge there: values in a sentence, chosen rows. Touch density is for games.
 
 ## 6. Games and templates
 

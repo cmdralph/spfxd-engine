@@ -10,6 +10,8 @@ static void set(look *l, look_class which, const char *name, spfx_ui_style style
 
 static void set_classes(look *l) {
   const bool bench = l->way == LOOK_BENCH;
+  // With high contrast, a fill alone must not be all that tells something apart.
+  const bool edges = l->prefs.high_contrast;
   const spfx_ui_look off = {.text = INK(TEXT_DISABLED)};
   const spfx_ui_style text = {
       .normal = {.text = INK(TEXT)}, .disabled = off, .text_size = SPFX_UI_TOKEN(TEXT_M)};
@@ -43,12 +45,14 @@ static void set_classes(look *l) {
   spfx_ui_style word = text;
   word.normal = (spfx_ui_look){.fill = INK(SURFACE_2), .text = INK(TEXT)};
   word.hover.border = word.pressed.border = INK(BORDER_FIELD);
+  if (edges) word.normal.border = INK(BORDER_FIELD);
   word.radius = SPFX_UI_TOKEN(RADIUS_S);
   word.border_width = SPFX_UI_TOKEN(BORDER_W);
   word.pad_x = SPFX_UI_PT(6);
   set(l, LOOK_WORD, "look-word", word);
   spfx_ui_style word_changed = word;
   word_changed.normal = (spfx_ui_look){.fill = INK(CHANGED_WASH), .text = INK(CHANGED)};
+  if (edges) word_changed.normal.border = INK(CHANGED);
   set(l, LOOK_WORD_CHANGED, "look-word-changed", word_changed);
 
   spfx_ui_style row = text;
@@ -58,6 +62,10 @@ static void set_classes(look *l) {
   set(l, LOOK_ROW, "look-row", row);
   spfx_ui_style chosen = row;
   chosen.normal.fill = chosen.hover.fill = chosen.pressed.fill = INK(SELECTION);
+  if (edges) {
+    chosen.normal.border = chosen.hover.border = chosen.pressed.border = INK(ACCENT);
+    chosen.border_width = SPFX_UI_TOKEN(BORDER_W);
+  }
   set(l, LOOK_ROW_CHOSEN, "look-row-chosen", chosen);
   spfx_ui_style hovered = row;
   hovered.normal.fill = INK(HOVER);

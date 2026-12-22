@@ -70,7 +70,8 @@ static void sentence(look *l, const look_prop *p, const char *says) {
   words_to(l, says, hole);
   look_value(l, p, LOOK_IN_SENTENCE);
   if (*hole) words(l, hole + 2);
-  word(l, ".", 1, true);
+  // A box to tick ends no sentence.
+  if (p->p.info->kind != SPFX_KIND_BOOL || (*hole && hole[2])) word(l, ".", 1, true);
   tried(l, p);
   spfx_ui_end(l->ui);
 }
@@ -154,7 +155,9 @@ static void section(look *l, const look_section *s) {
   if (!shown) return;
   part_begin(l, "section", s->type);
   bool place = !strncmp(l->props[s->first].p.key, "transform.", 10);
-  heading(l, place ? "Where it is" : s->script ? look_text(l, "What %s does", s->name) : s->name);
+  heading(l, place       ? (l->chosen_count > 1 ? "Where they are" : "Where it is")
+             : s->script ? look_text(l, "What %s does", s->name)
+                         : s->name);
   for (size_t p = s->first; p < s->first + s->count; p++)
     if (look_shown(l, s, &l->props[p])) line(l, &l->props[p]);
   spfx_ui_end(l->ui);
@@ -394,8 +397,9 @@ static void things(look *l, float width, float height) {
   size_t count = 0;
   collect(l, l->nodes, 0, all, &count);
   size_t columns = (size_t)fmaxf(1, floorf((width - 32) / COLUMN_W)), rows = (count + columns - 1) / columns;
-  float space = spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S); // At both ends and between the columns.
-  float each = floorf((width - space * (float)(columns + 1)) / (float)columns);
+  // Between the columns, and at both ends that of the list and that of its rows.
+  float space = spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S);
+  float each = floorf((width - space * (float)(columns + 3)) / (float)columns);
   uint64_t lit = look_lit(l);
   ses_item under = {0};
   int64_t row;
@@ -429,6 +433,11 @@ static void things(look *l, float width, float height) {
     if (row + 1 == (int64_t)rows) last = spfx_ui_last_id(l->ui);
   }
   spfx_ui_list_end(l->ui);
+  // What was chosen in the scene is found in the index without looking for it.
+  uint64_t chosen = l->chosen_count ? look_node_id(l->chosen) : 0;
+  for (size_t i = 0; chosen && chosen != l->index_shows && i < count; i++)
+    if (all[i].node->id == chosen) spfx_ui_list_reveal(l->ui, spfx_ui_last_id(l->ui), (int64_t)(i % rows));
+  l->index_shows = chosen;
   // Without this a list whose rows end exactly at the edge looks complete.
   spfx_rect box = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui)), end = spfx_ui_rect_of(l->ui, last);
   if (!last.id || end.y + end.h > box.y + box.h + 1) look_goes_on(l);

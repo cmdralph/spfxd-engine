@@ -582,3 +582,68 @@ TEST(a_model_whose_file_is_gone_is_marked) {
   }
   desk_close(&d);
 }
+
+// Several things show what they share, and one step changes all of them. Also with high contrast, as a person
+// can choose it in their system while the editor runs.
+TEST(several_things_are_changed_together) {
+  desk d;
+  if (!desk_open(&d, "several", LOOK_CANVAS, LOOK_LIGHT, 1)) return;
+  static const char *const path[] = {"coin-canvas", "coin-bench", "coin-pages"};
+  static const char *const coins[] = {"Ledge coin", "High coin", "Path coin"};
+  for (int contrast = 0; contrast < 2; contrast++) {
+    app_prefs_take(d.app, &(app_prefs){.high_contrast = contrast});
+    for (int way = 0; way < LOOK_WAYS; way++) {
+      look_set_way(d.look, (look_way)way);
+      select_only(&d, coins[0]);
+      for (int i = 1; i < 3; i++) ses_select_item(d.ses, desk_item(&d, coins[i]), SES_SELECT_ADD);
+      spfx_ui_invalidate(d.look->ui, d.look->screen);
+      desk_settle(&d);
+      CHECK(desk_shows(&d, "3 things"));
+      CHECK(d.look->prefs.high_contrast == contrast);
+      char name[40];
+      snprintf(name, sizeof(name), "%s%s", path[way], contrast ? "-contrast" : "");
+      desk_picture(&d, name);
+
+      const spfx_vec3 large = {2, 2, 1};
+      for (size_t i = 0; i < d.look->prop_count; i++)
+        if (!strcmp(d.look->props[i].p.key, "transform.scale")) {
+          CHECK(ses_property_set(d.ses, &d.look->props[i].p, &large, SES_EDIT_DONE));
+          break;
+        }
+      spfx_vec3 scale[3] = {0};
+      for (int i = 0; i < 3; i++) {
+        select_only(&d, coins[i]);
+        for (size_t p = 0; p < d.look->prop_count; p++)
+          if (!strcmp(d.look->props[p].p.key, "transform.scale"))
+            memcpy(&scale[i], d.look->props[p].value, sizeof(scale[i]));
+        CHECK_NEAR(scale[i].x, 2, 1e-6);
+      }
+      desk_key(&d, SPFX_UI_MOD_PRIMARY, 'z');
+      CHECK(!ses_unsaved(d.ses)); // It was one step.
+    }
+  }
+  desk_close(&d);
+}
+
+// What is chosen in the scene is in view in the list of things, wherever its row was before.
+TEST(the_chosen_row_is_in_view) {
+  desk d;
+  if (!desk_open(&d, "in-view", LOOK_BENCH, LOOK_DARK, 1)) return;
+  static const char *const names[] = {"Fox", "Camera", "Far coin", "Sky"};
+  for (int way = LOOK_BENCH; way < LOOK_WAYS; way++) {
+    look_set_way(d.look, (look_way)way);
+    for (size_t i = 0; i < LOOK_COUNT(names); i++) {
+      select_only(&d, names[i]);
+      char path[80];
+      snprintf(path, sizeof(path), way == LOOK_BENCH ? "Outline/%s" : "index/%s", names[i]);
+      spfx_rect row, list;
+      if (!desk_find(&d, path, &row)) continue;
+      if (!desk_find(&d, way == LOOK_BENCH ? "Outline" : "index", &list)) continue;
+      if (row.y < list.y - 1 || row.y + row.h > list.y + list.h + 1)
+        test_fail(__FILE__, __LINE__, "%s is out of view: %.0f to %.0f", names[i], (double)row.y,
+                  (double)(row.y + row.h));
+    }
+  }
+  desk_picture(&d, "index-reveals");
+  desk_close(&d);
+}

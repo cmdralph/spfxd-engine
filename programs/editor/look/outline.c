@@ -180,6 +180,13 @@ static void draw_lit(spfx_ui_draw *draw, spfx_rect r, void *user) {
   spfx_ui_draw_rect(draw, r, wash, shape->corner, 0, wash);
 }
 
+// With high contrast, where the fill of a chosen row alone would say too little.
+static void draw_chosen(spfx_ui_draw *draw, spfx_rect r, void *user) {
+  const lit_shape *shape = user;
+  r = (spfx_rect){r.x - shape->before - 4, r.y - 2, r.w + shape->before + 4, r.h + 4}; // Clear of the icon.
+  spfx_ui_draw_rect(draw, r, (spfx_color){0}, shape->corner, 1, spfx_ui_draw_color(draw, SPFX_UI_C_ACCENT));
+}
+
 void look_outline(look *l, const spfx_ui_box *box) {
   spfx_ui_tree_model model = {.user = l,
                               .version = l->nodes_version ^ (look_hash(l->filter) << 1),
@@ -213,7 +220,9 @@ void look_outline(look *l, const spfx_ui_box *box) {
                   &(spfx_ui_box){.id = "name",
                                  .width = SPFX_UI_GROW,
                                  .style = made || !n->row.active ? SPFX_UI_STYLE_MUTED : 0,
-                                 .draw = lit == n->id && !row.selected ? draw_lit : NULL,
+                                 .draw = row.selected   ? (l->prefs.high_contrast ? draw_chosen : NULL)
+                                         : lit == n->id ? draw_lit
+                                                        : NULL,
                                  .draw_user = shape});
     if (n->row.problems)
       spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "problem",

@@ -28,3 +28,8 @@ Mockups don't count.
 | 2026-12-22 | All three, a chosen model that goes on outside the view | A line along the view's edge would look like a frame | The outline follows the model's own turned box and stays open where the view ends |
 | 2026-12-22 | All three, a chosen model | "Looks like", and nothing behind it | Names the model, offers the others, and marks one whose file is gone with a sign and "Missing:", which comes first so that a narrow cell can't cut it off |
 | 2026-12-22 | Canvas, a chosen model | The card showed where it is, but not which model | Without a script, the thing's first component is open |
+| 2026-12-22 | Canvas and Workbench, three things chosen | "3 things" had the sign of a scene | The sign of a group |
+| 2026-12-22 | Pages, three things chosen | "Where it is", and a lost full stop behind a box to tick | "Where they are"; no full stop there |
+| 2026-12-22 | All three, high contrast | Chosen rows and values in sentences were told apart by a pale fill only | They have edges |
+| 2026-12-22 | Pages, a chosen row in the last column | Cut off at its right edge | The columns count the room at both ends |
+| 2026-12-22 | Pages, choosing in the scene | The chosen thing's row could lie below the end of the index | The index brings it into view |
