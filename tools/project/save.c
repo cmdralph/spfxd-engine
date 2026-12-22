@@ -434,9 +434,21 @@ static outcome attempt(save *s, const prj_save_lock *lock) {
   return result;
 }
 
+// Whether a settings file has come to belong to a file that is there, which the project may not know yet.
+static bool taken_over(spfx_project *project, const char *path) {
+  size_t suffix = sizeof(PRJ_SIDECAR_SUFFIX) - 1;
+  if (!prj_is_sidecar(path)) return false;
+  char base[TLS_PATH_BUFFER];
+  SDL_snprintf(base, sizeof(base), "%.*s", (int)(strlen(path) - suffix), path);
+  tls_os_info info;
+  return prj_owned_sidecar(project, path) ||
+         project->os.info(project->os.user, project->root, base, &info) != TLS_OS_NOT_FOUND;
+}
+
 static void remove_strays(spfx_project *project) {
   for (int i = 0; i < project->strays.count; i++)
-    project->os.remove_path(project->os.user, project->root, project->strays.items[i]);
+    if (!taken_over(project, project->strays.items[i]))
+      project->os.remove_path(project->os.user, project->root, project->strays.items[i]);
   project->strays.count = 0;
   bas_arena_reset(&project->stray_names);
 }

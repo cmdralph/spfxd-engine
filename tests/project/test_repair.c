@@ -429,3 +429,27 @@ TEST(index_corpus_is_read) {
   prj_index_free(a, &index);
   tls_os_data_free(a, &data);
 }
+
+// A new file under the name of one that moved away takes over the settings file left there. The save that
+// moves the old settings must not remove it, whether the project has seen the new file or not.
+TEST(repair_a_new_file_keeps_the_settings_file_left_under_its_name) {
+  for (int seen = 1; seen >= 0; seen--) {
+    fixture f;
+    fixture_new(&f, "left-taken");
+    put(&f, "art/a.png", "abc");
+    put(&f, "art/a.png.meta.toml", HERO_SIDECAR);
+    fixture_open(&f);
+    move(&f, "art/a.png", "art/b.png");
+    look_again(&f);
+    CHECK_STR(path_of(&f, HERO_ID), "art/b.png");
+    put(&f, "art/a.png", "xyz");
+    if (seen) look_again(&f);
+    CHECK(spfx_project_save(f.project));
+    CHECK(there(&f, "art/a.png.meta.toml"));
+    CHECK(strstr(text_of(&f, "art/b.png.meta.toml"), "filter = \"nearest\"") != NULL);
+    reopen(&f);
+    CHECK_STR(path_of(&f, HERO_ID), "art/b.png");
+    CHECK(there(&f, "art/a.png.meta.toml"));
+    fixture_end(&f);
+  }
+}

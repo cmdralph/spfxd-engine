@@ -85,12 +85,12 @@ typedef struct prj_file {
 
   // The text that holds the ID: the file itself, or the sidecar. Known once it was loaded into the store.
   bool known;
-  tls_sha256 hash;    // Of the text the open document is based on; zero if there was no file.
-  tls_sha256 refused; // Of the last text on disk that could not be taken in, so it is reported once.
-  tls_sha256 faulty;  // Of the text on disk if it can't be read, which was then reported. Else zero.
-  bool suspect;       // The last look at it found mistakes that may not have been reported yet.
-  bool stranger_said; // Someone wanted it although it isn't ours, and was told so.
-  bool conflicted;    // The text on disk holds values that the next save overwrites.
+  tls_sha256 hash;             // Of the text the open document is based on; zero if there was no file.
+  tls_sha256 refused;          // Of the last text on disk that could not be taken in, so it is reported once.
+  tls_sha256 faulty;           // Of the text on disk if it can't be read, which was then reported. Else zero.
+  bool suspect;                // The last look at it found mistakes that may not have been reported yet.
+  bool stranger_said;          // Someone wanted it although it isn't ours, and was told so.
+  bool conflicted;             // The text on disk holds values that the next save overwrites.
   prj_news news;
   uint32_t sweep; // The last sync that covered it.
 } prj_file;
@@ -313,6 +313,8 @@ void prj_return_ids(spfx_project *project);
 // other programs did may have closed them.
 void prj_hold_repairs(spfx_project *project);
 void prj_report_copy(spfx_project *project, const prj_file *file, spfx_severity severity);
+// Whether a settings file belongs to a file that is there now, as far as the project knows.
+bool prj_owned_sidecar(const spfx_project *project, const char *sidecar);
 
 // Puts the file's own ID into text from disk. False, with the text as it was, if it is damaged.
 bool prj_own_text(spfx_project *project, const prj_file *file, tls_os_data *text);
