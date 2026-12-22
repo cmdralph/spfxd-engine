@@ -25,7 +25,7 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 | Edits, undo, comparing and reloading project files | done, faults of a review fixed; thousands of random edits undo to identical bytes; each edit is read back before it counts |
 | Graphics on Metal and OpenGL 4.1 | done; the same conformance tests pass exactly on both |
 | Graphics on Vulkan and OpenGL ES | done; every drawing test passes with software drivers |
-| Text: shaping, mixed directions, wrapping, fallback fonts, glyph atlas | done, faults of a review fixed; asking the system for fonts takes at most 8 ms a frame |
+| Text: shaping, mixed directions, wrapping, fallback fonts, glyph atlas | done, faults of a review fixed; asking the system for fonts takes at most 8 ms a frame, and letters that waited for one appear without any input |
 | Choosing the graphics backend | done; prefers a real graphics card with OpenGL over software Vulkan, tested only with a stand-in |
 | Renderer: lit and unlit sprites, meshes, cut-out materials, lights, several views, editor grid | done; checked pixel by pixel on Metal and OpenGL |
 | Script tools: declared fields, type checks in plain words, compiling | done |
@@ -37,7 +37,7 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 | App loop: window, input, scenes, scripts, views, capture, drawing only on demand, tool overlays with their own look | done, tested hidden on Metal and OpenGL; no visible window, gamepad or input method tried yet |
 | Live tuning: F1 panel in C programs, values survive restarts and can be kept in the project | done, tested in a hidden running app on Metal and OpenGL |
 | Script runtime: sandbox, limits for steps, time and memory (64 MiB, never beyond 128), bindings, sequences, reload | done, faults of a review fixed; 10,000 scripted objects tick in 1.7 ms on a busy machine (goal 2) |
-| Commands, the `spfx` program and macOS export | done; a new project checks, packs, exports and runs; exporting for macOS from Windows stops with a reason until exports can be zip files |
+| Commands, the `spfx` program and macOS export | done; a new project checks, packs, exports and runs; exported games carry all licence texts, and `spfx licenses` prints the program's; exporting for macOS from Windows stops with a reason until exports can be zip files |
 | Editor logic: scenes, selection, properties, playing, tuning, viewport tools, problems with fixes | done, tested without a window; how it feels is for the design owner to judge |
 | Sample project | runs, checks, packs and exports, with smooth edges and its final light |
 | Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; controls approved, art for the sample drawn; three directions in the engine |
