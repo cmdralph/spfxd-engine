@@ -118,7 +118,7 @@ struct spfx_project {
   uint64_t first_hint_ns, last_hint_ns;
   // Edits made to the store that nobody was told about yet.
   uint32_t listener;
-  bas_map edited; // Document ID to itself.
+  bas_map edited;  // Document ID to itself.
   bool edits_over; // The step they belong to has ended.
   // What changed since the parts of the tools and the cook pipeline were last told.
   bas_map touched;    // File ID to itself: its content.
@@ -158,6 +158,12 @@ bool prj_load(spfx_project *project, spfx_id asset);
 // The current text of a file's document, unsaved edits included: from the store, else from disk. Free with
 // tls_os_data_free and the project's allocator. NOT_FOUND also if the store must not write it.
 tls_os_status prj_read_text(spfx_project *project, const prj_file *file, tls_os_data *out);
+
+// ---- Live worlds (link.c) ----
+
+// A script or sheet may declare other fields than before. Worlds that use it take them in at the next
+// `changed`.
+void prj_link_redeclare(spfx_project *project, spfx_id script);
 
 // ---- Files (scan.c) ----
 
