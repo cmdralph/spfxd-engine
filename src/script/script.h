@@ -26,6 +26,11 @@
 #include <spfx/script.h>
 #include <spfx/script_blob.h>
 
+// The dependency's settings give both the C++ linkage specifier, which C cannot parse.
+#ifndef __cplusplus
+#undef LUA_API
+#undef LUACODE_API
+#endif
 #include "lua.h"
 #include "lualib.h"
 
@@ -58,6 +63,42 @@ enum { SCR_PROP_READONLY = 1 << 8, SCR_PROP_STATE = 1 << 9 };
 
 typedef struct scr_module scr_module;
 typedef struct scr_task scr_task;
+
+// ---- blob.c: the payload reader ----
+
+// What every script's component starts with (schema/script.toml), before the fields the script declares.
+typedef struct scr_base {
+  spfx_id source;
+  bool disabled, started;
+} scr_base;
+
+#define SCR_MAX_CHOICES 256u // An enum is one byte.
+#define SCR_MAX_NAME    64u  // Bytes of a field, choice or component name, without the NUL.
+
+// A checked payload.
+typedef struct scr_blob {
+  spfx_script_info info;
+  const char *path; // Points into the payload, as does every string.
+  uint16_t flags;
+  spfx_bytes strings, code;
+  const uint8_t *fields, *choices, *needs,
+                                       *
+    requires, *
+            lines; // Records; read them with the functions below.
+  uint32_t field_count, choice_count, need_count, require_count, line_count;
+} scr_blob;
+
+// Checks a payload and points `out` into it. False, with a diagnostic, if anything is damaged.
+bool scr_blob_open(spfx_bytes payload, spfx_diag_sink diag, scr_blob *out);
+spfx_script_field scr_blob_field(const scr_blob *blob, uint32_t index);
+const char *scr_blob_string(const scr_blob *blob, uint32_t offset); // offset has been checked by open
+const char *scr_blob_choice(const scr_blob *blob, uint32_t index);
+const char *scr_blob_need(const scr_blob *blob, uint32_t index);
+spfx_script_line scr_blob_line(const scr_blob *blob, uint32_t index);
+
+// The bytes a field of this kind takes in the component; 0 for a kind scripts cannot declare.
+uint32_t scr_field_size(const spfx_script_field *field);
+uint32_t scr_field_align(const spfx_script_field *field);
 
 // ---- heap.c: the VM's allocator ----
 // Pools Luau's two page sizes (16 KiB - 24, 32 KiB - 24), enforces the limit and keeps totals.
