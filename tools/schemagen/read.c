@@ -341,9 +341,9 @@ static void read_flags(reader *r, toml_datum_t table, gen_field *f) {
   if (get_bool(r, table, "hidden", false)) f->flags |= GEN_HIDDEN;
 }
 
-static const char *const component_field_keys[] = {"type",  "default",   "count",  "max", "was",   "net",
-                                                   "save",  "transient", "hidden", "doc", "label", "unit",
-                                                   "range", "step",      "sheet",  NULL};
+static const char *const component_field_keys[] = {"type",  "default",   "count",  "max",  "was",   "net",
+                                                   "save",  "transient", "hidden", "doc",  "label", "unit",
+                                                   "range", "step",      "sheet",  "says", NULL};
 static const char *const event_field_keys[] = {"type", "count", "max", "was", "doc", "label", "unit", NULL};
 static const char *const param_keys[] = {"name", "type",  "max",  "doc", "label",
                                          "unit", "range", "step", NULL};
@@ -375,6 +375,8 @@ static void read_field(reader *r, toml_datum_t table, field_of of, gen_field *f)
   f->label = get_string(r, table, "label");
   f->doc = get_string(r, table, "doc");
   f->sheet = get_string(r, table, "sheet");
+  f->says = get_string(r, table, "says");
+  if (f->says) f->says_pos = pos_of(toml_get(table, "says"));
   f->unit = get_string(r, table, "unit");
   if (f->unit) {
     bool known = false;
