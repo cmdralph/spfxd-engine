@@ -17,6 +17,18 @@
 #define MOST_SLOTS     64  // Scripts on one entity.
 #define MOST_COMPONENT 160
 
+static void say(const imp_scene *s, spfx_severity severity, spfx_id object, const char *code,
+                const char *hint, const char *problem) {
+  char id[SPFX_ID_TEXT_SIZE];
+  spfx_id_format(object, id);
+  char name[96] = "";
+  if (!spfx_doc_get_string(s->store, (spfx_at){s->doc, object}, "name", name, sizeof(name)) || !name[0])
+    snprintf(name, sizeof(name), "#%s", id);
+  spfx_diag diag = {
+      .severity = severity, .code = code, .hint = hint, .path = s->path, .asset = s->doc, .object = object};
+  bas_report(s->diag, diag, "In %s, \"%s\" %s.", s->path, name, problem);
+}
+
 static void note(const imp_scene *s, spfx_severity severity, spfx_id object, const char *code,
                  const char *format, ...) SPFX_PRINTF(5, 6);
 static void note(const imp_scene *s, spfx_severity severity, spfx_id object, const char *code,
@@ -26,13 +38,16 @@ static void note(const imp_scene *s, spfx_severity severity, spfx_id object, con
   va_start(args, format);
   vsnprintf(problem, sizeof(problem), format, args);
   va_end(args);
-  char id[SPFX_ID_TEXT_SIZE];
-  spfx_id_format(object, id);
-  char name[96] = "";
-  if (!spfx_doc_get_string(s->store, (spfx_at){s->doc, object}, "name", name, sizeof(name)) || !name[0])
-    snprintf(name, sizeof(name), "#%s", id);
-  spfx_diag diag = {.severity = severity, .code = code, .path = s->path, .asset = s->doc, .object = object};
-  bas_report(s->diag, diag, "In %s, \"%s\" %s.", s->path, name, problem);
+  say(s, severity, object, code, NULL, problem);
+}
+
+// For a line that nothing reads. The editor finds the whole key between the quotes, to see when it is gone.
+static void note_unknown(const imp_scene *s, spfx_id object, const char *code, const char *what,
+                         const char *key) {
+  char problem[400];
+  snprintf(problem, sizeof(problem), "has a %s the engine doesn't know: \"%s\"", what, key);
+  say(s, SPFX_WARNING, object, code,
+      "It may be misspelled or come from a newer version. It stays in the file but does nothing.", problem);
 }
 
 void imp_scene_init(imp_scene *s) {
@@ -239,8 +254,7 @@ static void report_unknown(const imp_scene *s, spfx_id object, const char *compo
     if (!component_of(keys[i], other) || strcmp(other, component)) continue;
     const char *field = field_part(keys[i], component);
     if (field && (!only || !strcmp(field, only)) && !has_field(type, field))
-      note(s, SPFX_WARNING, object, "import.scene-unknown-field",
-           "has \"%s\", which this build does not know; it is kept in the file", keys[i]);
+      note_unknown(s, object, "import.scene-unknown-field", "value", keys[i]);
   }
   free_keys(s, keys, count);
 }
@@ -252,9 +266,7 @@ static void apply_component(const imp_scene *s, spfx_id object, spfx_entity e, c
   spfx_type id = spfx_registry_find(spfx_world_registry(s->world), component);
   const spfx_type_info *type = id ? spfx_registry_type(spfx_world_registry(s->world), id) : NULL;
   if (!type || !type->size || id == SPFX_TYPE_SCRIPT) {
-    if (present)
-      note(s, SPFX_WARNING, object, "import.scene-unknown-component",
-           "has \"%s\", which this build does not know; it is kept in the file", component);
+    if (present) note_unknown(s, object, "import.scene-unknown-component", "part", component);
     return;
   }
   if (!present) {

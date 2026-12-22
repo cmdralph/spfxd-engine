@@ -138,14 +138,20 @@ TEST(what_is_not_known_is_reported_and_skipped) {
   if (!v->world) return;
   CHECK(reported(&f.reports, "import.scene-unknown-component"));
   CHECK(reported(&f.reports, "import.scene-unknown-field"));
-  CHECK(strstr(f.reports.all, "rigid_body_2d") != NULL);
-  CHECK(strstr(f.reports.all, "box_collider_2d") != NULL);
-  CHECK(strstr(f.reports.all, "light.wattage") != NULL);
+  CHECK(strstr(f.reports.all, "\"Box\" has a part the engine doesn't know: \"rigid_body_2d\".") != NULL);
+  CHECK(strstr(f.reports.all, "\"Box\" has a part the engine doesn't know: \"box_collider_2d\".") != NULL);
+  CHECK(strstr(f.reports.all, "\"Box\" has a value the engine doesn't know: \"light.wattage\".") != NULL);
+  CHECK_STR(f.reports.hint,
+            "It may be misspelled or come from a newer version. It stays in the file but does nothing.");
   CHECK_INT(f.reports.errors, 0);
   CHECK_FIELD(float, "59zt24mnpzx4", "light", "range", 3.0f);
   blob cooked;
+  reports_clear(&f.reports);
   CHECK(fixture_cook(&f, f.scene, &cooked));
   CHECK(cooked.payload.len > 0);
+  // Whoever only cooks the scene reads the same.
+  CHECK(strstr(f.reports.all, "has a value the engine doesn't know: \"light.wattage\".") != NULL);
+  CHECK(strstr(f.reports.hint, "stays in the file") != NULL);
   view_free(&f, v);
   fixture_stop(&f);
 }
