@@ -65,7 +65,7 @@ tab; inspector right; log below. It holds one project, its commands and two worl
 * the **play world** is the app's own. Play cooks the open scene from the documents, unsaved edits included, and calls
   `spfx_load_scene`; Stop empties the world. Pause and Step are the app's.
 
-Every change goes through a command or `spfx_step_begin` … `spfx_step_end`, so all of it undoes. Dragging a number is one
+Every change goes through a command or `spfx_doc_begin` … `spfx_doc_commit`, so all of it undoes. Dragging a number is one
 step. The viewport draws with an editor camera of its own (pan, zoom, orbit) or the scene's camera while playing.
 Clicking selects by ray against sprite rectangles and mesh bounds; dragging moves the selection on the view plane.
 
