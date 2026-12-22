@@ -103,8 +103,10 @@ TEST(limit_memory) {
   check_stopped(little_memory, "local s = 'a' while true do s ..= s end", "script.memory");
   check_stopped(little_memory, "return buffer.create(1e9)", "script.memory");
   check_stopped(little_memory, "return table.create(1e8, 1)", "script.memory");
-  // Caught, thrown away and tried again, for as long as it likes.
-  check_stopped(few_steps, "while true do pcall(string.rep, 'a', 1e10) end", "script.too-long");
+  // Caught, thrown away and tried again, until its steps are used up. Not 100,000 of them: on macOS the
+  // thread sanitizer never learns that an error left a C function, and its record of the calls overflows.
+  check_stopped((spfx_scripts_desc){.step_limit = 10000, .time_limit_ms = 20000},
+                "while true do pcall(string.rep, 'a', 1e10) end", "script.too-long");
 }
 
 // Values that are large but soon garbage are no reason to stop, whatever their size and wherever they are
