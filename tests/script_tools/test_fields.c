@@ -13,7 +13,7 @@ static const spfx_script_declared_field *field(const spfx_script_declaration *d,
 
 TEST(every_kind_of_field) {
   fixture *f = fixture_open();
-  char *source = load_file("scripts/walker.luau", NULL);
+  char *source = load_file("script_tools/scripts/walker.luau", NULL);
   const spfx_script_declaration *d = fixture_declare(f, source);
   CHECK_INT(d->field_count, 13); // Neither the state nor the component.
   CHECK_INT(d->order, -5);
