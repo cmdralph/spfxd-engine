@@ -68,6 +68,7 @@ TEST(asking_the_system_is_spread_over_frames) {
     before = f.asked;
     CHECK(lay_out(&f, text, 20, 0, 0) == l);
     CHECK_INT(f.asked, before);
+    CHECK(txt_pending(f.txt) == txt_layout_size(l).pending);
     if (!txt_layout_size(l).pending) break;
   }
   CHECK_INT(f.asked, 20); // Each was asked once; this provider has nothing to offer.

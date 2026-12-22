@@ -335,6 +335,7 @@ const txt_layout *txt_layout_get(txt_system *txt, const txt_layout_desc *desc) {
       break;
     }
     layout->used = txt->frame;
+    txt->pending |= layout->size.pending;
     if (layout != txt->newest) {
       list_remove(txt, layout);
       list_add_newest(txt, layout);
@@ -348,7 +349,12 @@ const txt_layout *txt_layout_get(txt_system *txt, const txt_layout_desc *desc) {
   bas_map_set(&txt->layouts, hash, (uint64_t)(uintptr_t)layout);
   list_add_newest(txt, layout);
   txt->layout_bytes += layout->block_size;
+  txt->pending |= layout->size.pending;
   return layout;
+}
+
+bool txt_pending(const txt_system *txt) {
+  return txt->pending;
 }
 
 txt_size txt_layout_size(const txt_layout *layout) {

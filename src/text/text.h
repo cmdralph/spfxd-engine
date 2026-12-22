@@ -136,6 +136,8 @@ typedef struct txt_size {
   bool pending;
 } txt_size;
 txt_size txt_layout_size(const txt_layout *layout);
+// Whether a layout given out since txt_frame is pending, so another frame is worth making.
+bool txt_pending(const txt_system *txt);
 
 // ---- Caret, selection and movement ----
 

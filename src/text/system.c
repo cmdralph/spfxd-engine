@@ -158,5 +158,6 @@ txt_font txt_font_add(txt_system *txt, spfx_bytes data) {
 void txt_frame(txt_system *txt) {
   txt->frame++;
   txt->asked_ns = 0;
+  txt->pending = false;
   txt_layouts_age(txt);
 }

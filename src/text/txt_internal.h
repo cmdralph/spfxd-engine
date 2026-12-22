@@ -275,6 +275,7 @@ struct txt_system {
   uint64_t (*clock_ns)(void *user);
   void *clock_user;
   uint64_t asked_ns; // Spent asking the system in this frame.
+  bool pending;      // A layout given out in this frame is.
   bool no_fonts_reported;
   txt_shaper shapers[64];
   uint64_t shaper_clock;
