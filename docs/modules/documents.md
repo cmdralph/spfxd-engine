@@ -454,7 +454,7 @@ serves a button and a script.
 
 | Group | Commands |
 |---|---|
-| project | `new` `check` `fmt` `id` `revert` `upgrade` `recover` |
+| project | `new` `check` `fmt` `id` `licenses` `revert` `upgrade` `recover` |
 | assets | `import` `move` `delete` `relink` `uses` |
 | editing | `set` `unset` `entity.add` `entity.remove` `entity.move` `component.add` `component.remove` `copy` `paste` `undo` `redo` |
 | prefabs | `prefab.create` `prefab.apply` `prefab.revert` |

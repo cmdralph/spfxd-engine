@@ -24,9 +24,12 @@ endif()
 set(SPFX_DEP_IMPORT OFF)
 include(recipes/${SPFX_DEP}.cmake)
 
-file(GLOB licenses "${SPFX_DEP_SOURCE}/[Ll][Ii][Cc][Ee][Nn][CcSs][Ee]*" "${SPFX_DEP_SOURCE}/COPYING*" "${SPFX_DEP_SOURCE}/NOTICE*")
-foreach(file IN LISTS licenses)
-  if(NOT IS_DIRECTORY "${file}")
-    install(FILES "${file}" DESTINATION licenses)
+# The licence files deps.json lists, each under its own path. cmake/SpfxLicenses.cmake stops the build when
+# one of them isn't there.
+string(REPLACE "|" ";" SPFX_DEP_LICENSES "${SPFX_DEP_LICENSES}")
+foreach(file IN LISTS SPFX_DEP_LICENSES)
+  if(EXISTS "${SPFX_DEP_SOURCE}/${file}")
+    cmake_path(GET file PARENT_PATH folder)
+    install(FILES "${SPFX_DEP_SOURCE}/${file}" DESTINATION "licenses/${folder}")
   endif()
 endforeach()

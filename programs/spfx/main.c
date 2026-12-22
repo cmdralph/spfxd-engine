@@ -132,8 +132,9 @@ static const char *find_project(char *path, size_t size) {
 
 static int run(spfx_commands *commands, cli *state, const spfx_command *command, const char *root, int argc,
                const char *const *argv) {
-  // These two work anywhere.
-  bool needs_project = strcmp(command->name, "new") != 0 && strcmp(command->name, "id") != 0;
+  // These work anywhere.
+  bool needs_project = strcmp(command->name, "new") != 0 && strcmp(command->name, "id") != 0 &&
+                       strcmp(command->name, "licenses") != 0;
   spfx_command_context context = {.print = print};
   char above[256];
   bool edits = command->flags & SPFX_COMMAND_EDITS;

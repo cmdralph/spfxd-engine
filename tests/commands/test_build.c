@@ -30,7 +30,7 @@ static void folder_of(const rig *r, char out[1024]) {
 TEST(command_every_example_runs_and_undoes) {
   spfx_commands *all = spfx_commands_create((spfx_allocator){0});
   size_t count = spfx_commands_count(all);
-  CHECK_INT(count, 18);
+  CHECK_INT(count, 19);
   for (size_t i = 0; i < count; i++) {
     const spfx_command *command = spfx_commands_at(all, i);
     rig r;
@@ -342,6 +342,39 @@ TEST(command_export_writes_nothing_where_the_app_could_not_start) {
   }
   CHECK(SDL_GetPathInfo(out, NULL) == CAN_MARK_PROGRAMS);
   rig_stop(&r);
+}
+
+typedef struct page {
+  char text[1 << 18];
+  size_t used;
+} page;
+
+static void page_line(void *user, const char *line) {
+  page *p = user;
+  if (p->used < sizeof(p->text))
+    p->used += (size_t)snprintf(p->text + p->used, sizeof(p->text) - p->used, "%s\n", line);
+}
+
+// The program holds more than a game does, and says all of it, with or without a project.
+TEST(command_licenses_prints_what_the_program_contains) {
+  page *printed = SDL_calloc(1, sizeof(*printed));
+  spfx_commands *commands = spfx_commands_create((spfx_allocator){0});
+  spfx_command_context context = {.print = page_line, .print_user = printed};
+  CHECK(spfx_command_run(commands, &context, "licenses"));
+  // What every game carries, and what only the tools are made with.
+  static const char *const HOLDS[] = {"\nSPFXD Engine (MIT)\n",
+                                      "\nsdl ",
+                                      "Sam Lantinga",
+                                      "The FreeType Project LICENSE",
+                                      "\ntomlc17 ",
+                                      "\ncgltf ",
+                                      "Johannes Kuhlmann",
+                                      "\nslang "};
+  for (size_t i = 0; i < sizeof(HOLDS) / sizeof(HOLDS[0]); i++)
+    if (!strstr(printed->text, HOLDS[i])) test_fail(__FILE__, __LINE__, "\"%s\" is missing", HOLDS[i]);
+  CHECK(printed->used < sizeof(printed->text));
+  spfx_commands_destroy(commands);
+  SDL_free(printed);
 }
 
 TEST(command_check_reports_a_script_with_a_type_error) {
