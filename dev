@@ -43,6 +43,12 @@ case $command in
   asan) build_for asan "$@"; run_tests asan "$@" ;;
   tsan) build_for tsan "$@"; run_tests tsan "$@" ;;
   release) build release "$@" ;;
+  bench)
+    names=$(ls bench/*.c | sed 's|.*/||; s|\.c$||' | grep -E "${1:-.}") || { echo "No benchmark matches \"$1\"." >&2; exit 1; }
+    build release $(echo "$names" | sed 's/^/bench_/')
+    failed=0
+    for name in $names; do echo "== $name"; "build/release/bin/bench_$name" || failed=1; done
+    exit $failed ;;
   build) build dev "$@" ;;
   test) build_for dev "$@"; run_tests dev "$@" ;;
   schema)
