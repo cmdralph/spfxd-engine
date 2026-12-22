@@ -436,8 +436,8 @@ static void listen(void *user, const spfx_diag *diag) {
   snprintf(r->codes + used, sizeof(r->codes) - used, "%s ", diag->code);
 }
 
-// Loads a part of the model as a renderer does, and says how that ended.
-static ast_state load_part(fixture *f, const char *part, reports *r) {
+// Loads a part of the model as a renderer does, and says how that ended and how far right it reaches.
+static ast_state load_part(fixture *f, const char *part, reports *r, float *right) {
   spfx_assets *assets =
       ast_create(&(ast_desc){.source = spfx_project_source(f->project), .diag = {listen, r}});
   const ast_mesh *mesh = ast_get_mesh(assets, spfx_id_derive_name(spfx_id_parse(ARCH_ID), part));
@@ -452,6 +452,7 @@ static ast_state load_part(fixture *f, const char *part, reports *r) {
     ast_update(assets, true);
   }
   ast_state state = mesh->state;
+  if (right) *right = mesh->max.x;
   ast_destroy(assets);
   return state;
 }
@@ -481,11 +482,55 @@ TEST(a_model_that_was_never_cooked_is_not_missing) {
     reports_clear(&f.reports);
     view *v = linked ? view_new(&f) : NULL;
     reports r = {0};
-    CHECK_INT(load_part(&f, "mesh/arch", &r), AST_READY);
+    CHECK_INT(load_part(&f, "mesh/arch", &r, NULL), AST_READY);
     CHECK_STR(r.codes, "");
     CHECK_STR(f.reports.all, "");
-    CHECK_INT(load_part(&f, "mesh/none", &r), AST_FAILED);
+    CHECK_INT(load_part(&f, "mesh/none", &r, NULL), AST_FAILED);
     CHECK_STR(r.codes, "asset.missing ");
+    if (v) view_free(&f, v);
+    fixture_stop(&f);
+  }
+}
+
+// Moves the model's first point, which lies at the start of the second chunk.
+static void widen_model(const fixture *f, float x) {
+  char path[600];
+  snprintf(path, sizeof(path), "%s/models/arch.glb", f->root);
+  size_t size = 0;
+  uint8_t *model = SDL_LoadFile(path, &size);
+  uint32_t text = 0;
+  if (model && size > 28) memcpy(&text, model + 12, sizeof(text));
+  bool whole = text && 28 + (size_t)text + sizeof(x) <= size;
+  CHECK(whole);
+  if (whole) {
+    memcpy(model + 28 + text, &x, sizeof(x));
+    fixture_write(f, "models/arch.glb", model, size);
+  }
+  SDL_free(model);
+}
+
+TEST(a_model_cooked_last_time_is_not_missing) {
+  for (int round = 0; round < 4; round++) {
+    bool linked = round & 1, edited = round & 2;
+    fixture f;
+    CHECK(fixture_start(&f, "again", ARCH));
+    put_model(&f, false);
+    reports r = {0};
+    float right = 0;
+    view *v = linked ? view_new(&f) : NULL;
+    CHECK_INT(load_part(&f, "mesh/arch", &r, &right), AST_READY);
+    CHECK_NEAR(right, 1.88f, 0.001f);
+    if (v) view_free(&f, v);
+    fixture_stop(&f);
+
+    if (edited) widen_model(&f, 5);
+    reports_clear(&f.reports);
+    CHECK(fixture_reopen(&f));
+    v = linked ? view_new(&f) : NULL;
+    CHECK_INT(load_part(&f, "mesh/arch", &r, &right), AST_READY);
+    CHECK_NEAR(right, edited ? 5.0f : 1.88f, 0.001f);
+    CHECK_STR(r.codes, "");
+    CHECK_STR(f.reports.all, "");
     if (v) view_free(&f, v);
     fixture_stop(&f);
   }
@@ -498,12 +543,12 @@ TEST(a_damaged_model_is_reported_once_and_ends_the_wait) {
   reports_clear(&f.reports);
   view *v = view_new(&f);
   reports r = {0};
-  CHECK_INT(load_part(&f, "mesh/arch", &r), AST_FAILED);
+  CHECK_INT(load_part(&f, "mesh/arch", &r, NULL), AST_FAILED);
   CHECK_STR(r.codes, "");
   CHECK_INT(f.reports.count, 1);
   CHECK(strstr(f.reports.message, "models/arch.glb") != NULL);
   put_model(&f, false);
-  CHECK_INT(load_part(&f, "mesh/arch", &r), AST_READY);
+  CHECK_INT(load_part(&f, "mesh/arch", &r, NULL), AST_READY);
   CHECK_STR(r.codes, "");
   CHECK_INT(f.reports.count, 1);
   view_free(&f, v);
