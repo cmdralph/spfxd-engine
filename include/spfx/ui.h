@@ -246,6 +246,8 @@ SPFX_API void spfx_ui_destroy(spfx_ui *ui);
 
 typedef void (*spfx_ui_build_fn)(spfx_ui *ui, void *user);
 
+typedef struct spfx_ui_prefs spfx_ui_prefs; // Below, with the themes.
+
 typedef struct spfx_ui_surface_desc {
   float width, height; // Pixels.
   float scale;         // Pixels per point; 0 means 1.
@@ -253,6 +255,8 @@ typedef struct spfx_ui_surface_desc {
   bool on_demand;      // false: build every update. true: only on input, invalidate and animation.
   spfx_ui_build_fn build;
   void *user;
+  const spfx_ui_theme *theme; // Copied. NULL: the context's.
+  const spfx_ui_prefs *prefs; // Copied. NULL: the context's.
 } spfx_ui_surface_desc;
 
 // Adds a surface. Its root is a STACK the size of the surface. Zero, with a diagnostic, if `build` is NULL.

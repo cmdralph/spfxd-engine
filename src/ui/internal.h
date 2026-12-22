@@ -188,11 +188,23 @@ typedef struct ui_scroll_memory {
   double scroll[2];
 } ui_scroll_memory;
 
+// A theme under someone's preferences: what every token, size and duration is looked up in.
+typedef struct ui_scheme {
+  spfx_ui_theme theme;
+  spfx_ui_prefs prefs;
+  spfx_ui_mode mode;                  // Which of the theme's colours the preferences ask for.
+  spfx_color colors[SPFX_UI_C_COUNT]; // Those, with the person's accent.
+} ui_scheme;
+
 struct ui_surface {
   spfx_ui_surface handle;
   spfx_ui_surface_desc desc;
   float scale;    // Pixels per point, with the user's zoom.
   spfx_vec2 size; // Points.
+  // Its own theme, preferences or both, with the context's for what it lacks. Allocated when first given one
+  // and then kept, because ui.scheme may point here when the program takes them away.
+  ui_scheme *scheme;
+  bool own_theme, own_prefs;
 
   // Room for the last build's nodes beside this one's. Blocks never move, so a ui_node * is good for a build.
   ui_node *blocks[UI_MAX_BOXES * 2 / UI_NODE_BLOCK + 1];
@@ -274,9 +286,8 @@ struct spfx_ui {
   spfx_allocator allocator;
   spfx_diag_sink diag;
   spfx_ui_host host;
-  spfx_ui_theme theme;
-  spfx_ui_prefs prefs;
-  spfx_color colors[SPFX_UI_C_COUNT]; // The theme's under the preferences, with the person's accent.
+  ui_scheme usual;         // The context's own.
+  const ui_scheme *scheme; // The one of the surface being worked on, otherwise the usual one. Never NULL.
   bool audit;
   bool system_fonts; // Not bundled_fonts_only.
   txt_system *text;
@@ -451,6 +462,12 @@ spfx_color ui_color(const spfx_ui *ui, spfx_ui_color token);
 float ui_points(const spfx_ui *ui, spfx_ui_size size);                    // PT and TOKEN; 0 for the others.
 const spfx_ui_style *ui_style_of(const spfx_ui *ui, const ui_node *node); // Never NULL.
 void ui_styles_init(spfx_ui *ui);                                         // Adds the built-in classes.
+// Makes every lookup answer for this surface, or for the context if NULL. Returns what was in force, for a
+// caller that may itself be inside the work on another surface.
+const ui_scheme *ui_scheme_use(spfx_ui *ui, const ui_surface *surface);
+const ui_scheme *ui_scheme_of(const spfx_ui *ui, const ui_surface *surface);
+// Copies what the surface has of its own. NULL: the context's.
+void ui_scheme_set(spfx_ui *ui, ui_surface *surface, const spfx_ui_theme *theme, const spfx_ui_prefs *prefs);
 
 // ---- anim.c ----
 

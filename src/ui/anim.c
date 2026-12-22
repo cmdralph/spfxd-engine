@@ -7,7 +7,7 @@ void ui_wake_at(spfx_ui *ui, uint64_t time_ns) {
 
 uint64_t ui_duration_ns(const spfx_ui *ui, spfx_ui_duration duration) {
   if ((unsigned)duration >= SPFX_UI_D_COUNT) return 0;
-  return (uint64_t)ui->theme.duration_ms[ui->prefs.reduced_motion][duration] * 1000000u;
+  return (uint64_t)ui->scheme->theme.duration_ms[ui->scheme->prefs.reduced_motion][duration] * 1000000u;
 }
 
 // Quick at first and soft at the end.
@@ -40,7 +40,9 @@ float spfx_ui_animate(spfx_ui *ui, spfx_ui_id id, uint32_t channel, float target
     a->from = value;
     a->to = target;
     a->start_ns = ui->now_ns;
+    const ui_scheme *before = ui_scheme_use(ui, surface);
     a->length_ns = ui_duration_ns(ui, duration);
+    ui->scheme = before;
     value = animation_value(a, ui->now_ns);
   }
   if (value != a->to) surface->wake_ns = 0;

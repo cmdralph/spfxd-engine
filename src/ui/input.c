@@ -269,9 +269,7 @@ static bool feed_text(spfx_ui *ui, ui_surface *s, ui_event ev) {
   return true;
 }
 
-bool spfx_ui_feed(spfx_ui *ui, spfx_ui_surface surface, const spfx_ui_event *event) {
-  ui_surface *s = ui_surface_of(ui, surface);
-  if (!s || s->doomed || !event) return false;
+static bool feed(spfx_ui *ui, ui_surface *s, const spfx_ui_event *event) {
   ui_event ev = {.e = *event};
   spfx_ui_event *e = &ev.e;
   bool wheel = e->type == SPFX_UI_EVENT_SCROLL;
@@ -329,6 +327,15 @@ bool spfx_ui_feed(spfx_ui *ui, spfx_ui_surface surface, const spfx_ui_event *eve
     return true;
   default: return false;
   }
+}
+
+bool spfx_ui_feed(spfx_ui *ui, spfx_ui_surface surface, const spfx_ui_event *event) {
+  ui_surface *s = ui_surface_of(ui, surface);
+  if (!s || s->doomed || !event) return false;
+  const ui_scheme *before = ui_scheme_use(ui, s); // Hit testing asks how thick its scrollbars are.
+  bool taken = feed(ui, s, event);
+  ui->scheme = before;
+  return taken;
 }
 
 bool spfx_ui_perform(spfx_ui *ui, spfx_ui_surface surface, spfx_ui_id id, spfx_ui_action action,
