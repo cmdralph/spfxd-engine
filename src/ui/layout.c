@@ -142,12 +142,17 @@ static void want(const solver *v, ui_node *n) {
   const spfx_ui_box *b = &n->decl.box;
   int axis = v->axis;
   spfx_ui_size pad = axis == UI_X ? b->pad_x : b->pad_y, size = size_of(n, axis);
-  if (pad.kind != SPFX_UI_SIZE_PT && pad.kind != SPFX_UI_SIZE_TOKEN) {
+  bool styled = pad.kind != SPFX_UI_SIZE_PT && pad.kind != SPFX_UI_SIZE_TOKEN;
+  if (styled) {
     const spfx_ui_style *style = ui_style_of(v->ui, n);
     pad = axis == UI_X ? style->pad_x : style->pad_y;
   }
   double points = (double)ui_points(v->ui, pad);
-  n->pad[axis][0] = points + n->safe[axis][0];
+  double before = points;
+  // An icon is lighter than text, so with equal room on both sides it looks too far in.
+  if (styled && axis == UI_X && n->decl.widget == UI_W_BUTTON && b->icon && b->text)
+    before = BAS_MIN(points, (double)spfx_ui_points(v->ui, SPFX_UI_N_SPACE_S));
+  n->pad[axis][0] = before + n->safe[axis][0];
   n->pad[axis][1] = points + n->safe[axis][1];
   n->gap = (double)ui_points(v->ui, b->gap);
   double pads = n->pad[axis][0] + n->pad[axis][1], least = 0;
