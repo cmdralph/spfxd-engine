@@ -94,7 +94,8 @@ enum {                           // spfx_ui_box.flags
   SPFX_UI_FOCUS_SCOPE = 1u << 8, // Directional and Tab focus stay inside.
   SPFX_UI_AUTOFOCUS = 1u << 9,   // Focused when it first appears.
   // Wraps text; the default is one line with an ellipsis. A ROW with children starts new lines instead of
-  // shrinking them; with `align` START, the text on a line shares one baseline.
+  // shrinking them; with `align` START, the text on a line shares one baseline. A box without text, such as a
+  // slider or an icon button, is then centred on the height of the line's capital letters.
   SPFX_UI_WRAP = 1u << 10,
   SPFX_UI_MONOSPACE = 1u << 11,
   SPFX_UI_TABULAR = 1u << 12,       // Digits of equal width, so a changing number does not jitter.

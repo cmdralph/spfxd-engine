@@ -16,10 +16,10 @@
 #define UI_TRACK_H       4.0f // A slider's.
 #define UI_ACCENT_LINE   2.0f // Under the active tab, a number's range, a dragged splitter.
 #define UI_CARET_W       1.5f
+#define UI_CARET_START   1.0f // How much further out it stands before the first letter.
 #define UI_SPLIT_GRAB    3.5f // Reach on each side of a splitter's point of layout.
 #define UI_MENU_MIN_W    160.0f
 #define UI_MENU_MAX_W    360.0f
-#define UI_SCREEN_MARGIN 16.0f // What a popup leaves of the surface.
 #define UI_TIP_W         280.0f
 #define UI_TIP_GAP       4.0f
 
@@ -178,6 +178,8 @@ void ui_list_start(spfx_ui *ui, int64_t row);
 // ---- popup.c ----
 
 // Opens the popup on the stack and says where it goes; `beside` 0 means at `anchor`.
+// The points along `axis` that a popup may take: the window, or its safe area, less the margin on both sides.
+float ui_popup_room(const spfx_ui *ui, const ui_surface *s, int axis);
 void ui_popup_show(spfx_ui *ui, uint64_t id, ui_place place, uint64_t beside, spfx_rect anchor);
 // Begins an open popup as `widget`; false if it isn't open.
 bool ui_popup_box(spfx_ui *ui, const char *name, const spfx_ui_box *box, ui_widget widget);
