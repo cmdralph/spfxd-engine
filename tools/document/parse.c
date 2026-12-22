@@ -330,7 +330,8 @@ doc_tree *doc_parse(const doc_context *context, const char *path, spfx_id unwrit
       // Every line then ends in a line ending, wherever an edit moves it.
       tree->unfinished = true;
       doc_text_add(&finished, text);
-      doc_text_add(&finished, bas_str(tree->eol));
+      // A lone "\r" is no line ending. Adding just "\n" would make it one and hide the mistake.
+      doc_text_add(&finished, text.ptr[size - 1] == '\r' ? SPFX_STR("\r\n") : bas_str(tree->eol));
       text = (spfx_str){finished.ptr, finished.len};
     }
     if (conflict) report_conflict(&p, conflict);
