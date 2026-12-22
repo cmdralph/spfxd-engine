@@ -128,7 +128,7 @@ static double natural_size(const solver *v, ui_node *n, double *text_least) {
   double own;
   if (axis == UI_X) {
     own = ui_text_width(v->ui, s, n);
-    *text_least = BAS_MIN(own, (double)ui_text_points(v->ui, n));
+    *text_least = n->decl.box.text ? BAS_MIN(own, (double)ui_text_points(v->ui, n)) : 0;
   } else {
     own = ui_text_height(v->ui, s, n, inner_size(n, UI_X), text_least);
   }

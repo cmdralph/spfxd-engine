@@ -84,12 +84,16 @@ static void apply_accent(ui_scheme *scheme, spfx_color accent) {
 
 // ---- What is in force ----
 
-static void resolve_colors(ui_scheme *scheme) {
+static void resolve(ui_scheme *scheme) {
   const spfx_ui_prefs *prefs = &scheme->prefs;
   scheme->mode = prefs->high_contrast ? (prefs->dark ? SPFX_UI_DARK_CONTRAST : SPFX_UI_LIGHT_CONTRAST)
                                       : (prefs->dark ? SPFX_UI_DARK : SPFX_UI_LIGHT);
   memcpy(scheme->colors, scheme->theme.color[scheme->mode], sizeof(scheme->colors));
   if (prefs->accent.a > 0) apply_accent(scheme, prefs->accent);
+  for (int i = 0; i < SPFX_UI_N_COUNT; i++) {
+    float value = scheme->theme.number[prefs->density][i];
+    scheme->points[i] = value > 0 ? BAS_MIN(value, 1e7f) : 0; // Zero for NaN.
+  }
 }
 
 static spfx_ui_prefs checked(const spfx_ui_prefs *prefs) {
@@ -103,11 +107,11 @@ static void scheme_complete(const spfx_ui *ui, ui_surface *s) {
   if (!s->own_theme && !s->own_prefs) return;
   if (!s->own_theme) s->scheme->theme = ui->usual.theme;
   if (!s->own_prefs) s->scheme->prefs = ui->usual.prefs;
-  resolve_colors(s->scheme);
+  resolve(s->scheme);
 }
 
 static void usual_changed(spfx_ui *ui) {
-  resolve_colors(&ui->usual);
+  resolve(&ui->usual);
   for (uint32_t i = 0; i < UI_MAX_SURFACES; i++)
     if (ui->surfaces[i]) scheme_complete(ui, ui->surfaces[i]);
   ui_changed(ui);
@@ -143,19 +147,8 @@ const ui_scheme *ui_scheme_use(spfx_ui *ui, const ui_surface *surface) {
   return before;
 }
 
-spfx_color ui_color(const spfx_ui *ui, spfx_ui_color token) {
-  return (unsigned)token < SPFX_UI_C_COUNT ? ui->scheme->colors[token] : (spfx_color){0};
-}
-
 float spfx_ui_points(const spfx_ui *ui, spfx_ui_number_token token) {
-  if ((unsigned)token >= SPFX_UI_N_COUNT) return 0;
-  float value = ui->scheme->theme.number[ui->scheme->prefs.density][token];
-  return value > 0 ? BAS_MIN(value, 1e7f) : 0;
-}
-
-float ui_points(const spfx_ui *ui, spfx_ui_size size) {
-  if (size.kind == SPFX_UI_SIZE_TOKEN) return spfx_ui_points(ui, (spfx_ui_number_token)size.token);
-  return size.kind == SPFX_UI_SIZE_PT && size.value > 0 ? size.value : 0;
+  return ui_token(ui, (unsigned)token);
 }
 
 // ---- Style classes ----
@@ -164,7 +157,7 @@ float ui_points(const spfx_ui *ui, spfx_ui_size size) {
 
 // docs/design.md says what each is for.
 void ui_styles_init(spfx_ui *ui) {
-  resolve_colors(&ui->usual);
+  resolve(&ui->usual);
   ui->scheme = &ui->usual;
   const spfx_ui_look disabled = {.text = INK(TEXT_DISABLED)};
   const spfx_ui_style text = {
@@ -287,15 +280,10 @@ uint16_t spfx_ui_style_set(spfx_ui *ui, const char *name, const spfx_ui_style *s
   return (uint16_t)i;
 }
 
-const spfx_ui_style *ui_style_of(const spfx_ui *ui, const ui_node *node) {
-  static const uint8_t usual[UI_W_COUNT] = {
-      [UI_W_BUTTON] = SPFX_UI_STYLE_BUTTON,   [UI_W_COMBO] = SPFX_UI_STYLE_FIELD,
-      [UI_W_FIELD] = SPFX_UI_STYLE_FIELD,     [UI_W_NUMBER] = SPFX_UI_STYLE_FIELD,
-      [UI_W_TAB] = SPFX_UI_STYLE_TAB,         [UI_W_MENU_ITEM] = SPFX_UI_STYLE_MENU_ITEM,
-      [UI_W_POPUP] = SPFX_UI_STYLE_POPUP,     [UI_W_MENU] = SPFX_UI_STYLE_POPUP,
-      [UI_W_TOOLTIP] = SPFX_UI_STYLE_TOOLTIP,
-  };
-  int style = node->decl.box.style;
-  if (!style || style >= ui->styles.count) style = usual[node->decl.widget];
-  return &ui->styles.items[style].style;
-}
+const uint8_t ui_usual_styles[UI_W_COUNT] = {
+    [UI_W_BUTTON] = SPFX_UI_STYLE_BUTTON,   [UI_W_COMBO] = SPFX_UI_STYLE_FIELD,
+    [UI_W_FIELD] = SPFX_UI_STYLE_FIELD,     [UI_W_NUMBER] = SPFX_UI_STYLE_FIELD,
+    [UI_W_TAB] = SPFX_UI_STYLE_TAB,         [UI_W_MENU_ITEM] = SPFX_UI_STYLE_MENU_ITEM,
+    [UI_W_POPUP] = SPFX_UI_STYLE_POPUP,     [UI_W_MENU] = SPFX_UI_STYLE_POPUP,
+    [UI_W_TOOLTIP] = SPFX_UI_STYLE_TOOLTIP,
+};

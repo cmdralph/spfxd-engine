@@ -162,7 +162,7 @@ static void store_uv(ui_quad *quad, const txt_glyph *g) {
 }
 
 static void push_layout(spfx_ui_draw *draw, const txt_layout *layout, float x, float y, spfx_color color) {
-  if (!(color.a > 0) || !isfinite(x) || !isfinite(y)) return;
+  if (!(color.a > 0) || !(draw->alpha > 0) || !isfinite(x) || !isfinite(y)) return;
   spfx_allocator a = draw->ui->allocator;
   txt_glyph few[512], *glyphs = few, *many = NULL;
   int count = txt_layout_glyphs(draw->ui->text, layout, x, y, few, BAS_COUNT(few)), room = 0;
@@ -172,13 +172,29 @@ static void push_layout(spfx_ui_draw *draw, const txt_layout *layout, float x, f
     // The second look can empty the atlas and begin again, and then find fewer.
     count = BAS_MIN(txt_layout_glyphs(draw->ui->text, layout, x, y, many, room), room);
   }
+  // Most of what a screen draws is letters, so what they share is worked out once.
+  ui_quad letter = {.kind = UI_QUAD_GLYPH};
+  memcpy(letter.clip, draw->clip, sizeof(letter.clip));
+  store_color(draw, letter.color, color);
+  float clip[4];
+  for (int i = 0; i < 4; i++) clip[i] = (float)draw->clip[i];
+  ui_surface *s = draw->surface;
+  if (!s->cmds.count) BAS_PUSH(a, &s->cmds, (ui_cmd){0});
+  BAS_RESERVE(a, &s->quads, s->quads.count + count);
+  int before = s->quads.count;
   for (int i = 0; i < count; i++) {
     const txt_glyph *g = &glyphs[i];
-    ui_quad *quad = push(draw, UI_QUAD_GLYPH, (float[4]){g->x, g->y, g->x + g->w, g->y + g->h});
-    if (!quad) continue;
-    store_color(draw, quad->color, color);
+    float right = g->x + g->w, bottom = g->y + g->h;
+    if (!(right > clip[0]) || !(bottom > clip[1]) || !(g->x < clip[2]) || !(g->y < clip[3])) continue;
+    ui_quad *quad = &s->quads.items[s->quads.count++];
+    *quad = letter;
+    quad->rect[0] = g->x;
+    quad->rect[1] = g->y;
+    quad->rect[2] = right;
+    quad->rect[3] = bottom;
     store_uv(quad, g);
   }
+  s->cmds.items[s->cmds.count - 1].count += (uint32_t)(s->quads.count - before);
   if (many) BAS_FREE_ARRAY(a, many, room);
 }
 
@@ -550,17 +566,34 @@ static void draw_focus(spfx_ui_draw *draw, ui_node *node) {
 }
 
 static void finish_node(spfx_ui_draw *draw, ui_node *node) {
-  if (!shows(node)) return;
+  bool focus = shows_focus(draw->surface, node);
+  if ((!(node->bar_t > 0) && !focus) || !shows(node)) return;
   clip_to(draw, node->clip);
   draw_scrollbar(draw, node, UI_X);
   draw_scrollbar(draw, node, UI_Y);
-  if (shows_focus(draw->surface, node)) draw_focus(draw, node);
+  if (focus) draw_focus(draw, node);
 }
 
 // ---- The whole list ----
 
+// Eight words side by side, which a processor does at once, instead of each waiting for the one before: a
+// full screen has more than half a megabyte of quads.
+static uint64_t hash_quads(const ui_quad *quads, uint32_t count) {
+  enum { LANES = sizeof(ui_quad) / sizeof(uint64_t) };
+  uint64_t lanes[LANES] = {1, 2, 3, 4, 5, 6, 7, 8};
+  for (uint32_t i = 0; i < count; i++) {
+    uint64_t words[LANES];
+    memcpy(words, &quads[i], sizeof(words));
+    for (int k = 0; k < LANES; k++) {
+      lanes[k] = (lanes[k] ^ words[k]) * 0x9e3779b97f4a7c15u;
+      lanes[k] ^= lanes[k] >> 32;
+    }
+  }
+  return bas_hash(lanes, sizeof(lanes), count);
+}
+
 static uint64_t hash_list(const ui_draw_list *list) {
-  uint64_t hash = bas_hash(list->quads, sizeof(ui_quad) * list->quad_count, 1);
+  uint64_t hash = hash_quads(list->quads, list->quad_count);
   hash = bas_hash(list->cmds, sizeof(ui_cmd) * list->cmd_count, hash);
   const float rest[] = {(float)list->width, (float)list->height, list->text_weight};
   return bas_hash(rest, sizeof(rest), hash);

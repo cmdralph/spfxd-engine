@@ -195,6 +195,7 @@ typedef struct ui_scheme {
   spfx_ui_prefs prefs;
   spfx_ui_mode mode;                  // Which of the theme's colours the preferences ask for.
   spfx_color colors[SPFX_UI_C_COUNT]; // Those, with the person's accent.
+  float points[SPFX_UI_N_COUNT];      // The theme's numbers at the density asked for, none below zero.
 } ui_scheme;
 
 struct ui_surface {
@@ -462,10 +463,24 @@ const ui_shortcut *ui_shortcut_for(const ui_surface *surface, const spfx_ui_even
 
 // ---- theme.c ----
 
-spfx_color ui_color(const spfx_ui *ui, spfx_ui_color token);
-float ui_points(const spfx_ui *ui, spfx_ui_size size);                    // PT and TOKEN; 0 for the others.
-const spfx_ui_style *ui_style_of(const spfx_ui *ui, const ui_node *node); // Never NULL.
-void ui_styles_init(spfx_ui *ui);                                         // Adds the built-in classes.
+// Every box asks for these several times a frame, so they are here to be inlined.
+static inline spfx_color ui_color(const spfx_ui *ui, spfx_ui_color token) {
+  return (unsigned)token < SPFX_UI_C_COUNT ? ui->scheme->colors[token] : (spfx_color){0};
+}
+static inline float ui_token(const spfx_ui *ui, unsigned token) {
+  return token < SPFX_UI_N_COUNT ? ui->scheme->points[token] : 0;
+}
+static inline float ui_points(const spfx_ui *ui, spfx_ui_size size) { // PT and TOKEN; 0 for the others.
+  if (size.kind == SPFX_UI_SIZE_TOKEN) return ui_token(ui, size.token);
+  return size.kind == SPFX_UI_SIZE_PT && size.value > 0 ? size.value : 0;
+}
+extern const uint8_t ui_usual_styles[UI_W_COUNT]; // The class of a widget that names none.
+static inline const spfx_ui_style *ui_style_of(const spfx_ui *ui, const ui_node *node) { // Never NULL.
+  int style = node->decl.box.style;
+  if (!style || style >= ui->styles.count) style = ui_usual_styles[node->decl.widget];
+  return &ui->styles.items[style].style;
+}
+void ui_styles_init(spfx_ui *ui); // Adds the built-in classes.
 // Makes every lookup answer for this surface, or for the context if NULL. Returns what was in force, for a
 // caller that may itself be inside the work on another surface.
 const ui_scheme *ui_scheme_use(spfx_ui *ui, const ui_surface *surface);
