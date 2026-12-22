@@ -7,6 +7,7 @@
 #define ATTEMPTS_MAX       8      // Faces asked of the system for one cluster.
 #define FALLBACKS_REMEMBER 65536  // Clusters whose answer is kept: more than one text can have.
 #define LATER              0xfffe // No time left to ask in this frame.
+#define PROGRESS_WORDS     (1 + sizeof(txt_face_picker) / sizeof(uint32_t)) // Attempt, then the faces offered.
 
 static bool same_ref(const txt_face_ref *a, const txt_face_ref *b) {
   return a->index == b->index && !strcmp(a->path, b->path) &&
@@ -101,8 +102,9 @@ static void keep_system_face(txt_system *txt, const txt_request *r, hb_script_t 
   snprintf(a->language, sizeof(a->language), "%s", r->language);
 }
 
-// Asks one face after another until one has the cluster. Returns LATER once the frame's time is used up.
-static uint16_t ask_system(txt_system *txt, const txt_request *r, uint64_t hash) {
+// Asks one face after another until one has the cluster, going on from txt->asking. Returns LATER once the
+// frame's time is used up.
+static uint16_t ask_system(txt_system *txt, const txt_request *r) {
   if (!txt->os.fallback_face) {
     if (!txt->no_fonts_reported)
       bas_report(txt->diag,
@@ -122,12 +124,6 @@ static uint16_t ask_system(txt_system *txt, const txt_request *r, uint64_t hash)
     uint16_t face = known_system_face(txt, r, script);
     if (face != TXT_NO_FACE) return face;
   }
-  if (txt->asking.hash != hash) {
-    if (out_of_time(txt)) return LATER;
-    txt->asking.hash = hash;
-    txt->asking.attempt = 0;
-    txt->asking.offered = (txt_face_picker){0};
-  }
   while (txt->asking.attempt < ATTEMPTS_MAX) {
     if (out_of_time(txt)) return LATER;
     txt_face_request request = {.code_points = r->code_points,
@@ -145,17 +141,15 @@ static uint16_t ask_system(txt_system *txt, const txt_request *r, uint64_t hash)
     txt->asked_ns += txt->clock_ns(txt->clock_user) - start;
     if (fits) {
       if (shared) keep_system_face(txt, r, script, face);
-      txt->asking.hash = 0;
       return face;
     }
     // A provider that starts over has nothing else to offer.
     if (!offered || !txt_face_pick(&txt->asking.offered, &ref)) break;
   }
-  txt->asking.hash = 0;
   return TXT_NO_FACE;
 }
 
-static uint16_t find_face(txt_system *txt, const txt_request *r, uint64_t hash, bool *pending) {
+static uint16_t find_face(txt_system *txt, const txt_request *r, bool *pending) {
   for (int i = 0; i < txt->faces.count; i++) {
     const txt_face *face = &txt->faces.items[i];
     if (face->added && i != r->wanted && txt_face_covers(face, r->code_points, r->count)) return (uint16_t)i;
@@ -163,14 +157,14 @@ static uint16_t find_face(txt_system *txt, const txt_request *r, uint64_t hash, 
   uint16_t builtin[2] = {r->monospace ? txt->builtin_mono : txt->builtin_ui, txt->builtin_ui};
   // With no system to ask, the bundled face comes before the note that something is missing.
   uint16_t face = TXT_NO_FACE;
-  if (txt->os.fallback_face) face = ask_system(txt, r, hash);
+  if (txt->os.fallback_face) face = ask_system(txt, r);
   if (face == LATER) {
     *pending = true;
     face = TXT_NO_FACE;
   }
   for (int i = 0; i < 2 && face == TXT_NO_FACE; i++)
     if (txt_face_covers(&txt->faces.items[builtin[i]], r->code_points, r->count)) face = builtin[i];
-  if (face == TXT_NO_FACE && !txt->os.fallback_face) ask_system(txt, r, hash);
+  if (face == TXT_NO_FACE && !txt->os.fallback_face) ask_system(txt, r);
   return face;
 }
 
@@ -187,7 +181,9 @@ static bool answers(const txt_system *txt, const txt_answer *a, const txt_reques
          !memcmp(txt->answer_text.items + a->first, r->code_points, sizeof(*r->code_points) * a->count);
 }
 
-static void remember(txt_system *txt, const txt_request *r, uint64_t hash, uint16_t face) {
+// Adds an answer for this request. With LATER as its face it is a search still under way, and its progress
+// follows the request's code points.
+static uint32_t remember(txt_system *txt, const txt_request *r, uint64_t hash, uint16_t face) {
   if (txt->answers.count >= FALLBACKS_REMEMBER) {
     bas_map_clear(&txt->fallbacks);
     txt->answers.count = txt->answer_text.count = 0;
@@ -203,22 +199,55 @@ static void remember(txt_system *txt, const txt_request *r, uint64_t hash, uint1
                   .monospace = r->monospace};
   snprintf(a.language, sizeof(a.language), "%s", r->language);
   for (int i = 0; i < r->count; i++) BAS_PUSH(txt->allocator, &txt->answer_text, r->code_points[i]);
+  if (face == LATER)
+    for (size_t i = 0; i < PROGRESS_WORDS; i++) BAS_PUSH(txt->allocator, &txt->answer_text, 0);
   BAS_PUSH(txt->allocator, &txt->answers, a);
   bas_map_set(&txt->fallbacks, hash, (uint64_t)txt->answers.count);
+  return (uint32_t)txt->answers.count;
+}
+
+// Every unfinished search keeps its own progress, so that texts waiting side by side don't start each other's
+// over, and each comes to an end.
+static void progress_load(txt_system *txt, uint32_t found) {
+  txt->asking.attempt = 0;
+  txt->asking.offered = (txt_face_picker){0};
+  if (!found) return;
+  const txt_answer *a = &txt->answers.items[found - 1];
+  const uint32_t *words = txt->answer_text.items + a->first + a->count;
+  txt->asking.attempt = (int)words[0];
+  memcpy(&txt->asking.offered, words + 1, sizeof(txt->asking.offered));
+}
+
+static void progress_keep(txt_system *txt, uint32_t found) {
+  const txt_answer *a = &txt->answers.items[found - 1];
+  uint32_t *words = txt->answer_text.items + a->first + a->count;
+  words[0] = (uint32_t)txt->asking.attempt;
+  memcpy(words + 1, &txt->asking.offered, sizeof(txt->asking.offered));
 }
 
 uint16_t txt_face_for(txt_system *txt, const txt_request *r, bool *pending) {
   if (txt_face_covers(&txt->faces.items[r->wanted], r->code_points, r->count)) return r->wanted;
   uint64_t hash = txt_request_hash(r), first = 0;
   bas_map_get(&txt->fallbacks, hash, &first);
-  for (uint32_t i = (uint32_t)first; i; i = txt->answers.items[i - 1].same_hash)
-    if (answers(txt, &txt->answers.items[i - 1], r)) return txt->answers.items[i - 1].face;
+  uint32_t found = (uint32_t)first;
+  while (found && !answers(txt, &txt->answers.items[found - 1], r))
+    found = txt->answers.items[found - 1].same_hash;
+  if (found && txt->answers.items[found - 1].face != LATER) return txt->answers.items[found - 1].face;
+  progress_load(txt, found);
   bool later = false;
-  uint16_t face = find_face(txt, r, hash, &later);
-  if (later)
+  uint16_t face = find_face(txt, r, &later);
+  if (later) {
     *pending = true;
-  else
+    // A search that hasn't asked anything yet has nothing to keep.
+    if (txt->asking.attempt) {
+      if (!found) found = remember(txt, r, hash, LATER);
+      progress_keep(txt, found);
+    }
+  } else if (found) {
+    txt->answers.items[found - 1].face = face;
+  } else {
     remember(txt, r, hash, face);
+  }
   return face;
 }
 
@@ -226,7 +255,6 @@ void txt_fallbacks_forget(txt_system *txt) {
   bas_map_clear(&txt->fallbacks);
   txt->answers.count = txt->answer_text.count = 0;
   txt->system_answer_count = txt->system_answer_next = 0;
-  txt->asking.hash = 0;
 }
 
 void txt_fallbacks_free(txt_system *txt) {
