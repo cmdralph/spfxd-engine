@@ -119,6 +119,21 @@ static uint32_t fold_extended(uint32_t c) {
   return fold_single(c);
 }
 
+// Greek with breathings and accents, as older Greek is written.
+static uint32_t fold_polytonic(uint32_t c) {
+  // Up to here every second group of eight holds the capitals of the eight before it.
+  if (c < 0x1fb0) return c & 8 ? c - 8 : c;
+  static const uint16_t pairs[][2] = {{0x1fb8, 0x1fb0}, {0x1fb9, 0x1fb1}, {0x1fba, 0x1f70}, {0x1fbb, 0x1f71},
+                                      {0x1fbc, 0x1fb3}, {0x1fc8, 0x1f72}, {0x1fc9, 0x1f73}, {0x1fca, 0x1f74},
+                                      {0x1fcb, 0x1f75}, {0x1fcc, 0x1fc3}, {0x1fd8, 0x1fd0}, {0x1fd9, 0x1fd1},
+                                      {0x1fda, 0x1f76}, {0x1fdb, 0x1f77}, {0x1fe8, 0x1fe0}, {0x1fe9, 0x1fe1},
+                                      {0x1fea, 0x1f7a}, {0x1feb, 0x1f7b}, {0x1fec, 0x1fe5}, {0x1ff8, 0x1f78},
+                                      {0x1ff9, 0x1f79}, {0x1ffa, 0x1f7c}, {0x1ffb, 0x1f7d}, {0x1ffc, 0x1ff3}};
+  for (int i = 0; i < BAS_COUNT(pairs); i++)
+    if (pairs[i][0] == c) return pairs[i][1];
+  return c;
+}
+
 // The lower-case form of a letter in the scripts that have case and are likely in file names.
 static uint32_t fold(uint32_t c) {
   if (c < 0x80) return c >= 'A' && c <= 'Z' ? c + 32 : c;
@@ -132,6 +147,8 @@ static uint32_t fold(uint32_t c) {
   if ((c >= 0x1e00 && c <= 0x1e95) || (c >= 0x1ea0 && c <= 0x1eff)) return c | 1;
   if (c == 0x1e9b) return 0x1e61;
   if (c == 0x1e9e) return 0xdf;
+  if (c >= 0x1f00 && c <= 0x1fff) return fold_polytonic(c);
+  if ((c >= 0x370 && c <= 0x373) || c == 0x376 || (c >= 0x3d8 && c <= 0x3ef)) return c | 1;
   if (c == 0x386) return 0x3ac;
   if (c >= 0x388 && c <= 0x38a) return c + 37;
   if (c == 0x38c) return 0x3cc;
@@ -141,6 +158,7 @@ static uint32_t fold(uint32_t c) {
   if (c >= 0x400 && c <= 0x40f) return c + 80;
   if (c >= 0x410 && c <= 0x42f) return c + 32;
   if ((c >= 0x460 && c <= 0x481) || (c >= 0x48a && c <= 0x4bf) || (c >= 0x4d0 && c <= 0x52f)) return c | 1;
+  if (c == 0x4c0) return 0x4cf;
   if (c >= 0x4c1 && c <= 0x4ce) return c & 1 ? c + 1 : c;
   if (c >= 0x531 && c <= 0x556) return c + 48;
   if (c >= 0xff21 && c <= 0xff3a) return c + 32;

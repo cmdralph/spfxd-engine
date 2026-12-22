@@ -127,6 +127,8 @@ TEST(paths_that_differ_only_in_case_clash) {
       {"\xe1\xba\xa2\xe1\xbb\xb2\xe1\xb8\x80", "\xe1\xba\xa3\xe1\xbb\xb3\xe1\xb8\x81"}, // Additional
       {"\xe1\xba\x9e", "\xc3\x9f"},                                                     // capital sharp s
       {"\xc5\xbf\xe1\xba\x9b", "s\xe1\xb9\xa1"},                                        // long s
+      {"\xe1\xbc\x88\xe1\xbe\xbc\xe1\xbf\xac", "\xe1\xbc\x80\xe1\xbe\xb3\xe1\xbf\xa5"}, // polytonic Greek
+      {"\xcd\xb0\xcf\x98\xd3\x80", "\xcd\xb1\xcf\x99\xd3\x8f"}, // archaic Greek, palochka
   };
   for (int i = 0; i < BAS_COUNT(same); i++) {
     CHECK_INT(tls_path_compare_folded(same[i][0], same[i][1]), 0);
