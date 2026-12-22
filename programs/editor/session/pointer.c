@@ -82,8 +82,8 @@ static ses_grab axis_at(ses_session *ses, spfx_vec2 pixel) {
   return grab;
 }
 
-// How far along a handle's line the place nearest to the pointer is. False when looking straight along it, and
-// beyond where the line vanishes, because what is nearest there lies behind the eye.
+// How far along a handle's line the place nearest to the pointer is. False when looking straight along it,
+// and beyond where the line vanishes, because what is nearest there lies behind the eye.
 static bool along_axis(const ses_lens *lens, spfx_vec2 pixel, spfx_vec3 at, spfx_vec3 axis, float *out) {
   spfx_vec3 origin, direction;
   ses_lens_ray(lens, pixel, &origin, &direction);
@@ -425,9 +425,8 @@ void ses_view_press(ses_session *ses, const ses_pointer *p) {
   ses_outline_shape shape;
   ses_body body;
   // A mark is small whatever lies inside its thing, so it is never a backdrop.
-  if (!item.entity.id ||
-      (!ses_selected(ses, item) && !ses_marked(ses, ses->edit, item.entity, &body) &&
-       ses_shape(ses, item.entity, &lens, &shape) && is_backdrop(ses, &shape)))
+  if (!item.entity.id || (!ses_selected(ses, item) && !ses_marked(ses, ses->edit, item.entity, &body) &&
+                          ses_shape(ses, item.entity, &lens, &shape) && is_backdrop(ses, &shape)))
     press_empty(ses, item);
   else
     press_item(ses, item, point, p->position);

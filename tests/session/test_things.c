@@ -308,8 +308,7 @@ static const char *under_pointer(rig *r, float x, float y) {
   return item.entity.id ? name_of(r, item) : "";
 }
 
-#define SKY                                                                                                  \
-  "\n[entity." OAK "]\nname = \"Sky\"\nsprite.size = [100.0, 100.0]\nsprite.layer = -5\n"
+#define SKY "\n[entity." OAK "]\nname = \"Sky\"\nsprite.size = [100.0, 100.0]\nsprite.layer = -5\n"
 
 TEST(a_mark_lies_in_front_of_what_is_drawn_under_it) {
   rig r;
@@ -559,7 +558,8 @@ TEST(a_child_of_a_crooked_parent_follows_in_every_view) {
   for (int view = 0; view < 3; view++) { // Flat, along the ground, and on the plane of the screen.
     ses_view_set_mode(r.ses, view ? SES_VIEW_3D : SES_VIEW_2D);
     if (view)
-      r.ses->view.pose = (ses_pose){.zoom = 1, .distance = 10, .pitch = view == 1 ? -40.0f : -8.0f, .yaw = 20};
+      r.ses->view.pose =
+          (ses_pose){.zoom = 1, .distance = 10, .pitch = view == 1 ? -40.0f : -8.0f, .yaw = 20};
     else
       r.ses->view.pose = (ses_pose){.zoom = 3, .distance = 10};
     ses_select_none(r.ses);

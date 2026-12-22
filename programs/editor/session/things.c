@@ -91,7 +91,8 @@ static spfx_vec3 new_place(ses_session *ses, const spfx_vec2 *pixel) {
   // On the ground in 3D, unless that is behind the camera or further away than anyone looks.
   if (!ses_lens_on_plane(&lens, at, SPFX_VEC3(0, 0, 0), normal, &place) ||
       (!flat && spfx_vec3_distance(place, lens.position) > ses->view.pose.distance * SES_FARTHEST)) {
-    if (!ses_lens_on_plane(&lens, at, ses->view.pose.focus, lens.forward, &place)) place = ses->view.pose.focus;
+    if (!ses_lens_on_plane(&lens, at, ses->view.pose.focus, lens.forward, &place))
+      place = ses->view.pose.focus;
   }
   float snap = ses->view.snap;
   if (snap > 0) {
@@ -135,8 +136,8 @@ bool ses_create(ses_session *ses, const char *name, ses_item parent, const spfx_
   if (ses->view.snap > 0) precision = spfx_min(precision, ses->view.snap * 1e-4f);
   if (above.id) {
     spfx_mat4 world = spfx_world_matrix(ses->edit, above), inverse;
-    place = spfx_mat4_inverse(&world, &inverse) ? spfx_mat4_transform_point(&inverse, place)
-                                                : SPFX_VEC3(0, 0, 0);
+    place =
+        spfx_mat4_inverse(&world, &inverse) ? spfx_mat4_transform_point(&inverse, place) : SPFX_VEC3(0, 0, 0);
     precision /= spfx_max(ses_longest_side(&world), 1e-6f);
   }
   place = ses_tidy(place, precision);
@@ -177,7 +178,8 @@ bool ses_rename(ses_session *ses, ses_item item, const char *name) {
   if (!item.id.value) return false;
   while (*name == ' ' || *name == '\t') name++;
   char *clean = ses_text(ses->frame, "%s", name);
-  for (size_t n = strlen(clean); n > 0 && (clean[n - 1] == ' ' || clean[n - 1] == '\t'); n--) clean[n - 1] = 0;
+  for (size_t n = strlen(clean); n > 0 && (clean[n - 1] == ' ' || clean[n - 1] == '\t'); n--)
+    clean[n - 1] = 0;
   if (!clean[0]) return false;
   if (strchr(clean, '/')) {
     ses_say(ses, SPFX_ERROR, "editor.bad-name", "Use another sign, such as a dash.",
@@ -276,8 +278,8 @@ bool ses_delete_selection(ses_session *ses) {
   if (!ses_can_edit(ses) || !ses->edit) return false;
   size_t count;
   ses_item *items = ses_chosen_tops(ses, &count);
-  if (!count || !spfx_doc_begin(ses->store,
-                                ses_text(ses->frame, "Delete %s", ses_call_all(ses, items, count))))
+  if (!count ||
+      !spfx_doc_begin(ses->store, ses_text(ses->frame, "Delete %s", ses_call_all(ses, items, count))))
     return false;
   for (size_t i = 0; i < count; i++) spfx_doc_remove(ses->store, ses_at(ses, items[i].id));
   if (!ses_finish(ses)) return false;
@@ -293,7 +295,8 @@ typedef struct pair {
 typedef SES_LIST(pair) pairs;
 
 static bool copy_objects(ses_session *ses, spfx_id from, spfx_id parent, spfx_id after, pairs *made) {
-  spfx_at at = spfx_doc_add(ses->store, ses_at(ses, parent), spfx_doc_kind(ses->store, ses_at(ses, from)), after);
+  spfx_at at =
+      spfx_doc_add(ses->store, ses_at(ses, parent), spfx_doc_kind(ses->store, ses_at(ses, from)), after);
   if (!at.object.value) return false;
   SES_PUSH(ses->allocator, made, (pair){from, at.object});
   size_t count = spfx_doc_children(ses->store, ses_at(ses, from), NULL, 0);
@@ -345,8 +348,8 @@ bool ses_duplicate_selection(ses_session *ses) {
   if (!ses_can_edit(ses) || !ses->edit) return false;
   size_t count;
   ses_item *items = ses_chosen_tops(ses, &count);
-  if (!count || !spfx_doc_begin(ses->store,
-                                ses_text(ses->frame, "Duplicate %s", ses_call_all(ses, items, count))))
+  if (!count ||
+      !spfx_doc_begin(ses->store, ses_text(ses->frame, "Duplicate %s", ses_call_all(ses, items, count))))
     return false;
   pairs made = {0};
   size_t *tops = ses_arena_alloc(ses->frame, count * sizeof(*tops));

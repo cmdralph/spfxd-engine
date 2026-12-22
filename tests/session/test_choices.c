@@ -327,11 +327,10 @@ TEST(every_kind_of_file_has_its_choices) {
 // A model is no picture, so what is listed of one says which of its parts, and stands after the files.
 TEST(pictures_inside_models_are_named_and_come_after_the_files) {
   rig r;
-  rig_start_with(&r, "choice-pictures",
-                 "\n[entity." FOX "]\nname = \"Fox\"\nsprite.image = \"@" WELL_GLB
-                 ":image/stone models/well.glb\"\n"
-                 "\n[entity." OAK "]\nname = \"Oak\"\nsprite.image = \"@" YARD
-                 ":image/moss models/broken.glb\"\n");
+  rig_start_with(
+      &r, "choice-pictures",
+      "\n[entity." FOX "]\nname = \"Fox\"\nsprite.image = \"@" WELL_GLB ":image/stone models/well.glb\"\n"
+      "\n[entity." OAK "]\nname = \"Oak\"\nsprite.image = \"@" YARD ":image/moss models/broken.glb\"\n");
   rig_close(&r);
   copy_sample(&r, "models/well.glb");
   copy_sample(&r, "models/well.glb.meta.toml");
