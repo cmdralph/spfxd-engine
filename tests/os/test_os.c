@@ -7,6 +7,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+// After windows.h, which it needs.
+#include <sddl.h>
 #else
 #include <signal.h>
 #include <sys/resource.h>
@@ -607,6 +609,55 @@ static void set_read_only(const char *root, const char *path, bool read_only) {
   set_mode(root, path, read_only ? 0444 : 0644);
 #endif
 }
+
+#ifdef _WIN32
+static void full_path(char *out, size_t size, const char *root, const char *path) {
+  snprintf(out, size, "%s/%s", root, path);
+}
+
+// Who may do what with a file, as text. Free it with LocalFree.
+static char *access_text(const char *root, const char *path) {
+  char full[1200], *text = NULL;
+  full_path(full, sizeof(full), root, path);
+  _Alignas(8) char list[4096];
+  DWORD size = 0;
+  CHECK(GetFileSecurityA(full, DACL_SECURITY_INFORMATION, list, sizeof(list), &size));
+  CHECK(ConvertSecurityDescriptorToStringSecurityDescriptorA(list, SDDL_REVISION_1, DACL_SECURITY_INFORMATION,
+                                                             &text, NULL));
+  return text;
+}
+
+// What a file is about to hold must not be open to more people while it's being written beside it.
+TEST(os_writes_a_temporary_file_with_the_access_of_its_target) {
+  tls_os os = tls_os_system();
+  char root[1024], full[1200];
+  os_test_folder(root, sizeof(root), "access");
+  put(root, "f", "old");
+  put(root, "other", "old");
+  // Only its owner, and nothing from the folder: no other file here has this list.
+  PSECURITY_DESCRIPTOR list = NULL;
+  CHECK(
+      ConvertStringSecurityDescriptorToSecurityDescriptorA("D:P(A;;FA;;;OW)", SDDL_REVISION_1, &list, NULL));
+  full_path(full, sizeof(full), root, "f");
+  CHECK(SetFileSecurityA(full, DACL_SECURITY_INFORMATION, list));
+  LocalFree(list);
+  CHECK_INT(os.write_file(os.user, root, "f" TLS_TEMP_SUFFIX, "new", 3), TLS_OS_OK);
+  CHECK_INT(os.write_file(os.user, root, "other" TLS_TEMP_SUFFIX, "new", 3), TLS_OS_OK);
+  char *want = access_text(root, "f"), *got = access_text(root, "f" TLS_TEMP_SUFFIX);
+  char *others = access_text(root, "other" TLS_TEMP_SUFFIX);
+  CHECK_STR(got, want);
+  CHECK(strcmp(others, want) != 0);
+  LocalFree(want);
+  LocalFree(got);
+  LocalFree(others);
+  // And the finished file keeps it.
+  CHECK_INT(tls_os_replace(&os, root, "f", "new", 3), TLS_OS_OK);
+  char *after = access_text(root, "f");
+  CHECK(strstr(after, "(A;;FA;;;OW)") != NULL);
+  LocalFree(after);
+  os_test_remove(root);
+}
+#endif
 
 TEST(os_refuses_to_replace_a_read_only_file) {
   tls_os os = tls_os_system();
