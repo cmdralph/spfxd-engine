@@ -4,6 +4,7 @@
 #include "world/cooked_fixture.h"
 
 #include <stdlib.h>
+#include <time.h>
 
 typedef struct heard {
   int count, errors;
@@ -384,6 +385,103 @@ TEST(cooked_size_limits) {
   spfx_registry_destroy(registry);
 }
 
+// Loading is not the only place the limit is met: a type may grow while a prefab is kept.
+TEST(a_prefab_that_no_longer_fits_places_nothing) {
+  spfx_registry *registry = make_registry();
+  heard log = {0};
+  spfx_world *w = spfx_world_create(&(spfx_world_desc){.registry = registry, .diag = {hear, &log}});
+  spfx_type coin = spfx_type_named(w, "coin");
+  const uint32_t rows = (uint32_t)(CKD_MAX_DATA / SPFX_MAX_COMPONENT_SIZE) + 1;
+  for (uint32_t i = 0; i < rows; i++) spfx_spawn(w, &(spfx_spawn_desc){.tags = {coin}});
+  spfx_bytes blob = spfx_cook(w, (spfx_entity){0}, (spfx_id){42}, (spfx_allocator){0});
+  spfx_prefab *prefab = spfx_prefab_load(registry, blob, (spfx_diag_sink){hear, &log});
+  CHECK(prefab != NULL);
+  spfx_world_clear(w);
+  spfx_entity kept = spfx_spawn(w, NULL);
+  static unsigned char defaults[SPFX_MAX_COMPONENT_SIZE];
+  spfx_registry_declare(registry, &(spfx_type_info){.name = "coin", .size = sizeof(defaults), .align = 1});
+  CHECK(!spfx_instantiate(w, prefab, NULL).id);
+  CHECK_INT(log.errors, 1);
+  CHECK_STR(log.first_code, "cooked.too-big");
+  CHECK_INT(spfx_count(w, SPFX_TYPE_TRANSFORM), 1);
+  CHECK_INT(spfx_count(w, coin), 0);
+  CHECK(spfx_first_child(w, (spfx_entity){0}).id == kept.id && !spfx_next_sibling(w, kept).id);
+  spfx_prefab_destroy(prefab);
+  spfx_cooked_free((spfx_allocator){0}, blob);
+  spfx_world_destroy(w);
+  spfx_registry_destroy(registry);
+}
+
+static double seconds_to_load(spfx_registry *registry, const void *data, size_t size) {
+  clock_t start = clock();
+  try_load(registry, data, size, NULL);
+  return (double)(clock() - start) / CLOCKS_PER_SEC;
+}
+
+// Every bad value is counted, and only the first few are put into words.
+TEST(a_long_name_is_not_read_through_for_every_bad_value) {
+  spfx_registry *registry = make_registry();
+  enum { LINKS = 500, NAME = 8 << 20 };
+  const spfx_field_info links = {.name = "links", .kind = SPFX_KIND_ENTITY, .count = LINKS};
+  spfx_type type =
+      spfx_registry_declare(registry, &(spfx_type_info){.name = "links", .fields = &links, .field_count = 1});
+  spfx_world *w = spfx_world_create(&(spfx_world_desc){.registry = registry});
+  char *name = malloc(NAME + 1);
+  if (!name) abort();
+  memset(name, 'n', NAME);
+  name[NAME] = 0;
+  spfx_add(w, spfx_spawn(w, &(spfx_spawn_desc){.name = name}), type, NULL);
+  spfx_bytes good = spfx_cook(w, (spfx_entity){0}, (spfx_id){42}, (spfx_allocator){0});
+  parts p = take_apart(good);
+  CHECK_INT(p.size[CKD_COMP], 8 + 4 + LINKS * 8);
+  memset(p.data[CKD_COMP] + 8 + 4, 0xff, LINKS * 8); // None of them is an entity of the file.
+  size_t size;
+  unsigned char *blob = assemble(&p, &size);
+  double plain = seconds_to_load(registry, good.ptr, good.len);
+  double bad = seconds_to_load(registry, blob, size);
+  CHECK(bad < plain * 4 + 0.2);
+  free(blob);
+  free(name);
+  free_parts(&p);
+  spfx_cooked_free((spfx_allocator){0}, good);
+  spfx_world_destroy(w);
+  spfx_registry_destroy(registry);
+}
+
+// Ids picked to fall together in a map that uses the public hash: the low 21 bits of bas_hash_u64 below 2048.
+static uint64_t crowded_id(uint64_t *from) {
+  while ((bas_hash_u64(++*from) & 0x1fffff) >= 2048) {
+  }
+  return *from;
+}
+
+// The seconds a scene of `count` entities takes to load and to place.
+static double seconds_with_ids(spfx_registry *registry, uint32_t count, bool crowded) {
+  spfx_world *w = spfx_world_create(&(spfx_world_desc){.registry = registry});
+  uint64_t from = 0;
+  for (uint32_t i = 0; i < count; i++)
+    spfx_spawn(w, &(spfx_spawn_desc){.stable_id = {crowded ? crowded_id(&from) : i + 1u}});
+  spfx_bytes blob = spfx_cook(w, (spfx_entity){0}, (spfx_id){42}, (spfx_allocator){0});
+  spfx_world_clear(w);
+  clock_t start = clock();
+  spfx_prefab *prefab = spfx_prefab_load(registry, blob, (spfx_diag_sink){0});
+  CHECK(spfx_instantiate(w, prefab, NULL).id != 0);
+  double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
+  spfx_prefab_destroy(prefab);
+  spfx_cooked_free((spfx_allocator){0}, blob);
+  spfx_world_destroy(w);
+  return seconds;
+}
+
+// A stranger's file may choose its ids. Without a secret in each map these took 0.3 s, and 50,000 took 5 s.
+TEST(ids_chosen_to_collide_load_about_as_fast_as_any) {
+  spfx_registry *registry = make_registry();
+  double plain = seconds_with_ids(registry, 12500, false);
+  double crowded = seconds_with_ids(registry, 12500, true);
+  CHECK(crowded < plain * 8 + 0.25);
+  spfx_registry_destroy(registry);
+}
+
 // ---- Bad values in a good structure ----
 
 TEST(cooked_bad_values_take_the_default) {
@@ -475,8 +573,8 @@ TEST(cooked_cut_short_at_every_length) {
   spfx_registry_destroy(registry);
 }
 
-// Loads a file into a world that already has something in it. If it loads, cooking the result and loading
-// that must be clean and give the same bytes; if not, the world must be as it was.
+// Loads a file. If it loads, placing it in an empty world, cooking that and loading the result must be clean
+// and give the same bytes. A refused load makes no prefab, so there is no world it could have touched.
 static bool survives(spfx_registry *registry, const unsigned char *data, size_t size) {
   heard log = {0};
   spfx_prefab *prefab;

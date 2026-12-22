@@ -18,19 +18,19 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 | Module designs and shared headers | fixed (`docs/modules/`, `include/spfx/`) |
 | File access for tools (safe paths, atomic writes, watching) | done |
 | Schema generator: headers, reflection and descriptions from `schema/*.toml` | done |
-| World: components, entities, tree, transforms, events, cooked scenes | done; speed not yet measured on a quiet machine |
+| World: components, entities, tree, transforms, events, cooked scenes | done, faults of a review fixed; moving very many entities is too slow (see Benchmarks) |
 | Engine shaders cooked to SPIR-V, Metal, GLSL and ESSL, built into the library | done |
 | Assets: images, meshes, materials, scenes and scripts by ID, hot replacement, pack reader | done |
 | Project files: IDs, references, reading and writing without losing a byte | done |
-| Edits, undo, comparing and reloading project files | done; thousands of random edits undo to identical bytes |
+| Edits, undo, comparing and reloading project files | done, faults of a review fixed; thousands of random edits undo to identical bytes; each edit is read back before it counts |
 | Graphics on Metal and OpenGL 4.1 | done; the same conformance tests pass exactly on both |
 | Graphics on Vulkan and OpenGL ES | done; every drawing test passes with software drivers |
-| Text: shaping, mixed directions, wrapping, fallback fonts, glyph atlas | done; review fixes for fallback fonts and the atlas are being checked |
+| Text: shaping, mixed directions, wrapping, fallback fonts, glyph atlas | done, faults of a review fixed; asking the system for fonts takes at most 8 ms a frame |
 | Choosing the graphics backend | done; prefers a real graphics card with OpenGL over software Vulkan, tested only with a stand-in |
 | Renderer: lit and unlit sprites, meshes, cut-out materials, lights, several views, editor grid | done; checked pixel by pixel on Metal and OpenGL |
 | Script tools: declared fields, type checks in plain words, compiling | done |
 | Event sheets: rows as sentences, compiled to Luau people can read | done; compiled sheets are played in the runtime in tests; words for touch, sound and tweens say "not yet" |
-| Project folders: finding files, saving safely, cooking with a cache, packs, changes by other programs | done |
+| Project folders: finding files, saving safely, cooking with a cache, packs, changes by other programs | done, faults of a review fixed; IDs survive copies, renames and reopening |
 | Importers for images, glTF models, materials, settings and scenes; worlds that follow every edit | done; no prefabs, skinning or animation yet |
 | Opening a project with its scripts and event sheets known everywhere | done |
 | Interface: layout, text input, controls, lists, trees, menus, light, dark and high contrast themes | done, faults of a review fixed; drawing 2,000 boxes takes 1.0 ms at best and 1.5 ms in the middle on a busy machine (goal 1); remembering each letter's place in the atlas is next |
@@ -73,3 +73,9 @@ Found in the script runtime:
 * A script's `frame` may call an engine function that changes the world if that function returns a value, because
   reflection doesn't mark such functions. None of the engine's own is affected.
 * Messages of the world name a script by its ID, which reads badly.
+
+Found in project folders, both rare:
+
+* A file was moved without its sidecar, and another program edits the old sidecar just before the editor saves the
+  move: that edit is lost.
+* A crash between writing a moved sidecar and removing the old one leaves two files with one ID. `spfx check` says so.

@@ -358,12 +358,27 @@ doc_outcome doc_store_edit(spfx_store *store, const spfx_doc_edit *edit, doc_mod
 void doc_store_settle(spfx_store *store, bas_map *seen, const spfx_doc_edit *edit, spfx_doc_origin origin,
                       doc_changes *made) {
   doc_file *file = doc_file_find(store, edit->at.doc);
-  spfx_doc_edit settle;
-  doc_text key = {store->allocator};
+  spfx_doc_edit settle[2];
+  bas_arena scratch;
+  bas_arena_init(&scratch, store->allocator, 512);
   doc_change change;
   char why[DOC_WHY_SIZE];
-  if (file && doc_edit_settle(seen, file->tree, edit, &settle, &key) &&
-      doc_edit_make(&store->context, file->tree, &settle, DOC_EXACT, &change, why) == DOC_MADE)
-    made_edit(store, file, &change, origin, made);
-  doc_text_free(&key);
+  int count = file ? doc_edit_settle(seen, file->tree, edit, settle, &scratch) : 0;
+  for (int i = 0; i < count; i++)
+    if (doc_edit_make(&store->context, file->tree, &settle[i], DOC_EXACT, &change, why) == DOC_MADE)
+      made_edit(store, file, &change, origin, made);
+  bas_arena_free(&scratch);
+}
+
+void doc_store_adopt(spfx_store *store, spfx_id doc, spfx_doc_origin origin, doc_changes *made) {
+  doc_file *file = doc_file_find(store, doc);
+  if (!file || !writable(file)) return;
+  bas_arena scratch;
+  bas_arena_init(&scratch, store->allocator, 512);
+  spfx_doc_edit move;
+  char why[DOC_WHY_SIZE];
+  while (doc_edit_adopt(file->tree, &scratch, &move) &&
+         doc_store_edit(store, &move, DOC_THEIRS, origin, made, why) == DOC_MADE) {
+  }
+  bas_arena_free(&scratch);
 }

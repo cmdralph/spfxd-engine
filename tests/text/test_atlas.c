@@ -136,8 +136,23 @@ TEST(one_text_too_large_for_the_atlas_loses_glyphs_but_ends) {
   CHECK_STR(f.last_code, "text.atlas-full");
   for (int i = 0; i < count; i++)
     CHECK(g[i].u + g[i].uw <= TXT_ATLAS_MAX && g[i].v + g[i].vh <= TXT_ATLAS_MAX);
-  txt_layout_glyphs(f.txt, l, 0, 0, g, 1024);
+  // Drawn again, frame after frame, it stays as it is: nothing moves and nothing needs another upload.
+  for (int frame = 0; frame < 3; frame++) {
+    txt_frame(f.txt);
+    txt_atlas_uploaded(f.txt);
+    CHECK_INT(txt_layout_glyphs(f.txt, l, 0, 0, g, 1024), count);
+    CHECK_INT(atlas_of(&f).epoch, epoch + 1);
+    CHECK_INT(atlas_of(&f).dirty_w, 0);
+  }
   CHECK_INT(f.reports, 1);
+  // Beside other text it starts over once more at most, and leaves room for that text from then on.
+  for (int frame = 0; frame < 6; frame++) {
+    txt_frame(f.txt);
+    CHECK(txt_layout_glyphs(f.txt, l, 0, 0, g, 1024) > 50);
+    txt_glyph label[8];
+    CHECK_INT(txt_layout_glyphs(f.txt, lay_out(&f, "Ready", 40, 0, 0), 0, 0, label, 8), 5);
+  }
+  CHECK(atlas_of(&f).epoch <= epoch + 2);
   fixture_close(&f);
 }
 

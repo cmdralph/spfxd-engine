@@ -15,7 +15,8 @@ enum {
 };
 
 // What write_file's caller adds to a target's name for the temporary file beside it. File calls accept a path
-// that is this much over TLS_PATH_MAX, so any project path has a temporary name.
+// that is this much over TLS_PATH_MAX, so any project path has a temporary name. A file written under such a
+// name gets the permissions of the file it is named after.
 #define TLS_TEMP_SUFFIX ".spfx-tmp"
 
 typedef enum tls_os_status {
@@ -45,7 +46,9 @@ const char *tls_os_explain(tls_os_status status);
 const char *tls_path_normalise(spfx_str path, char out[TLS_PATH_MAX + 1]);
 
 // Orders two paths ignoring letter case: 0 means they would be one file on macOS or Windows. Folds the Latin,
-// Greek, Cyrillic, Armenian and full-width letters; other characters must match exactly.
+// Greek, Cyrillic, Armenian and full-width letters, but not the rare Latin ones from U+2C60 and U+A720 on;
+// other characters must match exactly. That includes a
+// composed letter and the same letter as a base and a combining mark, which macOS treats as one name.
 int tls_path_compare_folded(const char *a, const char *b);
 
 // ---- Files ----
@@ -65,6 +68,7 @@ typedef struct tls_os_info {
   uint64_t size;         // bytes in a file; zero for anything else
   int64_t modified_ns;   // since 1970-01-01 UTC
   uint64_t device, file; // together name the file itself: a rename keeps them
+  bool read_only;        // a file that may not be written: rename_file refuses to replace it
 } tls_os_info;
 
 typedef struct tls_os_entry {
@@ -112,8 +116,9 @@ typedef struct tls_os {
   // returning OK. An existing file is removed first; a link or folder there is refused. The parent folder
   // must exist. On failure no partial file is left.
   tls_os_status (*write_file)(void *user, const char *root, const char *path, const void *data, size_t size);
-  // Moves `from` over `to` in one step: `to` is always the old file or the new one. Retries briefly while
-  // another program holds a file open (Windows).
+  // Moves `from` over `to` in one step: `to` is always the old file or the new one. A file that is replaced
+  // hands its permissions on; a read-only one is left alone and gives DENIED. Retries briefly while another
+  // program holds a file open (Windows).
   tls_os_status (*rename_file)(void *user, const char *root, const char *from, const char *to);
   // Removes a file, a link itself or an empty folder.
   tls_os_status (*remove_path)(void *user, const char *root, const char *path);
@@ -136,7 +141,8 @@ typedef struct tls_os {
 
 tls_os tls_os_system(void);
 
-// Replaces a file atomically: writes path + TLS_TEMP_SUFFIX, renames it over path and syncs the folder. On
+// Replaces a file atomically: writes a temporary file beside it under a name of its own that ends in
+// TLS_TEMP_SUFFIX, renames it over path and syncs the folder, keeping the permissions of the file. On
 // failure the old file is intact and the temporary one is removed, except when only the last sync failed: the
 // new file is then in place.
 tls_os_status tls_os_replace(const tls_os *os, const char *root, const char *path, const void *data,

@@ -55,7 +55,7 @@ static bool place(txt_system *txt, int w, int h, int *x, int *y) {
   txt_glyph_cache *atlas = &txt->atlas;
   int need_w = w + 1, need_h = h + 1;
   txt_shelf *best = NULL, *loose = NULL;
-  int next_y = 1;
+  int next_y = 1, bottom = atlas->sparing ? atlas->size - atlas->size / 4 : atlas->size;
   for (int i = 0; i < atlas->shelves.count; i++) {
     txt_shelf *shelf = &atlas->shelves.items[i];
     next_y = shelf->y + shelf->height;
@@ -64,8 +64,8 @@ static bool place(txt_system *txt, int w, int h, int *x, int *y) {
   }
   // A shelf much taller than the glyph is kept for others while there's space for a new one.
   if (loose && loose->height <= need_h + need_h / 4 + 2) best = loose;
-  if (!best && next_y + need_h <= atlas->size && 1 + need_w <= atlas->size) {
-    int height = BAS_MIN((need_h + 3) & ~3, atlas->size - next_y);
+  if (!best && next_y + need_h <= bottom && 1 + need_w <= atlas->size) {
+    int height = BAS_MIN((need_h + 3) & ~3, bottom - next_y);
     BAS_PUSH(txt->allocator, &atlas->shelves, (txt_shelf){next_y, height, 1});
     best = &atlas->shelves.items[atlas->shelves.count - 1];
   }
@@ -256,7 +256,10 @@ int txt_layout_glyphs(txt_system *txt, const txt_layout *layout, float x, float 
   if (layout_scale <= 0) return 0; // Text of size zero.
   bool fine = layout->key.size <= PHASE_SIZE_MAX && layout_scale == 1.0f;
   int count = 0;
-  bool was_reset = false;
+  bool was_reset = false, full = false;
+  // The layout is the system's own, and this is the one thing about it that drawing finds out.
+  txt_layout *drawn = (txt_layout *)(uintptr_t)layout;
+  txt->atlas.sparing = drawn->oversized;
   for (int i = 0; i < layout->glyph_count; i++) {
     const txt_placed_glyph *g = &layout->glyphs[i];
     float gx = finite_or_zero(x + g->x), left = roundf(gx);
@@ -267,8 +270,9 @@ int txt_layout_glyphs(txt_system *txt, const txt_layout *layout, float x, float 
       phase = (uint32_t)(quarters - left * PHASES);
     }
     txt_glyph_key key = {.style = layout->styles[g->style], .glyph = g->glyph, .phase = phase};
-    const txt_glyph_entry *entry = glyph_get(txt, &key);
-    if (!entry && !was_reset) {
+    // Once a text that doesn't fit has filled the room, the rest of it isn't drawn only to be thrown away.
+    const txt_glyph_entry *entry = full ? find_entry(&txt->atlas, &key) : glyph_get(txt, &key);
+    if (!entry && !was_reset && !drawn->oversized) {
       // Glyphs already written point into the old atlas, so begin again with an empty one.
       reset(&txt->atlas);
       was_reset = true;
@@ -277,6 +281,7 @@ int txt_layout_glyphs(txt_system *txt, const txt_layout *layout, float x, float 
       continue;
     }
     if (!entry) {
+      drawn->oversized = full = true;
       if (!txt->atlas.full_reported)
         bas_report(txt->diag,
                    (spfx_diag){.severity = SPFX_WARNING,
@@ -302,5 +307,6 @@ int txt_layout_glyphs(txt_system *txt, const txt_layout *layout, float x, float 
     }
     count++;
   }
+  txt->atlas.sparing = false;
   return count;
 }

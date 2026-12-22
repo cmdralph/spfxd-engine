@@ -53,14 +53,21 @@ void doc_change_free(spfx_allocator a, doc_change *change);
 void doc_changes_free(spfx_allocator a, doc_changes *changes);
 // The edit that takes this one back. Shares its strings.
 spfx_doc_edit doc_edit_inverse(const spfx_doc_edit *edit);
-// Fills in the edit that leaves a component in one form: its "light = {}" line goes if it has fields too, and
-// comes if the last field went although the component was to stay. key is one of its keys. False if nothing
-// is to be done.
+// Fills in the edits that leave a component in one form, and returns how many: its "light = {}" line goes if
+// it has fields too, its comments moving to a field first, and comes if the last field went although the
+// component was to stay. key is one of its keys. The strings are in scratch.
 //
 // Only the last edit of a component knows whether it was to stay. Go through a list from its end, with an
 // empty map for seen; edits of components settled before are skipped.
-bool doc_edit_settle(bas_map *seen, const doc_tree *tree, const spfx_doc_edit *made, spfx_doc_edit *out,
-                     doc_text *key);
+int doc_edit_settle(bas_map *seen, const doc_tree *tree, const spfx_doc_edit *made, spfx_doc_edit out[2],
+                    bas_arena *scratch);
+// The edit that gives the component's first field the comments of its "light = {}" line, which is at index
+// marker. False if there are none or there is no field.
+bool doc_edit_carry(const doc_object *object, int marker, size_t length, spfx_at at, bas_arena *scratch,
+                    spfx_doc_edit *out);
+// The MOVE that puts an object below the one its parent line names, where it was at the top for want of it.
+// False if there is none. Make it and ask again.
+bool doc_edit_adopt(const doc_tree *tree, bas_arena *scratch, spfx_doc_edit *out);
 
 // Length of the component a key belongs to, a component's own "light = {}" line included. Zero for none.
 size_t doc_component_length(const char *key, const char *value);
@@ -152,6 +159,8 @@ doc_outcome doc_store_edit(spfx_store *store, const spfx_doc_edit *edit, doc_mod
 // Settles the component an edit touched, telling the listeners as above. See doc_edit_settle for seen.
 void doc_store_settle(spfx_store *store, bas_map *seen, const spfx_doc_edit *edit, spfx_doc_origin origin,
                       doc_changes *made);
+// Moves the objects of a document below the parents they name that are there now, telling listeners as above.
+void doc_store_adopt(spfx_store *store, spfx_id doc, spfx_doc_origin origin, doc_changes *made);
 void doc_store_report(const spfx_store *store, spfx_severity severity, const char *code, spfx_at at,
                       const char *hint, const char *format, ...) SPFX_PRINTF(6, 7);
 
@@ -161,7 +170,12 @@ void doc_store_report(const spfx_store *store, spfx_severity severity, const cha
 doc_tree *doc_tree_borrow(const doc_tree *tree);
 // Reads newer text of an open file. NULL, with a diagnostic, if it is damaged or another document.
 doc_tree *doc_file_incoming(spfx_store *store, const doc_file *file, const void *text, size_t size);
-// Turns the borrowed copy into the target and appends every edit that took. Both are scripts or neither is.
-void doc_tree_diff(const doc_context *context, doc_tree *copy, const doc_tree *target, doc_changes *out);
+// Whether the lines of one object, or of the whole tree, read as the fields that are there now, under the
+// same names; for the tree also the same objects below the same parents. True for scripts.
+bool doc_object_reads_back(const doc_context *context, const doc_tree *tree, const doc_object *object);
+bool doc_tree_reads_back(const doc_context *context, const doc_tree *tree);
+// Turns the borrowed copy into the target and appends every edit that took. False if one was refused, so the
+// list is not the whole difference. Both are scripts or neither is.
+bool doc_tree_diff(const doc_context *context, doc_tree *copy, const doc_tree *target, doc_changes *out);
 
 #endif

@@ -21,6 +21,7 @@ typedef struct fixture {
   char base[900];
   char root[1024], user[1024]; // The project and the user folder.
   char said[4096];             // Codes of all diagnostics since the last clear, each between spaces.
+  char message[512];           // Of the last one.
   spfx_project *project;
   tls_os os;
   int workers;
@@ -32,6 +33,7 @@ static inline void fixture_hear(void *user, const spfx_diag *diag) {
   if (diag->code && !strcmp(diag->code, "gfx.software-driver")) return; // Tells about the computer.
   size_t used = strlen(f->said);
   snprintf(f->said + used, sizeof(f->said) - used, " %s ", diag->code ? diag->code : "?");
+  snprintf(f->message, sizeof(f->message), "%s", diag->message);
   if (getenv("SPFX_TEST_SAY"))
     printf("  %s:%d: %s: %s (%s)\n", diag->path ? diag->path : "", diag->line, diag->code, diag->message,
            diag->hint ? diag->hint : "");

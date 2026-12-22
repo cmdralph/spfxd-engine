@@ -144,7 +144,9 @@ struct txt_layout {
   txt_layout *same_hash;     // Next with an equal hash.
   txt_layout *newer, *older; // By last use.
   size_t block_size;
-  uint32_t used; // Frame.
+  uint32_t used;  // Frame.
+  uint32_t built; // Frame.
+  bool oversized; // Needs more glyphs than an empty atlas holds, so it never starts the atlas over again.
 
   txt_size size;
   int cell_count, line_count, glyph_count;
@@ -174,6 +176,7 @@ typedef struct txt_build {
   uint16_t ellipsis_style;
   float ellipsis_width;
   bool cut;
+  bool pending; // A font is still to be asked for.
 } txt_build;
 
 // ---- Atlas (atlas.c) ----
@@ -206,7 +209,40 @@ typedef struct txt_glyph_cache {
   BAS_ARRAY(txt_glyph_entry) entries;
   bas_map map; // Hash to index + 1.
   bool full_reported;
+  bool sparing; // Leaving room for others, while a text that fills the atlas is drawn.
 } txt_glyph_cache;
+
+// ---- Fallback (fallback.c) ----
+
+// What a cluster needs a face for.
+typedef struct txt_request {
+  const uint32_t *code_points;
+  int count;
+  uint16_t wanted, weight;
+  bool monospace;
+  const char *language;
+} txt_request;
+
+uint64_t txt_request_hash(const txt_request *request); // Never zero.
+
+// A request and the face it got.
+typedef struct txt_answer {
+  uint32_t same_hash;    // Index + 1.
+  uint32_t first, count; // Its code points, in `answer_text`.
+  uint16_t face, wanted, weight;
+  bool monospace;
+  char language[TXT_LANGUAGE_MAX];
+} txt_answer;
+
+// A face the system named for a script, tried on other text of that script before the system is asked again.
+typedef struct txt_system_answer {
+  hb_script_t script;
+  uint16_t face, weight;
+  bool monospace;
+  char language[TXT_LANGUAGE_MAX];
+} txt_system_answer;
+
+#define TXT_SYSTEM_ANSWERS 32
 
 typedef struct txt_ft_block txt_ft_block;
 
@@ -225,7 +261,21 @@ struct txt_system {
   BAS_ARRAY(txt_face) faces;
   uint16_t builtin_ui, builtin_mono;
   uint16_t system_faces[2][10]; // By monospace and weight. Face + 1; 0: not asked yet.
-  bas_map fallbacks;            // Hash of a request to face + 1.
+  bas_map fallbacks;            // Hash of a request to the index + 1 of its answer.
+  BAS_ARRAY(txt_answer) answers;
+  BAS_ARRAY(uint32_t) answer_text;
+  txt_system_answer system_answers[TXT_SYSTEM_ANSWERS];
+  int system_answer_count, system_answer_next;
+  // The request the last frame ran out of time on, so that it goes on where it stopped.
+  struct {
+    uint64_t hash;
+    int attempt;
+    txt_face_picker offered;
+  } asking;
+  uint64_t (*clock_ns)(void *user);
+  void *clock_user;
+  uint64_t asked_ns; // Spent asking the system in this frame.
+  bool pending;      // A layout given out in this frame is.
   bool no_fonts_reported;
   txt_shaper shapers[64];
   uint64_t shaper_clock;
@@ -236,6 +286,8 @@ struct txt_system {
   txt_layout *newest, *oldest;
   size_t layout_bytes;
   void *free_blocks[TXT_BLOCK_CLASSES];
+  uint32_t block_taken[TXT_BLOCK_CLASSES]; // Frame in which a block of the class was last asked for.
+  size_t free_bytes;
 
   bas_arena scratch;
   hb_buffer_t *buffer;
@@ -264,9 +316,11 @@ FT_Face txt_face_prepare(txt_system *txt, txt_style style);
 
 // The face for text that asks for none: the system's, or the bundled one.
 uint16_t txt_default_face(txt_system *txt, bool monospace, uint16_t weight);
-// The face for one cluster, or TXT_NO_FACE for the missing-glyph box.
-uint16_t txt_face_for(txt_system *txt, uint16_t wanted, const uint32_t *code_points, int count,
-                      const char *language, uint16_t weight, bool monospace);
+// The face for one cluster, or TXT_NO_FACE for the missing-glyph box. Sets *pending if this is only for now,
+// because the frame has no time left to ask the system.
+uint16_t txt_face_for(txt_system *txt, const txt_request *request, bool *pending);
+void txt_fallbacks_forget(txt_system *txt); // When the set of fonts changes.
+void txt_fallbacks_free(txt_system *txt);
 
 void txt_layouts_age(txt_system *txt);
 void txt_layouts_free(txt_system *txt);

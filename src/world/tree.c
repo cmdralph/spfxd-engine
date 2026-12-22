@@ -191,6 +191,6 @@ bool spfx_set_parent_at(spfx_world *w, spfx_entity e, spfx_entity parent, spfx_e
   if (keep_world)
     wld_transform_keep(w, slot, &world);
   else
-    wld_transform_mark(w, slot);
+    wld_transform_reparented(w, slot);
   return true;
 }

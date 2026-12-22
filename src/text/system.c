@@ -1,5 +1,7 @@
 #include "text/txt_internal.h"
 
+#include <SDL3/SDL_timer.h>
+
 // Only what fonts of today need, which leaves out old formats' parsers and a third of FreeType.
 extern const FT_Module_Class autofit_module_class;
 extern const FT_Module_Class tt_driver_class;
@@ -78,12 +80,19 @@ static bool start_freetype(txt_system *txt) {
   return true;
 }
 
+static uint64_t system_clock(void *user) {
+  (void)user;
+  return SDL_GetTicksNS();
+}
+
 txt_system *txt_create(const txt_desc *desc) {
   spfx_allocator a = bas_allocator_or_default(desc->allocator);
   txt_system *txt = BAS_NEW(a, txt_system);
   txt->allocator = a;
   txt->diag = desc->diag;
   txt->os = desc->os;
+  txt->clock_ns = desc->clock_ns ? desc->clock_ns : system_clock;
+  txt->clock_user = desc->clock_user;
   spfx_str language = bas_str(desc->language && desc->language[0] ? desc->language : "en");
   if (language.len >= TXT_LANGUAGE_MAX) language = SPFX_STR("en");
   memcpy(txt->language, language.ptr, language.len);
@@ -120,7 +129,7 @@ void txt_destroy(txt_system *txt) {
   while (txt->ft_blocks) ft_free(&txt->ft_memory, txt->ft_blocks + 1);
   hb_buffer_destroy(txt->buffer);
   if (txt->os.destroy) txt->os.destroy(txt->os.user);
-  bas_map_free(&txt->fallbacks);
+  txt_fallbacks_free(txt);
   bas_map_free(&txt->layouts);
   BAS_ARRAY_FREE(txt->allocator, &txt->shaped);
   BAS_ARRAY_FREE(txt->allocator, &txt->styles);
@@ -142,11 +151,13 @@ txt_font txt_font_add(txt_system *txt, spfx_bytes data) {
   txt->faces.items[face].added = true;
   // Texts laid out so far may look different now.
   txt->generation++;
-  bas_map_clear(&txt->fallbacks);
+  txt_fallbacks_forget(txt);
   return (txt_font){(uint16_t)(face + 1)};
 }
 
 void txt_frame(txt_system *txt) {
   txt->frame++;
+  txt->asked_ns = 0;
+  txt->pending = false;
   txt_layouts_age(txt);
 }

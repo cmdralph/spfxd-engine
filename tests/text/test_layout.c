@@ -184,6 +184,14 @@ TEST(an_ellipsis_marks_cut_text) {
              0.01);
   // Text that fits is left alone, and so is everything without the flag.
   CHECK(!txt_layout_size(lay_out(&f, "nnn", 32, TXT_ELLIPSIS, 3 * n)).cut);
+  // A space or newline at the end is not something worth cutting a name for, and stays inside the width.
+  static const char *const trailing[] = {"nnn ", "nnn\n", "nnn    "};
+  for (int i = 0; i < BAS_COUNT(trailing); i++) {
+    const txt_layout *fits = lay_out(&f, trailing[i], 32, TXT_ELLIPSIS, 3 * n + 1);
+    CHECK(!txt_layout_size(fits).cut);
+    CHECK_INT(txt_layout_glyphs(f.txt, fits, 0, 0, g, 8), 3);
+    CHECK_NEAR(txt_layout_size(fits).width, 3 * n + 1, 0.01);
+  }
   // Too narrow even for the dots: they are still shown.
   CHECK_NEAR(txt_layout_size(lay_out(&f, "nnn", 32, TXT_ELLIPSIS, 1)).width, dots, 0.01);
   fixture_close(&f);
@@ -346,5 +354,22 @@ TEST(unused_layouts_are_given_back) {
   long long held = f.bytes;
   for (int i = 0; i < 300; i++) txt_frame(f.txt);
   CHECK(f.bytes < held - 1000000);
+  fixture_close(&f);
+}
+
+TEST(memory_of_layouts_of_many_sizes_is_given_back) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  static char text[20000];
+  memset(text, 'n', sizeof(text));
+  long long before = f.bytes;
+  for (int i = 0; i < 600; i++) {
+    if (i % 50 == 0) txt_frame(f.txt);
+    size_t length = 200 + (size_t)i * 33;
+    txt_layout_get(f.txt, &(txt_layout_desc){.text = {text, length}, .px = 20, .flags = TXT_WRAP});
+  }
+  for (int i = 0; i < 1000; i++) txt_frame(f.txt);
+  // What is left is room to work in for the longest of them, not the layouts.
+  CHECK(f.bytes - before < 4 << 20);
   fixture_close(&f);
 }

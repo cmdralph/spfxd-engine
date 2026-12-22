@@ -97,10 +97,14 @@ void *bas_array_grow(spfx_allocator a, void *items, int *capacity, int needed, s
 
 // ---- Hash map from a non-zero 64-bit key to a 64-bit value ----
 
+// Where a key lands depends on a number of the map's own that the author of a file can't know, so ids read
+// from outside can't be chosen to pile up. The order of `keys` therefore differs from map to map and run to
+// run.
 typedef struct bas_map {
   spfx_allocator allocator;
   uint64_t *keys, *values;
   uint32_t count, capacity; // Capacity is zero or a power of two.
+  uint64_t seed;            // Chosen with the first keys.
 } bas_map;
 
 void bas_map_init(bas_map *map, spfx_allocator a);

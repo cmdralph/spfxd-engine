@@ -18,6 +18,9 @@
 #define TXT_ATLAS_MIN           1024
 #define TXT_ATLAS_MAX           2048
 #define TXT_GLYPH_MAX_PX        256 // Larger text is rendered at this size and scaled.
+// How long a frame may spend asking the system for fonts, in ms, beyond the one question under way.
+// Characters still waiting show as boxes, and their layout says it is pending.
+#define TXT_SYSTEM_FONT_MS 8
 
 typedef struct txt_system txt_system;
 typedef struct txt_layout txt_layout;
@@ -51,6 +54,18 @@ typedef struct txt_os_fonts {
   void (*destroy)(void *user);
 } txt_os_fonts;
 
+// For providers, whose lists can name one face several times: counts each face once, so that attempt n is the
+// n-th different one. Starts cleared but for `skip`.
+typedef struct txt_face_picker {
+  int skip; // Different faces still to pass over.
+  int count;
+  uint64_t passed[16];
+} txt_face_picker;
+// True if this is the face wanted. A repeat of one seen before doesn't count, and isn't wanted.
+bool txt_face_pick(txt_face_picker *picker, const txt_face_ref *candidate);
+// Marks a face as seen, such as one that was offered already.
+void txt_face_pass(txt_face_picker *picker, const txt_face_ref *face);
+
 // The provider for this system; all NULL where there is none.
 txt_os_fonts txt_os_fonts_create(spfx_allocator allocator);
 
@@ -63,6 +78,9 @@ typedef struct txt_desc {
   spfx_bytes builtin_mono; // Empty: use builtin_ui.
   txt_os_fonts os;         // Zero: bundled and added fonts only. Owned from here on.
   const char *language;    // BCP 47; NULL: "en".
+  // What TXT_SYSTEM_FONT_MS is measured with; NULL: the system's clock. Tests pass their own.
+  uint64_t (*clock_ns)(void *user);
+  void *clock_user;
 } txt_desc;
 
 // Creates the system with its own FreeType library. NULL if the built-in face cannot be loaded.
@@ -71,7 +89,8 @@ txt_system *txt_create(const txt_desc *desc);
 void txt_destroy(txt_system *txt);
 // Adds a face; the bytes are copied. It is also a fallback, in the order added. Id 0 if unreadable.
 txt_font txt_font_add(txt_system *txt, spfx_bytes data);
-// Starts a frame: layouts and glyphs used from now on stay valid until the next call.
+// Starts a frame: layouts used from now on stay valid until the next call, and so do glyphs unless the atlas
+// starts over, which changes its epoch.
 void txt_frame(txt_system *txt);
 
 // ---- Layouts ----
@@ -112,8 +131,13 @@ typedef struct txt_size {
   float ascent, line_height, capitals;
   int lines;
   bool cut; // Text was left out: ellipsis, max_lines or a byte limit.
+  // Some characters show as boxes or in another face for now. Ask again in later frames: the layout will
+  // change, and its size may too.
+  bool pending;
 } txt_size;
 txt_size txt_layout_size(const txt_layout *layout);
+// Whether a layout given out since txt_frame is pending, so another frame is worth making.
+bool txt_pending(const txt_system *txt);
 
 // ---- Caret, selection and movement ----
 
@@ -159,7 +183,8 @@ typedef struct txt_glyph {
 
 // Glyph rectangles for a layout whose top left is at (x, y), rasterising what is missing. Baselines snap to
 // whole pixels; the horizontal fraction picks one of four phases. Writes at most `capacity` and returns how
-// many there are.
+// many there are. A layout that needs more than the whole atlas misses glyphs, starts the atlas over only the
+// first time, and after that leaves part of it to other text.
 int txt_layout_glyphs(txt_system *txt, const txt_layout *layout, float x, float y, txt_glyph *out,
                       int capacity);
 

@@ -5,7 +5,10 @@
 static const char *const gen_labels_light_kind[] = {"Point", "Spot", "Sun"};
 
 static const spfx_field_meta gen_fields_light[] = {
-  {.label = "Type", .sheet = "{entity} light type", .value_labels = gen_labels_light_kind},
+  {.label = "Type",
+   .doc = "Shines from a point in all directions, from a point in a cone, or from far away like the sun.",
+   .says = "Is a light of the type {}", .sheet = "{entity} light type",
+   .value_labels = gen_labels_light_kind},
   {.says = "Shines in {}", .sheet = "{entity} light color"},
   {.doc = "To switch the light off, hide it.", .says = "Shines with a strength of {}",
    .sheet = "{entity} brightness", .min = 0.001, .max = 100.0, .step = 0.1},

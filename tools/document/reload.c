@@ -10,8 +10,16 @@ doc_tree *doc_file_incoming(spfx_store *store, const doc_file *file, const void 
   if (!tree) return NULL;
   bool other = tree->id.value != now->id.value || tree->script != now->script ||
                strcmp(tree->type ? tree->type : "", now->type ? now->type : "") != 0;
-  if (tree->state == SPFX_DOC_OK && !other) return tree;
-  if (tree->state == SPFX_DOC_OK)
+  int id = doc_entry_find(&tree->root, "id"), had = doc_entry_find(&now->root, "id");
+  bool unreadable =
+      !tree->script && id >= 0 && !tree->id_written &&
+      (had < 0 || !bas_str_eq(tree->root.entries.items[id].value, now->root.entries.items[had].value));
+  if (tree->state == SPFX_DOC_OK && !other && !unreadable) return tree;
+  if (tree->state == SPFX_DOC_OK && !other)
+    doc_store_report(store, SPFX_ERROR, "document.bad-id", (spfx_at){now->id, {0}},
+                     "Restore the line from an older version of the file.",
+                     "The new text's own ID can't be read, so it was not taken in.");
+  if (tree->state == SPFX_DOC_OK && other)
     doc_store_report(store, SPFX_ERROR, "document.other-document", (spfx_at){now->id, {0}},
                      "Open it as a new file.",
                      "The new text is another document: its ID or type is different.");
@@ -31,7 +39,9 @@ static bool make(merger *m, const spfx_doc_edit *edit, doc_mode mode) {
   doc_change change;
   char why[DOC_WHY_SIZE];
   doc_outcome outcome = doc_edit_make(&m->context, m->result, edit, mode, &change, why);
-  if (outcome == DOC_MADE) doc_change_free(m->result->allocator, &change);
+  if (outcome == DOC_MADE) {
+    doc_change_free(m->result->allocator, &change);
+  }
   return outcome != DOC_REFUSED;
 }
 
@@ -125,32 +135,68 @@ static void remove_whole(merger *m, spfx_id id) {
   BAS_ARRAY_FREE(a, &below);
 }
 
+static void unset(merger *m, spfx_at at, const doc_object *object, int index) {
+  const doc_entry *entry = &object->entries.items[index];
+  make(m,
+       &(spfx_doc_edit){
+           .kind = SPFX_DOC_EDIT_SET, .at = at, .key = entry->key.ptr, .before = doc_entry_text(entry)},
+       DOC_OURS);
+}
+
+// Takes out what can't stand beside the field and came from disk. Fields that belong below a new group are
+// handed back in moved, to be written again under it.
+static void make_way(merger *m, const spfx_doc_edit *edit, const doc_object *object, doc_changes *moved) {
+  bool group = edit->key[0] == '[';
+  size_t name = group ? strlen(edit->key) - 2 : 0;
+  for (int clash = doc_key_conflict(object, edit->key, 0); clash >= 0;) {
+    const doc_entry *entry = &object->entries.items[clash];
+    int before = object->entries.count;
+    if (doc_is_marker_pair(edit->key, edit->after, entry->key.ptr, doc_entry_text(entry))) {
+      clash = doc_key_conflict(object, edit->key, clash + 1);
+      continue;
+    }
+    if (!entry->value.ptr) {
+      // A whole table from disk: its fields first, from the last, then its line.
+      int end = clash + 1;
+      while (end < object->entries.count && object->entries.items[end].value.ptr) end++;
+      while (--end > clash) unset(m, edit->at, object, end);
+    } else if (group && entry->key.len > name && entry->key.ptr[name] == '.' &&
+               !memcmp(entry->key.ptr, edit->key + 1, name)) {
+      doc_text line = {m->context.allocator};
+      doc_entry_write(entry, &line);
+      spfx_doc_edit again = {.kind = SPFX_DOC_EDIT_SET,
+                             .at = edit->at,
+                             .key = entry->key.ptr,
+                             .after = doc_entry_text(entry),
+                             .after_line = line.ptr};
+      BAS_PUSH(m->context.allocator, moved, doc_change_copy(m->context.allocator, &again));
+      doc_text_free(&line);
+    }
+    unset(m, edit->at, object, clash);
+    if (object->entries.count >= before) break;
+    clash = doc_key_conflict(object, edit->key, 0);
+  }
+}
+
 static void force_field(merger *m, const spfx_doc_edit *edit) {
   const doc_object *object = doc_find(m->result, edit->at.object);
   spfx_doc_edit again = *edit;
-  // Whatever can't stand beside the field came from disk.
-  for (int clash; edit->after && doc_entry_find(object, edit->key) < 0 &&
-                  (clash = doc_key_conflict(object, edit->key)) >= 0;) {
-    const doc_entry *entry = &object->entries.items[clash];
-    if (doc_is_marker_pair(edit->key, edit->after, entry->key.ptr, doc_entry_text(entry))) break;
-    if (!make(m,
-              &(spfx_doc_edit){.kind = SPFX_DOC_EDIT_SET,
-                               .at = edit->at,
-                               .key = entry->key.ptr,
-                               .before = doc_entry_text(entry)},
-              DOC_OURS))
-      break;
-  }
+  doc_changes moved = {0};
+  if (edit->after && *edit->key && doc_entry_find(object, edit->key) < 0) make_way(m, edit, object, &moved);
   int index = doc_entry_find(object, edit->key);
   again.before = index < 0 ? NULL : doc_entry_text(&object->entries.items[index]);
   again.had_component = false;
   make(m, &again, DOC_OURS);
+  for (int i = 0; i < moved.count; i++) make(m, &moved.items[i].edit, DOC_OURS);
+  doc_changes_free(m->context.allocator, &moved);
   bas_map seen;
   bas_map_init(&seen, m->context.allocator);
-  spfx_doc_edit settle;
-  doc_text key = {m->context.allocator};
-  if (doc_edit_settle(&seen, m->result, &again, &settle, &key)) make(m, &settle, DOC_EXACT);
-  doc_text_free(&key);
+  bas_arena scratch;
+  bas_arena_init(&scratch, m->context.allocator, 512);
+  spfx_doc_edit settle[2];
+  int count = doc_edit_settle(&seen, m->result, &again, settle, &scratch);
+  for (int i = 0; i < count; i++) make(m, &settle[i], DOC_EXACT);
+  bas_arena_free(&scratch);
   bas_map_free(&seen);
 }
 
@@ -162,6 +208,10 @@ static void refused(merger *m, const spfx_doc_edit *edit) {
     if (!there) {
       put_back(m, id);
       conflict(m, id, "was removed on disk but has unsaved changes here. It was put back.");
+      return;
+    }
+    if (edit->key[0] == '[' && !edit->after) {
+      conflict(m, id, "keeps a group of fields, because the file on disk has more fields below it.");
       return;
     }
     int index = doc_entry_find(there, edit->key);
@@ -220,18 +270,24 @@ static void refused(merger *m, const spfx_doc_edit *edit) {
 static bool merge(merger *m, const doc_changes *edits) {
   for (int i = 0; i < edits->count; i++)
     if (!make(m, &edits->items[i].edit, DOC_OURS)) refused(m, &edits->items[i].edit);
+  bas_arena scratch;
+  bas_arena_init(&scratch, m->context.allocator, 512);
+  // What came back may be the parent that other objects name.
+  spfx_doc_edit move;
+  while (doc_edit_adopt(m->result, &scratch, &move) && make(m, &move, DOC_THEIRS)) {
+  }
   bool fits = true;
   bas_map seen;
   bas_map_init(&seen, m->context.allocator);
   for (int i = edits->count - 1; i >= 0; i--) {
-    spfx_doc_edit settle;
-    doc_text key = {m->context.allocator};
-    if (doc_edit_settle(&seen, m->result, &edits->items[i].edit, &settle, &key)) make(m, &settle, DOC_EXACT);
-    doc_text_free(&key);
+    spfx_doc_edit settle[2];
+    int count = doc_edit_settle(&seen, m->result, &edits->items[i].edit, settle, &scratch);
+    for (int j = 0; j < count; j++) make(m, &settle[j], DOC_EXACT);
     const doc_object *object = doc_find(m->result, edits->items[i].edit.at.object);
     fits = fits && (!object || m->result->script || doc_object_fits(object));
   }
   bas_map_free(&seen);
+  bas_arena_free(&scratch);
   return fits;
 }
 
@@ -262,13 +318,19 @@ static bool merge_unsaved(merger *m, const doc_file *file) {
   doc_tree *base = parse_base(m, file);
   doc_changes edits = {0};
   doc_tree *copy = doc_tree_borrow(base);
-  doc_tree_diff(&m->context, copy, ours, &edits);
+  bool whole = doc_tree_diff(&m->context, copy, ours, &edits);
   m->ours = ours;
   bool fits = merge(m, &edits);
   if (!fits)
     doc_store_report(m->store, SPFX_ERROR, "document.too-big", (spfx_at){file->tree->id, {0}},
                      "Save under another name and merge the two by hand.",
                      "With the changes on disk an object would be larger than a file may hold.");
+  else if (!whole || !doc_tree_reads_back(&m->context, m->result)) {
+    fits = false;
+    doc_store_report(m->store, SPFX_ERROR, "document.merge-failed", (spfx_at){file->tree->id, {0}},
+                     "Save under another name and merge the two by hand.",
+                     "Your unsaved changes and the changes on disk can't be put together.");
+  }
   doc_changes_free(m->context.allocator, &edits);
   doc_tree_free(copy);
   doc_tree_free(base);
@@ -298,16 +360,20 @@ int spfx_store_reload(spfx_store *store, spfx_id doc, const void *text, size_t s
 
   doc_changes changes = {0};
   doc_tree *copy = doc_tree_borrow(file->tree);
-  doc_tree_diff(&m.context, copy, result, &changes);
+  bool whole = doc_tree_diff(&m.context, copy, result, &changes);
   doc_tree_free(copy);
   file->tree->state = SPFX_DOC_OK;
   char why[DOC_WHY_SIZE];
   for (int i = 0; i < changes.count; i++) {
     doc_outcome outcome =
         doc_store_edit(store, &changes.items[i].edit, DOC_EXACT, SPFX_DOC_ORIGIN_DISK, NULL, why);
-    BAS_ASSERT(outcome != DOC_REFUSED, why);
-    (void)outcome;
+    whole = whole && outcome != DOC_REFUSED;
   }
+  // The document is right in any case, but a listener may have missed part of the way there.
+  if (!whole)
+    doc_store_report(store, SPFX_WARNING, "document.reload-partial", (spfx_at){doc, {0}},
+                     "Close the file and open it again.",
+                     "The new text was taken in, but parts of the editor may still show the old one.");
   // The same content, but also with the new text's line endings, and without the memory of the old text.
   doc_tree_free(file->tree);
   file->tree = result;

@@ -92,8 +92,10 @@ struct spfx_schema {
 };
 
 // Adds or replaces a schema's types, events and functions as one unit, copying every string and table, so the
-// code that owns them may be unloaded. False, changing nothing, if anything is invalid, or if an existing
-// layout would change while a world using this registry is inside a tick or frame.
+// code that owns them may be unloaded. Types and events are matched by name; a subscription follows its event
+// to a new id and ends if only another name has its old one. False, changing nothing, if anything is invalid,
+// would replace something of the engine's with something else, or would change an existing layout while a
+// world using this registry is inside a tick or frame.
 SPFX_API bool spfx_registry_add(spfx_registry *registry, const spfx_schema *schema);
 
 // Adds or replaces one type made at run time. Zero offsets, size and align are computed. A name keeps its id.
