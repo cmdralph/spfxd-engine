@@ -28,10 +28,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Linux draws on Mesa's software drivers without a display, macOS on its own virtual graphics card.
+          # Linux and Windows draw on Mesa's software drivers, macOS on its own virtual graphics card.
           - { name: Linux, os: ubuntu-24.04, gpu: "vulkan,gl,es", video: offscreen }
           - { name: macOS, os: macos-15, gpu: "metal,gl", video: cocoa }
-          - { name: Windows, os: windows-2025, gpu: none, video: windows }
+          - { name: Windows, os: windows-2025, gpu: "vulkan,gl", video: windows }
     defaults:
       run:
         shell: bash
@@ -43,6 +43,7 @@ jobs:
           path: |
             .cache/pkg
             .cache/ccache
+            .cache/drivers
           key: ${{ matrix.os }}-${{ hashFiles('deps/**', 'cmake/SpfxDeps.cmake') }}-${{ github.sha }}
           restore-keys: |
             ${{ matrix.os }}-${{ hashFiles('deps/**', 'cmake/SpfxDeps.cmake') }}-
@@ -72,6 +73,27 @@ jobs:
           llvm="$vs\\VC\\Tools\\Llvm\\x64\\bin"
           "$llvm\\clang.exe" --version
           echo "$llvm" >> "$GITHUB_PATH"
+
+      - name: Get software graphics drivers (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          # Mesa draws OpenGL and Vulkan on the processor, and Khronos's loader is how programs find Vulkan drivers.
+          # Beside the test programs, Windows takes these files before its own.
+          get() {
+            [ -f ".cache/drivers/$1" ] || curl -fsSL --retry 3 --create-dirs -o ".cache/drivers/$1" "$2"
+            echo "$3 *.cache/drivers/$1" | sha256sum -c
+            7z x -y -bso0 -o"$RUNNER_TEMP/${1%.*}" ".cache/drivers/$1"
+          }
+          get mesa.7z https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z \
+            c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08
+          get loader.zip https://sdk.lunarg.com/sdk/download/1.4.370.0/windows/VulkanRT-X64-1.4.370.0-Components.zip \
+            c6da9e9a9cd77302e93fa4d1c5e1bbe7587abad80108d5dbebebe0d9ee9dd82f
+          mesa=$(cygpath "$RUNNER_TEMP")/mesa/x64
+          loader=$(find "$(cygpath "$RUNNER_TEMP")/loader" -path '*x64*' -name vulkan-1.dll | head -1)
+          mkdir -p build/dev/bin
+          cp "$mesa"/opengl32.dll "$mesa"/libgallium_wgl.dll "$loader" build/dev/bin/
+          echo "VK_DRIVER_FILES=$(cygpath -w "$mesa/lvp_icd.x86_64.json")" >> "$GITHUB_ENV"
+          echo "GALLIUM_DRIVER=llvmpipe" >> "$GITHUB_ENV"
 
       - name: Build and test
         run: cmake --workflow --preset check
