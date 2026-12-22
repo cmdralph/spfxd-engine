@@ -166,7 +166,7 @@ void prj_edit_listener(void *user, const spfx_doc_edit *edit, spfx_doc_origin or
     bas_map_set(&project->edited, edit->at.doc.value, 1);
 }
 
-// Moves the edits of finished steps to what is to be told.
+// Moves the edits of finished steps to what is to be told, which prj_flush_changes puts in order.
 static void take_edits(spfx_project *project) {
   if (!project->edits_over) return;
   project->edits_over = false;
@@ -193,7 +193,8 @@ void prj_flush_changes(spfx_project *project) {
     cok_files_changed(project->cook);
     prj_index_write(project);
   }
-  for (uint32_t i = 0; i < touched.capacity; i++)
-    if (touched.keys[i]) cok_touch(project->cook, (spfx_id){touched.keys[i]});
+  prj_ids ids = prj_sorted_ids(project->allocator, &touched);
   bas_map_free(&touched);
+  for (int i = 0; i < ids.count; i++) cok_touch(project->cook, ids.items[i]);
+  BAS_ARRAY_FREE(project->allocator, &ids);
 }
