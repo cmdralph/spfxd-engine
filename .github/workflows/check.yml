@@ -29,8 +29,8 @@ jobs:
       matrix:
         include:
           # Linux draws on Mesa's software drivers without a display, macOS on its own virtual graphics card.
-          - { name: Linux, os: ubuntu-24.04, gpu: "sdl,gl,gles", video: offscreen }
-          - { name: macOS, os: macos-15, gpu: "sdl,gl", video: cocoa }
+          - { name: Linux, os: ubuntu-24.04, gpu: "vulkan,gl,es", video: offscreen }
+          - { name: macOS, os: macos-15, gpu: "metal,gl", video: cocoa }
           - { name: Windows, os: windows-2025, gpu: none, video: windows }
     defaults:
       run:
