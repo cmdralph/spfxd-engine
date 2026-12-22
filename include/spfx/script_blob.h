@@ -63,6 +63,9 @@ typedef struct spfx_script_info {
 // One declared field. It becomes one field of the script's component type, after `source`, `disabled` and
 // `started`, which every script's component has (schema/script_component.toml).
 //
+// `was` is the name before, or in event sheets `spfx_id_` and the variable's ID, so that a running game keeps
+// the value of a variable that is renamed.
+//
 // name, was, asset_kind and the names in NEEDS match [a-z][a-z0-9_]*. No two fields share a name, and these
 // are taken: entity, run, run_once, stop, source, disabled, started and everything starting with spfx_.
 // Together the fields take at most SPFX_MAX_COMPONENT_SIZE bytes. Parts a kind does not use are zero.

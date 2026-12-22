@@ -106,13 +106,11 @@ TEST(command_scene_new_adds_a_filled_scene) {
   CHECK(strstr(made, "sprite.") == NULL);
   r.context.focus = scene;
   CHECK(run(&r, "undo"));
-  char *undone = text_of(&r, scene);
-  CHECK(strstr(undone, "[entity.") == NULL);
+  CHECK_INT(spfx_store_state(r.store, scene), SPFX_DOC_NONE);
   CHECK(run(&r, "redo"));
   char *redone = text_of(&r, scene);
   CHECK_STR(redone, made);
   SDL_free(made);
-  SDL_free(undone);
   SDL_free(redone);
   CHECK(spfx_project_save(r.project));
   CHECK(spfx_project_find(r.project, "scenes/level2.scene.toml").value == scene.value);

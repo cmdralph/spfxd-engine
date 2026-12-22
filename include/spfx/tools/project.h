@@ -105,7 +105,7 @@ SPFX_API spfx_id spfx_project_find(spfx_project *project, const char *path);
 // is taken in first. False, with documents still unsaved, if anything could not be written.
 SPFX_API bool spfx_project_save(spfx_project *project);
 // Reports damaged files, missing references and repeated IDs. Returns the number of errors. Export runs it
-// first. Damage that was reported before is counted but not reported again.
+// first. What was reported since the last command began is counted but not reported again.
 SPFX_API size_t spfx_project_check(spfx_project *project);
 
 // ---- Import and cook ----

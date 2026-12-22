@@ -87,7 +87,8 @@ typedef struct spfx_tuned {
 #define SPFX_TUNED_ALL SIZE_MAX
 
 // The changes that are neither kept nor discarded, oldest first. Writes up to max and returns how many there
-// are. Valid until the next call on this inspector. They also outlive the world they were made in.
+// are. Valid until the next call on this inspector. They also outlive the world they were made in. A change
+// is forgotten when the same property is edited in the project's documents: that value counts then.
 SPFX_API size_t spfx_tune_list(const spfx_inspector *inspector, spfx_tuned *out, size_t max);
 // Writes a change, or all that can be kept, into the project's documents as one step that can be undone. The
 // documents still have to be saved. False, with the changes still listed, if a write failed or none of what

@@ -126,7 +126,9 @@ typedef enum spfx_doc_state {
 // ran out.
 SPFX_API spfx_id spfx_store_load(spfx_store *store, const char *path, spfx_id unwritten_id, const void *text,
                                  size_t size);
-// Creates an empty unsaved document of a type such as "scene". Zero if the type is unknown.
+// Creates an empty unsaved document of a type such as "scene". Zero if the type is unknown. Made while a step
+// is open, it belongs to that step: cancel and undo take it away, and redo brings it back. One that was saved
+// or changed since then stays, and undo skips the step.
 SPFX_API spfx_id spfx_store_new(spfx_store *store, const char *type, const char *path);
 
 // NONE for an unknown ID.
