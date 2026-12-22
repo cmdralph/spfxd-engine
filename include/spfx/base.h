@@ -18,6 +18,12 @@ extern "C" {
 #define SPFX_PRINTF(f, a)
 #endif
 
+#ifdef __cplusplus
+#define SPFX_STATIC_ASSERT(condition, message) static_assert(condition, message)
+#else
+#define SPFX_STATIC_ASSERT(condition, message) _Static_assert(condition, message)
+#endif
+
 #define SPFX_VERSION_MAJOR 0
 #define SPFX_VERSION_MINOR 1
 #define SPFX_VERSION_PATCH 0
@@ -78,6 +84,11 @@ typedef struct spfx_id {
 typedef struct spfx_entity {
   uint64_t id;
 } spfx_entity;
+
+// A picture the graphics card holds. Zero is none.
+typedef struct spfx_texture {
+  uint64_t id;
+} spfx_texture;
 
 // Where memory comes from. Called with ptr NULL to allocate, new_size 0 to free, and both to resize. Blocks
 // are aligned to 16 bytes. Returning NULL for a non-zero new_size means out of memory.

@@ -7,8 +7,8 @@ Reasons live in `decisions/`, checked facts in `verified.md`, current state in `
 ## Shape
 
 ```
-            editor/   cli/   player/   games/          programs
-                 \      |      /
+                  programs/  (spfx, editor, player)     one folder per program
+                        |
                   tools/  (libspfx_tools)              import, documents, commands, shaders, export
                         |
                   src/  (libspfx)                      everything a shipped game needs
@@ -18,7 +18,8 @@ Reasons live in `decisions/`, checked facts in `verified.md`, current state in `
 
 * Programs include only `include/spfx/*.h`. A program needing a private header means the public API has a hole.
 * `libspfx` never parses text formats, never compiles shaders or scripts, and never depends on tools.
-* `libspfx_tools` may use everything in `libspfx` through its public headers.
+* `libspfx_tools` may use everything in `libspfx` through its public headers, and `base/base.h`.
+* The code generator builds without `libspfx`, because it writes part of it. Its output is committed.
 * Inside `src/`, a module may include only modules listed before it:
   `base → platform → gfx → text → ui → world → assets → render → physics → audio → script → app`.
   `ui` draws through `gfx` and knows nothing about worlds. `render` reads worlds and never changes them.

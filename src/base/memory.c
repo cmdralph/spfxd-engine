@@ -99,8 +99,7 @@ void *bas_array_grow(spfx_allocator a, void *items, int *capacity, int needed, s
   return items;
 }
 
-// ---- Arena
-// -------------------------------------------------------------------------------------------------
+// ---- Arena ----
 
 struct bas_arena_block {
   struct bas_arena_block *next;

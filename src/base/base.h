@@ -22,8 +22,7 @@ _Noreturn void bas_assert_failed(const char *cond, const char *message, const ch
 #define BAS_MIN(a, b)    ((a) < (b) ? (a) : (b))
 #define BAS_MAX(a, b)    ((a) > (b) ? (a) : (b))
 
-// ---- Memory
-// ------------------------------------------------------------------------------------------------
+// ---- Memory ----
 
 // The allocator to use for a descriptor field that may be zero: the C heap by default.
 spfx_allocator bas_allocator_or_default(spfx_allocator a);
@@ -70,8 +69,7 @@ char *bas_arena_vprintf(bas_arena *arena, const char *format, va_list args) SPFX
 #define BAS_ARENA_ARRAY(arena, type, n)                                                                      \
   ((type *)bas_arena_alloc_zero((arena), bas_mul_size(sizeof(type), (size_t)(n))))
 
-// ---- Growing arrays
-// ----------------------------------------------------------------------------------------
+// ---- Growing arrays ----
 
 // Declares a struct with items, count and capacity: BAS_ARRAY(int) numbers = {0};
 #define BAS_ARRAY(type)                                                                                      \
@@ -97,8 +95,7 @@ char *bas_arena_vprintf(bas_arena *arena, const char *format, va_list args) SPFX
        : (void)0)
 void *bas_array_grow(spfx_allocator a, void *items, int *capacity, int needed, size_t item_size);
 
-// ---- Hash map from a non-zero 64-bit key to a 64-bit value
-// -------------------------------------------------
+// ---- Hash map from a non-zero 64-bit key to a 64-bit value ----
 
 typedef struct bas_map {
   spfx_allocator allocator;
@@ -113,8 +110,7 @@ void bas_map_set(bas_map *map, uint64_t key, uint64_t value);
 bool bas_map_get(const bas_map *map, uint64_t key, uint64_t *value); // value may be NULL.
 bool bas_map_remove(bas_map *map, uint64_t key);
 
-// ---- Slots with generational handles
-// -----------------------------------------------------------------------
+// ---- Slots with generational handles ----
 
 // Hands out indexes for arrays kept elsewhere. A handle is the generation in the high half and index + 1 in
 // the low half, so zero is never valid and a freed handle stays dead when its index is used again.
@@ -133,8 +129,7 @@ bool bas_slots_remove(bas_slots *slots, uint64_t handle);
 bool bas_slots_find(const bas_slots *slots, uint64_t handle, uint32_t *index); // index may be NULL.
 uint64_t bas_slots_handle_at(const bas_slots *slots, uint32_t index);          // Zero if the slot is free.
 
-// ---- Text and hashing
-// --------------------------------------------------------------------------------------
+// ---- Text and hashing ----
 
 spfx_str bas_str(const char *text); // NULL gives an empty string.
 bool bas_str_eq(spfx_str a, spfx_str b);
@@ -152,8 +147,7 @@ static inline uint64_t bas_hash_str(spfx_str s) {
 }
 uint64_t bas_hash_u64(uint64_t value);
 
-// ---- Diagnostics
-// -------------------------------------------------------------------------------------------
+// ---- Diagnostics ----
 
 // Fills in the message from a format and delivers the diagnostic. A sink without a function prints to stderr.
 void bas_report(spfx_diag_sink sink, spfx_diag diag, const char *format, ...) SPFX_PRINTF(3, 4);

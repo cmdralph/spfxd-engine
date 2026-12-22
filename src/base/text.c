@@ -60,8 +60,7 @@ bool bas_utf8_valid(spfx_str text) {
   return true;
 }
 
-// ---- Hashing
-// -----------------------------------------------------------------------------------------------
+// ---- Hashing ----
 
 static uint64_t mix(uint64_t a, uint64_t b) {
   __uint128_t r = (__uint128_t)a * b;
@@ -88,8 +87,7 @@ uint64_t bas_hash(const void *data, size_t size, uint64_t seed) {
   return mix(mix(a ^ 0x4b33a62ed433d4a3u, b ^ h), 0x9e3779b97f4a7c15u ^ (uint64_t)size);
 }
 
-// ---- Diagnostics
-// -------------------------------------------------------------------------------------------
+// ---- Diagnostics ----
 
 static void print_diag(const spfx_diag *d) {
   static const char *const names[] = {"Error", "Warning", "Note"};

@@ -33,6 +33,9 @@ case $command in
   release) build release "$@" ;;
   build) build dev "$@" ;;
   test) build dev; run_tests dev "$@" ;;
+  schema)
+    build dev program_schemagen
+    build/dev/bin/schemagen --root . schema/*.toml ;;
   fmt)
     files=$( { git diff --name-only --diff-filter=d HEAD; git ls-files --others --exclude-standard; } |
       grep -E '\.(c|h|cpp|m)$' || true)

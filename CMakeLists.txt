@@ -21,5 +21,6 @@ endforeach()
 
 add_subdirectory(src)
 add_subdirectory(tools)
+add_subdirectory(programs)
 add_subdirectory(tests)
 add_subdirectory(fuzz)

@@ -1,7 +1,6 @@
 #include "base/base.h"
 
-// ---- Map: open addressing with linear probing and backward-shift removal, so there are no tombstones.
-// ------
+// ---- Map: open addressing with linear probing and backward-shift removal, so there are no tombstones. ----
 
 void bas_map_init(bas_map *map, spfx_allocator a) {
   *map = (bas_map){.allocator = a};
@@ -77,8 +76,7 @@ bool bas_map_remove(bas_map *map, uint64_t key) {
   return true;
 }
 
-// ---- Slots
-// -------------------------------------------------------------------------------------------------
+// ---- Slots ----
 
 void bas_slots_init(bas_slots *slots, spfx_allocator a) {
   *slots = (bas_slots){.allocator = a};
