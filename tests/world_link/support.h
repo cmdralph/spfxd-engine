@@ -20,6 +20,7 @@ typedef struct reports {
   char codes[2048];
   char message[512];
   char all[4096]; // Every message.
+  char hint[256]; // Of the last one, or empty.
 } reports;
 bool reported(const reports *r, const char *code);
 void reports_clear(reports *r);

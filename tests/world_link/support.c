@@ -11,6 +11,7 @@ static void collect(void *user, const spfx_diag *diag) {
   size_t used = strlen(r->codes);
   snprintf(r->codes + used, sizeof(r->codes) - used, "%s ", diag->code);
   snprintf(r->message, sizeof(r->message), "%s", diag->message);
+  snprintf(r->hint, sizeof(r->hint), "%s", diag->hint ? diag->hint : "");
   used = strlen(r->all);
   snprintf(r->all + used, sizeof(r->all) - used, "%s\n", diag->message);
 }

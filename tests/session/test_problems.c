@@ -228,6 +228,22 @@ TEST(a_misspelt_field_gets_its_right_name) {
   rig_end(&r);
 }
 
+TEST(a_warning_about_an_unknown_value_goes_with_its_line) {
+  rig r;
+  rig_start_with(&r, "unknown-value",
+                 "\n[entity." FOX "]\nname = \"Fox\"\nsprite.colour = \"#ff8800\"\nsprite.wobble = 3\n");
+  ses_problem colour = {0};
+  CHECK_INT(problems_with(&r, "\"sprite.colour\"", &colour), 1);
+  CHECK(colour.hint && strstr(colour.hint, "misspelled"));
+  spfx_at fox = {id_of(SCENE), id_of(FOX)};
+  CHECK(spfx_doc_begin(r.ses->store, "Repair"));
+  CHECK(spfx_doc_set(r.ses->store, fox, "sprite.colour", NULL));
+  CHECK(spfx_doc_commit(r.ses->store));
+  CHECK_INT(problems_with(&r, "\"sprite.colour\"", NULL), 0);
+  CHECK_INT(problems_with(&r, "\"sprite.wobble\"", NULL), 1);
+  rig_end(&r);
+}
+
 TEST(a_warning_about_a_name_or_a_tag_goes_with_it) {
   rig r;
   rig_start_with(&r, "name-tag",
@@ -247,6 +263,32 @@ TEST(a_warning_about_a_name_or_a_tag_goes_with_it) {
     CHECK(spfx_doc_commit(r.ses->store));
     CHECK_INT(list(&r, p, 8), 2 - i);
   }
+  rig_end(&r);
+}
+
+TEST(a_warning_stays_when_only_a_comment_changes) {
+  rig r;
+  rig_start_with(&r, "comment", "\n[entity." FOX "]\nname = \"Fox\"\nspirte.size = 2\nsprite.wobble = 3\n");
+  CHECK_INT(problems_with(&r, "\"spirte\".", NULL), 1); // The sentence ends with the word it is about.
+  CHECK_INT(problems_with(&r, "\"sprite.wobble\".", NULL), 1);
+  char *before = scene_text(&r);
+  const char *header = strstr(before, "[entity." FOX "]");
+  CHECK(header != NULL);
+  char after[1024];
+  snprintf(after, sizeof(after), "%.*s# It waits by the gate.\n%s", header ? (int)(header - before) : 0,
+           before, header ? header : "");
+  spfx_doc_edits edits = {0};
+  CHECK(spfx_doc_diff(r.ses->store, id_of(SCENE), after, strlen(after), &edits));
+  CHECK_INT(edits.count, 1);
+  CHECK_STR(edits.count ? edits.items[0].key : NULL, "");
+  CHECK_INT(spfx_doc_apply(r.ses->store, edits.items, edits.count, "Comment", NULL, 0), 0);
+  spfx_doc_edits_free(&edits);
+  char *now = scene_text(&r);
+  CHECK_STR(now, after);
+  CHECK_INT(problems_with(&r, "\"spirte\".", NULL), 1);
+  CHECK_INT(problems_with(&r, "\"sprite.wobble\".", NULL), 1);
+  free(now);
+  free(before);
   rig_end(&r);
 }
 
