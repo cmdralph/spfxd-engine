@@ -13,6 +13,11 @@
 #define WLD_SERIAL_BITS  ((uint64_t)0xff << WLD_SERIAL_SHIFT)
 #define WLD_NONE         0u // Tree links are slot + 1.
 
+// Measured with bench/move50k.c: what every moving entity goes through is part of its loop, and what few need
+// is kept out of it, so that the loop makes room for no call.
+#define WLD_EVERY __attribute__((always_inline)) inline
+#define WLD_RARE  __attribute__((noinline))
+
 // ---- Entities ----
 
 enum {
@@ -25,7 +30,9 @@ enum {
   WLD_SNAP = 1 << 6,       // Spawned or teleported: previous becomes current at the end of the tick.
   WLD_FRAME_EDIT = 1 << 7, // Its transform was saved before a write in this frame.
   WLD_AWAIT = 1 << 8,      // Dying, and a queued event is about it: not reclaimed or compacted this flush.
-  WLD_HELD = 1 << 9        // Stayed over a flush: its world matrix is the one it had then.
+  WLD_HELD = 1 << 9,       // Stayed over a flush: its world matrix is the one it had then.
+  WLD_TURNED = 1 << 10,    // `world` has to be remade as a whole, not only its place.
+  WLD_SPUN = 1 << 11 // While WLD_MOVED: prev_rotation and prev_scale are noted. Without it neither changed.
 };
 
 // The component and tag types of one entity, in the order added.
@@ -51,21 +58,40 @@ typedef struct wld_affine {
   float m[12]; // Three rows of four: rotation and scale, then translation in the last column.
 } wld_affine;
 
+// Most entities that move only change place. So the turning part of `world` (all but its last column) is kept
+// until something it was made from changes, which `seen_*`, `turned` and WLD_TURNED tell. What every tick
+// needs of every moving entity lies here, and the rest in arrays of its own.
 typedef struct wld_pose {
   spfx_transform local;
-  spfx_vec3 seen_rotation; // The angles `rotation` was made from; different angles mean: remake it.
-  spfx_quat rotation;
-  spfx_vec3 prev_position, prev_scale;
-  spfx_quat prev_rotation;
-  wld_affine world, render;
+  spfx_vec3 seen_rotation; // The angles wld_turn.rotation was made from; different angles mean: remake it.
+  spfx_vec3 seen_scale;    // The scale `world` was made from.
+  spfx_vec3 prev_position;
+  uint32_t turned; // The world's `updates` when the turning part of `world` last changed.
+  uint32_t drawn;  // The world's `syncs` when it was last drawn apart from `world`.
+  wld_affine world;
+} wld_pose;
+
+// What only turning, resizing and diagnostics need.
+typedef struct wld_turn {
+  spfx_quat rotation, prev_rotation;
+  spfx_vec3 prev_scale;
+  uint32_t framed;        // Index in world->framed while WLD_FRAME_EDIT.
   const char *wrote_path; // Who last wrote the transform, for diagnostics.
   int wrote_line;
-  uint32_t framed; // Index in world->framed while WLD_FRAME_EDIT.
-} wld_pose;
+} wld_turn;
+
+// Where a moving entity is drawn. The turning part of the matrix is that of `world` unless `turned`.
+typedef struct wld_drawn {
+  spfx_vec3 place;
+  bool turned;
+} wld_drawn;
 
 typedef struct wld_entity_page {
   wld_record records[WLD_PAGE];
   wld_pose poses[WLD_PAGE];
+  wld_turn turns[WLD_PAGE];
+  wld_drawn drawn[WLD_PAGE];
+  wld_affine drawn_turned[WLD_PAGE]; // The drawn matrices of those that are `turned`.
 } wld_entity_page;
 
 // ---- Component storage ----
@@ -115,6 +141,8 @@ struct spfx_world {
   uint32_t born; // Entities spawned since the last flush.
   float alpha;
   bool render_ready; // transform.c: the drawn matrices match this frame.
+  uint32_t updates;  // transform.c: rises when world matrices are brought up to date, and
+  uint32_t syncs;    // when the drawn ones are. Never zero then.
   bas_slots slots;   // Entities, the dying included.
   BAS_ARRAY(wld_entity_page *) entities;
   uint32_t first_root, last_root;
@@ -127,6 +155,7 @@ struct spfx_world {
   BAS_ARRAY(spfx_type) holed;      // Pools with holes.
   wld_events *events;
   wld_diag *diag;
+  spfx_author author; // Who is writing, unless its kind is none. Its path is kept by `diag`.
   _Alignas(16) unsigned char scratch[SPFX_MAX_COMPONENT_SIZE];
   spfx_world *next_in_registry;
 };
@@ -139,6 +168,15 @@ static inline wld_record *wld_record_at(const spfx_world *w, uint32_t slot) {
 }
 static inline wld_pose *wld_pose_at(const spfx_world *w, uint32_t slot) {
   return &w->entities.items[slot / WLD_PAGE]->poses[slot % WLD_PAGE];
+}
+static inline wld_turn *wld_turn_at(const spfx_world *w, uint32_t slot) {
+  return &w->entities.items[slot / WLD_PAGE]->turns[slot % WLD_PAGE];
+}
+static inline wld_drawn *wld_drawn_at(const spfx_world *w, uint32_t slot) {
+  return &w->entities.items[slot / WLD_PAGE]->drawn[slot % WLD_PAGE];
+}
+static inline wld_affine *wld_drawn_turned_at(const spfx_world *w, uint32_t slot) {
+  return &w->entities.items[slot / WLD_PAGE]->drawn_turned[slot % WLD_PAGE];
 }
 
 // ---- entity.c, tree.c ----
@@ -160,12 +198,26 @@ static inline uint32_t wld_walk(const spfx_world *w, uint32_t at, uint32_t root,
 }
 
 spfx_entity wld_handle_at(const spfx_world *w, uint32_t slot); // Zero for a free slot.
-// True for a living entity, and for a dying one while events are being delivered. Silent.
-bool wld_find(const spfx_world *w, spfx_entity e, uint32_t *slot);
+// diag.c: reports a write to an entity that is gone.
+void wld_dead_write(const spfx_world *w, spfx_entity e, const char *file, int line, const char *doing);
+// True for a living entity, and for a dying one while events are being delivered. Silent. Inline with the
+// check of bas_slots_find, because every read and write of an entity begins here.
+static inline bool wld_find(const spfx_world *w, spfx_entity e, uint32_t *slot) {
+  uint32_t at = wld_slot_of(e), generation = (uint32_t)(e.id >> 32); // The zero handle has no slot in use.
+  if ((uint8_t)(e.id >> WLD_SERIAL_SHIFT) != w->serial || at >= w->slots.used || !(generation & 1) ||
+      w->slots.generations[at] != generation)
+    return false;
+  *slot = at;
+  return wld_record_at(w, at)->flags & WLD_ALIVE || w->phase == WLD_DELIVER;
+}
 // True only for a living entity; otherwise reports who is writing and, if known, who despawned it. `doing`
 // comes before the entity's name in the message: "wrote to the transform of", "moved".
-bool wld_find_write(spfx_world *w, spfx_entity e, uint32_t *slot, const char *file, int line,
-                    const char *doing);
+static inline bool wld_find_write(spfx_world *w, spfx_entity e, uint32_t *slot, const char *file, int line,
+                                  const char *doing) {
+  if (wld_find(w, e, slot) && wld_record_at(w, *slot)->flags & WLD_ALIVE) return true;
+  wld_dead_write(w, e, file, line, doing);
+  return false;
+}
 // True if `extra` more entities can be spawned before SPFX_MAX_ENTITIES is reached. Silent.
 bool wld_entities_fit(const spfx_world *w, uint32_t extra);
 void wld_link(spfx_world *w, uint32_t slot, uint32_t parent, uint32_t before); // Links; no checks.
@@ -188,8 +240,12 @@ void wld_report(const spfx_world *w, const char *code, spfx_entity entity, const
 void wld_report_always(const spfx_world *w, const char *code, spfx_entity entity, const char *file, int line,
                        const char *hint, const char *format, ...) SPFX_PRINTF(7, 8);
 // Replaces a C site with the current author's, if there is one. The path stays valid as long as the world,
-// even when the code that made the call is unloaded.
-void wld_site(const spfx_world *w, const char **file, int *line);
+// even when the code that made the call is unloaded. Every write asks, and in release builds, which pass no
+// site, there is mostly nobody to name: hence the short way.
+void wld_site_known(const spfx_world *w, const char **file, int *line);
+static inline void wld_site(const spfx_world *w, const char **file, int *line) {
+  if (*file || w->author.kind != SPFX_AUTHOR_NONE) wld_site_known(w, file, line);
+}
 // Who is acting, to begin a message with: "coins.c:31", "player.luau:12" or "Something".
 typedef struct wld_site_label {
   char text[64];
@@ -197,7 +253,6 @@ typedef struct wld_site_label {
 wld_site_label wld_entity_text(const spfx_world *w, uint32_t slot); // "\"Coin\"" or "an unnamed entity".
 wld_site_label wld_site_text(const spfx_world *w, const char *file, int line);
 void wld_despawn_note(spfx_world *w, uint32_t slot, const char *file, int line); // For later messages.
-void wld_dead_write(const spfx_world *w, spfx_entity e, const char *file, int line, const char *doing);
 
 // ---- registry.c ----
 
