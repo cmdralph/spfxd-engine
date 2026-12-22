@@ -119,6 +119,8 @@ void gfx_gl_forget_errors(gl_device *gl);
 bool gfx_gl_succeeded(gl_device *gl);
 // True once the driver says that the context is gone, and from then on.
 bool gfx_gl_check_lost(gl_device *gl);
+// Whether a window in this state can take a picture. If not, frames leave it out.
+bool gfx_gl_window_visible(SDL_WindowFlags flags, int width, int height);
 // Copies the images of all acquired windows to the screen.
 void gfx_gl_present(gl_device *gl);
 

@@ -609,7 +609,7 @@ TEST(viewport_and_scissor) {
   begin_pass(&k);
   bind_all(&k);
   recording_clear(&k.r);
-  gfx_viewport(k.gfx, -10, -20, 100, 200);
+  gfx_viewport(k.gfx, 10, 12, 54, 20);
   gfx_scissor(k.gfx, -10, 8, 30, 1000);
   gfx_scissor(k.gfx, INT32_MAX, 0, UINT32_MAX, 1); // Empty: nothing is drawn, nothing fails.
   gfx_draw(k.gfx, 0, 6, 1);
@@ -618,13 +618,20 @@ TEST(viewport_and_scissor) {
   gfx_viewport(k.gfx, 0, 0, 0, 10);
   gfx_draw(k.gfx, 0, 6, 1);
   CHECK_INT(k.r.diag_count, 0);
-  CHECK_STR(k.r.log, "viewport -10,-20 100x200\nscissor 0,8 20x24\n"
+  CHECK_STR(k.r.log, "viewport 10,12 54x20\nscissor 0,8 20x24\n"
                      "draw 0+6 x1 pipeline #9 vertices #1+0 #2+16 indices #3+0 f0=#6 linear f1=#7 repeat\n");
-  gfx_viewport(k.gfx, 0, 0, 5000, 10);
-  EXPECT_DIAG(&k.r, "gfx.viewport", "5000 x 10");
   recording_clear(&k.r);
-  gfx_draw(k.gfx, 0, 6, 1);
-  CHECK_STR(k.r.log, "");
+  static const struct {
+    int32_t x, y;
+    uint32_t width, height;
+  } outside[] = {{11, 0, 54, 10}, {0, 1, 1, 32}, {-1, 0, 5, 5}, {0, -1, 5, 5}, {INT32_MAX, 0, UINT32_MAX, 1}};
+  for (int i = 0; i < BAS_COUNT(outside); i++) {
+    gfx_viewport(k.gfx, 0, 0, 64, 32);
+    gfx_viewport(k.gfx, outside[i].x, outside[i].y, outside[i].width, outside[i].height);
+    gfx_draw(k.gfx, 0, 6, 1);
+  }
+  EXPECT_DIAG(&k.r, "gfx.viewport", "54 x 10");
+  CHECK_INT(recording_count(&k.r, "draw"), 0);
   gfx_pass_end(k.gfx);
   gfx_frame_end(k.gfx);
   recording_close(&k.r);

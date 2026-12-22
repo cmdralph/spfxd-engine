@@ -41,9 +41,11 @@ field never triggers actions, because the UI takes those events.
 
 Each asset is an entry found by ID: state, version and the value for its type. The source is asked every update for
 entries still loading. Placeholders: a white pixel for an image not named, a clear one while it loads, a magenta
-checkerboard only when it failed, no mesh, a plain material. A new version is uploaded beside the old one, in pieces of
-about 1 MB per update, and swapped when complete; if it's damaged or missing, that's reported and the last good one stays. `ast_preload` follows the
-dependency lists of blobs. The pack source reads the pack beside the program (`Contents/Resources/game.spfxpack` in a
+checkerboard only when it failed, no mesh, a plain material. A new version is uploaded beside the old one, in pieces
+of about 1 MB per update, and swapped when complete; if it's damaged or missing, that's reported and the last good one
+stays. `ast_preload` follows the dependency lists of blobs. A scene is read when it's asked for, after its scripts are
+loaded, because a script's component type exists only then. Settings are the asset found as `project.toml`, in a
+project and in a pack. The pack source reads the pack beside the program (`Contents/Resources/game.spfxpack` in a
 macOS app, else `game.spfxpack`): the file is mapped or read once, and every entry is checked before use.
 
 ## 4. Programs

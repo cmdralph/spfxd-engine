@@ -12,7 +12,7 @@ was = ["sensor"]
 
 [component.probe.fields]
 armed = { type = "bool", default = false, save = false }
-distance = { type = "f64", default = 2.5, range = [0.5, 1000], step = 0.5 }
+distance = { type = "f64", default = 2.5, range = [0.5, 1000], step = 0.5, says = "Reaches {} far" }
 count = { type = "u32", default = 3, range = [1, 4000000000] }
 offset = { type = "i32", default = -5, range = [-10, -1] }
 name = { type = "string", max = 16 }

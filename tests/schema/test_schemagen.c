@@ -378,6 +378,25 @@ static const bad bad_numbers[] = {
     {FIELD("x = { type = \"f32\", step = \"1\" }"), 5, "step must be a number", NULL},
 };
 
+#define SAYS(text) FIELD("x = { type = \"f32\", says = " text " }")
+
+static const bad bad_sentences[] = {
+    {SAYS("\"Jumps high\""), 5, "exactly one {}", "Jumps {} high"},
+    {SAYS("\"\""), 5, "exactly one {}", NULL},
+    {SAYS("\"From {} to {}\""), 5, "exactly one {}", NULL},
+    {SAYS("\"{}{}\""), 5, "exactly one {}", NULL},
+    {SAYS("3"), 5, "says must be text", NULL},
+    // 81 bytes.
+    {SAYS("\"{} 234567890123456789012345678901234567890123456789012345678901234567890123456789\""), 5,
+     "longer than 80 bytes", "Shorten"},
+    {FIELD("x = { type = \"f32\", says = \"{} m\", hidden = true }"), 5, "cannot have says", "Remove says"},
+    {FIELD("x = { type = \"f32\", says = \"{} m\", transient = true }"), 5, "cannot have says", NULL},
+    {"[event.e]\nid = 1\n[event.e.fields]\nx = { type = \"f32\", says = \"{}\" }\n", 5,
+     "An event field has no key 'says'", NULL},
+    {"[function.f]\nc = \"x\"\nparams = [{ name = \"a\", type = \"f32\", says = \"{}\" }]\n", 4,
+     "A parameter has no key 'says'", NULL},
+};
+
 static const bad bad_items[] = {
     {"[component.a]\nfields = { x = { type = \"f32\" } }\n", 2, "has no id", "1 to 127"},
     {"[component.a]\nid = 128\nfields = { x = { type = \"f32\" } }\n", 3, "from 1 to 127", NULL},
@@ -436,6 +455,24 @@ TEST(bad_old_names_are_reported) {
 
 TEST(bad_defaults_and_ranges_are_reported) {
   check_bad(bad_numbers, BAS_COUNT(bad_numbers));
+}
+
+TEST(bad_sentences_are_reported) {
+  check_bad(bad_sentences, BAS_COUNT(bad_sentences));
+}
+
+TEST(a_sentence_of_80_bytes_is_accepted) {
+  bas_arena arena = new_arena();
+  problems p = {0};
+  gen_outputs outputs;
+  CHECK(
+      generate_text(&arena, "case.toml",
+                    "schema = 1\n" FIELD(
+                        "x = { type = \"f32\", says = \"{} "
+                        "23456789012345678901234567890123456789012345678901234567890123456789012345678\" }"),
+                    &outputs, &p));
+  CHECK_INT(p.count, 0);
+  bas_arena_free(&arena);
 }
 
 TEST(bad_ids_intrinsics_and_sizes_are_reported) {
@@ -544,6 +581,7 @@ TEST(hostile_text_stays_inside_comments_and_literals) {
       "[component.a.fields]\n"
       "x = { type = \"f32\", doc = " ATTACK ", label = " ATTACK ", sheet = " ATTACK " }\n"
       "after = { type = \"e\" }\n"
+      "y = { type = \"f32\", says = \"{}\\nint PWN8; \\\" ?\?/ \\\\\" }\n"
       "[event.hit]\nid = 1\ndoc = " ATTACK "\nsheet = " ATTACK "\n"
       "[function.f]\nc = \"spfx_f\"\ndoc = " ATTACK "\nsheet = " ATTACK "\n";
   problems p = {0};
@@ -566,6 +604,7 @@ TEST(hostile_text_stays_inside_comments_and_literals) {
   CHECK(!strstr(header, "\xe2\x80\xae")); // No direction override.
   CHECK(!strstr(header, "\xe2\x80\xa8")); // No line separator.
   CHECK_HAS(find_output(&outputs, "tools/gen/hostile_meta.c"), ".doc = \"one\\nint PWN1;");
+  CHECK_HAS(find_output(&outputs, "tools/gen/hostile_meta.c"), ".says = \"{}\\nint PWN8;");
   bas_arena_free(&arena);
 }
 
@@ -611,6 +650,7 @@ TEST(every_kind_of_field_and_function_is_generated) {
   const char *meta = find_output(&outputs, "tools/gen/features_meta.c");
   CHECK_HAS(meta, "{\"Round\", \"Square box\"}");
   CHECK_HAS(meta, ".min = 0.5, .max = 1000.0, .step = 0.5");
+  CHECK_HAS(meta, ".says = \"Reaches {} far\"");
   bas_arena_free(&arena);
 }
 
