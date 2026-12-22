@@ -1,6 +1,8 @@
 // Scenes coming, going, missing and arriving late.
 #include "support.h"
 
+#include <spfx/cooked.h>
+
 static bool has(play *p, const char *name) {
   return spfx_find(spfx_app_world(p->app), (spfx_entity){0}, name).id != 0;
 }
@@ -147,14 +149,29 @@ TEST(a_first_scene_that_is_missing_still_starts_the_game) {
   play_close(&p);
 }
 
-TEST(a_changed_scene_is_mentioned_once_and_the_game_goes_on) {
+TEST(a_changed_scene_is_mentioned_and_the_game_goes_on) {
   play p;
   play_open(&p);
+  fake_announce(p.source, FIRST_SCENE); // Made again, with the same result.
+  settle(&p);
+  CHECK_INT(p.reports.count, 0);
+
+  spfx_world *w = spfx_world_create(NULL);
+  spfx_spawn(w, &(spfx_spawn_desc){.name = "New"});
+  spfx_bytes bytes = spfx_cook(w, (spfx_entity){0}, ID(FIRST_SCENE), (spfx_allocator){0});
+  fake_put(p.source, FIRST_SCENE, SPFX_LOAD_READY,
+           make_blob(SPFX_BLOB_SCENE, FIRST_SCENE, NULL, 0, bytes.ptr, bytes.len));
+  spfx_cooked_free((spfx_allocator){0}, bytes);
+  spfx_world_destroy(w);
   for (int i = 0; i < 2; i++) {
     fake_announce(p.source, FIRST_SCENE);
     settle(&p);
   }
-  play_expect(&p, "app.scene-changed");
+  play_expect(&p, "app.scene-changed"); // Once for each version.
+  CHECK(has(&p, "First") && !has(&p, "New"));
   CHECK_INT(p.starts, 1);
+  spfx_load_scene(p.app, "scenes/first.scene");
+  settle(&p);
+  CHECK(has(&p, "New") && !has(&p, "First"));
   play_close(&p);
 }
