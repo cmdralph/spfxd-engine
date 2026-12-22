@@ -33,7 +33,9 @@ Updated with every commit that finishes something. Newest facts replace older on
 | Interface: layout, text input, controls, lists, trees, menus, light, dark and high contrast themes | done, tested on Metal and OpenGL on macOS; drawing 2,000 boxes takes 2 to 3 ms on a busy machine, the goal is 1 ms |
 | App loop: window, input, scenes, scripts, views, capture, drawing only on demand | done, tested hidden on Metal and OpenGL; no visible window tried yet |
 | Live tuning: F1 panel in C programs, values survive restarts and can be kept in the project | done, tested in a hidden running app on Metal and OpenGL |
-| Script runtime, commands, macOS export, editor logic, sample project | being built |
+| Script runtime: sandbox, time and memory limits, bindings, fixed order of callbacks, reload | done, tested on macOS; faults from a review are being fixed; sequences and speed not yet tested |
+| Commands, the `spfx` program and macOS export | done; a new project checks, packs, exports and runs; not tried on Windows or Linux |
+| Editor logic, sample project | being built |
 | Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; controls approved, art for the sample drawn; three directions drafted, not yet in the engine |
 | Editor screen in three directions | next |
 
