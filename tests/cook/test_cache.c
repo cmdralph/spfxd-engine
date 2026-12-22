@@ -29,8 +29,9 @@ TEST(cache_hits_and_misses) {
     CHECK_INT(cooks_for(&f, "a.txt", "unset"), 1);
     put(&f, "a.txt.meta.toml", "spfx = \"asset 1\"\nfilter = \"nearest\"\n");
     CHECK_INT(cooks_for(&f, "a.txt", "\"nearest\""), 1);
-    put(&f, "a.txt.meta.toml", "# Its ID and size are no settings.\nspfx = \"asset 1\"\nid = \"7e6szaeavsnt\"\n"
-                               "size = 9\nfilter = \"nearest\"\n");
+    put(&f, "a.txt.meta.toml",
+        "# Its ID and size are no settings.\nspfx = \"asset 1\"\nid = \"7e6szaeavsnt\"\n"
+        "size = 9\nfilter = \"nearest\"\n");
     CHECK_INT(cooks_for(&f, "a.txt", "\"nearest\""), 0);
 
     // Another file that is read.
@@ -109,7 +110,8 @@ TEST(cache_knows_importer_and_target) {
   CHECK(!release.cached);
   CHECK_STR(release.text, "release");
   CHECK(!cook_once(&f, "a.txt", 1, (spfx_cook_target){.platform = 1000}).cached);
-  CHECK_STR(cook_once(&f, "a.txt", 1, (spfx_cook_target){0}).text, "development");
+  collected development = cook_once(&f, "a.txt", 1, (spfx_cook_target){0});
+  CHECK_STR(development.text, "development");
   fixture_end(&f);
 }
 
@@ -240,4 +242,25 @@ TEST(cache_trims_the_oldest) {
   CHECK(back.size == sizeof(block) && !memcmp(back.bytes, block, sizeof(block)));
   tls_os_data_free((spfx_allocator){0}, &back);
   fixture_end(&f);
+}
+
+// The fuzz corpus is only worth something while its files are accepted.
+TEST(cache_corpus_is_read) {
+  const char *corpus = "fuzz/corpus/cook_cache";
+  tls_os os = tls_os_system();
+  tls_os_data data;
+  CHECK_INT(os.read_file(os.user, corpus, "questions.bin", 1 << 16, (spfx_allocator){0}, &data), TLS_OS_OK);
+  cok_questions questions;
+  CHECK(cok_questions_decode(data.bytes + 1, data.size - 1, &questions));
+  CHECK_INT(questions.count, 4);
+  cok_questions_free(&questions);
+  tls_os_data_free((spfx_allocator){0}, &data);
+  CHECK_INT(os.read_file(os.user, corpus, "result_note1.bin", 1 << 16, (spfx_allocator){0}, &data),
+            TLS_OS_OK);
+  cok_result *result = BAS_NEW(bas_allocator_or_default((spfx_allocator){0}), cok_result);
+  CHECK(cok_result_decode(data.bytes + 1, data.size - 1, (spfx_id){42}, result));
+  CHECK_INT(result->outputs.count, 2);
+  CHECK_INT(result->notes.count, 1);
+  cok_result_free(result);
+  tls_os_data_free((spfx_allocator){0}, &data);
 }

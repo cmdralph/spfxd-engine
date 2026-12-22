@@ -38,3 +38,17 @@ TEST(manifest_round_trip_and_damage) {
     tls_os_data_free(a, &data);
   }
 }
+
+// The fuzz corpus is only worth something while its files are accepted.
+TEST(manifest_corpus_is_read) {
+  spfx_allocator a = bas_allocator_or_default((spfx_allocator){0});
+  tls_os os = tls_os_system();
+  tls_os_data data;
+  prj_manifest manifest;
+  CHECK_INT(os.read_file(os.user, "fuzz/corpus/save_manifest", "two_files.bin", 1 << 16, a, &data),
+            TLS_OS_OK);
+  CHECK(prj_manifest_decode(a, data.bytes, data.size, &manifest));
+  CHECK_INT(manifest.items.count, 2);
+  prj_manifest_free(a, &manifest);
+  tls_os_data_free(a, &data);
+}
