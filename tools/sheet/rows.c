@@ -60,6 +60,29 @@ sht_id_list sht_of_kind(sht_compiler *c, const sht_id_list *all, const char *wan
   return list;
 }
 
+// Refuses a part nobody would act on: one of an unknown kind, and one inside something that takes none.
+void sht_check_parts(sht_compiler *c, const sht_id_list *all) {
+  static const struct {
+    const char *kind, *inside;
+  } kinds[] = {{"row", NULL}, {"variable", "a variable"}, {"if", "a condition"}, {"do", "an action"}};
+  for (size_t i = 0; i < all->count; i++) {
+    spfx_at at = {c->job->sheet, all->items[i]};
+    const char *kind = spfx_doc_kind(c->job->store, at);
+    int k = 0;
+    while (kind && k < BAS_COUNT(kinds) && strcmp(kinds[k].kind, kind)) k++;
+    if (!kind || k == BAS_COUNT(kinds)) {
+      sht_report(c, SPFX_ERROR, "sheet.structure", at.object, "Remove it.",
+                 "There's no part of a sheet called `%s`.", kind ? sht_shown(c, kind) : "");
+      continue;
+    }
+    if (!kinds[k].inside) continue;
+    sht_id_list inner = sht_children(c, at);
+    for (size_t n = 0; n < inner.count; n++)
+      sht_report(c, SPFX_ERROR, "sheet.structure", inner.items[n], "Move it into a row, or remove it.",
+                 "Something is inside %s, which can't have parts of its own.", kinds[k].inside);
+  }
+}
+
 // Refuses a setting nobody would act on: a sheet that ignores part of a row does something else than it says.
 void sht_check_keys(sht_compiler *c, spfx_at at, const char *what, const char *const *known,
                     const spfx_sheet_verb *verb) {
@@ -120,16 +143,14 @@ static bool waits(sht_compiler *c, const sht_id_list *actions) {
   return false;
 }
 
-static sht_busy read_busy(sht_compiler *c, const sht_row *row) {
+// `ignore` if nothing is said, and -1 for a word that isn't one.
+static int busy_of(sht_compiler *c, const sht_row *row) {
   static const char *const modes[] = {"ignore", "restart", "parallel"};
   if (!spfx_doc_get(c->job->store, row->at, "busy")) return SHT_BUSY_IGNORE;
   const char *word = sht_field_text(&c->names, c->job->store, row->at, "busy");
   for (int i = 0; word && i < BAS_COUNT(modes); i++)
-    if (!strcmp(word, modes[i])) return (sht_busy)i;
-  sht_report(c, SPFX_ERROR, "sheet.unknown-word", row->at.object,
-             "It can be `ignore`, `restart` or `parallel`.", "`busy` can't be `%s`.",
-             word ? sht_shown(c, word) : "that");
-  return SHT_BUSY_IGNORE;
+    if (!strcmp(word, modes[i])) return i;
+  return -1;
 }
 
 sht_row *sht_read_row(sht_compiler *c, spfx_id id, int depth) {
@@ -137,10 +158,14 @@ sht_row *sht_read_row(sht_compiler *c, spfx_id id, int depth) {
   row->at = (spfx_at){c->job->sheet, id};
   spfx_id_format(id, row->id);
   sht_id_list all = sht_children(c, row->at);
+  sht_check_parts(c, &all);
   row->variables = sht_of_kind(c, &all, "variable");
   row->conditions = sht_of_kind(c, &all, "if");
   row->actions = sht_of_kind(c, &all, "do");
   row->waits = waits(c, &row->actions);
+  // Known from the start: a row may stop one that is checked later.
+  int busy = busy_of(c, row);
+  row->busy = busy < 0 ? SHT_BUSY_IGNORE : (sht_busy)busy;
   spfx_doc_get_bool(c->job->store, row->at, "once", &row->once);
   for (size_t i = 0; i < row->variables.count; i++) {
     const char *name =
@@ -164,7 +189,12 @@ void sht_check_row(sht_compiler *c, sht_row *row) {
   static const char *const known[] = {"on", "once", "busy", NULL};
   const sht_verb *verb = sht_find_word(c, row->at, SPFX_SHEET_TRIGGER, "on");
   row->on = verb ? verb->op : SHT_OP_ALWAYS;
-  row->busy = read_busy(c, row);
+  if (busy_of(c, row) < 0) {
+    const char *word = sht_field_text(&c->names, c->job->store, row->at, "busy");
+    sht_report(c, SPFX_ERROR, "sheet.unknown-word", row->at.object,
+               "It can be `ignore`, `restart` or `parallel`.", "`busy` can't be `%s`.",
+               word ? sht_shown(c, word) : "that");
+  }
   if (verb) sht_check_keys(c, row->at, "This row", known, &verb->verb);
 }
 

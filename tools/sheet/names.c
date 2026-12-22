@@ -26,7 +26,7 @@ const char *sht_nearest(const sht_name_list *list, const char *name) {
 
 static const sht_member members[] = {
     {"name", SHT_TEXT, false, false, false},       {"alive", SHT_BOOL, false, false, true},
-    {"active", SHT_BOOL, false, false, false},     {"parent", SHT_ENTITY, true, false, false},
+    {"active", SHT_BOOL, false, false, false},     {"parent", SHT_ENTITY, true, false, true},
     {"position", SHT_VECTOR, false, false, false}, {"x", SHT_NUMBER, false, false, false},
     {"y", SHT_NUMBER, false, false, false},        {"z", SHT_NUMBER, false, false, false},
     {"rotation", SHT_VECTOR, false, false, false}, {"angle", SHT_NUMBER, false, false, false},
@@ -189,6 +189,96 @@ const char *sht_field_phrase(const sht_names *names, const char *component, cons
   return NULL;
 }
 
+// ---- Fields of scripts and sheets ----
+
+void sht_fields_free(sht_fields *fields, spfx_allocator a) {
+  BAS_ARRAY_FREE(a, &fields->items);
+  bas_map_free(&fields->by_name);
+  bas_arena_free(&fields->arena);
+}
+
+static void fields_clear(sht_fields *fields, spfx_allocator a) {
+  sht_fields_free(fields, a);
+  bas_map_init(&fields->by_name, a);
+  bas_arena_init(&fields->arena, a, 4096);
+}
+
+// The place of a name in the map: where it is, or the free one where it belongs.
+static uint64_t slot_of(const sht_fields *fields, const char *name, sht_field **found) {
+  uint64_t key = bas_hash_str(bas_str(name)) | 1, at;
+  for (*found = NULL; bas_map_get(&fields->by_name, key, &at); key += 2)
+    if (!strcmp(fields->items.items[at].name, name)) {
+      *found = &fields->items.items[at];
+      break;
+    }
+  return key;
+}
+
+static void add_field(sht_fields *fields, spfx_allocator a, const char *name, sht_kind kind, uint64_t file) {
+  sht_field *known;
+  uint64_t key = slot_of(fields, name, &known);
+  if (known) {
+    if (known->kind != kind) known->kind = SHT_ANY;
+    if (known->only != file) known->only = 0;
+    return;
+  }
+  bas_map_set(&fields->by_name, key, (uint64_t)fields->items.count);
+  BAS_PUSH(a, &fields->items, ((sht_field){bas_arena_strdup(&fields->arena, bas_str(name)), kind, file}));
+}
+
+// Made anew only when a file has declared something else since the last time.
+static const sht_fields *environment_fields(const spfx_script_env *env) {
+  sht_fields *fields = sht_env_fields((spfx_script_env *)env); // A cache, so the environment stays the same.
+  uint64_t key = 1;
+  for (int i = 0; i < env->files.count; i++) {
+    const sct_file *file = env->files.items[i];
+    key = bas_hash(&file->source.id.value, sizeof(file->source.id.value), key);
+    for (size_t k = 0; k < file->declaration.field_count; k++) {
+      const spfx_script_declared_field *field = &file->declaration.fields[k];
+      key = bas_hash(field->name, strlen(field->name) + 1, key ^ (uint64_t)field->kind);
+    }
+  }
+  if (fields->built && fields->key == key) return fields;
+  fields_clear(fields, env->allocator);
+  for (int i = 0; i < env->files.count; i++) {
+    const sct_file *file = env->files.items[i];
+    for (size_t k = 0; k < file->declaration.field_count; k++) {
+      const spfx_script_declared_field *field = &file->declaration.fields[k];
+      add_field(fields, env->allocator, field->name, sht_type_of(field->kind).kind, file->source.id.value);
+    }
+  }
+  fields->key = key;
+  fields->built++;
+  return fields;
+}
+
+// This sheet's own fields are what the document says now, not what it said when it was last compiled.
+static bool declared_elsewhere(const sht_names *names, const sht_field *field) {
+  return field && field->only != names->sheet.value;
+}
+
+bool sht_other(const sht_names *names, const char *name, sht_kind *kind) {
+  sht_field *env, *sheet;
+  slot_of(names->fields, name, &env);
+  slot_of(&names->sheets, name, &sheet);
+  if (!declared_elsewhere(names, env)) env = NULL;
+  *kind = !env && !sheet                             ? SHT_ANY
+          : env && sheet && env->kind != sheet->kind ? SHT_ANY
+          : sheet                                    ? sheet->kind
+                                                     : env->kind;
+  return env || sheet;
+}
+
+// Some twice, which the search for the nearest doesn't mind. Looking for them would take the square of the
+// number of names.
+void sht_other_names(const sht_names *names, sht_name_list *out) {
+  spfx_allocator a = names->env->allocator;
+  for (int i = 0; i < names->fields->items.count; i++)
+    if (declared_elsewhere(names, &names->fields->items.items[i]))
+      BAS_PUSH(a, out, names->fields->items.items[i].name);
+  for (int i = 0; i < names->sheets.items.count; i++) BAS_PUSH(a, out, names->sheets.items.items[i].name);
+}
+
 // ---- Opening ----
 
 static void add_variables_of(sht_names *names, const spfx_store *store, spfx_id sheet) {
@@ -200,22 +290,21 @@ static void add_variables_of(sht_names *names, const spfx_store *store, spfx_id 
     spfx_at at = {sheet, children[i]};
     const char *kind = spfx_doc_kind(store, at);
     if (!kind || strcmp(kind, "variable")) continue;
-    const char *name = sht_field_text(names, store, at, "name");
-    if (name) sht_name_list_add(names, &names->others, name);
+    const char *name = sht_field_text(names, store, at, "name"), *code;
+    if (!name) continue;
+    sht_variable variable;
+    bool good = sht_read_variable(names, store, at, &variable, &code);
+    add_field(&names->sheets, names->env->allocator, name, good ? variable.type.kind : SHT_ANY, sheet.value);
   }
+  names->problem = names->hint = NULL; // Said when that sheet is compiled.
 }
 
 void sht_names_open(sht_names *names, const spfx_script_env *env, const spfx_store *store, spfx_id sheet,
                     bas_arena *arena) {
-  *names = (sht_names){.arena = arena, .env = env};
+  *names = (sht_names){.arena = arena, .env = env, .sheet = sheet};
   names->components = sct_components(env->registry, arena, &names->component_count);
-  for (int i = 0; i < env->files.count; i++) {
-    const sct_file *file = env->files.items[i];
-    // This sheet's own fields are what the document says now, not what it said when it was last compiled.
-    if (file->source.id.value == sheet.value) continue;
-    for (size_t k = 0; k < file->declaration.field_count; k++)
-      sht_name_list_add(names, &names->others, file->declaration.fields[k].name);
-  }
+  names->fields = environment_fields(env);
+  fields_clear(&names->sheets, env->allocator);
   size_t count = store ? spfx_store_documents(store, NULL, 0) : 0;
   spfx_id *documents = BAS_ARENA_ARRAY(arena, spfx_id, count);
   if (count) spfx_store_documents(store, documents, count);
@@ -229,7 +318,7 @@ void sht_names_free(sht_names *names) {
   if (!names->env) return;
   spfx_allocator a = names->env->allocator;
   BAS_ARRAY_FREE(a, &names->row_variables);
-  BAS_ARRAY_FREE(a, &names->others);
+  sht_fields_free(&names->sheets, a);
   BAS_ARRAY_FREE(a, &names->needs);
   BAS_ARRAY_FREE(a, &names->images);
 }

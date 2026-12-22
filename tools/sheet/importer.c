@@ -30,6 +30,6 @@ static bool cook_sheet(spfx_import *io, void *user) {
 
 bool sht_add_importer(spfx_project *project, spfx_script_env *env) {
   env->sheet_importer = (spfx_importer){
-      .name = "sheet", .version = 1, .document_type = "sheet", .cook = cook_sheet, .user = env};
+      .name = "sheet", .version = 2, .document_type = "sheet", .cook = cook_sheet, .user = env};
   return spfx_project_add_importer(project, &env->sheet_importer);
 }

@@ -1,5 +1,6 @@
 // Loading new files and new versions of running ones as one step. Everything that can fail happens first, on
 // the side; then all of it is switched over by changes that cannot fail.
+#include "script/field_id.h"
 #include "script/script.h"
 
 #include <stdio.h>
@@ -20,6 +21,7 @@ typedef struct load_item {
   uint32_t added, removed, reset;
   uint8_t category;
   char removed_names[256], locals[256];
+  char renamed_names[256]; // Variables of a sheet: "`coins` is now `gold`".
 } load_item;
 
 // ---- Fields ----
@@ -37,6 +39,37 @@ static const spfx_field_info *find_source(const spfx_type_info *type, const spfx
   if (!found && wanted->was && !field_named(wanted_type, wanted->was[0]))
     found = field_named(type, wanted->was[0]);
   return found;
+}
+
+// The id of the sheet variable a field is, as the compiler of sheets wrote it, or NULL.
+static const char *variable_id(const spfx_field_info *field) {
+  for (const char *const *was = field->was; was && *was; was++)
+    if (!strncmp(*was, SCR_FIELD_ID_PREFIX, sizeof(SCR_FIELD_ID_PREFIX) - 1)) return *was;
+  return NULL;
+}
+
+// A variable of a sheet that has another name now gets the earlier one too, so that its values follow it as
+// those of a field declared with spfx.was do. The names go into the new version, which outlives the old one.
+static void carry_renames(load_item *item) {
+  const spfx_type_info *then = &item->module->code->type, *wanted = &item->code->type;
+  for (uint32_t i = 0; i < wanted->field_count; i++) {
+    const spfx_field_info *field = &wanted->fields[i];
+    const char *id = variable_id(field);
+    if (!id || field_named(then, field->name)) continue;
+    for (uint32_t k = 0; k < then->field_count; k++) {
+      const spfx_field_info *old = &then->fields[k];
+      const char *other = variable_id(old);
+      if (!other || strcmp(other, id) || field_named(wanted, old->name)) continue;
+      const char **was = BAS_ARENA_ARRAY(&item->code->memory, const char *, 3);
+      was[0] = bas_arena_strdup(&item->code->memory, bas_str(old->name));
+      was[1] = id;
+      ((spfx_field_info *)field)->was = was; // The type is this version's own, not yet given to anyone.
+      size_t len = strlen(item->renamed_names);
+      if (len + strlen(old->name) + strlen(field->name) + 16 <= sizeof(item->renamed_names))
+        snprintf(item->renamed_names + len, sizeof(item->renamed_names) - len, "%s`%s` is now `%s`",
+                 len ? ", " : "", old->name, field->name);
+    }
+  }
 }
 
 static const char *choice_name(const spfx_field_info *field, uint8_t value) {
@@ -199,6 +232,7 @@ static bool prepare(spfx_scripts *scripts, const spfx_bytes *payloads, load_item
   for (size_t i = 0; i < count; i++) {
     load_item *item = &items[i];
     if (!item->module) continue;
+    carry_renames(item);
     compare_fields(scripts, item);
     compare_values(scripts, item);
     if (!prepare_state(scripts, item) || !scr_protect(scripts, find_locals, item)) return false;
@@ -275,9 +309,19 @@ static void tell(spfx_scripts *scripts, const load_item *item, uint32_t instance
   const char *name = scr_module_name(module);
   if (item->removed && instances) {
     diag.code = "script.field-removed";
-    if (item->added) diag.hint = "If you renamed it, write `new_name = spfx.was(\"old_name\", value)`.";
+    bool sheet = module->code->blob.flags & SPFX_SCRIPT_IS_SHEET;
+    if (item->added)
+      diag.hint = sheet ? "To keep what objects have, rename the variable instead of removing it and adding "
+                          "another one."
+                        : "If you renamed it, write `new_name = spfx.was(\"old_name\", value)`.";
     scr_report_plain(scripts, diag, "%s has no %s any more. What %u object%s had there is gone.", name,
                      item->removed_names, instances, plural(instances));
+  }
+  if (*item->renamed_names) {
+    diag.code = "script.field-renamed";
+    diag.hint = "A scene that has a value under the old name doesn't pass it on. Set it there again.";
+    scr_report_plain(scripts, diag, "In %s, %s. Objects that are running keep their values.", name,
+                     item->renamed_names);
   }
   if (started && module->code->start_ref != LUA_NOREF) {
     diag.code = "script.start-not-run";

@@ -19,7 +19,7 @@ function Sheet.tick(self: Self, dt: number)
         local coin: Entity = nil :: any
         coin = nearest("coin", self.entity.position) :: Entity
         -- [1111111111r2] If coin and vector.magnitude(coin.position …: add 1 to score, then destroy coin
-        if coin and vector.magnitude(coin.position - self.entity.position) < self.reach then
+        if coin ~= nil and coin.alive and vector.magnitude(coin.position - self.entity.position) < self.reach then
             self.score += 1
             coin:despawn()
         end

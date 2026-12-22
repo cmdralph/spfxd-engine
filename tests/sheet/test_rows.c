@@ -7,6 +7,7 @@
 #define WAITS     "op = 'wait'\nseconds = 1"
 #define ADD       "op = 'add'\ntarget = 'score'\nvalue = 1"
 #define TEST_OPEN "op = 'test'\nvalue = 'open'"
+#define STOP(id)  "op = 'stop'\nrow = '#" id "'"
 // A second row, its parts, and one that follows it.
 #define OTHERWISE(n)      ROW_N(n, "on = 'else'")
 #define IN(n, id, fields) "[" id "]\nparent = '11111111110" n "'\n" fields "\n"
@@ -54,11 +55,17 @@ TEST(conditions_stand_below_each_other) {
   EXPECT_CODE(b,
               SCORE OPEN ROW("") IF("1", TEST_OPEN) IF("2", "op = 'test'\nvalue = 'score == 1 or score == 2'")
                   DO("1", ADD),
-              "    -- [1111111111r1] If open is true and score == 1 or score == 2: add 1 to score\n"
+              "    -- [1111111111r1] If open is true and (score == 1 or score == 2): add 1 to score\n"
               "    if self.open\n"
               "        and (self.score == 1 or self.score == 2) then\n"
               "        self.score += 1\n"
               "    end\n");
+  // A choice ends as unclearly as `or` does, unless it stands alone.
+#define CHOICE "op = 'test'\nvalue = 'if open then open else false'"
+  CHECK(bench_compile(b, SCORE OPEN ROW("") IF("1", CHOICE) IF("2", TEST_OPEN) DO("1", ADD)));
+  CHECK_STR(bench_sentence(b, ROW_ID), "If (if open then open else false) and open is true: add 1 to score.");
+  CHECK(bench_compile(b, SCORE OPEN ROW("") IF("1", CHOICE) DO("1", ADD)));
+  CHECK_STR(bench_sentence(b, ROW_ID), "If if open then open else false: add 1 to score.");
   bench_close(b);
 }
 
@@ -129,7 +136,6 @@ TEST(rows_that_wait_get_a_sequence_of_their_own) {
 
 TEST(rows_can_stop_each_other) {
   bench *b = bench_open();
-#define STOP(id) "op = 'stop'\nrow = '#" id "'"
   EXPECT_CODE(b,
               SCORE OPEN ROW("") DO("1", WAITS) ROW_N("2", "") IN("2", "if.222222222c02", TEST_OPEN)
                   IN("2", "do.222222222a02", STOP(ROW_ID)),
@@ -155,6 +161,13 @@ TEST(rows_can_stop_each_other) {
                SCORE ROW("busy = 'parallel'") DO("1", WAITS) ROW_N("2", "")
                    IN("2", "do.222222222a02", STOP(ROW_ID)),
                "222222222a02", "several times", NULL);
+  // Stopping from inside one run of a parallel row leaves its other runs going, so it isn't enough.
+  EXPECT_ERROR(b,
+               SCORE ROW("") DO("1", WAITS) ROW_N("2", "parent = '" ROW_ID "'\nbusy = 'parallel'")
+                   IN("2", "do.222222222a02", WAITS) IN("2", "do.222222222a03", STOP(ROW_ID)),
+               "222222222a03", "several times", NULL);
+  // The run the line is in can end itself.
+  CHECK(bench_compile(b, SCORE ROW("busy = 'parallel'") DO("1", WAITS) DO("2", STOP(ROW_ID))));
   bench_close(b);
 }
 
@@ -183,7 +196,7 @@ TEST(rows_can_have_variables) {
               "    do\n"
               "        local found: Entity = nil :: any\n"
               "        found = nearest(\"coin\", self.entity.position) :: Entity\n"
-              "        self.score = if found then 1 else 0\n"
+              "        self.score = if found ~= nil and found.alive then 1 else 0\n"
               "    end\n");
   // It stays nil if the sheet's variable is empty.
   EXPECT_CODE(b,
@@ -220,7 +233,9 @@ TEST(a_row_can_find_something_near) {
                  "op = 'test'\nvalue = 'player and vector.magnitude(player.position - self.position) < 1'")
                   IN("2", "do.222222222a02", "op = 'add'\ntarget = 'player.coins'\nvalue = 1")
                       IN("2", "do.222222222a03", "op = 'destroy'"),
-      "        if player and vector.magnitude(player.position - self.entity.position) < 1 then\n"
+      "        if player ~= nil and player.alive and vector.magnitude(player.position - "
+      "self.entity.position) < 1 "
+      "then\n"
       "            player:set(\"coins\", player:get(\"coins\") + 1)\n"
       "            self.entity:despawn()\n"
       "        end\n");
@@ -300,5 +315,170 @@ TEST(everything_wrong_is_said_at_once) {
                               DO("3", ADD) DO("4", "op = 'log'\ntext = '{'")));
   CHECK_INT(b->count, 3);
   for (int i = 0; i < b->count; i++) CHECK(b->seen[i].asset.value == spfx_id_parse(SHEET_ID).value);
+  bench_close(b);
+}
+
+// ---- Parts nobody would act on ----
+
+TEST(a_part_inside_something_that_takes_none_is_refused) {
+  static const struct {
+    const char *parts, *object, *message;
+  } cases[] = {
+      {DO("1", ADD) "[if.222222222c02]\nparent = '222222222a01'\nop = 'test'\nvalue = 'open'\n",
+       "222222222c02", "inside an action"},
+      {DO("1", ADD) "[row.111111111102]\nparent = '222222222a01'\n", "111111111102", "inside an action"},
+      {IF("1", TEST_OPEN) "[do.222222222a02]\nparent = '222222222c01'\n" ADD "\n", "222222222a02",
+       "inside a condition"},
+      {VARIABLE("9", "parent = '" ROW_ID
+                     "'\nname = 'half'\nvalue = 1") "[do.222222222a02]\nparent = '000000000v09'\n" ADD "\n",
+       "222222222a02", "inside a variable"},
+      {"[iff.222222222c02]\nparent = '" ROW_ID "'\nop = 'test'\n", "222222222c02", "`iff`"},
+      {"[iff.222222222c02]\nop = 'test'\n", "222222222c02", "`iff`"},
+  };
+  bench *b = bench_open();
+  for (int i = 0; i < BAS_COUNT(cases); i++) {
+    char *body;
+    SDL_asprintf(&body, SCORE OPEN ROW("") "%s", cases[i].parts);
+    EXPECT_ERROR(b, body, cases[i].object, cases[i].message, NULL);
+    SDL_free(body);
+  }
+  // The same of a variable of the sheet.
+  EXPECT_ERROR(b, SCORE "[if.222222222c02]\nparent = '000000000v01'\nop = 'test'\n", "222222222c02",
+               "inside a variable", NULL);
+  bench_close(b);
+}
+
+TEST(a_mistake_in_a_later_row_is_said_once) {
+  bench *b = bench_open();
+  CHECK(!bench_compile(b, SCORE ROW("") DO("1", ADD) ROW_N("2", "on = 'touch'") ROW_N("3", "buzy = 'restart'")
+                              ROW_N("4", "on = 'else'\nbuzy = 1")));
+  if (b->count != 4) bench_show(b);
+  CHECK_INT(b->count, 4); // touch, buzy, "no conditions" above the otherwise, and its buzy.
+  bench_close(b);
+}
+
+// ---- Conditions that are no yes or no ----
+
+TEST(a_condition_that_is_always_true_is_refused) {
+  static const struct {
+    const char *fields, *object, *message, *hint;
+  } cases[] = {
+      {IF("1", "op = 'test'\nvalue = 'score'"), "222222222c01", "`score` is a number", "> 0"},
+      {IF("1", "op = 'test'\nnot = true\nvalue = 'score + 1'"), "222222222c01", "is a number", "> 0"},
+      {IF("1", "op = 'test'\nvalue = 'open and label'"), "222222222c01", "is a text", "~= \"\""},
+      {IF("1", "op = 'test'\nvalue = '(self.position)'"), "222222222c01", "is a vector", "vector.zero"},
+      {IF("1", "op = 'test'\nvalue = 'color.red'"), "222222222c01", "is a color", "=="},
+      {DO("1", "op = 'wait_until'\nvalue = 'score'"), "222222222a01", "is a number", "> 0"},
+      {DO("1", "op = 'log'\ntext = '{not score}'"), "222222222a01", "is a number", "> 0"},
+      {DO("1", "op = 'log'\ntext = '{if label then 1 else 2}'"), "222222222a01", "is a text", "~="},
+  };
+  bench *b = bench_open();
+  for (int i = 0; i < BAS_COUNT(cases); i++) {
+    char *body;
+    SDL_asprintf(&body, SCORE OPEN VARIABLE("3", "name = 'label'\nvalue = ''") ROW("") "%s", cases[i].fields);
+    EXPECT_ERROR(b, body, cases[i].object, cases[i].message, cases[i].hint);
+    SDL_free(body);
+  }
+  bench_close(b);
+}
+
+// ---- Names the generated code calls ----
+
+TEST(a_row_variable_cannot_hide_what_the_actions_call) {
+  static const char *const names[] = {"wait",     "wait_until",   "print", "nearest",  "count", "tostring",
+                                      "tonumber", "shake_screen", "stamp", "play_now", "log"};
+  bench *b = bench_open();
+  for (int i = 0; i < BAS_COUNT(names); i++) {
+    char *body, hint[40];
+    SDL_asprintf(&body, ROW("") LOCAL("9", "name = '%s'\nvalue = 3"), names[i]);
+    snprintf(hint, sizeof(hint), "my_%s", names[i]);
+    EXPECT_ERROR(b, body, "000000000v09", "the name of a function", hint);
+    SDL_free(body);
+  }
+  // A variable of the sheet is `self.wait`, and a function of an entity is called on one.
+  EXPECT_CODE(b, VARIABLE("1", "name = 'wait'\nvalue = 3") ROW("") LOCAL("9", "name = 'say'\nvalue = 3"),
+              "wait = 3,");
+  bench_close(b);
+}
+
+// ---- Texts of other scripts ----
+
+TEST(adding_to_a_text_of_another_script_joins_it) {
+  bench *b = bench_open();
+  static const char source[] = "local fields = spfx.fields({ label = \"a\", total = 1 })\n"
+                               "local M = { fields = fields }\nreturn M\n";
+  CHECK(spfx_script_env_set_file(b->env, (spfx_id){4242}, "scripts/player.luau", source, sizeof(source) - 1));
+#define OTHER_ADD(value)                                                                                     \
+  VARIABLE("1", "name = 'other'\ntype = 'entity'") ROW("") DO("1", "op = 'add'\n" value)
+  EXPECT_CODE(b, OTHER_ADD("target = 'other.label'\nvalue = '\"b\"'"),
+              "self.other:set(\"label\", self.other:get(\"label\") .. \"b\")");
+  EXPECT_CODE(b, OTHER_ADD("target = 'other.total'\nvalue = 2"),
+              "self.other:set(\"total\", self.other:get(\"total\") + 2)");
+  // One that two scripts declare differently: what is added decides.
+  static const char sign[] =
+      "local fields = spfx.fields({ label = 1 })\nlocal M = { fields = fields }\nreturn M\n";
+  CHECK(spfx_script_env_set_file(b->env, (spfx_id){4343}, "scripts/sign.luau", sign, sizeof(sign) - 1));
+  EXPECT_CODE(b, OTHER_ADD("target = 'other.label'\nvalue = '\"b\"'"), ":get(\"label\") .. \"b\")");
+  bench_close(b);
+}
+
+TEST(names_of_other_scripts_are_kept_until_a_file_changes) {
+  bench *b = bench_open();
+  static const char first[] =
+      "local fields = spfx.fields({ coins = 0 })\nlocal M = { fields = fields }\nreturn M\n";
+  static const char second[] =
+      "local fields = spfx.fields({ gems = false })\nlocal M = { fields = fields }\nreturn M\n";
+  CHECK(spfx_script_env_set_file(b->env, (spfx_id){4242}, "a.luau", first, sizeof(first) - 1));
+  bas_arena arena;
+  bas_arena_init(&arena, b->env->allocator, 0);
+  sht_names names;
+  sht_kind kind = SHT_ANY;
+  int built[3];
+  for (int i = 0; i < 3; i++) {
+    if (i == 2)
+      CHECK(spfx_script_env_set_file(b->env, (spfx_id){4242}, "a.luau", second, sizeof(second) - 1));
+    sht_names_open(&names, b->env, NULL, spfx_id_parse(SHEET_ID), &arena);
+    CHECK(sht_other(&names, i == 2 ? "gems" : "coins", &kind));
+    CHECK_INT(kind, i == 2 ? SHT_BOOL : SHT_NUMBER);
+    CHECK(sht_other(&names, i == 2 ? "coins" : "gems", &kind) == false);
+    built[i] = names.fields->built;
+    sht_names_free(&names);
+  }
+  CHECK_INT(built[1], built[0]);
+  CHECK_INT(built[2], built[0] + 1);
+  bas_arena_free(&arena);
+  bench_close(b);
+}
+
+// ---- Stopping rows that have rows inside ----
+
+TEST(stopping_a_row_reaches_the_rows_inside) {
+  bench *b = bench_open();
+#define WAITING(n, parent, fields) ROW_N(n, "parent = '" parent "'\n" fields) IN(n, "do.222222222a0" n, WAITS)
+  EXPECT_CODE(b,
+              SCORE ROW("") DO("1", WAITS) WAITING("2", ROW_ID, "") WAITING("3", "111111111102", "")
+                  ROW_N("4", "") IN("4", "do.222222222a04", STOP(ROW_ID)),
+              "    self:stop(\"1111111111r1\")\n"
+              "    self:stop(\"111111111102\")\n"
+              "    self:stop(\"111111111103\")\n");
+  // A row that only has rows inside that wait can be stopped too.
+  EXPECT_CODE(b,
+              SCORE ROW("") DO("1", ADD) WAITING("2", ROW_ID, "") ROW_N("3", "")
+                  IN("3", "do.222222222a03", STOP(ROW_ID)),
+              "    self:stop(\"111111111102\")\n");
+  EXPECT_CODE(b, SCORE ROW("busy = 'restart'") DO("1", WAITS) WAITING("2", ROW_ID, ""),
+              "    self:stop(\"1111111111r1\")\n"
+              "    self:stop(\"111111111102\")\n"
+              "    self:run_once(\"1111111111r1\", function()\n");
+  // From a row inside that waits, the others are stopped and it ends.
+  EXPECT_CODE(b,
+              SCORE ROW("") DO("1", WAITS) WAITING("2", ROW_ID, "") IN("2", "do.222222222a05", STOP(ROW_ID)),
+              "            self:stop(\"1111111111r1\")\n            return\n");
+  EXPECT_ERROR(b,
+               SCORE ROW("") DO("1", WAITS) WAITING("2", ROW_ID, "busy = 'parallel'") ROW_N("3", "")
+                   IN("3", "do.222222222a03", STOP(ROW_ID)),
+               "222222222a03", "several times", NULL);
+  EXPECT_ERROR(b, SCORE ROW("busy = 'restart'") DO("1", WAITS) WAITING("2", ROW_ID, "busy = 'parallel'"),
+               ROW_ID, "can't start over", "`busy`");
   bench_close(b);
 }

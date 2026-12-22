@@ -2,7 +2,10 @@
 // bytes on every machine.
 #include "script/shim.h"
 
+#include "script/field_id.h"
 #include "script/script.h"
+
+#include <stdio.h>
 
 static bool refuse(const sct_source *source, spfx_diag_sink diag, const char *code, const char *hint,
                    const char *message) {
@@ -112,6 +115,13 @@ static spfx_bytes write_payload(const sct_build *build, const spfx_script_declar
     fields[i] = stored_field(from);
     fields[i].name = add_text(&texts, from->name);
     fields[i].was = add_text(&texts, from->was);
+    for (size_t k = 0; k < build->id_count && !from->was; k++) {
+      if (strcmp(build->ids[k].field, from->name)) continue;
+      char id[SPFX_ID_TEXT_SIZE], marker[sizeof(SCR_FIELD_ID_PREFIX) + SPFX_ID_TEXT_SIZE];
+      spfx_id_format(build->ids[k].id, id);
+      snprintf(marker, sizeof(marker), "%s%s", SCR_FIELD_ID_PREFIX, id);
+      fields[i].was = add_text(&texts, marker);
+    }
     fields[i].text = add_text(&texts, from->text);
     fields[i].asset_kind = add_text(&texts, from->asset_kind);
     if (!from->choice_count) continue;

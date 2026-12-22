@@ -51,7 +51,8 @@ static const spfx_function_info functions[] = {
 };
 static const spfx_schema schema = {.functions = functions, .function_count = BAS_COUNT(functions)};
 static const spfx_item_meta about[] = {{.name = "say", .sheet = "Let {entity} say {words}"},
-                                       {.name = "is_near", .sheet = "{entity} is near {other}"}};
+                                       {.name = "is_near", .sheet = "{entity} is near {other}"},
+                                       {.name = "was_said", .sheet = "{words} was said"}};
 static const spfx_meta meta = {.functions = about, .function_count = BAS_COUNT(about)};
 
 static uint64_t count_up(void *user) {
@@ -142,8 +143,9 @@ void expect_code(const char *file, int line, bench *b, const char *body, const c
   }
   if (!ok) return;
   if (!strstr(b->luau, part)) test_fail(file, line, "expected\n%s\nin\n%s", part, b->luau);
-  if (spfx_script_check(b->env, spfx_id_parse(SHEET_ID))) {
-    test_fail(file, line, "the type checker refuses\n%s", b->luau);
+  // A warning of the type checker is a fault of the generated code too.
+  if (spfx_script_check(b->env, spfx_id_parse(SHEET_ID)) || b->count) {
+    test_fail(file, line, "the type checker refuses or warns\n%s", b->luau);
     bench_show(b);
   }
 }

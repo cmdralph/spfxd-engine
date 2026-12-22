@@ -105,3 +105,26 @@ TEST(sheets_know_every_member_of_an_entity) {
     if (!sht_find_member(*name)) test_fail(__FILE__, __LINE__, "sheets don't know `%s`", *name);
   CHECK_INT(count, listed);
 }
+
+// What sheets let a row set is what the running game lets a script set.
+TEST(sheets_know_which_members_of_an_entity_can_be_set) {
+  size_t count = 0;
+  const sht_member *members = sht_members(&count);
+  for (size_t i = 0; i < count; i++) {
+    if (members[i].function) continue;
+    char source[256];
+    SDL_snprintf(source, sizeof(source),
+                 "local T = {}\nfunction T.start(self)\n  self.entity.%s = self.entity.%s\nend\nreturn T\n",
+                 members[i].name, members[i].name);
+    rig r;
+    rig_open(&r);
+    CHECK(rig_load(&r, (payload_desc){.id = 1}, source, NULL));
+    rig_spawn(&r, "Thing", 1);
+    rig_tick(&r, 1);
+    if (members[i].read_only != (rig_reports(&r, "script.read-only") > 0)) {
+      test_fail(__FILE__, __LINE__, "`%s` is wrong about whether it can be set", members[i].name);
+      rig_dump(&r);
+    }
+    rig_close(&r);
+  }
+}

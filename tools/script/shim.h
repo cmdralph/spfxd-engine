@@ -90,6 +90,12 @@ typedef struct sct_line {
   const char *label; // The row as a sentence. NULL: none.
 } sct_line;
 
+// A variable of a sheet and the id of its object, which stays when it is renamed.
+typedef struct sct_field_id {
+  const char *field;
+  spfx_id id;
+} sct_field_id;
+
 typedef struct sct_build {
   sct_source source;
   sct_names names;
@@ -99,6 +105,8 @@ typedef struct sct_build {
   bool sheet; // The text was generated from a sheet, and lines tells from where: entry i is line i + 1.
   const sct_line *lines;
   size_t line_count;
+  const sct_field_id *ids; // Sheets only. They reach the running game in the payload.
+  size_t id_count;
 } sct_build;
 
 // Compiles Luau to a payload. Empty if anything is wrong, which is reported. Free it with bas_free. Uses only

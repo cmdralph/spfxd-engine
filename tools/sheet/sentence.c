@@ -51,6 +51,19 @@ static void put_quoted(writer *w, const char *text) {
   put(w, w->curly ? "\xe2\x80\x9d" : "\"");
 }
 
+// A typed text that goes between quotes: the mark that would end them is escaped.
+static const char *inside_quotes(const writer *w, const char *text) {
+  const char *marks[2] = {w->curly ? "\xe2\x80\x9c" : "\"", w->curly ? "\xe2\x80\x9d" : "\""};
+  doc_text out = {.allocator = w->names->env->allocator};
+  for (const char *c = text; *c; c++) {
+    if (begins(c, marks[0]) || begins(c, marks[1])) doc_text_add(&out, SPFX_STR("\\"));
+    doc_text_add(&out, (spfx_str){c, 1});
+  }
+  const char *kept = bas_arena_strdup(w->names->arena, (spfx_str){out.ptr ? out.ptr : "", out.len});
+  doc_text_free(&out);
+  return kept;
+}
+
 // A value where the sentence says what is done with it: as typed. Only a plain vector is shorter.
 static const char *typed(const writer *w, const sht_value *value) {
   return shortened(w, value->words && value->words[0] == '(' ? value->words : value->typed);
@@ -62,7 +75,7 @@ static const char *named(const writer *w, const sht_value *value) {
 }
 
 static sht_value param(const writer *w, spfx_at at, const spfx_sheet_verb *verb, const char *name) {
-  sht_value value = {.typed = "..."};
+  sht_value value = {.typed = "...", .said = SHT_WORD_BINDS};
   for (size_t i = 0; i < verb->param_count; i++)
     if (!strcmp(verb->params[i].name, name)) sht_read_param(w->names, w->store, at, &verb->params[i], &value);
   return value;
@@ -85,10 +98,17 @@ static const char *label_of(const writer *w, const char *name) {
 
 // ---- Functions of the schema ----
 
-// Fills a phrase such as "Move {entity} by {delta}".
-static const char *fill_phrase(const writer *w, spfx_at at, const sht_verb *verb) {
+// Fills a phrase such as "Move {entity} by {delta}". not: its opposite, "this isn't on the floor". The words
+// to change are looked for in the phrase, so that nothing a person typed is taken for them.
+static const char *fill_phrase(const writer *w, spfx_at at, const sht_verb *verb, bool not) {
   doc_text out = {.allocator = w->names->env->allocator};
-  for (const char *c = verb->verb.phrase; *c;) {
+  const char *phrase = verb->verb.phrase;
+  if (not) {
+    const char *is = strstr(phrase, " is ");
+    phrase = is ? bas_arena_printf(w->names->arena, "%.*s isn't %s", (int)(is - phrase), phrase, is + 4)
+                : bas_arena_printf(w->names->arena, "it isn't true that %s", phrase);
+  }
+  for (const char *c = phrase; *c;) {
     size_t plain = strcspn(c, "{"), length = c[plain] ? strcspn(c + plain, "}") : 0;
     doc_text_add(&out, (spfx_str){c, plain});
     c += plain;
@@ -108,19 +128,6 @@ static const char *fill_phrase(const writer *w, spfx_at at, const sht_verb *verb
   return text;
 }
 
-// The opposite of a statement: "this isn't on the floor".
-static void put_denied(writer *w, const char *statement) {
-  const char *is = strstr(statement, " is ");
-  if (is) {
-    doc_text_add(&w->text, (spfx_str){statement, (size_t)(is - statement)});
-    put(w, " isn't ");
-    put(w, is + 4);
-  } else {
-    put(w, "it isn't true that ");
-    put(w, statement);
-  }
-}
-
 static void put_lower(writer *w, const char *text) {
   char first[2] = {*text >= 'A' && *text <= 'Z' ? (char)(*text - 'A' + 'a') : *text, 0};
   put(w, first);
@@ -129,7 +136,16 @@ static void put_lower(writer *w, const char *text) {
 
 // ---- Conditions ----
 
-static void put_truth(writer *w, const sht_value *value, bool not) {
+// A typed value, in brackets if its operator holds less strongly than the words around it.
+static void put_held(writer *w, const sht_value *value, int binds) {
+  bool brackets = value->said <= binds && !value->words;
+  if (brackets) put(w, "(");
+  put(w, typed(w, value));
+  if (brackets) put(w, ")");
+}
+
+// beside: it stands next to another condition.
+static void put_truth(writer *w, const sht_value *value, bool not, bool beside) {
   if (value->predicate) {
     put(w, value->subject);
     put(w, not ? " isn't " : " is ");
@@ -137,9 +153,11 @@ static void put_truth(writer *w, const sht_value *value, bool not) {
   } else if (value->words) {
     put(w, value->words);
     put(w, not ? " isn't true" : " is true");
+  } else if (not) {
+    put(w, "it isn't true that ");
+    put_held(w, value, SHT_COMPARE_BINDS);
   } else {
-    if (not) put(w, "it isn't true that ");
-    put(w, typed(w, value));
+    put_held(w, value, beside ? SHT_OR_BINDS : 0);
   }
 }
 
@@ -157,7 +175,7 @@ static void put_compare(writer *w, spfx_at at, const spfx_sheet_verb *verb, bool
   bool equal = is_literal(&is, "\"==\""), different = is_literal(&is, "\"~=\"");
   bool truth = is_literal(&right, "true");
   if (left.predicate && (equal || different) && (truth || is_literal(&right, "false"))) {
-    put_truth(w, &left, (truth == different) != not);
+    put_truth(w, &left, (truth == different) != not, false);
     return;
   }
   if (left.type.kind == SHT_ENTITY && left.words && is_literal(&right, "nil") && (equal || different)) {
@@ -168,12 +186,15 @@ static void put_compare(writer *w, spfx_at at, const spfx_sheet_verb *verb, bool
   const char *between = NULL;
   for (int i = 0; i < BAS_COUNT(words); i++)
     if (is_literal(&is, words[i][0])) between = words[i][not ? 2 : 1];
-  put(w, left.predicate ? typed(w, &left) : named(w, &left));
+  if (left.predicate || !left.words)
+    put_held(w, &left, SHT_COMPARE_BINDS);
+  else
+    put(w, left.words);
   put(w, between ? between : bas_arena_printf(w->names->arena, " %s ", shortened(w, is.typed)));
-  put(w, typed(w, &right));
+  put_held(w, &right, SHT_COMPARE_BINDS);
 }
 
-static void put_condition(writer *w, spfx_at at) {
+static void put_condition(writer *w, spfx_at at, bool beside) {
   const char *op = sht_field_text(w->names, w->store, at, "op");
   const sht_verb *verb = op ? sht_find_verb(w->env, SPFX_SHEET_CONDITION, op) : NULL;
   bool not = false;
@@ -187,7 +208,7 @@ static void put_condition(writer *w, spfx_at at) {
   case SHT_OP_COMPARE: put_compare(w, at, &verb->verb, not); return;
   case SHT_OP_TEST:
     value = param(w, at, &verb->verb, "value");
-    put_truth(w, &value, not);
+    put_truth(w, &value, not, beside);
     return;
   case SHT_OP_PRESSED:
   case SHT_OP_RELEASED:
@@ -211,9 +232,9 @@ static void put_condition(writer *w, spfx_at at) {
   }
   default: break;
   }
-  const char *statement = fill_phrase(w, at, verb);
+  const char *statement = fill_phrase(w, at, verb, not);
   if (not)
-    put_denied(w, statement);
+    put(w, statement);
   else
     put_lower(w, statement);
 }
@@ -237,13 +258,17 @@ static void put_when(writer *w, spfx_at at) {
   } else if (verb->op != SHT_OP_ALWAYS) {
     put(w, verb->verb.phrase);
   }
-  int count = 0;
+  int count = 0, conditions = 0;
+  for (size_t i = 0; i < total; i++) {
+    const char *kind = spfx_doc_kind(w->store, (spfx_at){at.doc, children[i]});
+    conditions += kind && !strcmp(kind, "if");
+  }
   for (size_t i = 0; i < total; i++) {
     spfx_at child = {at.doc, children[i]};
     const char *kind = spfx_doc_kind(w->store, child);
     if (!kind || strcmp(kind, "if")) continue;
     put(w, count++ ? " and " : w->text.len ? ", if " : "If ");
-    put_condition(w, child);
+    put_condition(w, child, conditions > 1);
   }
   if (!w->text.len) put(w, "Always");
 }
@@ -338,13 +363,13 @@ static void put_action(writer *w, spfx_at at) {
   case SHT_OP_WAIT_UNTIL:
     value = param(w, at, verb, "value");
     put(w, "wait until ");
-    put_truth(w, &value, false);
+    put_truth(w, &value, false, false);
     return;
   case SHT_OP_STOP: put_stop(w, at); return;
   case SHT_OP_LOG:
     value = param(w, at, verb, "text");
     put(w, "write ");
-    put_quoted(w, shortened(w, value.typed));
+    put_quoted(w, inside_quotes(w, shortened(w, value.typed)));
     put(w, " to the log");
     return;
   case SHT_OP_SCRIPT:
@@ -352,7 +377,7 @@ static void put_action(writer *w, spfx_at at) {
     put(w, "run ");
     put(w, typed(w, &value));
     return;
-  default: put_lower(w, fill_phrase(w, at, known)); return;
+  default: put_lower(w, fill_phrase(w, at, known, false)); return;
   }
 }
 
@@ -406,7 +431,7 @@ const char *sht_sentence(sht_names *names, spfx_script_env *env, const spfx_stor
   } else if (!strcmp(kind, "do")) {
     put_action(&w, at);
   } else if (!strcmp(kind, "if")) {
-    put_condition(&w, at);
+    put_condition(&w, at, false);
     // A name keeps its spelling.
     const char *text = w.text.ptr ? w.text.ptr : "";
     capital = begins(text, "this ") || begins(text, "its ") || begins(text, "it ");

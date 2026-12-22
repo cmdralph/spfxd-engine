@@ -181,3 +181,71 @@ TEST(play_a_mistake_names_the_row) {
   }
   stop(b, &r);
 }
+
+// ---- Stop and start over, with a row inside that waits ----
+
+#define INNER(n, parent, fields) ROW_N(n, "parent = '" parent "'\n" fields)
+#define PART(row, n, fields)     "[do.222222222a" n "]\nparent = '" row "'\n" fields "\n"
+
+TEST(play_stopping_a_row_stops_what_waits_inside) {
+  bench *b = bench_open();
+  rig r;
+  spfx_entity e = play(b, &r,
+                       SCORE ROW("on = 'start'") DO("1", "op = 'wait'\nseconds = 0.05") INNER("2", ROW_ID, "")
+                           PART("111111111102", "02", "op = 'wait'\nseconds = 0.5")
+                               PART("111111111102", "03", "op = 'add'\ntarget = 'score'\nvalue = 1")
+                                   ROW_N("3", "on = 'every'\nseconds = 0.2")
+                                       PART("111111111103", "04", "op = 'stop'\nrow = '#" ROW_ID "'"));
+  rig_tick(&r, 90);
+  CHECK_NEAR(number(&r, e, "score"), 0, 0);
+  CHECK_QUIET(&r);
+  stop(b, &r);
+}
+
+TEST(play_starting_over_starts_what_waits_inside_over) {
+  bench *b = bench_open();
+  rig r;
+  spfx_entity e = play(
+      b, &r,
+      SCORE VARIABLE("2", "name = 'outer'\nvalue = 0") ROW("on = 'every'\nseconds = 0.2\nbusy = 'restart'")
+          DO("1", "op = 'wait'\nseconds = 0.05") DO("2", "op = 'add'\ntarget = 'outer'\nvalue = 1")
+              INNER("2", ROW_ID, "") PART("111111111102", "03", "op = 'wait'\nseconds = 0.5")
+                  PART("111111111102", "04", "op = 'add'\ntarget = 'score'\nvalue = 1"));
+  rig_tick(&r, 90); // Started over every 0.2 s, so the inner wait of 0.5 s never ends.
+  CHECK(number(&r, e, "outer") >= 6);
+  CHECK_NEAR(number(&r, e, "score"), 0, 0);
+  CHECK_QUIET(&r);
+  stop(b, &r);
+}
+
+// ---- A variable that was renamed ----
+
+TEST(play_a_renamed_variable_keeps_its_value) {
+  bench *b = bench_open();
+  rig r;
+  spfx_entity e = play(b, &r, VARIABLE("1", "name = 'coins'\nvalue = 0") ROW(""));
+  rig_tick(&r, 1);
+  rig_set_number(&r, e, SHEET_VALUE, "coins", 550);
+  EXPECT_CODE(b, VARIABLE("1", "name = 'gold'\nvalue = 0") ROW(""), "gold = 0");
+  CHECK(spfx_scripts_load(r.scripts, &b->payload, 1, NULL));
+  CHECK_NEAR(number(&r, e, "gold"), 550, 0);
+  CHECK_INT(rig_reports(&r, "script.field-removed"), 0);
+  CHECK_INT(rig_reports(&r, "script.field-renamed"), 1);
+  CHECK(strstr(rig_find(&r, "script.field-renamed")->message, "`coins` is now `gold`") != NULL);
+  CHECK(strstr(rig_find(&r, "script.field-renamed")->hint, "scene") != NULL);
+  // Once more, and back.
+  r.count = 0;
+  EXPECT_CODE(b, VARIABLE("1", "name = 'money'\nvalue = 0") ROW(""), "money = 0");
+  CHECK(spfx_scripts_load(r.scripts, &b->payload, 1, NULL));
+  CHECK_NEAR(number(&r, e, "money"), 550, 0);
+  rig_tick(&r, 1);
+  // Another variable in its place is not the same one.
+  r.count = 0;
+  EXPECT_CODE(b, VARIABLE("2", "name = 'gems'\nvalue = 0") ROW(""), "gems = 0");
+  CHECK(spfx_scripts_load(r.scripts, &b->payload, 1, NULL));
+  CHECK_NEAR(number(&r, e, "gems"), 0, 0);
+  const rig_diag *lost = rig_find(&r, "script.field-removed");
+  CHECK(strstr(lost->message, "`money`") != NULL);
+  CHECK(strstr(lost->hint, "rename the variable") != NULL && !strstr(lost->hint, "spfx.was"));
+  stop(b, &r);
+}

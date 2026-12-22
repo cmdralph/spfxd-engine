@@ -68,6 +68,16 @@ static bool read_params(sht_compiler *c, spfx_at at, const sht_verb *verb, sht_v
   for (size_t i = 0; i < verb->verb.param_count; i++) {
     bool good = sht_read_param(&c->names, c->job->store, at, &verb->verb.params[i], &values[i]);
     ok = sht_take_problem(c, at.object, good) && ok;
+    // Only the value of `set` has a line before it, where something can be called once. A target is named
+    // again to read what `toggle` turns round, or what another script's variable has before it's added to.
+    bool again = verb->verb.params[i].kind == SPFX_SHEET_TARGET && values[i].effect &&
+                 (verb->op == SHT_OP_TOGGLE || (values[i].owner && verb->op != SHT_OP_SET));
+    if (good && ((values[i].first && verb->op != SHT_OP_SET) || again)) {
+      sht_report(c, SPFX_ERROR, "sheet.value", at.object,
+                 "Store it in a variable first, with the action `set`, and use the variable here.",
+                 "`%s` would be called twice here.", sht_shown(c, values[i].typed));
+      ok = false;
+    }
   }
   return ok;
 }
@@ -141,11 +151,13 @@ static const char *condition_code(sht_compiler *c, spfx_id id, bool alone) {
       not = false;
     }
     const sht_value *entity = v[2].type.kind == SHT_NIL ? &v[0] : &v[2], *other = entity == v ? &v[2] : &v[0];
-    if (entity->type.nobody && other->type.kind == SHT_NIL &&
-        (is[1] == '=' && (is[0] == '=' || is[0] == '~'))) {
-      code = bas_arena_printf(c->arena, "%s%s.alive", is[0] == '=' ? "not " : "",
-                              held(c, entity, SHT_WORD_BINDS - 1));
-      priority = is[0] == '=' ? SHT_NOT_BINDS : SHT_WORD_BINDS;
+    if (entity->there && other->type.kind == SHT_NIL && (is[1] == '=' && (is[0] == '=' || is[0] == '~'))) {
+      code = entity->there;
+      priority = entity->there_priority;
+      if (is[0] == '=') {
+        code = bas_arena_printf(c->arena, priority < SHT_NOT_BINDS ? "not (%s)" : "not %s", code);
+        priority = SHT_NOT_BINDS;
+      }
       break;
     }
     code = bas_arena_printf(c->arena, "%s %s %s", held(c, &v[0], SHT_COMPARE_BINDS), is,
@@ -208,7 +220,10 @@ static const char *stored(sht_compiler *c, const sht_value *target, const sht_va
 }
 
 static const char *assignment(sht_compiler *c, sht_op op, const sht_value *target, const sht_value *value) {
-  const char *operator = op == SHT_OP_SUBTRACT ? "-" : target->type.kind == SHT_TEXT ? ".." : "+";
+  // A variable of another script may be declared in more than one way; then what is added tells.
+  bool joins = target->type.kind == SHT_TEXT ||
+               (target->type.kind == SHT_ANY && value && value->type.kind == SHT_TEXT);
+  const char *operator = op == SHT_OP_SUBTRACT ? "-" : joins ? ".." : "+";
   if (target->owner) {
     const char *now = target->code, *next;
     if (op == SHT_OP_SET)
@@ -224,6 +239,28 @@ static const char *assignment(sht_compiler *c, sht_op op, const sht_value *targe
   return bas_arena_printf(c->arena, "%s %s= %s", target->code, operator, value->code);
 }
 
+// `set` to something that must be called only once, although it is asked and then used: it goes into a local
+// of a block of its own. True if that block was opened, and value then stands for the local.
+static bool put_once(sht_compiler *c, spfx_id block, const sht_value *target, sht_value *value) {
+  // As in stored(): these are the values that are written twice there.
+  bool asked = !target->owner && target->type.kind == SHT_ENTITY && !target->type.maybe &&
+               value->type.nobody && !target->type.nobody;
+  if (!value->first && !(value->effect && asked)) return false;
+  put(c, block, "do");
+  c->depth++;
+  put(c, block, "local spfx_entity = %s", value->first ? value->first : value->code);
+  if (value->first) {
+    value->code = bas_arena_printf(c->arena, "if spfx_entity.alive then spfx_entity else %s", value->code);
+    value->priority = 0;
+    value->first = NULL;
+  } else {
+    value->code = "spfx_entity";
+    value->priority = SHT_WORD_BINDS;
+  }
+  value->effect = false;
+  return true;
+}
+
 static const sht_row *find_row(sht_row *const *rows, size_t count, spfx_id id) {
   for (size_t i = 0; i < count; i++) {
     if (rows[i]->at.object.value == id.value) return rows[i];
@@ -233,6 +270,30 @@ static const sht_row *find_row(sht_row *const *rows, size_t count, spfx_id id) {
   return NULL;
 }
 
+// Whether the row, or one inside it, goes on for a while.
+static bool goes_on(const sht_row *row) {
+  for (size_t i = 0; i < row->row_count; i++)
+    if (goes_on(row->rows[i])) return true;
+  return row->waits;
+}
+
+// Whether the row, or one inside it, can be running several times at once. Such a sequence has no name to
+// stop it by. A line can end the run it's in when that is what it stops, so target may be that one.
+static bool runs_beside(const sht_compiler *c, const sht_row *row, const sht_row *target) {
+  for (size_t i = 0; i < row->row_count; i++)
+    if (runs_beside(c, row->rows[i], target)) return true;
+  return row->waits && row->busy == SHT_BUSY_PARALLEL && !(row == target && row == c->inside);
+}
+
+// Stops the sequence of the row and of every row inside it: one that waits has a sequence of its own. True if
+// the line is in one of them, which then has to return.
+static bool put_stops(sht_compiler *c, spfx_id block, const sht_row *row) {
+  bool own = row->waits && row == c->inside;
+  if (row->waits && !own) put(c, block, "self:stop(\"%s\")", row->id);
+  for (size_t i = 0; i < row->row_count; i++) own = put_stops(c, block, row->rows[i]) || own;
+  return own;
+}
+
 static void put_stop(sht_compiler *c, const sht_sheet *sheet, spfx_at at, bool last) {
   spfx_ref ref;
   bool ok = spfx_doc_get_ref(c->job->store, at, "row", &ref) && ref.depth == 1 && !ref.asset.value;
@@ -240,19 +301,17 @@ static void put_stop(sht_compiler *c, const sht_sheet *sheet, spfx_at at, bool l
   if (!row) {
     sht_report(c, SPFX_ERROR, "sheet.value", at.object, "Choose a row of this sheet.",
                ok ? "The row to stop isn't in this sheet any more." : "`row` has to refer to a row.");
-  } else if (!row->waits) {
+  } else if (!goes_on(row)) {
     sht_report(c, SPFX_ERROR, "sheet.value", at.object,
                "Only a row with `wait` or `wait_until` goes on for a while.",
                "The row to stop never waits, so there's nothing to stop.");
-  } else if (row == c->inside) {
-    // Anything after a `return` has to be outside its block.
-    put(c, at.object, last ? "return" : "do return end");
-  } else if (row->busy == SHT_BUSY_PARALLEL) {
+  } else if (runs_beside(c, row, row)) {
     sht_report(c, SPFX_ERROR, "sheet.value", at.object,
                "Give that row another `busy`, or let it stop itself.",
                "The row to stop can run several times at once, so it isn't clear which one is meant.");
-  } else {
-    put(c, at.object, "self:stop(\"%s\")", row->id);
+  } else if (put_stops(c, at.object, row)) {
+    // Anything after a `return` has to be outside its block.
+    put(c, at.object, last ? "return" : "do return end");
   }
 }
 
@@ -269,6 +328,7 @@ static void put_action(sht_compiler *c, const sht_sheet *sheet, spfx_id id, bool
   sht_value v[SHT_MAX_PARAMS];
   if (!read_params(c, at, verb, v)) return;
   const char *code = NULL;
+  bool once = verb->op == SHT_OP_SET && put_once(c, id, &v[0], &v[1]);
   switch (verb->op) {
   case SHT_OP_SET:
   case SHT_OP_ADD:
@@ -288,6 +348,7 @@ static void put_action(sht_compiler *c, const sht_sheet *sheet, spfx_id id, bool
   default: code = function_code(c, at, verb, v); break;
   }
   if (code) put_statement(c, id, code);
+  if (once) c->depth--, put(c, id, "end");
 }
 
 // ---- Rows ----
@@ -332,8 +393,13 @@ static void put_body(sht_compiler *c, const sht_sheet *sheet, const sht_row *row
     c->depth++;
     put(c, none, "self.once_%s = true", row->id);
   }
+  if (row->busy == SHT_BUSY_RESTART) {
+    if (runs_beside(c, row, row))
+      sht_report(c, SPFX_ERROR, "sheet.value", row->at.object, "Give that row another `busy`.",
+                 "A row inside it can run several times at once, so it can't start over.");
+    put_stops(c, none, row);
+  }
   if (row->waits) {
-    if (row->busy == SHT_BUSY_RESTART) put(c, none, "self:stop(\"%s\")", row->id);
     if (row->busy == SHT_BUSY_PARALLEL)
       put(c, none, "self:run(function()");
     else
@@ -423,10 +489,12 @@ static void put_every(sht_compiler *c, const sht_sheet *sheet, sht_row *const *r
 // Checks where a row stands, and gives how many rows below it belong to it.
 static size_t chain_length(sht_compiler *c, sht_row *const *rows, size_t count, bool top) {
   for (size_t i = 0; i < count; i++) {
+    const char *on = sht_field_text(&c->names, c->job->store, rows[i]->at, "on");
+    // The next one that isn't an "otherwise" is checked as the start of its own chain.
+    if (i && (!on || strcmp(on, "else"))) return i;
     sct_line before = sht_enter(c, rows[i]->at);
     sht_check_row(c, rows[i]);
     bool otherwise = rows[i]->on == SHT_OP_ELSE;
-    bool ends = i && !otherwise;
     if (!i && otherwise)
       sht_report(c, SPFX_ERROR, "sheet.structure", rows[i]->at.object,
                  "Put it right below the row it belongs to.",
@@ -439,7 +507,6 @@ static size_t chain_length(sht_compiler *c, sht_row *const *rows, size_t count, 
                  "Remove its `on`, or move it out of the row.",
                  "A row inside another one runs when that one does, so it can't have a trigger of its own.");
     c->origin = before;
-    if (ends) return i;
   }
   return count;
 }
@@ -459,6 +526,7 @@ static void put_rows(sht_compiler *c, const sht_sheet *sheet, sht_row *const *ro
 
 static bool read_variables(sht_compiler *c, const sht_id_list *variables, sht_output *out) {
   c->out = out;
+  c->ids = BAS_ARENA_ARRAY(c->arena, sct_field_id, variables->count);
   c->depth = 1;
   if (variables->count > MAX_VARIABLES) {
     sht_report(c, SPFX_ERROR, "sheet.structure", variables->items[MAX_VARIABLES], "Split the sheet in two.",
@@ -482,6 +550,7 @@ static bool read_variables(sht_compiler *c, const sht_id_list *variables, sht_ou
       put(c, (spfx_id){0}, show ? "%s = %s," : "%s = spfx.hidden(%s),", variable->name, code);
       variable->next = c->names.variables;
       c->names.variables = variable;
+      c->ids[c->id_count++] = (sct_field_id){variable->name, at.object};
     }
     c->origin = before;
   }
@@ -568,6 +637,7 @@ static bool generate(sht_compiler *c, sht_output *whole) {
   if (!sht_check_document(c)) return false;
   sht_id_list all = sht_children(c, (spfx_at){.doc = c->job->sheet});
   sht_id_list variables = sht_of_kind(c, &all, "variable"), rows = sht_of_kind(c, &all, "row");
+  sht_check_parts(c, &all);
   for (int k = 0; k < 2; k++) {
     sht_id_list loose = sht_of_kind(c, &all, k ? "do" : "if");
     for (size_t i = 0; i < loose.count; i++)
@@ -639,6 +709,8 @@ bool sht_compile(const sht_job *job, spfx_bytes *luau, spfx_bytes *payload) {
         .sheet = true,
         .lines = whole.lines.items,
         .line_count = (size_t)whole.lines.count,
+        .ids = c.ids,
+        .id_count = c.id_count,
     };
     *payload = sct_build_payload(&build);
     if (payload->len && !give(job, &whole)) {

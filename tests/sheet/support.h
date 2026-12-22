@@ -45,7 +45,7 @@ bool bench_load(bench *b, const char *body);
 bool bench_compile(bench *b, const char *body);
 const char *bench_sentence(const bench *b, const char *object); // Good for a while.
 
-// Fails unless the sheet compiles without a report, passes the type checker and holds the lines.
+// Fails unless the sheet compiles without a report, the type checker says nothing, and it holds the lines.
 void expect_code(const char *file, int line, bench *b, const char *body, const char *part);
 #define EXPECT_CODE(b, body, part) expect_code(__FILE__, __LINE__, b, body, part)
 // Fails unless the sheet is refused, and this is the first thing said about it.

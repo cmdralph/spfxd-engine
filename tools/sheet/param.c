@@ -4,6 +4,7 @@
 #include "document/model.h"
 
 #include <math.h>
+#include <stdio.h>
 
 static bool refuse(sht_names *names, const char *hint, const char *format, ...) SPFX_PRINTF(3, 4);
 static bool refuse(sht_names *names, const char *hint, const char *format, ...) {
@@ -15,12 +16,27 @@ static bool refuse(sht_names *names, const char *hint, const char *format, ...) 
   return false;
 }
 
+// The bytes of a mark at the start of text that turns the direction of writing, or ends a line without being
+// a line break: U+061C, U+200E, U+200F, U+2028 to U+202E and U+2066 to U+2069. 0 if there is none.
+static size_t mark_at(spfx_str text, uint32_t *code) {
+  size_t end = 0;
+  *code = bas_utf8_next(text, &end);
+  bool mark = *code == 0x61c || *code == 0x200e || *code == 0x200f || (*code >= 0x2028 && *code <= 0x202e) ||
+              (*code >= 0x2066 && *code <= 0x2069);
+  return mark ? end : 0;
+}
+
 const char *sht_quote(bas_arena *arena, spfx_str text, char quote) {
-  // The longest escape has four letters.
+  // The longest escape has four letters for a byte.
   char *out = bas_arena_alloc(arena, bas_mul_size(text.len, 4) + 1), *at = out;
   for (size_t i = 0; i < text.len; i++) {
     unsigned char c = (unsigned char)text.ptr[i];
-    if (c >= 0x20 && c != 0x7f) {
+    uint32_t code = 0;
+    size_t mark = c >= 0x80 ? mark_at((spfx_str){text.ptr + i, text.len - i}, &code) : 0;
+    if (mark) {
+      if (quote) at += snprintf(at, mark * 4, "\\u{%x}", (unsigned)code);
+      i += mark - 1;
+    } else if (c >= 0x20 && c != 0x7f) {
       if (quote && (c == '\\' || c == (unsigned char)quote || (quote == '`' && c == '{'))) *at++ = '\\';
       *at++ = (char)c;
     } else if (!quote) {
@@ -110,7 +126,8 @@ static size_t end_of_insert(spfx_str text, size_t i) {
 bool sht_read_text(sht_names *names, spfx_str text, sht_value *out) {
   names->problem = names->hint = NULL;
   const char *typed = sht_quote(names->arena, (spfx_str){text.ptr, BAS_MIN(text.len, SHT_MAX_VALUE)}, 0);
-  *out = (sht_value){.typed = typed, .type = {.kind = SHT_TEXT}, .priority = SHT_WORD_BINDS};
+  *out = (sht_value){
+      .typed = typed, .type = {.kind = SHT_TEXT}, .priority = SHT_WORD_BINDS, .said = SHT_WORD_BINDS};
   if (text.len > SHT_MAX_VALUE) return refuse(names, "Split it in two.", "This text is too long.");
   if (!bas_utf8_valid(text)) return refuse(names, NULL, "This isn't plain text.");
   const char *code = "", *warning = NULL, *warning_hint = NULL;
@@ -131,6 +148,9 @@ bool sht_read_text(sht_names *names, spfx_str text, sht_value *out) {
     sht_value value;
     if (!sht_read_value(names, SHT_FORM_VALUE, (spfx_str){text.ptr + i + 1, end - i - 1}, &value))
       return false;
+    if (value.first)
+      return refuse(names, "Store it in a variable first, with the action `set`, and use the variable here.",
+                    "`%s` would be called twice here.", value.typed);
     if (!warning) {
       warning = names->problem;
       warning_hint = names->hint;
@@ -216,7 +236,7 @@ static bool read_image(sht_names *names, const char *key, const char *text, sht_
 
 bool sht_read_param(sht_names *names, const spfx_store *store, spfx_at at, const spfx_sheet_param *param,
                     sht_value *out) {
-  *out = (sht_value){.typed = "...", .priority = SHT_WORD_BINDS};
+  *out = (sht_value){.typed = "...", .priority = SHT_WORD_BINDS, .said = SHT_WORD_BINDS};
   names->problem = names->hint = NULL;
   const char *raw = spfx_doc_get(store, at, param->name);
   if (!raw) {
@@ -252,7 +272,9 @@ const char *sht_entity_code(sht_names *names, const sht_value *value) {
            sht_cut(names->arena, value->typed, 60));
     return NULL;
   }
-  if (value->type.maybe) return bas_arena_printf(names->arena, "(%s :: Entity)", value->code);
+  if (value->type.maybe)
+    return bas_arena_printf(
+        names->arena, value->priority < SHT_WORD_BINDS ? "((%s) :: Entity)" : "(%s :: Entity)", value->code);
   return value->priority < SHT_WORD_BINDS ? bas_arena_printf(names->arena, "(%s)", value->code) : value->code;
 }
 
@@ -322,13 +344,25 @@ static const char *start_value(sht_names *names, sht_kind kind, bool local, cons
   return asset ? bas_arena_printf(names->arena, "spfx.image(\"%s\")", asset) : NULL;
 }
 
-static bool check_name(sht_names *names, const char *name) {
+// Whether the code of a row calls a global of this name, which a variable of the row would hide.
+static bool called_by_rows(const sht_names *names, const char *name) {
+  static const char *const built_in[] = {"wait",  "wait_until", "print",   "nearest",
+                                         "count", "tostring",   "tonumber"};
+  for (int i = 0; i < BAS_COUNT(built_in); i++)
+    if (!strcmp(built_in[i], name)) return true;
+  bool method = false;
+  return sht_find_function(names->env->registry, name, &method) && !method;
+}
+
+static bool check_name(sht_names *names, const char *name, bool local) {
   if (!name || !*name) return refuse(names, NULL, "A variable has no name.");
   const char *shown = sht_cut(names->arena, sht_quote(names->arena, bas_str(name), 0), 60);
   if (!sct_good_name(name))
     return refuse(names, "Use small letters, digits and _, starting with a letter: jump_height.",
                   "`%s` can't be the name of a variable.", shown);
   const char *reason = sht_taken_name(name);
+  if (!reason && local && called_by_rows(names, name))
+    reason = "is the name of a function that the actions of a row use";
   return !reason || refuse(names, bas_arena_printf(names->arena, "Call it `my_%s`, for example.", shown),
                            "A variable can't be called `%s`, because that %s.", shown, reason);
 }
@@ -339,7 +373,7 @@ bool sht_read_variable(sht_names *names, const spfx_store *store, spfx_at at, sh
   bool local = spfx_doc_parent(store, at).value != 0, truth;
   const char *name = sht_field_text(names, store, at, "name");
   *out = (sht_variable){.name = name, .local = local};
-  if (!check_name(names, name)) return false;
+  if (!check_name(names, name, local)) return false;
   const char *word = sht_field_text(names, store, at, "type"), *raw = spfx_doc_get(store, at, "value");
   spfx_str text;
   if (!word && !raw)
@@ -360,7 +394,9 @@ bool sht_read_variable(sht_names *names, const spfx_store *store, spfx_at at, sh
     return refuse(names, "Leave out its value, and set it in a row or in the inspector.",
                   "`%s` holds an entity, which can't be written here.", name);
   if (!*code) return refuse(names, type->form, "The value of `%s` has to be a %s.", name, type->name);
-  out->type = (sht_type){.kind = type->kind, .nobody = !local && type->kind == SHT_ENTITY};
+  out->type = (sht_type){.kind = type->kind,
+                         .nobody = !local && type->kind == SHT_ENTITY,
+                         .gone = local && type->kind == SHT_ENTITY};
   return true;
 }
 
