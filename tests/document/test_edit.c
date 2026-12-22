@@ -132,6 +132,8 @@ TEST(edit_typed_values_come_back) {
   CHECK(spfx_doc_set_floats(f.store, a, "transform.position", (float[]){1, -2, 3}, 3));
   CHECK(spfx_doc_get_floats(f.store, a, "transform.position", position, 3) && position[1] == -2);
   CHECK(!spfx_doc_get_floats(f.store, a, "transform.position", position, 2));
+  CHECK(spfx_doc_set_int(f.store, a, "count", 16));
+  CHECK(spfx_doc_get_float(f.store, a, "count", &number) && number == 16); // A whole number is a number.
   CHECK(spfx_doc_set_int(f.store, a, "count", INT64_MIN));
   CHECK(spfx_doc_get_int(f.store, a, "count", &count) && count == INT64_MIN);
   CHECK(spfx_doc_set_bool(f.store, a, "body.fixed", false)); // The default.
