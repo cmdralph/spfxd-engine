@@ -1,5 +1,6 @@
 // The text field: the phases of an edit however it ends, composition, undo, pasting, and who gets a key.
 #include "helpers.h"
+#include "ui/widgets.h"
 
 typedef struct form {
   char name[8], note[64];
@@ -259,5 +260,63 @@ TEST(a_mixed_field_starts_empty) {
   click(&f, "Name");
   write_text(&f, "z");
   CHECK_STR(a.name, "z");
+  ui_fixture_close(&f);
+}
+
+// The caret as it was drawn: the narrow quad in the accent colour.
+static const ui_quad *drawn_caret(ui_fixture *f) {
+  const ui_draw_list *list = ui_surface_list(f->ui, f->surface);
+  spfx_color accent = ui_color(f->ui, SPFX_UI_C_ACCENT);
+  for (uint32_t i = 0; i < list->quad_count; i++) {
+    const ui_quad *q = &list->quads[i];
+    if (q->rect[2] - q->rect[0] <= 2.5f && fabs(q->color[0] - (double)accent.r * 255) < 1.5 &&
+        fabs(q->color[2] - (double)accent.b * 255) < 1.5 && q->color[3] == 255)
+      return q;
+  }
+  return NULL;
+}
+
+TEST(the_caret_before_the_first_letter_stands_wholly_in_the_padding) {
+  form a = {0};
+  ui_fixture f;
+  open_form(&f, &a);
+  click(&f, "Name");
+  ui_surface *s = ui_inner(&f);
+  const ui_node *n = ui_node_by_id(s, ui_id_at(&f, "Name").id);
+  double text = (double)n->rect.x + n->pad[UI_X][0];
+  CHECK((double)(a.caret.x + a.caret.w) <= text); // In front of the placeholder of the empty field.
+  CHECK_NEAR(a.caret.x, text - 1.75, 0.01);
+  write_text(&f, "a long title that does not fit into the field at all, so that it scrolls");
+  CHECK((double)(a.caret.x + a.caret.w) > text + 20);
+  press(&f, SPFX_UI_KEY_HOME, 0);
+  settle(&f);
+  CHECK_NEAR(a.caret.x, text - 1.75, 0.01);
+  const ui_quad *q = drawn_caret(&f);
+  CHECK(q != NULL);
+  CHECK(q->rect[0] >= q->clip[0] && q->rect[2] <= q->clip[2]);
+  press(&f, SPFX_UI_KEY_RIGHT, 0);
+  settle(&f);
+  CHECK((double)a.caret.x > text); // Between letters it is centred on the gap.
+  ui_fixture_close(&f);
+}
+
+TEST(the_caret_before_right_to_left_text_stands_beyond_its_right_end) {
+  form a = {0};
+  ui_fixture f;
+  open_form(&f, &a);
+  click(&f, "Name");
+  write_text(&f, "\xD7\x90\xD7\x91\xD7\x92");
+  press(&f, SPFX_UI_KEY_END, 0);
+  settle(&f);
+  float end = a.caret.x;
+  press(&f, SPFX_UI_KEY_HOME, 0);
+  settle(&f);
+  ui_surface *s = ui_inner(&f);
+  ui_node *n = ui_node_by_id(s, ui_id_at(&f, "Name").id);
+  double text = (double)n->rect.x + n->pad[UI_X][0];
+  const txt_layout *layout = ui_plain_text(f.ui, s, n, "\xD7\x90\xD7\x91\xD7\x92");
+  double width = (double)txt_layout_size(layout).width; // One pixel is one point here.
+  CHECK(a.caret.x > end);
+  CHECK_NEAR(a.caret.x, text + width + 0.25, 0.01);
   ui_fixture_close(&f);
 }

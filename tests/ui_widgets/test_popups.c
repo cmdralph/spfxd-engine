@@ -104,7 +104,7 @@ TEST(a_popup_opened_by_keys_lies_below_and_gives_the_focus_back) {
   key(&f, SPFX_UI_KEY_ENTER);
   spfx_rect b = ui_rect_at(&f, "Open"), in = ui_rect_at(&f, "Inside");
   CHECK(in.y >= b.y + b.h);
-  CHECK_NEAR(in.x, b.x + 4, 1);
+  CHECK_NEAR(in.x, b.x + 8, 1); // The popup keeps off the edge, and its content off the popup's.
   escape(&f);
   LACKS(&f, "Inside");
   SEES(&f, "button \"Open\" focused");
@@ -369,5 +369,76 @@ TEST(a_tooltip_shows_for_the_keyboard_and_keeps_off_the_edges) {
   CHECK(r.x >= margin - 0.5f && r.x + r.w <= 400 - margin + 0.5f);
   CHECK(r.y >= margin - 0.5f && r.y + r.h <= 340 - margin + 0.5f);
   CHECK(r.y + r.h <= b.y || r.y >= b.y + b.h); // Never over its own box.
+  ui_fixture_close(&f);
+}
+
+// ---- The window's edges ----
+
+static void corner_build(spfx_ui *ui, void *user) {
+  app *a = user;
+  spfx_ui_begin(ui, UI_BOX(.width = SPFX_UI_GROW, .height = SPFX_UI_GROW));
+  if (spfx_ui_button(ui, "Huge", NULL)) spfx_ui_popup_open(ui, "huge");
+  if (spfx_ui_popup_begin(ui, "huge", UI_BOX(.width = SPFX_UI_PT(900)))) {
+    for (int i = 0; i < 30; i++) {
+      char name[32];
+      snprintf(name, sizeof(name), "Line %d", i);
+      spfx_ui_button(ui, name, NULL);
+    }
+    spfx_ui_popup_end(ui);
+  }
+  spfx_ui_spacer(ui);
+  spfx_ui_button(ui, "Bottom", UI_BOX(.width = SPFX_UI_GROW));
+  uint32_t got = spfx_ui_context_menu(ui, spfx_ui_last_id(ui), file_items, 5);
+  if (got) a->chosen = got, a->choices++;
+  spfx_ui_end(ui);
+}
+
+TEST(menus_and_popups_keep_off_every_edge_of_the_window) {
+  app a = {0};
+  ui_fixture f;
+  ui_fixture_open(&f, 300, 200, corner_build, &a);
+  settle(&f);
+  float xs = spfx_ui_points(f.ui, SPFX_UI_N_SPACE_XS);
+  secondary_click(&f, 1, 199); // In the bottom left corner.
+  spfx_rect menu = ui_rect_at(&f, "Menu");
+  CHECK_NEAR(menu.x, xs, 0.01);
+  CHECK(menu.y + menu.h <= 200 - xs);
+  escape(&f);
+  CHECK(act(&f, "Huge", SPFX_UI_ACT_ACTIVATE, NULL));
+  ui_surface *s = ui_inner(&f);
+  const ui_node *popup = NULL;
+  for (int i = 0; i < s->order.count; i++) {
+    const ui_node *n = ui_at(s, s->order.items[i]);
+    if (n->decl.widget == UI_W_POPUP) popup = n;
+  }
+  CHECK(popup != NULL);
+  CHECK_RECT(popup->rect, xs, xs, 300 - 2 * xs, 200 - 2 * xs);
+  CHECK(popup->content[UI_Y] > popup->size[UI_Y]); // It scrolls.
+  ui_fixture_close(&f);
+}
+
+TEST(a_submenu_at_the_edge_stays_inside_the_margin) {
+  app a = {0};
+  ui_fixture f;
+  ui_fixture_open(&f, 400, 200, corner_build, &a);
+  settle(&f);
+  float xs = spfx_ui_points(f.ui, SPFX_UI_N_SPACE_XS);
+  secondary_click(&f, 399, 199);
+  spfx_rect menu = ui_rect_at(&f, "Menu");
+  CHECK(menu.x + menu.w <= 400 - xs && menu.y + menu.h <= 200 - xs);
+  click(&f, "Menu/Size");
+  spfx_vec2 p = middle_of(&f, "Large");
+  ui_surface *s = ui_inner(&f);
+  int menus = 0;
+  for (int i = 0; i < s->order.count; i++) {
+    const ui_node *n = ui_at(s, s->order.items[i]);
+    if (n->decl.widget != UI_W_MENU) continue;
+    menus++;
+    CHECK(n->rect.x >= xs && n->rect.y >= xs);
+    CHECK(n->rect.x + n->rect.w <= 400 - xs && n->rect.y + n->rect.h <= 200 - xs);
+  }
+  CHECK_INT(menus, 2);
+  click_at(&f, p.x, p.y);
+  CHECK_INT(a.chosen, 21);
   ui_fixture_close(&f);
 }
