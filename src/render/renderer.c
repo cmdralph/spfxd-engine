@@ -52,6 +52,20 @@ rnd_material rnd_material_create(rnd_renderer *r, const rnd_material_desc *desc)
   return (rnd_material){slot->generation << RND_MATERIAL_INDEX_BITS | index};
 }
 
+// Speaks about each dead handle at most once, and about several that die together only once.
+static void report_dead_material(rnd_renderer *r, rnd_material material) {
+  for (int i = 0; i < r->dead_material_count; i++)
+    if (r->dead_materials[i] == material.id) return;
+  if (r->dead_material_count == RND_DEAD_MATERIALS) return;
+  r->dead_materials[r->dead_material_count++] = material.id;
+  if (r->reported_material) return;
+  r->reported_material = true;
+  bas_report(r->diag,
+             (spfx_diag){.code = "render.dead-material",
+                         .hint = "Create the material again, or stop using it before destroying it."},
+             "A material is used that no longer exists. Plain white takes its place.");
+}
+
 uint32_t rnd_material_slot_of(rnd_renderer *r, rnd_material material) {
   if (!material.id) return 0;
   uint32_t index = material.id & RND_MATERIAL_INDEX_MASK;
@@ -59,13 +73,7 @@ uint32_t rnd_material_slot_of(rnd_renderer *r, rnd_material material) {
     const rnd_material_slot *slot = &r->materials.items[index];
     if (slot->live && slot->generation == material.id >> RND_MATERIAL_INDEX_BITS) return index;
   }
-  // Once until a material is destroyed again: several dead ones in use would otherwise flood the console.
-  if (!r->reported_material)
-    bas_report(r->diag,
-               (spfx_diag){.code = "render.dead-material",
-                           .hint = "Create the material again, or stop using it before destroying it."},
-               "A material is used that no longer exists. Plain white takes its place.");
-  r->reported_material = material.id;
+  report_dead_material(r, material);
   return 0;
 }
 
@@ -80,7 +88,7 @@ void rnd_material_destroy(rnd_renderer *r, rnd_material material) {
   if (!index) return;
   rnd_material_slot *slot = &r->materials.items[index];
   slot->live = false;
-  r->reported_material = 0; // There may be new handles to warn about.
+  r->reported_material = false; // There may be new handles to warn about.
   // A slot whose generations are used up retires, so an old handle never comes back to life.
   if (++slot->generation >> (32u - RND_MATERIAL_INDEX_BITS)) return;
   slot->next_free = r->free_material;
@@ -238,6 +246,7 @@ void rnd_frame_begin(rnd_renderer *r) {
   // What couldn't be made for want of memory is tried again now and then, not in every frame.
   if (r->frame % RND_SCENE_UNUSED_FRAMES == 0) {
     r->failed_width = r->failed_height = 0;
+    r->canvas_rgba.failed = r->canvas_bgra.failed = false;
     for (int i = 0; i < RND_SCENE_TARGETS; i++) r->scenes[i].overlay_failed = false;
   }
   free_unused_scenes(r, RND_SCENE_UNUSED_FRAMES);

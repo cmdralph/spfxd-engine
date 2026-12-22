@@ -442,3 +442,121 @@ TEST(a_submenu_at_the_edge_stays_inside_the_margin) {
   CHECK_INT(a.chosen, 21);
   ui_fixture_close(&f);
 }
+
+// ---- A resting pointer is no choice ----
+
+static void rest_on(ui_fixture *f, const char *path) {
+  spfx_vec2 p = middle_of(f, path);
+  pointer(f, SPFX_UI_EVENT_POINTER_MOVE, p.x, p.y);
+  settle(f);
+}
+
+static void nudge_pointer(ui_fixture *f, const char *path) {
+  spfx_vec2 p = middle_of(f, path);
+  pointer(f, SPFX_UI_EVENT_POINTER_MOVE, p.x + 2, p.y);
+  settle(f);
+}
+
+TEST(keys_open_a_submenu_while_the_pointer_rests_on_another_item) {
+  app a = {0};
+  ui_fixture f;
+  open_app(&f, &a);
+  open_context(&f);
+  rest_on(&f, "Menu/Save");
+  CHECK(item_is(&f, "Save", " focused"));
+  key(&f, SPFX_UI_KEY_UP);
+  CHECK(item_is(&f, "Size", " focused"));
+  key(&f, SPFX_UI_KEY_RIGHT);
+  wait_ms(&f, 600);
+  CHECK(item_is(&f, "Large", " focused"));
+  key(&f, SPFX_UI_KEY_ENTER);
+  CHECK_INT(a.chosen, 21);
+  ui_fixture_close(&f);
+}
+
+TEST(keys_close_a_submenu_while_the_pointer_rests_on_its_item) {
+  app a = {0};
+  ui_fixture f;
+  open_app(&f, &a);
+  open_context(&f);
+  rest_on(&f, "Menu/Size");
+  wait_ms(&f, 600);
+  SEES(&f, "menuitem \"Large\"");
+  escape(&f);
+  wait_ms(&f, 600);
+  LACKS(&f, "Large");
+  key(&f, SPFX_UI_KEY_RIGHT);
+  SEES(&f, "menuitem \"Large\"");
+  key(&f, SPFX_UI_KEY_LEFT);
+  wait_ms(&f, 600);
+  LACKS(&f, "Large");
+  nudge_pointer(&f, "Menu/Size"); // A pointer that moves takes over again.
+  wait_ms(&f, 600);
+  SEES(&f, "menuitem \"Large\"");
+  ui_fixture_close(&f);
+}
+
+TEST(keys_step_along_the_bar_while_the_pointer_rests_on_a_title) {
+  app a = {.bar = true};
+  ui_fixture f;
+  open_app(&f, &a);
+  click(&f, "Menu bar/File");
+  key(&f, SPFX_UI_KEY_RIGHT);
+  SEES(&f, "menuitem \"Edit\" expanded");
+  SEES(&f, "menuitem \"File\" collapsed");
+  wait_ms(&f, 600);
+  SEES(&f, "menuitem \"Edit\" expanded");
+  nudge_pointer(&f, "Menu bar/File");
+  SEES(&f, "menuitem \"File\" expanded");
+  key(&f, SPFX_UI_KEY_RIGHT);
+  key(&f, SPFX_UI_KEY_ENTER);
+  CHECK_INT(a.chosen, 11);
+  ui_fixture_close(&f);
+}
+
+TEST(a_menu_opened_by_key_under_a_resting_pointer_starts_at_the_top) {
+  app a = {0};
+  ui_fixture f;
+  open_app(&f, &a);
+  CHECK(act(&f, "Thing", SPFX_UI_ACT_FOCUS, NULL));
+  key(&f, SPFX_UI_KEY_MENU);
+  spfx_vec2 save = middle_of(&f, "Menu/Save");
+  escape(&f);
+  pointer(&f, SPFX_UI_EVENT_POINTER_MOVE, save.x, save.y);
+  settle(&f);
+  key(&f, SPFX_UI_KEY_MENU);
+  CHECK(item_is(&f, "New", " focused"));
+  key(&f, SPFX_UI_KEY_ENTER);
+  CHECK_INT(a.chosen, 1);
+  ui_fixture_close(&f);
+}
+
+// ---- Typing in other scripts ----
+
+static const spfx_ui_menu_item russian[] = {
+    {.command = 1, .label = "\xD0\x92\xD1\x8B\xD1\x80\xD0\xB5\xD0\xB7\xD0\xB0\xD1\x82\xD1\x8C"},
+    {.command = 2, .label = "\xD0\x9A\xD0\xBE\xD0\xBF\xD0\xB8\xD1\x8F"},
+    {.command = 3, .label = "\xD0\x9C\xD0\xB0\xD1\x81\xD0\xBA\xD0\xB0"}};
+
+static void russian_build(spfx_ui *ui, void *user) {
+  app *a = user;
+  spfx_ui_begin(ui, UI_BOX(.width = SPFX_UI_GROW, .height = SPFX_UI_GROW));
+  spfx_ui_button(ui, "Thing", NULL);
+  uint32_t got = spfx_ui_context_menu(ui, spfx_ui_last_id(ui), russian, 3);
+  if (got) a->chosen = got, a->choices++;
+  spfx_ui_end(ui);
+}
+
+TEST(typing_finds_an_item_by_its_whole_first_letter_in_either_case) {
+  app a = {0};
+  ui_fixture f;
+  ui_fixture_open(&f, 300, 200, russian_build, &a);
+  settle(&f);
+  CHECK(act(&f, "Thing", SPFX_UI_ACT_FOCUS, NULL));
+  key(&f, SPFX_UI_KEY_MENU);
+  write_text(&f, "\xD0\xBC"); // The small letter of the third item's first one.
+  settle(&f);
+  key(&f, SPFX_UI_KEY_ENTER);
+  CHECK_INT(a.chosen, 3);
+  ui_fixture_close(&f);
+}

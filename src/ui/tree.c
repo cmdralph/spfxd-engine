@@ -123,6 +123,7 @@ typedef struct ui_tree_view {
   int64_t reveal, target; // Row + 1: to be scrolled to; to be focused when built.
   int64_t heir;
   uint64_t heir_id, activated;
+  ui_anchor anchor;
 } ui_tree_view;
 
 static void view_drop(spfx_ui *ui, void *state) {
@@ -158,16 +159,6 @@ static void move_to(spfx_ui *ui, ui_tree_view *v, int64_t row, uint8_t mods) {
   v->target = row + 1;
 }
 
-static bool starts_with(const char *name, const char *start, size_t length) {
-  for (size_t i = 0; i < length; i++) {
-    char a = name[i], b = start[i];
-    if (a >= 'A' && a <= 'Z') a += 'a' - 'A';
-    if (b >= 'A' && b <= 'Z') b += 'a' - 'A';
-    if (!a || a != b) return false;
-  }
-  return true;
-}
-
 static void find(spfx_ui *ui, ui_tree_view *v, int64_t row, const char *text) {
   spfx_ui_tree *tree = v->tree;
   if (ui->now_ns - tree->find_ns >= UI_BURST_NS) tree->find_length = 0;
@@ -181,7 +172,7 @@ static void find(spfx_ui *ui, ui_tree_view *v, int64_t row, const char *text) {
   for (int64_t k = 0; k < tree->rows.count; k++) {
     int64_t i = (start + k) % tree->rows.count;
     const char *name = v->model.name(v->model.user, tree->rows.items[i].node);
-    if (!name || !starts_with(name, tree->find, tree->find_length)) continue;
+    if (!name || !ui_starts_with(name, (spfx_str){tree->find, tree->find_length})) continue;
     move_to(ui, v, i, 0);
     return;
   }
@@ -305,6 +296,22 @@ static int64_t nearest_row(const ui_tree_view *v, uint64_t node, int64_t near) {
   return BAS_MIN(near, v->tree->rows.count - 1);
 }
 
+static uint64_t node_at(const spfx_ui_tree *tree, int64_t row) {
+  return row >= 0 && row < tree->rows.count ? tree->rows.items[row].node : 0;
+}
+
+// Where the row that was at the top is now. One hidden by closing a branch above the view is stood for by the
+// branch; one that was taken out or moved away, by what is now in its place.
+static int64_t top_row(const ui_tree_view *v) {
+  const spfx_ui_tree *tree = v->tree;
+  int64_t was = v->anchor.row, place = BAS_MIN(was, tree->rows.count - 1);
+  int64_t row = row_of(tree, v->anchor.key, was);
+  if (row >= 0)
+    return ui_anchor_follows(&v->anchor, row, node_at(tree, row - 1), node_at(tree, row + 1)) ? row : place;
+  row = nearest_row(v, v->anchor.key, was);
+  return tree->rows.items[row].open || row > was ? place : row;
+}
+
 void spfx_ui_tree_begin(spfx_ui *ui, const char *name, spfx_ui_tree *tree, const spfx_ui_tree_model *model,
                         const spfx_ui_box *given) {
   spfx_ui_box box = ui_box_or_empty(given);
@@ -344,12 +351,19 @@ void spfx_ui_tree_begin(spfx_ui *ui, const char *name, spfx_ui_tree *tree, const
       ui_focus_set(s, 0);
   }
   v->cursor = BAS_MAX(cursor, 0);
+  if (v->anchor.held && count) ui_anchor_hold(&v->anchor, n, top_row(v), height);
   if (v->reveal && n->size[UI_Y] > 0) {
     ui_rows_show(n, height, v->reveal - 1);
     v->reveal = 0;
   }
   if (v->target) ui_rows_show(n, height, v->target - 1);
   ui_rows_plan(&v->rows, n, count, height);
+  ui_anchor_take(&v->anchor, n, count, height);
+  if (v->anchor.held) {
+    v->anchor.key = node_at(tree, v->anchor.row);
+    v->anchor.before = node_at(tree, v->anchor.row - 1);
+    v->anchor.after = node_at(tree, v->anchor.row + 1);
+  }
 
   v->heir = -1;
   v->heir_id = 0;

@@ -30,15 +30,16 @@ Updated with every commit that finishes something. Newest facts replace older on
 | Project folders: finding files, saving safely, cooking with a cache, packs, changes by other programs | done, tested on macOS |
 | Importers for images, glTF models, materials, settings and scenes; worlds that follow every edit | done, tested on macOS; no prefabs, skinning or animation yet |
 | Opening a project with its scripts and event sheets known everywhere | done, tested on macOS |
-| Interface: layout, text input, controls, lists, trees, menus, light, dark and high contrast themes | done, tested on Metal and OpenGL on macOS; drawing 2,000 boxes takes 2 to 3 ms on a busy machine, the goal is 1 ms |
+| Interface: layout, text input, controls, lists, trees, menus, light, dark and high contrast themes | done, tested on Metal and OpenGL on macOS, faults of a review being fixed; drawing 2,000 boxes takes 2 to 3 ms on a busy machine, the goal is 1 ms |
 | App loop: window, input, scenes, scripts, views, capture, drawing only on demand, tool overlays with their own look | done, tested hidden on Metal and OpenGL; no visible window, gamepad or input method tried yet |
 | Live tuning: F1 panel in C programs, values survive restarts and can be kept in the project | done, tested in a hidden running app on Metal and OpenGL |
 | Script runtime: sandbox, time and memory limits, bindings, fixed order of callbacks, reload | done, tested on macOS; faults from a review are being fixed; sequences and speed not yet tested |
-| Commands, the `spfx` program and macOS export | done; a new project checks, packs, exports and runs; not tried on Windows or Linux |
+| Commands, the `spfx` program and macOS export | done; a new project checks, packs, exports and runs; tests pass on Linux; exporting for macOS from Windows stops with a reason until exports can be zip files |
 | Editor logic: scenes, selection, properties, playing, tuning, viewport tools, problems with fixes | done, tested without a window; how it feels is for the design owner to judge |
-| Sample project | runs, checks, packs and exports; waiting for smooth edges and the final light |
-| Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; controls approved, art for the sample drawn; three directions drafted, not yet in the engine |
-| Editor screen in three directions | next |
+| Sample project | runs, checks, packs and exports, with smooth edges and its final light |
+| Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; controls approved, art for the sample drawn; three directions in the engine |
+| Benchmarks: `./dev bench`, results in `benchmarks.md` | run on a busy M5; a changed script is live in 77 ms (goal 100); moving 50,000 entities takes twice its goal and an empty game uses 101 of 80 MB: both being worked on |
+| Editor screen in three directions | first round runs in the engine; the 3D mesh is missing in the editor, being fixed |
 
 ## Needs a person to check
 

@@ -26,7 +26,7 @@ static void keep(void *user, const uint8_t *rgba, int width, int height) {
 static picture take(play *p) {
   picture pic = {0};
   spfx_app_capture(p->app, keep, &pic);
-  for (int i = 0; i < 500 && !pic.calls; i++) spfx_app_update(p->app, 0);
+  for (Uint64 end = SDL_GetTicks() + 10000; !pic.calls && SDL_GetTicks() < end;) spfx_app_update(p->app, 0);
   CHECK_INT(pic.calls, 1);
   if (!pic.rgba) test_fail(__FILE__, __LINE__, "The capture came without a picture.");
   return pic;
@@ -111,7 +111,8 @@ TEST(captures_come_back_once_even_when_the_app_ends) {
     picture a = {0}, b = {0}, late = {0};
     spfx_app_capture(p.app, keep, &a);
     spfx_app_capture(p.app, keep, &b);
-    for (int i = 0; i < 500 && !(a.calls && b.calls); i++) spfx_app_update(p.app, 0);
+    for (Uint64 end = SDL_GetTicks() + 10000; !(a.calls && b.calls) && SDL_GetTicks() < end;)
+      spfx_app_update(p.app, 0);
     CHECK_INT(a.calls, 1);
     CHECK_INT(b.calls, 1);
     CHECK(a.rgba && b.rgba && !memcmp(a.rgba, b.rgba, 320 * 200 * 4));
