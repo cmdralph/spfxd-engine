@@ -6,8 +6,8 @@ label = "Mesh"
 doc = "A 3D model."
 
 [component.mesh.fields]
-mesh = { type = "asset<mesh>", net = true, sheet = "{entity} model", doc = "The model to draw." }
+mesh = { type = "asset<mesh>", net = true, sheet = "{entity} model", doc = "The model to draw.", says = "Looks like {}" }
 materials = { type = "asset<material>", count = 8, doc = "Replaces the model's own materials; empty slots keep them." }
-color = { type = "color", default = [1, 1, 1, 1], net = true, sheet = "{entity} color", doc = "Multiplied with the materials." }
-hidden = { type = "bool", net = true, sheet = "{entity} model is hidden", doc = "Keep the model but do not draw it." }
+color = { type = "color", default = [1, 1, 1, 1], net = true, sheet = "{entity} color", doc = "Multiplied with the materials.", says = "Is tinted {}" }
+hidden = { type = "bool", net = true, sheet = "{entity} model is hidden", doc = "Keep the model but do not draw it.", says = "Is hidden: {}" }
 draw_distance = { type = "f32", unit = "m", range = [0, 100000], doc = "Hidden beyond this distance; 0 draws at any distance." }

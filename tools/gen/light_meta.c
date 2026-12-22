@@ -6,12 +6,14 @@ static const char *const gen_labels_light_kind[] = {"Point", "Spot", "Sun"};
 
 static const spfx_field_meta gen_fields_light[] = {
   {.label = "Type", .sheet = "{entity} light type", .value_labels = gen_labels_light_kind},
-  {.sheet = "{entity} light color"},
-  {.doc = "To switch the light off, hide it.", .sheet = "{entity} brightness", .min = 0.001, .max = 100.0,
-   .step = 0.1},
-  {.doc = "Point and spot: how far it reaches.", .unit = "m", .min = 0.01, .max = 10000.0},
-  {.doc = "Spot: the full width of the cone.", .unit = "deg", .min = 1.0, .max = 179.0},
-  {.sheet = "{entity} light is off"},
+  {.says = "Shines in {}", .sheet = "{entity} light color"},
+  {.doc = "To switch the light off, hide it.", .says = "Shines with a strength of {}",
+   .sheet = "{entity} brightness", .min = 0.001, .max = 100.0, .step = 0.1},
+  {.doc = "Point and spot: how far it reaches.", .unit = "m", .says = "Reaches {} far", .min = 0.01,
+   .max = 10000.0},
+  {.doc = "Spot: the full width of the cone.", .unit = "deg", .says = "Opens {} wide", .min = 1.0,
+   .max = 179.0},
+  {.says = "Is switched off: {}", .sheet = "{entity} light is off"},
 };
 
 static const spfx_item_meta gen_types[] = {

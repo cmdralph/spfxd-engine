@@ -119,6 +119,12 @@ static void changed(spfx_project *project, void *data) {
   }
 }
 
+void prj_link_redeclare(spfx_project *project, spfx_id script) {
+  const links *all = prj_attached(project, &ATTACHED);
+  for (live *l = all ? all->first : NULL; l; l = l->next)
+    l->recheck |= bas_map_get(&l->used, script.value, NULL);
+}
+
 static void closing(spfx_project *project, void *data) {
   (void)project;
   links *all = data;

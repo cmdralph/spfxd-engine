@@ -336,6 +336,9 @@ TEST(gl_minimised_window_is_skipped) {
   // Only a window that is on screen can be minimised, so this one is there, but fully transparent.
   CHECK(SDL_ShowWindow(a));
   CHECK_INT(draw_both(gfx, &s, a, b), 3);
+  // Without a desktop there is nobody to take the keyboard from, and SDL hands it to any shown window.
+  bool somebody = !video_driver_is("offscreen") && !video_driver_is("dummy");
+  if (somebody) CHECK(SDL_GetKeyboardFocus() == NULL);
   if (SDL_MinimizeWindow(a) && wait_for_flag(a, SDL_WINDOW_MINIMIZED, true)) {
     CHECK_INT(draw_both(gfx, &s, a, b), 2);
     CHECK(SDL_RestoreWindow(a));
@@ -348,8 +351,8 @@ TEST(gl_minimised_window_is_skipped) {
   }
   CHECK_INT(draw_both(gfx, &s, a, b), 3);
   check_window(gfx, &s, a);
-  // Without a desktop there is nobody to take the keyboard from, and SDL hands it to any shown window.
-  if (!video_driver_is("offscreen") && !video_driver_is("dummy")) CHECK(SDL_GetKeyboardFocus() == NULL);
+  // Windows itself makes a restored window the active one.
+  if (somebody && !video_driver_is("windows")) CHECK(SDL_GetKeyboardFocus() == NULL);
   gfx_window_detach(gfx, a);
   SDL_DestroyWindow(a);
   check_window(gfx, &s, b);
