@@ -159,6 +159,14 @@ target returns.
 An edit whose result already holds counts as applied. The previous-sibling anchor is advisory: if it is
 gone the object goes last. Removing a subtree is a list of removes, leaves first.
 
+**What is reported done reads back.** A field's line always stands where it reads as that field: below the
+deepest `[group]` that holds its key, or before any. A new group line goes where it takes no line into it, a
+group line only goes once nothing stands below it, and a `light = {}` line that makes way for a field hands
+it its comments. An object whose `parent` line names an object that has just come moves below it, and undo
+moves it back. At the end of a step every object written to is read again from its own lines; if that does
+not give the same fields, the step is rolled back and reported. Reload checks the whole document this way and
+otherwise keeps what it had, with the unsaved work.
+
 A **step** is a named list of edits: the unit of undo, journal and history. An edit made outside
 `spfx_begin` is its own step; nested begins join the outer one. Within a step the first "before" of a field
 is kept, so a drag of a thousand moves is one undo; `spfx_cancel` (Escape) restores it. Steps with the same
@@ -312,7 +320,8 @@ Save writes **every unsaved document**, as one unit:
 
 1. A file whose hash differs from what was read is taken in first (below). If it no longer parses, stop and
    say where. If that produced conflicts, copy the disk version to `.spfx/backup/`.
-2. Write each text to `<name>.spfx-tmp` beside its target and sync it.
+2. Write each text to `<name>.spfx-tmp` beside its target and sync it. A read-only target stops the save
+   with a message that names it. The new file takes the old one's permissions (on Windows its access list).
 3. Check the hashes again. For two or more files, write and sync a manifest in the user folder (temp,
    target, old hash, new hash). **This is the commit.**
 4. Rename each temp over its target (`rename`; `MoveFileExW` with replace), sync folders on POSIX.
@@ -327,7 +336,7 @@ export, and on quit (a setting turns this off); the library never saves by itsel
 **Outside changes.** The new text becomes the document, and the unsaved edits, `diff(last saved, current)`,
 are applied to it again. A refused one is a conflict: the unsaved value stays (a removed object you had
 edited is put back), shown with the disk value and a "use disk" button. It waits while a step is open. A
-removed file drops a clean document; one with unsaved edits is kept as missing and is not recreated without
+text whose own ID can no longer be read is refused like a damaged one. A removed file drops a clean document; one with unsaved edits is kept as missing and is not recreated without
 asking. Listeners get the difference as ordinary edits marked as from disk, so editing a scene in vim updates
 the running game, per field. `revert` throws unsaved edits away as
 an ordinary, undoable step.
@@ -397,7 +406,8 @@ with the model, whose one report says why.
 **Watching** uses FSEvents, inotify or ReadDirectoryChangesW (SDL has no watcher or file lock). Events are
 only hints: after 30 ms of quiet the named files are stat'ed and hashed, our own writes are recognised by
 hash, and everything is rescanned on window focus and when the system reports dropped events. A failed
-cook or compile keeps the previous blob running and shows the error.
+cook or compile keeps the previous blob running and shows the error. A watcher that loses its root or a folder
+tries again every two seconds and asks for a rescan once it is back.
 
 ## 12. Live link and Play
 
@@ -444,7 +454,7 @@ serves a button and a script.
 
 | Group | Commands |
 |---|---|
-| project | `new` `check` `fmt` `id` `revert` `upgrade` `recover` |
+| project | `new` `check` `fmt` `id` `licenses` `revert` `upgrade` `recover` |
 | assets | `import` `move` `delete` `relink` `uses` |
 | editing | `set` `unset` `entity.add` `entity.remove` `entity.move` `component.add` `component.remove` `copy` `paste` `undo` `redo` |
 | prefabs | `prefab.create` `prefab.apply` `prefab.revert` |
@@ -537,7 +547,9 @@ The sheet file layout is fixed here (`row`, `if`, `do`, `variable` blocks, order
 
 * **Format:** golden files; load then write is identical for hand-formatted input; a fuzz target checks the
   scanner and tomlc17 agree on keys and values for every file both accept.
-* **Edits:** random edits, then undo all, gives identical bytes; redo too; write, load, compare trees.
+* **Edits:** random edits, then undo all, gives identical bytes; redo too; write, load, compare trees. Over
+  random files with groups and dotted keys, everything that edits, diffs, merges, undo and redo report done
+  reads back as the same tree (`SPFX_TEST_SEEDS` runs more seeds).
 * **Rule:** one test per cell of the tables in sections 5 and 6; `diff(a, b)` applied to `a` equals `b`.
 * **Crash:** a file layer that fails or stops after every operation and cuts every write; recovery matches
   section 10. Also `kill -9` of a real process in a loop.

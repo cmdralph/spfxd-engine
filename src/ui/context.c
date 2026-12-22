@@ -342,6 +342,7 @@ spfx_ui_update_result spfx_ui_update(spfx_ui *ui, uint64_t now_ns) {
   ui->updating = true;
   ui->now_ns = now_ns;
   ui->frame++;
+  bool waited = txt_pending(ui->text); // For a font, with boxes in place of letters.
   txt_frame(ui->text);
 
   uint64_t was[UI_MAX_SURFACES] = {0};
@@ -350,6 +351,7 @@ spfx_ui_update_result spfx_ui_update(spfx_ui *ui, uint64_t now_ns) {
     ui_surface *s = ui->surfaces[i];
     if (!s) continue;
     was[i] = s->list.hash;
+    if (waited && s->built) s->dirty = true; // Letters can have other sizes than their boxes.
     ui_scheme_use(ui, s);
     if (s->doomed || !update_surface(ui, s) || s->doomed) continue;
     ui_fade(ui, s);
@@ -384,6 +386,7 @@ spfx_ui_update_result spfx_ui_update(spfx_ui *ui, uint64_t now_ns) {
     if (!s->desc.on_demand) wait = BAS_MIN(wait, POLL_NS);
     result.wake_after_ns = BAS_MIN(result.wake_after_ns, wait);
   }
+  if (txt_pending(ui->text)) result.wake_after_ns = 0;
   ui->updating = false;
   sweep(ui);
   return result;

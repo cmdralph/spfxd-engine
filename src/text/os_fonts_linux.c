@@ -70,7 +70,8 @@ static bool has_first_character(const fontconfig *fc, const FcPattern *font,
                       characters && fc->FcCharSetHasChar(characters, request->code_points[0]));
 }
 
-// The best font for a family and weight that has the cluster, passing over as many as were tried before.
+// The best font for a family and weight that has the cluster, passing over as many different ones as were
+// tried before.
 static bool find(const fontconfig *fc, bool monospace, uint16_t weight, const txt_face_request *request,
                  txt_face_ref *out) {
   FcPattern *pattern = fc->FcPatternCreate();
@@ -93,12 +94,13 @@ static bool find(const fontconfig *fc, bool monospace, uint16_t weight, const tx
   fc->FcConfigSubstitute(fc->config, pattern, FC_MATCH_PATTERN);
   fc->FcDefaultSubstitute(pattern);
 
-  int result = 0, skip = request ? request->attempt : 0;
+  int result = 0;
+  txt_face_picker picker = {.skip = request ? request->attempt : 0};
   FcFontSet *sorted = fc->FcFontSort(fc->config, pattern, 0, NULL, &result);
   bool found = false;
   for (int i = 0; sorted && i < sorted->nfont && !found; i++) {
-    if (!has_first_character(fc, sorted->fonts[i], request) || skip-- > 0) continue;
-    found = describe(fc, sorted->fonts[i], out);
+    if (!has_first_character(fc, sorted->fonts[i], request)) continue;
+    found = describe(fc, sorted->fonts[i], out) && txt_face_pick(&picker, out);
   }
   if (sorted) fc->FcFontSetDestroy(sorted);
   fc->FcPatternDestroy(pattern);

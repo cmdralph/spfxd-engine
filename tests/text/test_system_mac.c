@@ -29,6 +29,7 @@ TEST(mac_monospace_has_a_bold) {
   txt_face_ref regular = {0}, bold = {0};
   CHECK(os.ui_face(os.user, true, 400, &regular) && os.ui_face(os.user, true, 700, &bold));
   CHECK(strcmp(regular.postscript_name, bold.postscript_name) != 0);
+  os.destroy(os.user);
 }
 
 static bool all_boxes(fixture *f, const char *text) {
@@ -77,6 +78,7 @@ TEST(mac_offers_other_faces_when_the_first_cannot_be_used) {
   uint32_t unassigned = 0x0378;
   txt_face_request nothing = {.code_points = &unassigned, .count = 1, .language = "en", .weight = 400};
   CHECK(!os.fallback_face(os.user, &nothing, &faces[0]));
+  os.destroy(os.user);
 }
 
 TEST(mac_draws_emoji_as_boxes) {

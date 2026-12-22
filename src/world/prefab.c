@@ -14,6 +14,12 @@ typedef struct prefab_column {
   uint32_t link_count;
 } prefab_column;
 
+// A kind of asset, such as "image". Lists taken from a prefab point at these, so they outlive its bindings.
+typedef struct prefab_kind {
+  const char *text;
+  struct prefab_kind *next;
+} prefab_kind;
+
 // Everything that depends on the registry. Made again when a layout changes.
 typedef struct prefab_binding {
   bas_arena arena;
@@ -35,6 +41,7 @@ struct spfx_prefab {
   bas_arena arena;   // The view and `made`.
   ckd_view view;
   spfx_entity *made; // Scratch for instantiating: the handle of each entity.
+  prefab_kind *kinds;
   prefab_binding binding;
 };
 
@@ -45,20 +52,10 @@ typedef struct binder {
   const ckd_view *view;
   ckd_log *log;
   prefab_binding *out;
+  spfx_prefab *prefab;
   bas_map assets; // Ids already listed.
   BAS_ARRAY(spfx_asset_use) uses;
 } binder;
-
-// The type that was called `name` before it was renamed, or zero.
-static spfx_type find_renamed(const spfx_registry *registry, const char *name) {
-  for (spfx_type t = 0; (t = spfx_registry_next(registry, t)) != 0;) {
-    const char *const *was = wld_type_info(registry, t)->was;
-    for (; was && *was; was++) {
-      if (!strcmp(*was, name)) return t;
-    }
-  }
-  return 0;
-}
 
 // What a type of the blob is here. Neither: unknown, and its column is left out.
 typedef struct type_match {
@@ -79,7 +76,7 @@ static type_match *match_types(binder *b) {
   for (uint32_t i = 0; i < view->type_count; i++) {
     const char *name = view->types[i].info.name;
     if (types[i].type) continue;
-    spfx_type renamed = find_renamed(b->registry, name);
+    spfx_type renamed = wld_type_renamed_from(b->registry, name);
     if (renamed && !taken[renamed]) {
       types[i].type = renamed;
       taken[renamed] = true;
@@ -104,11 +101,20 @@ static type_match *match_types(binder *b) {
   return types;
 }
 
+// The prefab's own copy: the registry's text goes away when the type is replaced.
+static const char *keep_kind(spfx_prefab *prefab, const char *text) {
+  for (const prefab_kind *kind = prefab->kinds; kind; kind = kind->next)
+    if (!strcmp(kind->text, text)) return kind->text;
+  prefab_kind *kind = bas_arena_alloc(&prefab->arena, sizeof(prefab_kind));
+  *kind = (prefab_kind){bas_arena_strdup(&prefab->arena, bas_str(text)), prefab->kinds};
+  prefab->kinds = kind;
+  return kind->text;
+}
+
 static void list_asset(binder *b, spfx_id id, const char *kind) {
   if (!id.value || bas_map_get(&b->assets, id.value, NULL)) return;
   bas_map_set(&b->assets, id.value, 1);
-  // The registry's text goes away when the type is replaced.
-  spfx_asset_use use = {id, bas_arena_strdup(&b->out->arena, bas_str(kind))};
+  spfx_asset_use use = {id, keep_kind(b->prefab, kind)};
   BAS_PUSH(b->assets.allocator, &b->uses, use);
 }
 
@@ -187,12 +193,13 @@ static void bind_column(binder *b, const ckd_type *from, spfx_type type, prefab_
 
 // Converts every column to the registry's layouts. False, after one error, if the result would be too large
 // or the blob gives an entity a second transform.
-static bool bind_prefab(const spfx_registry *registry, const ckd_view *view, ckd_log *log,
-                        prefab_binding *out) {
+static bool bind_prefab(spfx_prefab *prefab, ckd_log *log, prefab_binding *out) {
+  const spfx_registry *registry = prefab->registry;
+  const ckd_view *view = &prefab->view;
   spfx_allocator a = wld_registry_allocator(registry);
   *out = (prefab_binding){.epoch = wld_registry_layout_epoch(registry)};
   bas_arena_init(&out->arena, a, 4096);
-  binder b = {.registry = registry, .view = view, .log = log, .out = out};
+  binder b = {.registry = registry, .view = view, .log = log, .out = out, .prefab = prefab};
   type_match *types = match_types(&b);
   uint64_t bytes = 0;
   for (uint32_t i = 0; i < view->type_count; i++) {
@@ -246,8 +253,8 @@ spfx_prefab *spfx_prefab_load(const spfx_registry *registry, spfx_bytes data, sp
     memcpy(prefab->bytes, data.ptr, data.len);
     data.ptr = prefab->bytes;
   }
-  bool good = ckd_check(data, &prefab->arena, &log, &prefab->view) &&
-              bind_prefab(registry, &prefab->view, &log, &prefab->binding);
+  bool good =
+      ckd_check(data, &prefab->arena, &log, &prefab->view) && bind_prefab(prefab, &log, &prefab->binding);
   ckd_log_end(&log);
   if (!good) {
     spfx_prefab_destroy(prefab);
@@ -312,7 +319,7 @@ static bool rebind(const spfx_world *w, spfx_prefab *prefab, const char *file, i
   rebind_sink to = {w, file, line};
   ckd_log log = {.sink = {report_rebind, &to}, .asset = prefab->view.asset};
   prefab_binding fresh;
-  bool good = bind_prefab(prefab->registry, &prefab->view, &log, &fresh);
+  bool good = bind_prefab(prefab, &log, &fresh);
   ckd_log_end(&log);
   if (!good) return false;
   bas_arena_free(&prefab->binding.arena);

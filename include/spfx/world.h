@@ -63,7 +63,8 @@ typedef struct spfx_schema spfx_schema;     // spfx/reflect.h
 // Makes a registry holding the engine's types. A zero allocator means the C heap.
 SPFX_API spfx_registry *spfx_registry_create(spfx_allocator allocator, spfx_diag_sink diag);
 
-// Frees a registry. Destroy every world that uses it first. NULL is ignored.
+// Frees a registry. Destroy every world that uses it first; while one is left it is reported and the registry
+// is kept. NULL is ignored.
 SPFX_API void spfx_registry_destroy(spfx_registry *registry);
 
 typedef struct spfx_world_desc {
@@ -75,7 +76,8 @@ typedef struct spfx_world_desc {
 // Makes an empty world. NULL desc means all defaults.
 SPFX_API spfx_world *spfx_world_create(const spfx_world_desc *desc);
 
-// Destroys a world and everything in it. NULL is ignored.
+// Destroys a world and everything in it. NULL is ignored. Inside one of its event handlers it is reported and
+// the world is kept.
 SPFX_API void spfx_world_destroy(spfx_world *world);
 
 // Removes every entity and queued event, sending nothing. Memory is kept for reuse. Inside a tick or a
@@ -217,8 +219,8 @@ typedef struct spfx_row {
   uint32_t at_, end_, flush_;
 } spfx_row;
 
-// The next entity with the type. Entities that gain it during the loop are not visited; entities that lose
-// it or are despawned are skipped.
+// The next entity with the type. Entities that gain it during the loop, or get it back, are not visited;
+// entities that lose it or are despawned are skipped.
 SPFX_API bool spfx_next(const spfx_world *world, spfx_type type, spfx_row *row);
 
 // How many living entities have the type, switched off or not.
@@ -232,7 +234,8 @@ typedef struct spfx_span {
   uint32_t count;
 } spfx_span;
 
-// Fills span with run number `page` of a type; false past the last one.
+// Fills span with run number `page` of a type; false past the last one. Transforms are not stored in runs:
+// asking for theirs is reported and returns false, so loop over them with spfx_next.
 SPFX_API bool spfx_page(const spfx_world *world, spfx_type type, uint32_t page, spfx_span *span);
 
 // ---- Transforms ----

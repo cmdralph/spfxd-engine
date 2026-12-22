@@ -275,6 +275,106 @@ static int program_run(const char *const *args, char *out, size_t size) {
   return status;
 }
 
+// The player in the app is other people's work too, so their licences go inside it, sealed like the rest.
+TEST(export_carries_the_licences_of_what_the_game_contains) {
+  rig r;
+  rig_start(&r, "export-licences", NULL, NULL);
+  CHECK(export_done(&r));
+  char path[2048];
+  snprintf(path, sizeof(path), "%s/Coin Cave.app/Contents/Resources/Licenses.txt", r.out);
+  char *text = read_text(path);
+  // Each dependency that ships: its heading, and a line out of its own licence.
+  static const char *const HOLDS[][2] = {
+      {"\nSPFXD Engine (MIT)\n", "MIT License"},
+      {"\nsdl ", "Sam Lantinga"},
+      {"\nsdl ", "Signal 11 Software"}, // Parts of a dependency that come from others.
+      {"\nsdl ", "Adrien Descamps"},
+      {"\nharfbuzz ", "Copyright (c) Microsoft Corporation."},
+      {"\nluau ", "Roblox Corporation"},
+      {"\nluau ", "Lua.org, PUC-Rio"},
+      {"\nfreetype ", "The FreeType Project LICENSE"},
+      {"\nharfbuzz ", "HarfBuzz is licensed under the so-called \"Old MIT\" license."},
+      {"\nsheenbidi ", "This product includes software developed by Muhammad Tayyab Akram."},
+      {"\nlibunibreak ", "Wu Yongwei"},
+      {"\nRoboto, the built-in font (Apache-2.0)\n", "TERMS AND CONDITIONS FOR USE"},
+  };
+  for (size_t i = 0; i < sizeof(HOLDS) / sizeof(HOLDS[0]); i++)
+    for (int part = 0; part < 2; part++)
+      if (!strstr(text, HOLDS[i][part])) test_fail(__FILE__, __LINE__, "\"%s\" is missing", HOLDS[i][part]);
+  // What only the tools are made with stays out.
+  static const char *const NOT[] = {"\ntomlc17 ", "\nwuffs ", "\ncgltf ",         "\nspirv-cross ",
+                                    "\nslang ",   "CK Tan",   "Johannes Kuhlmann"};
+  for (size_t i = 0; i < sizeof(NOT) / sizeof(NOT[0]); i++)
+    if (strstr(text, NOT[i])) test_fail(__FILE__, __LINE__, "\"%s\" is not part of a game", NOT[i]);
+  CHECK(!strchr(text, '\r'));
+  SDL_free(text);
+  snprintf(path, sizeof(path), "%s/Coin Cave.app/Contents/_CodeSignature/CodeResources", r.out);
+  char *sealed = read_text(path);
+  CHECK(strstr(sealed, "Resources/Licenses.txt") != NULL);
+  SDL_free(sealed);
+  rig_stop(&r);
+}
+
+// Runs the part of the build that puts the licences together, on a list of the test's own. What it printed
+// comes back on one line, however CMake laid it out.
+static int compose(const char *script, char *out, size_t size) {
+  int status = program_run((const char *const[]){"cmake", "-P", script, NULL}, out, size);
+  size_t kept = 0;
+  for (size_t i = 0; out[i]; i++) {
+    bool blank = out[i] == ' ' || out[i] == '\n' || out[i] == '\r';
+    if (!blank)
+      out[kept++] = out[i];
+    else if (kept && out[kept - 1] != ' ')
+      out[kept++] = ' ';
+  }
+  out[kept] = 0;
+  return status;
+}
+
+TEST(export_licences_stop_the_build_when_a_listed_file_is_not_there) {
+  char root[1024], path[2048], script[1100], source[1024], out[4096];
+  fresh_folder("licence-list", root);
+  char *current = SDL_GetCurrentDirectory(); // The tests run in the source folder.
+  snprintf(source, sizeof(source), "%s", current);
+  SDL_free(current);
+  for (char *c = source; *c; c++)
+    if (*c == '\\') *c = '/';
+  snprintf(path, sizeof(path), "%s/one/docs", root);
+  CHECK(SDL_CreateDirectory(path));
+  snprintf(path, sizeof(path), "%s/deps.json", root);
+  write_text(path, "{\"packages\": [{\"name\": \"one\", \"version\": \"1.0\", \"license\": \"MIT\", "
+                   "\"ships\": \"runtime\", \"license_files\": [\"LICENSE\", \"docs/TERMS\"]}]}");
+  // Characters that CMake reads as its own must come through as they are.
+  snprintf(path, sizeof(path), "%s/one/LICENSE", root);
+  write_text(path, "a;b @c@ ${d} [e \\f\r\n");
+  snprintf(path, sizeof(path), "%s/one/docs/TERMS", root);
+  write_text(path, "the second file");
+  snprintf(script, sizeof(script), "%s/compose.cmake", root);
+  char *written = NULL;
+  SDL_asprintf(&written,
+               "include(\"%s/cmake/SpfxLicenses.cmake\")\nset(SPFX_LICENSE_FOLDER_one \"%s/one\")\n"
+               "spfx_license_sections(\"%s/deps.json\" runtime text)\n"
+               "file(CONFIGURE OUTPUT \"%s/out.txt\" CONTENT \"@text@\" @ONLY NEWLINE_STYLE UNIX)\n",
+               source, root, root, root);
+  write_text(script, written);
+  SDL_free(written);
+
+  CHECK_INT(compose(script, out, sizeof(out)), 0);
+  snprintf(path, sizeof(path), "%s/out.txt", root);
+  char *text = read_text(path);
+  CHECK(strstr(text, "\none 1.0 (MIT)\n") != NULL);
+  CHECK(strstr(text, "a;b @c@ ${d} [e \\f\n") != NULL);
+  CHECK(strstr(text, "the second file\n") != NULL);
+  SDL_free(text);
+
+  snprintf(path, sizeof(path), "%s/one/docs/TERMS", root);
+  CHECK(SDL_RemovePath(path));
+  CHECK(compose(script, out, sizeof(out)) != 0);
+  CHECK(
+      strstr(out, "deps/deps.json lists docs/TERMS as a licence of one, but its package has no such file.") !=
+      NULL);
+}
+
 // Only a Mac builds a macOS player. Elsewhere what stands beside the program is a Linux one, or on Windows
 // nothing of that name.
 #ifdef __APPLE__

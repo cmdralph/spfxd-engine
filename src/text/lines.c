@@ -58,12 +58,12 @@ static void add_ellipsis(const txt_build *b, txt_line *line, int end) {
   line->ellipsis = true;
 }
 
-// Spaces at the end of a wrapped line take no room; at the end of a paragraph they take what is left, so the
-// caret still moves while someone types them.
+// Spaces at the end of a wrapped line take no room; at the end of a paragraph or a label they take what is
+// left, so the caret still moves while someone types them.
 static void measure_line(txt_build *b, txt_line *line) {
   int first = (int)line->first, end = (int)line->end, text_end = without_spaces(b, first, end);
   double width = width_of(b, first, text_end);
-  bool limited = b->key->flags & TXT_WRAP && b->limit > 0;
+  bool limited = b->limit > 0; // Only wrapped text and text that may be cut have a limit.
   for (int c = text_end; c < end; c++) {
     float room = line->soft ? 0.0f : BAS_MAX(0.0f, b->limit - (float)width);
     if (limited) b->clusters[c].advance = BAS_MIN(b->clusters[c].advance, room);
@@ -83,7 +83,10 @@ bool txt_build_lines(txt_system *txt, txt_build *b, int first, int end) {
         .first = (uint32_t)at, .end = (uint32_t)stop, .rtl = b->base_level & 1, .soft = stop < end};
     bool last_allowed = key->max_lines && txt->lines.count + 1 >= key->max_lines;
     bool cut = last_allowed ? stop < b->content_end || key->over : stop == b->cluster_count && key->over;
-    if (!wrap && ellipsis && b->limit > 0 && width_of(b, at, end) > (double)(b->limit + SLACK)) cut = true;
+    // Spaces at the end don't count: a name that fits isn't cut for them.
+    if (!wrap && ellipsis && b->limit > 0 &&
+        width_of(b, at, without_spaces(b, at, end)) > (double)(b->limit + SLACK))
+      cut = true;
     if (cut || last_allowed) line.soft = false;
     if (cut && ellipsis)
       add_ellipsis(b, &line, end);

@@ -16,15 +16,22 @@ spfx_quat spfx_quat_from_euler(spfx_vec3 degrees) {
 
 spfx_vec3 spfx_quat_to_euler(spfx_quat q) {
   q = spfx_quat_normalize(q);
-  // The entries of the rotation matrix Ry * Rx * Rz that isolate each angle.
-  float m12 = 2.0f * (q.y * q.z - q.w * q.x);
-  float sin_x = spfx_clamp(-m12, -1.0f, 1.0f);
-  spfx_vec3 r = {asinf(sin_x), 0, 0};
-  if (fabsf(sin_x) < 0.99999f) {
-    r.y = atan2f(2.0f * (q.x * q.z + q.w * q.y), 1.0f - 2.0f * (q.x * q.x + q.y * q.y));
-    r.z = atan2f(2.0f * (q.x * q.y + q.w * q.z), 1.0f - 2.0f * (q.x * q.x + q.z * q.z));
+  // Entries of the rotation matrix Ry * Rx * Rz, by row and column.
+  float m00 = 1.0f - 2.0f * (q.y * q.y + q.z * q.z), m01 = 2.0f * (q.x * q.y - q.w * q.z);
+  float m02 = 2.0f * (q.x * q.z + q.w * q.y), m10 = 2.0f * (q.x * q.y + q.w * q.z);
+  float m11 = 1.0f - 2.0f * (q.x * q.x + q.z * q.z), m12 = 2.0f * (q.y * q.z - q.w * q.x);
+  float m20 = 2.0f * (q.x * q.z - q.w * q.y), m21 = 2.0f * (q.y * q.z + q.w * q.x);
+  float m22 = 1.0f - 2.0f * (q.x * q.x + q.y * q.y);
+  float cos_x = sqrtf(m10 * m10 + m11 * m11);
+  spfx_vec3 r = {atan2f(-m12, cos_x), 0, 0};
+  if (cos_x > 1e-5f) {
+    r.y = atan2f(m02, m22);
+    // Z from what is left once Y is undone. Near straight up, Y is only roughly known, and this makes up for
+    // whatever it's off by.
+    float s = sinf(r.y), c = cosf(r.y);
+    r.z = atan2f(s * m21 - c * m01, c * m00 - s * m20);
   } else {
-    r.y = atan2f(-2.0f * (q.x * q.z - q.w * q.y), 1.0f - 2.0f * (q.y * q.y + q.z * q.z));
+    r.y = atan2f(-m20, m00);
   }
   return spfx_vec3_scale(r, SPFX_RAD_TO_DEG);
 }
@@ -85,6 +92,11 @@ spfx_mat4 spfx_mat4_from_trs(spfx_vec3 t, spfx_quat q, spfx_vec3 s) {
   }};
 }
 
+// spfx_vec3_length overflows from about 1e19 on, and a scale may be larger.
+static float long_length(spfx_vec3 v) {
+  return (float)sqrt((double)v.x * (double)v.x + (double)v.y * (double)v.y + (double)v.z * (double)v.z);
+}
+
 static spfx_quat quat_from_axes(spfx_vec3 x, spfx_vec3 y, spfx_vec3 z) {
   spfx_quat q;
   float trace = x.x + y.y + z.z;
@@ -107,8 +119,12 @@ static spfx_quat quat_from_axes(spfx_vec3 x, spfx_vec3 y, spfx_vec3 z) {
 void spfx_mat4_to_trs(const spfx_mat4 *m, spfx_vec3 *translation, spfx_quat *rotation, spfx_vec3 *scale) {
   spfx_vec3 x = {m->m[0], m->m[1], m->m[2]}, y = {m->m[4], m->m[5], m->m[6]},
             z = {m->m[8], m->m[9], m->m[10]};
-  spfx_vec3 s = {spfx_vec3_length(x), spfx_vec3_length(y), spfx_vec3_length(z)};
-  if (spfx_vec3_dot(spfx_vec3_cross(x, y), z) < 0.0f) s.x = -s.x;
+  spfx_vec3 s = {long_length(x), long_length(y), long_length(z)};
+  // Of the directions alone, because products of large axes don't fit in a float.
+  spfx_vec3 ux = spfx_vec3_scale(x, s.x > 0.0f ? 1.0f / s.x : 0.0f);
+  spfx_vec3 uy = spfx_vec3_scale(y, s.y > 0.0f ? 1.0f / s.y : 0.0f);
+  spfx_vec3 uz = spfx_vec3_scale(z, s.z > 0.0f ? 1.0f / s.z : 0.0f);
+  if (spfx_vec3_dot(spfx_vec3_cross(ux, uy), uz) < 0.0f) s.x = -s.x;
   if (translation) *translation = SPFX_VEC3(m->m[12], m->m[13], m->m[14]);
   if (scale) *scale = s;
   if (!rotation) return;
@@ -119,39 +135,36 @@ void spfx_mat4_to_trs(const spfx_mat4 *m, spfx_vec3 *translation, spfx_quat *rot
 }
 
 bool spfx_mat4_inverse(const spfx_mat4 *in, spfx_mat4 *out) {
-  const float *m = in->m;
+  // In double: products of four large or small floats don't fit in a float, though the inverse may.
+  double m[16];
+  for (int i = 0; i < 16; i++) m[i] = (double)in->m[i];
   // Pairwise products of the two left and the two right columns.
-  float a0 = m[0] * m[5] - m[1] * m[4], a1 = m[0] * m[6] - m[2] * m[4], a2 = m[0] * m[7] - m[3] * m[4];
-  float a3 = m[1] * m[6] - m[2] * m[5], a4 = m[1] * m[7] - m[3] * m[5], a5 = m[2] * m[7] - m[3] * m[6];
-  float b0 = m[8] * m[13] - m[9] * m[12], b1 = m[8] * m[14] - m[10] * m[12],
-        b2 = m[8] * m[15] - m[11] * m[12];
-  float b3 = m[9] * m[14] - m[10] * m[13], b4 = m[9] * m[15] - m[11] * m[13],
-        b5 = m[10] * m[15] - m[11] * m[14];
-  float det = a0 * b5 - a1 * b4 + a2 * b3 + a3 * b2 - a4 * b1 + a5 * b0;
-  if (det == 0.0f || !isfinite(1.0f / det)) {
-    *out = spfx_mat4_identity();
-    return false;
+  double a0 = m[0] * m[5] - m[1] * m[4], a1 = m[0] * m[6] - m[2] * m[4], a2 = m[0] * m[7] - m[3] * m[4];
+  double a3 = m[1] * m[6] - m[2] * m[5], a4 = m[1] * m[7] - m[3] * m[5], a5 = m[2] * m[7] - m[3] * m[6];
+  double b0 = m[8] * m[13] - m[9] * m[12], b1 = m[8] * m[14] - m[10] * m[12],
+         b2 = m[8] * m[15] - m[11] * m[12];
+  double b3 = m[9] * m[14] - m[10] * m[13], b4 = m[9] * m[15] - m[11] * m[13],
+         b5 = m[10] * m[15] - m[11] * m[14];
+  double det = a0 * b5 - a1 * b4 + a2 * b3 + a3 * b2 - a4 * b1 + a5 * b0;
+  double d = 1.0 / det;
+  double r[16] = {
+      (m[5] * b5 - m[6] * b4 + m[7] * b3) * d,     (-m[1] * b5 + m[2] * b4 - m[3] * b3) * d,
+      (m[13] * a5 - m[14] * a4 + m[15] * a3) * d,  (-m[9] * a5 + m[10] * a4 - m[11] * a3) * d,
+      (-m[4] * b5 + m[6] * b2 - m[7] * b1) * d,    (m[0] * b5 - m[2] * b2 + m[3] * b1) * d,
+      (-m[12] * a5 + m[14] * a2 - m[15] * a1) * d, (m[8] * a5 - m[10] * a2 + m[11] * a1) * d,
+      (m[4] * b4 - m[5] * b2 + m[7] * b0) * d,     (-m[0] * b4 + m[1] * b2 - m[3] * b0) * d,
+      (m[12] * a4 - m[13] * a2 + m[15] * a0) * d,  (-m[8] * a4 + m[9] * a2 - m[11] * a0) * d,
+      (-m[4] * b3 + m[5] * b1 - m[6] * b0) * d,    (m[0] * b3 - m[1] * b1 + m[2] * b0) * d,
+      (-m[12] * a3 + m[13] * a1 - m[14] * a0) * d, (m[8] * a3 - m[9] * a1 + m[10] * a0) * d,
+  };
+  bool usable = det != 0.0 && isfinite(det);
+  spfx_mat4 result;
+  for (int i = 0; i < 16; i++) {
+    result.m[i] = (float)r[i];
+    usable = usable && isfinite(result.m[i]);
   }
-  float d = 1.0f / det;
-  *out = (spfx_mat4){{
-      (m[5] * b5 - m[6] * b4 + m[7] * b3) * d,
-      (-m[1] * b5 + m[2] * b4 - m[3] * b3) * d,
-      (m[13] * a5 - m[14] * a4 + m[15] * a3) * d,
-      (-m[9] * a5 + m[10] * a4 - m[11] * a3) * d,
-      (-m[4] * b5 + m[6] * b2 - m[7] * b1) * d,
-      (m[0] * b5 - m[2] * b2 + m[3] * b1) * d,
-      (-m[12] * a5 + m[14] * a2 - m[15] * a1) * d,
-      (m[8] * a5 - m[10] * a2 + m[11] * a1) * d,
-      (m[4] * b4 - m[5] * b2 + m[7] * b0) * d,
-      (-m[0] * b4 + m[1] * b2 - m[3] * b0) * d,
-      (m[12] * a4 - m[13] * a2 + m[15] * a0) * d,
-      (-m[8] * a4 + m[9] * a2 - m[11] * a0) * d,
-      (-m[4] * b3 + m[5] * b1 - m[6] * b0) * d,
-      (m[0] * b3 - m[1] * b1 + m[2] * b0) * d,
-      (-m[12] * a3 + m[13] * a1 - m[14] * a0) * d,
-      (m[8] * a3 - m[9] * a1 + m[10] * a0) * d,
-  }};
-  return true;
+  *out = usable ? result : spfx_mat4_identity();
+  return usable;
 }
 
 spfx_vec3 spfx_mat4_transform_point(const spfx_mat4 *m, spfx_vec3 p) {

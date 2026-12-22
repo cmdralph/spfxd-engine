@@ -25,7 +25,8 @@ typedef struct fixture {
   const char *ui_face;
   bool repeats; // Offers the last file again and again.
   int asked, destroyed;
-  uint32_t asked_for[8]; // The first request of each cluster: its first code point.
+  uint64_t now, ask_costs; // The text system's clock, in ns, and what each question to the fake adds to it.
+  uint32_t asked_for[8];   // The first request of each cluster: its first code point.
   int asked_for_count;
   txt_system *txt;
 } fixture;

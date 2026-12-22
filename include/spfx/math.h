@@ -94,6 +94,9 @@ static inline spfx_quat spfx_quat_normalize(spfx_quat q) {
 
 // The rotation that applies b first and then a.
 static inline spfx_quat spfx_quat_mul(spfx_quat a, spfx_quat b) {
+  // All zeroes is "no rotation", not something that erases the other one.
+  if (a.x == 0.0f && a.y == 0.0f && a.z == 0.0f && a.w == 0.0f) return b;
+  if (b.x == 0.0f && b.y == 0.0f && b.z == 0.0f && b.w == 0.0f) return a;
   return (spfx_quat){
       a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
       a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};

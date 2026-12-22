@@ -134,23 +134,34 @@ void bas_arena_restore(bas_arena *arena, bas_arena_mark mark) {
   arena->used = mark.block ? mark.used : 0;
 }
 
+// An allocation too large for the usual block gets one of the next power of two, so that one growing slowly
+// finds room in it for many rounds.
+static size_t large_block(size_t usual, size_t size) {
+  if (size <= usual) return usual;
+  size_t rounded = 1024;
+  while (rounded < size) rounded *= 2; // No overflow: size is at most half of SIZE_MAX.
+  return rounded;
+}
+
 void *bas_arena_alloc(bas_arena *arena, size_t size) {
   if (size > SIZE_MAX / 2) out_of_memory(size);
   size = (size + 15) & ~(size_t)15;
   while (!arena->current || size > arena->current->size - arena->used) {
-    struct bas_arena_block *next = arena->current ? arena->current->next : arena->first;
-    if (!next || next->size < size) {
-      // Insert here rather than at the end, so blocks kept from earlier frames stay reachable.
-      size_t block_size = BAS_MAX(arena->block_size, size);
-      struct bas_arena_block *b = bas_alloc(arena->allocator, BLOCK_HEADER + block_size);
-      *b = (struct bas_arena_block){next, block_size};
-      if (arena->current)
-        arena->current->next = b;
-      else
-        arena->first = b;
-      next = b;
+    struct bas_arena_block **link = arena->current ? &arena->current->next : &arena->first;
+    // Nothing after the current block is in use. A kept block that's too small is given back rather than kept
+    // behind a new one, or a text that grows a little every frame would hold every size it has had.
+    while (*link && (*link)->size < size) {
+      struct bas_arena_block *small = *link;
+      *link = small->next;
+      bas_free(arena->allocator, small, BLOCK_HEADER + small->size);
     }
-    arena->current = next;
+    if (!*link) {
+      size_t block_size = large_block(arena->block_size, size);
+      struct bas_arena_block *b = bas_alloc(arena->allocator, BLOCK_HEADER + block_size);
+      *b = (struct bas_arena_block){NULL, block_size};
+      *link = b;
+    }
+    arena->current = *link;
     arena->used = 0;
   }
   void *ptr = (char *)arena->current + BLOCK_HEADER + arena->used;

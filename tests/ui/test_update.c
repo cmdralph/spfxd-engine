@@ -1,6 +1,9 @@
 // When a surface builds, how often, and what it says about drawing and sleeping.
 #include "ui_fixture.h"
 
+extern const unsigned char txt_builtin_font[];
+extern const size_t txt_builtin_font_size;
+
 typedef struct screen {
   int builds;
   const char *text;
@@ -294,5 +297,77 @@ TEST(a_steady_screen_asks_for_no_memory) {
     ui_step(&f);
   }
   CHECK_INT(f.allocations, before);
+  ui_fixture_close(&f);
+}
+
+// ---- Letters that wait for a font ----
+
+#define KANJI "\u660E" // Only the last font offered has it.
+
+typedef struct slow_fonts {
+  uint64_t now;
+  int asked;
+} slow_fonts;
+
+static uint64_t slow_clock(void *user) {
+  return ((slow_fonts *)user)->now;
+}
+
+// Each question uses up what a frame may spend.
+static bool slow_fallback(void *user, const txt_face_request *request, txt_face_ref *out) {
+  static const char *const offers[] = {"tests/data/fonts/TestVRTR-Regular.otf",
+                                       "tests/data/fonts/NotoColorEmoji.subset.ttf",
+                                       "tests/data/fonts/Mplus1p-six-kanji.ttf"};
+  slow_fonts *fonts = user;
+  fonts->asked++;
+  fonts->now += TXT_SYSTEM_FONT_MS * 1000000ull;
+  if (request->attempt >= BAS_COUNT(offers)) return false;
+  snprintf(out->path, sizeof(out->path), "%s", offers[request->attempt]);
+  return true;
+}
+
+static void use_slow_fonts(ui_fixture *f, slow_fonts *fonts) {
+  txt_desc desc = {.builtin_ui = {txt_builtin_font, txt_builtin_font_size},
+                   .os = {.user = fonts, .fallback_face = slow_fallback},
+                   .clock_ns = slow_clock,
+                   .clock_user = fonts};
+  txt_destroy(f->ui->text);
+  f->ui->text = txt_create(&desc);
+  CHECK(f->ui->text != NULL);
+}
+
+TEST(letters_that_wait_for_a_font_come_without_input) {
+  ui_fixture f;
+  slow_fonts fonts = {0};
+  screen s = {.text = KANJI}, other = {0};
+  open_on_demand(&f, &s, false);
+  use_slow_fonts(&f, &fonts);
+  spfx_ui_surface second = spfx_ui_surface_create(
+      f.ui, &(spfx_ui_surface_desc){
+                .width = 200, .height = 100, .on_demand = true, .build = build_screen, .user = &other});
+  spfx_ui_update_result r = ui_step(&f);
+  float boxes = ui_rect_at(&f, "label").w;
+  CHECK(r.redraw);
+  CHECK(r.wake_after_ns == 0);
+  r = ui_step(&f);
+  CHECK_NEAR(ui_rect_at(&f, "label").w, boxes, 0);
+  CHECK(!r.redraw); // Still the same box, so there's nothing to show yet.
+  CHECK(r.wake_after_ns == 0);
+  r = ui_step(&f);
+  CHECK_INT(fonts.asked, 3);
+  CHECK(ui_rect_at(&f, "label").w > boxes + 1); // A kanji is an em wide, the box only 0.6 of one.
+  CHECK(r.redraw);
+  CHECK(r.wake_after_ns == SPFX_UI_SLEEP);
+
+  // At rest, without one more frame.
+  int builds = s.builds, others = other.builds;
+  for (int i = 0; i < 5; i++) {
+    r = ui_step(&f);
+    CHECK(!r.redraw && r.wake_after_ns == SPFX_UI_SLEEP);
+  }
+  CHECK_INT(s.builds, builds);
+  CHECK_INT(other.builds, others);
+  CHECK_INT(fonts.asked, 3);
+  spfx_ui_surface_destroy(f.ui, second);
   ui_fixture_close(&f);
 }

@@ -1,0 +1,238 @@
+// Where everything in the view is, for panels that must not cover it.
+#include "support.h"
+
+#define CHECK_BOUNDS(b, px, py, width, height)                                                               \
+  do {                                                                                                       \
+    CHECK_NEAR((b).x, px, 0.1);                                                                              \
+    CHECK_NEAR((b).y, py, 0.1);                                                                              \
+    CHECK_NEAR((b).w, width, 0.1);                                                                           \
+    CHECK_NEAR((b).h, height, 0.1);                                                                          \
+  } while (0)
+
+TEST(everything_that_shows_has_its_place_in_the_view) {
+  rig r;
+  rig_start(&r, "things");
+  ses_thing_shape t[8] = {0};
+  select_only(&r, FOX);                       // What is chosen makes no difference.
+  CHECK_INT(ses_view_things(r.ses, t, 8), 3); // Not the group, the light or the camera.
+  CHECK_INT(t[0].item.id.value, id_of(FOX).value);
+  CHECK_BOUNDS(t[0].bounds, 384, 284, 32, 32);
+  CHECK_INT(t[1].item.id.value, id_of(OAK).value);
+  CHECK_BOUNDS(t[1].bounds, 528, 204, 64, 64);
+  CHECK_INT(t[2].item.id.value, id_of(ELM).value);
+  CHECK_BOUNDS(t[2].bounds, 528, 268, 64, 64);
+  // As many as fit are written, and all are counted.
+  t[1].item.id.value = 7;
+  CHECK_INT(ses_view_things(r.ses, t, 1), 3);
+  CHECK_INT(t[1].item.id.value, 7);
+  CHECK_INT(ses_view_things(r.ses, NULL, 0), 3);
+  // Partly outside, all of its bounds are given. Quite outside, it isn't there.
+  r.ses->view.pose.center = SPFX_VEC2(12.5f, 0);
+  CHECK_INT(ses_view_things(r.ses, t, 8), 3);
+  CHECK_BOUNDS(t[0].bounds, -16, 284, 32, 32);
+  r.ses->view.pose.center = SPFX_VEC2(13.5f, 0);
+  CHECK_INT(ses_view_things(r.ses, t, 8), 2);
+  CHECK_INT(t[0].item.id.value, id_of(OAK).value);
+  rig_end(&r);
+}
+
+TEST(backdrops_count_and_hidden_things_do_not) {
+  rig r;
+  rig_start_with(&r, "things-backdrop",
+                 "\n[entity." FOX "]\nname = \"Sky\"\nsprite.image = \"@" STONE " art/stone.png\"\n"
+                 "sprite.size = [100.0, 50.0]\n"
+                 "\n[entity." OAK "]\nname = \"Hidden\"\nsprite.image = \"@" STONE " art/stone.png\"\n"
+                 "sprite.hidden = true\n");
+  ses_thing_shape t[4] = {0};
+  CHECK_INT(ses_view_things(r.ses, t, 4), 1);
+  CHECK_INT(t[0].item.id.value, id_of(FOX).value);
+  CHECK_BOUNDS(t[0].bounds, 400 - 1600, 300 - 800, 3200, 1600);
+  spfx_set_active(r.ses->edit, t[0].item.entity, false);
+  CHECK_INT(ses_view_things(r.ses, t, 4), 0);
+  rig_end(&r);
+}
+
+TEST(a_ground_below_the_eye_is_in_the_view) {
+  rig r;
+  rig_start_with(&r, "things-ground",
+                 "\n[entity." FOX "]\nname = \"Ground\"\nmesh.mesh = \"@" KNIGHT " models/knight.glb\"\n"
+                 "transform.scale = [200.0, 0.01, 200.0]\n"
+                 "\n[entity." OAK "]\nname = \"Behind\"\nmesh.mesh = \"@" KNIGHT " models/knight.glb\"\n"
+                 "transform.position = [0.0, 0.0, 40.0]\n"
+                 "\n[entity." ELM "]\nname = \"Ahead\"\nmesh.mesh = \"@" KNIGHT " models/knight.glb\"\n");
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  r.ses->view.pose = (ses_pose){.zoom = 1, .distance = 10, .pitch = -30};
+  ses_thing_shape t[4] = {0};
+  CHECK_INT(ses_view_things(r.ses, t, 4), 2);
+  CHECK_INT(t[0].item.id.value, id_of(FOX).value);
+  CHECK_INT(t[1].item.id.value, id_of(ELM).value);
+  // The ground reaches the lower edge and both sides of the view.
+  spfx_rect ground = t[0].bounds;
+  CHECK(isfinite(ground.w) && isfinite(ground.h));
+  CHECK(ground.x <= 0 && ground.x + ground.w >= 800 && ground.y + ground.h >= 600);
+  // Wholly in front of the eye, the bounds are those of the outline.
+  select_only(&r, ELM);
+  ses_outline_shape shape;
+  CHECK_INT(ses_view_shapes(r.ses, &shape, 1), 1);
+  CHECK_BOUNDS(t[1].bounds, shape.bounds.x, shape.bounds.y, shape.bounds.w, shape.bounds.h);
+  rig_end(&r);
+}
+
+TEST(a_running_game_lists_nothing) {
+  rig r;
+  rig_start(&r, "things-play");
+  rig_play(&r);
+  ses_thing_shape t[4];
+  CHECK(ses_play_start(r.ses));
+  rig_playing(&r);
+  CHECK_INT(ses_view_things(r.ses, t, 4), 0);
+  ses_play_stop(r.ses);
+  CHECK_INT(ses_view_things(r.ses, t, 4), 3);
+  rig_end(&r);
+}
+
+// ---- What reaches behind the eye ----
+
+#define GROUND                                                                                               \
+  "\n[entity." FOX "]\nname = \"Ground\"\nmesh.mesh = \"@" KNIGHT " models/knight.glb\"\n"                   \
+  "transform.scale = [30.0, 0.01, 30.0]\n"
+
+static size_t outline(rig *r, ses_outline_shape *out) {
+  *out = (ses_outline_shape){0};
+  return ses_view_shapes(r->ses, out, 1);
+}
+
+// Turns the eye where it stands.
+static void look_from(rig *r, spfx_vec3 eye, float pitch, float yaw) {
+  spfx_vec3 ahead = spfx_quat_rotate(spfx_quat_from_euler(SPFX_VEC3(pitch, yaw, 0)), SPFX_VEC3(0, 0, -1));
+  r->ses->view.pose = (ses_pose){.zoom = 1, .distance = 10, .pitch = pitch, .yaw = yaw};
+  r->ses->view.pose.focus = spfx_vec3_add(eye, spfx_vec3_scale(ahead, 10));
+}
+
+TEST(a_ground_one_stands_on_is_outlined_and_caught) {
+  rig r;
+  rig_start_with(&r, "ground",
+                 GROUND "\n[entity." OAK "]\nname = \"Behind\"\nmesh.mesh = \"@" KNIGHT
+                        " models/knight.glb\"\n"
+                        "transform.position = [0.0, 0.0, 40.0]\n");
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  look_from(&r, SPFX_VEC3(0, 2, 0), -10, 0);
+  select_only(&r, FOX);
+  ses_outline_shape shape;
+  CHECK_INT(outline(&r, &shape), 1);
+  // As wide as the view and down to its lower edge. It ends where its far edge is seen.
+  ses_body body;
+  ses_lens lens = ses_lens_edit(r.ses);
+  CHECK(ses_body_of(r.ses, r.ses->edit, ses_entity(r.ses, item_of(FOX)), &lens, &body));
+  spfx_vec2 far_edge = {0};
+  float top = body.centre.y + body.half[1].y, back = body.centre.z - body.half[2].z;
+  CHECK(ses_lens_to_pixel(&lens, SPFX_VEC3(0, top, back), &far_edge));
+  CHECK(far_edge.y > 0 && far_edge.y < 500);
+  CHECK_NEAR(shape.bounds.y, far_edge.y, 0.01);
+  CHECK_NEAR(shape.bounds.x, 0, 0);
+  CHECK_NEAR(shape.bounds.w, 800, 0);
+  CHECK_NEAR(shape.bounds.y + shape.bounds.h, 600, 1e-3);
+  CHECK_NEAR(shape.corner[0].x, 0, 0);
+  CHECK_NEAR(shape.corner[0].y, shape.bounds.y, 0);
+  CHECK_NEAR(shape.corner[2].x, 800, 0);
+  CHECK_NEAR(shape.corner[2].y, 600, 1e-3);
+  // A rectangle that stays in the sky doesn't touch it, and one that reaches down to it does.
+  drag(&r, 10, 10, 300, shape.bounds.y - 5);
+  CHECK_STR(only_selected(&r), "(none)");
+  drag(&r, 10, 10, 300, shape.bounds.y + 5);
+  CHECK_STR(only_selected(&r), "Ground");
+  // What is wholly behind the eye has no outline, and no rectangle catches it.
+  select_only(&r, OAK);
+  CHECK_INT(outline(&r, &shape), 0);
+  drag(&r, 1, 1, 799, 599);
+  CHECK_STR(only_selected(&r), "Ground");
+  // From a steep angle it fills the view like any backdrop, which only a rectangle around all of it catches.
+  look_from(&r, SPFX_VEC3(0, 2, 0), -80, 0);
+  select_only(&r, FOX);
+  CHECK_INT(outline(&r, &shape), 1);
+  CHECK_BOUNDS(shape.bounds, 0, 0, 800, 600);
+  ses_select_none(r.ses); // A chosen one would be moved.
+  drag(&r, 100, 100, 300, 300);
+  CHECK_STR(only_selected(&r), "(none)");
+  rig_end(&r);
+}
+
+TEST(turning_past_a_corner_does_not_make_the_outline_jump) {
+  rig r;
+  rig_start_with(&r, "turning", GROUND);
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  select_only(&r, FOX);
+  ses_body body;
+  ses_lens lens = ses_lens_edit(r.ses);
+  CHECK(ses_body_of(r.ses, r.ses->edit, ses_entity(r.ses, item_of(FOX)), &lens, &body));
+  // On the ground near one of its corners and beside it, so that the corners pass the eye one after another.
+  for (int beside = 0; beside < 2; beside++) {
+    float x = beside ? 1.1f : 0.8f, z = beside ? 1.2f : 0.7f, most = 0;
+    spfx_vec3 eye = {body.centre.x + body.half[0].x * x, 1, body.centre.z + body.half[2].z * z};
+    int behind = -1, passed = 0;
+    bool seen = false;
+    spfx_rect last = {0};
+    for (int step = 0; step <= 7200; step++) {
+      look_from(&r, eye, -10, (float)step * 0.05f);
+      lens = ses_lens_edit(r.ses);
+      int now = 0;
+      for (int i = 0; i < 4; i++) {
+        spfx_vec3 corner = spfx_vec3_add(body.centre, spfx_vec3_scale(body.half[0], i & 1 ? 1.0f : -1.0f));
+        corner = spfx_vec3_add(corner, spfx_vec3_scale(body.half[2], i & 2 ? 1.0f : -1.0f));
+        now += spfx_vec3_dot(spfx_vec3_sub(corner, lens.position), lens.forward) < 0;
+      }
+      passed += behind >= 0 && now != behind;
+      behind = now;
+      ses_outline_shape shape;
+      bool seen_before = seen;
+      seen = outline(&r, &shape) == 1;
+      if (!seen) continue;
+      spfx_rect b = shape.bounds;
+      CHECK(b.x >= 0 && b.y >= 0 && b.x + b.w <= 800.001f && b.y + b.h <= 600.001f);
+      if (seen_before) {
+        most = spfx_max(most, spfx_max(fabsf(b.x - last.x), fabsf(b.y - last.y)));
+        most = spfx_max(most, fabsf(b.x + b.w - last.x - last.w));
+        most = spfx_max(most, fabsf(b.y + b.h - last.y - last.h));
+      }
+      last = b;
+    }
+    CHECK(passed >= 4);
+    // Pixels in a twentieth of a degree, which moves what is in the middle of the view by half a pixel.
+    CHECK(most < 4);
+  }
+  rig_end(&r);
+}
+
+TEST(a_group_out_of_sight_has_no_outline) {
+  rig r;
+  rig_start_with(&r, "group-behind",
+                 "\n[entity." TREES "]\nname = \"Group\"\n"
+                 "\n[entity." OAK "]\nname = \"Behind\"\nparent = \"" TREES "\"\n"
+                 "mesh.mesh = \"@" KNIGHT " models/knight.glb\"\ntransform.position = [0.0, 0.0, 40.0]\n");
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  look_from(&r, SPFX_VEC3(0, 1, 10), 0, 0);
+  select_only(&r, TREES);
+  ses_outline_shape shape;
+  CHECK_INT(outline(&r, &shape), 0); // Its own place is in the view, but it isn't what one sees of it.
+  look_from(&r, SPFX_VEC3(0, 1, 50), 0, 0);
+  CHECK_INT(outline(&r, &shape), 1);
+  rig_end(&r);
+}
+
+TEST(a_sprite_lying_flat_is_cut_too) {
+  rig r;
+  rig_start_with(
+      &r, "flat-sprite",
+      "\n[entity." FOX "]\nname = \"Floor\"\nsprite.image = \"@" STONE " art/stone.png\"\n"
+      "sprite.mode = \"world\"\nsprite.size = [60.0, 60.0]\ntransform.rotation = [-90.0, 0.0, 0.0]\n");
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  look_from(&r, SPFX_VEC3(0, 2, 0), -10, 0);
+  select_only(&r, FOX);
+  ses_outline_shape shape;
+  CHECK_INT(outline(&r, &shape), 1);
+  CHECK_NEAR(shape.bounds.w, 800, 0);
+  CHECK_NEAR(shape.bounds.y + shape.bounds.h, 600, 1e-3);
+  look_from(&r, SPFX_VEC3(0, 2, 50), -10, 180);
+  CHECK_INT(outline(&r, &shape), 0);
+  rig_end(&r);
+}

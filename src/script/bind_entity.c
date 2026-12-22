@@ -221,7 +221,8 @@ static void check_fields(spfx_scripts *scripts, lua_State *L, int index, const s
   }
 }
 
-static int entity_add(lua_State *L, spfx_scripts *scripts, spfx_entity entity) {
+// Not inlined, because its large buffer would be on the stack in every call of a function of an entity.
+__attribute__((noinline)) static int entity_add(lua_State *L, spfx_scripts *scripts, spfx_entity entity) {
   const char *name = check_name(L, 2, "add");
   spfx_type type = spfx_type_named(scripts->world, name);
   bool fields = !lua_isnoneornil(L, 3);

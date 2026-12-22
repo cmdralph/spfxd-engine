@@ -1,5 +1,6 @@
 // The commands about a whole project: making one, checking and building it, command files and undo.
 #include "commands/cmd.h"
+#include "export/licenses.h"
 #include "import/cook.h"
 #include "os/os.h"
 
@@ -324,6 +325,24 @@ static bool run_redo(spfx_call *call) {
   return true;
 }
 
+// ---- licenses ----
+
+// A line at a time, like every result.
+static void print_text(spfx_call *call, const unsigned char *text, size_t size) {
+  for (const char *line = (const char *)text, *end = line + size; line < end;) {
+    const char *next = memchr(line, '\n', (size_t)(end - line));
+    size_t length = (size_t)((next ? next : end) - line);
+    spfx_call_print(call, bas_arena_strdup(&call->arena, (spfx_str){line, length}));
+    line += length + 1;
+  }
+}
+
+static bool run_licenses(spfx_call *call) {
+  print_text(call, exp_licenses_runtime, exp_licenses_runtime_size);
+  print_text(call, exp_licenses_tools, exp_licenses_tools_size);
+  return true;
+}
+
 // ---- The table ----
 
 static const spfx_command new_command = {
@@ -353,6 +372,14 @@ static const spfx_command id_command = {
     .params = {{"count", SPFX_PARAM_INT, true, "How many, from 1 to 1000. Left out: one."}},
     .flags = SPFX_COMMAND_HIDDEN,
     .run = run_id,
+};
+
+static const spfx_command licenses_command = {
+    .name = "licenses",
+    .title = "Licences",
+    .summary = "Prints the licences of all that this program contains.",
+    .example = "",
+    .run = run_licenses,
 };
 
 static const spfx_command cook_command = {
@@ -419,7 +446,7 @@ static const spfx_command redo_command = {
 };
 
 const spfx_command *const cmd_build_commands[] = {
-    &new_command,    &check_command, &id_command,   &cook_command, &pack_command,
-    &export_command, &run_command,   &undo_command, &redo_command, &cmd_scene_new_command,
+    &new_command, &check_command, &id_command,   &cook_command,          &pack_command,     &export_command,
+    &run_command, &undo_command,  &redo_command, &cmd_scene_new_command, &licenses_command,
 };
 const int cmd_build_command_count = BAS_COUNT(cmd_build_commands);

@@ -393,6 +393,52 @@ void wld_events_drop(spfx_world *w, spfx_event_type type) {
   q->words.count = kept;
 }
 
+void wld_events_rekey(spfx_world *w, const spfx_event_type *to) {
+  wld_events *ev = w->events;
+  uint32_t count = 0;
+  for (uint32_t n = 1; n <= (uint32_t)ev->subs.count; n++) {
+    ev_sub *s = sub_at(ev, n);
+    if (s->id && !to[s->type]) sub_remove(ev, n);
+    if (s->id) count = BAS_MAX(count, to[s->type] + 1u);
+  }
+
+  // The rings of one type move together, so their order stays.
+  BAS_ARRAY(ev_type) old = {ev->types.items, ev->types.count, ev->types.capacity};
+  ev->types.items = NULL;
+  ev->types.count = ev->types.capacity = 0;
+  if (count) type_of(w, (spfx_event_type)(count - 1));
+  for (int t = 0; t < old.count; t++) {
+    ev_type *from = &old.items[t];
+    if (!from->any && !from->by_entity.count) {
+      bas_map_free(&from->by_entity);
+      continue;
+    }
+    ev_type *into = &ev->types.items[to[t]];
+    bas_map_free(&into->by_entity);
+    *into = *from;
+  }
+  BAS_ARRAY_FREE(w->allocator, &old);
+
+  bas_map_clear(&ev->keys); // The type is part of the key.
+  for (uint32_t n = 1; n <= (uint32_t)ev->subs.count; n++) {
+    ev_sub *s = sub_at(ev, n);
+    if (!s->id) continue;
+    s->type = to[s->type];
+    uint64_t key = sub_key(s->type, s->entity, s->fn, s->user), first = 0;
+    bas_map_get(&ev->keys, key, &first);
+    s->same_hash = (uint32_t)first;
+    bas_map_set(&ev->keys, key, n);
+  }
+
+  for (int at = 0; at < ev->queued.words.count;) {
+    ev_header header;
+    memcpy(&header, ev->queued.words.items + at, sizeof(header));
+    header.type = to[header.type];
+    memcpy(ev->queued.words.items + at, &header, sizeof(header));
+    at += EV_HEADER_WORDS + (int)header.words;
+  }
+}
+
 // ---- Lifetime ----
 
 void wld_events_create(spfx_world *w) {

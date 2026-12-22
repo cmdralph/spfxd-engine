@@ -24,7 +24,8 @@ enum {
   WLD_MOVED = 1 << 5,      // Moved in the last tick: drawn between previous and current.
   WLD_SNAP = 1 << 6,       // Spawned or teleported: previous becomes current at the end of the tick.
   WLD_FRAME_EDIT = 1 << 7, // Its transform was saved before a write in this frame.
-  WLD_AWAIT = 1 << 8       // Dying, and a queued event is about it: not reclaimed or compacted this flush.
+  WLD_AWAIT = 1 << 8,      // Dying, and a queued event is about it: not reclaimed or compacted this flush.
+  WLD_HELD = 1 << 9        // Stayed over a flush: its world matrix is the one it had then.
 };
 
 // The component and tag types of one entity, in the order added.
@@ -77,6 +78,7 @@ typedef struct wld_page {
   spfx_entity *entities;
   uint8_t *skip;       // WLD_ROW_*
   unsigned char *data; // rows * pool size; NULL for tags.
+  uint32_t *revived;   // The world's stamp when a removed row was last given back.
   uint32_t rows;
 } wld_page;
 
@@ -106,8 +108,11 @@ struct spfx_world {
   uint8_t serial;
   wld_phase phase;
   uint64_t tick;
-  uint32_t flush_count; // Never zero. Stale cursors notice a flush.
-  uint32_t born;        // Entities spawned since the last flush.
+  uint32_t flush_count; // Never zero. Tells whether an entity was spawned since the last flush.
+  // Rises at every flush and whenever a removed row comes back, and `flushed` is its value at the last flush.
+  // A loop keeps the value it started at: older rows are its own, and it is stale after a flush.
+  uint32_t stamp, flushed;
+  uint32_t born; // Entities spawned since the last flush.
   float alpha;
   bool render_ready; // transform.c: the drawn matrices match this frame.
   bas_slots slots;   // Entities, the dying included.
@@ -174,7 +179,8 @@ void wld_reclaim(spfx_world *w); // Frees dying slots not marked WLD_AWAIT, then
 
 void wld_diag_create(spfx_world *w, spfx_diag_sink sink);
 void wld_diag_destroy(spfx_world *w);
-// Delivers each (code, file, line) once. The current author, if there is one, replaces file and line. Only
+// Delivers each (code, file, line) once, or each (code, message) where no line is known. The current author,
+// if there is one, replaces file and line. Only
 // for the world's own thread. The sink may call back into the world.
 void wld_report(const spfx_world *w, const char *code, spfx_entity entity, const char *file, int line,
                 const char *hint, const char *format, ...) SPFX_PRINTF(7, 8);
@@ -200,8 +206,11 @@ extern const uint32_t wld_engine_schema_count;
 const spfx_type_info *wld_type_info(const spfx_registry *r, spfx_type type); // NULL if unknown
 void wld_registry_attach(spfx_registry *r, spfx_world *w);                   // Also gives the world a serial.
 void wld_registry_detach(spfx_registry *r, spfx_world *w);
-// Rises whenever an existing type gets another layout, name or id.
+// Rises whenever a prefab bound earlier could be bound differently: an existing type gets another layout,
+// name, id, default or earlier name, or a new type brings earlier names or takes one.
 uint32_t wld_registry_layout_epoch(const spfx_registry *r);
+// The type that was called `name` before it was renamed, or zero.
+spfx_type wld_type_renamed_from(const spfx_registry *r, const char *name);
 spfx_allocator wld_registry_allocator(const spfx_registry *r);
 
 // ---- pool.c, component.c ----
@@ -234,7 +243,8 @@ static inline uint32_t wld_row_of(const wld_pool *pool, uint32_t slot) {
 // Appends a row without setting its data. The entity must not have one.
 uint32_t wld_row_add(spfx_world *w, wld_pool *pool, uint32_t slot);
 void wld_row_remove(spfx_world *w, wld_pool *pool, uint32_t row);
-wld_pool *wld_pool_of(spfx_world *w, spfx_type type); // Makes it on first use.
+void wld_row_revived(spfx_world *w, wld_pool *pool, uint32_t row); // Loops under way pass over it.
+wld_pool *wld_pool_of(spfx_world *w, spfx_type type);              // Makes it on first use.
 bool wld_types_have(const wld_types *types, spfx_type type);
 static inline spfx_type wld_types_at(const wld_types *types, uint32_t i) {
   return i < 6 ? types->few[i] : types->more[i - 6];
@@ -244,12 +254,18 @@ void wld_pools_destroy(spfx_world *w);
 
 // ---- transform.c ----
 
-void wld_transform_spawn(spfx_world *w, uint32_t slot, const spfx_spawn_desc *desc);
+void wld_transform_spawn(spfx_world *w, uint32_t slot, const spfx_spawn_desc *desc, const char *file,
+                         int line);
 void wld_transform_mark(spfx_world *w, uint32_t slot);
 void wld_transforms_update(spfx_world *w); // Dirty subtrees, parents first, without recursion.
+// Called before a flush unlinks anything: gives the dying that stay readable their last world matrix, which
+// nothing above them changes afterwards.
+void wld_transforms_hold(spfx_world *w);
 void wld_transforms_tick_begin(spfx_world *w);
 void wld_transforms_tick_end(spfx_world *w);
 void wld_transforms_frame_sync(spfx_world *w);
+// Called by tree.c after relinking: shows the entity under its new parent at once.
+void wld_transform_reparented(spfx_world *w, uint32_t slot);
 // Called by tree.c after relinking: rewrites the local transform so that the world matrix stays `world`.
 void wld_transform_keep(spfx_world *w, uint32_t slot, const wld_affine *world);
 wld_affine wld_transform_current(const spfx_world *w, uint32_t slot); // Composes up a dirty chain.
@@ -264,6 +280,9 @@ void wld_events_hold(spfx_world *w); // Marks WLD_AWAIT on dying entities that q
 void wld_events_forget(spfx_world *w, spfx_entity e);      // Ends subscriptions on a reclaimed entity.
 void wld_events_clear(spfx_world *w);                      // Drops queued events and keeps subscriptions.
 void wld_events_drop(spfx_world *w, spfx_event_type type); // Drops queued events of a type that changed.
+// Gives events other ids: to[old] is the new one, 0 ending its subscriptions. Queued events of an ended type
+// must have been dropped. Never during delivery.
+void wld_events_rekey(spfx_world *w, const spfx_event_type *to);
 
 // ---- convert.c ----
 

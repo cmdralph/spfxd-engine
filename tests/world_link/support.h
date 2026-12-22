@@ -20,6 +20,7 @@ typedef struct reports {
   char codes[2048];
   char message[512];
   char all[4096]; // Every message.
+  char hint[256]; // Of the last one, or empty.
 } reports;
 bool reported(const reports *r, const char *code);
 void reports_clear(reports *r);
@@ -46,6 +47,8 @@ typedef struct fixture {
 // A new project whose scene holds this text below its head. False if it could not be set up.
 bool fixture_start(fixture *f, const char *name, const char *objects);
 void fixture_stop(fixture *f);
+// Opens the project again after fixture_stop, with the cache and all else that was kept from before.
+bool fixture_reopen(fixture *f);
 void fixture_write(const fixture *f, const char *path, const void *data, size_t size);
 // An asset's blob as a game gets it, cooking as needed: its payload, valid until the next call on the
 // project's source, and what it needs. False if it cannot be cooked.

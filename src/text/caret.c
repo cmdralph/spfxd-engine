@@ -152,10 +152,35 @@ static txt_pos line_end(const txt_layout *l, const txt_line *line) {
   return simplest(l, (txt_pos){cell_byte(l, end), end > line->first});
 }
 
+// Where an arrow comes into a line: at its left edge going right, at its right edge going left.
+static txt_pos enter_line(const txt_layout *l, const txt_line *line, bool right) {
+  uint32_t count = line->end - line->first, unseen = line->first;
+  for (uint32_t k = 0; k < count; k++) {
+    uint32_t cell = l->order[right ? line->first + k : line->end - 1 - k];
+    if (l->cells[cell].w > 0) {
+      if (k == 0) return simplest(l, cell_edge(l, cell, !right));
+      break;
+    }
+    unseen = cell;
+  }
+  // A newline or hanging spaces take no room, so the position before them is the one at this edge.
+  return simplest(l, (txt_pos){cell_byte(l, unseen), false});
+}
+
+// Whether no cell that takes room is left that way.
+static bool at_edge(const txt_layout *l, const txt_line *line, uint32_t slot, bool right) {
+  while (right ? slot < line->end - line->first : slot > 0) {
+    uint32_t cell = l->order[line->first + (right ? slot++ : --slot)];
+    if (l->cells[cell].w > 0) return false;
+  }
+  return true;
+}
+
 static txt_pos move_visually(const txt_layout *l, txt_pos from, bool right) {
   int line_index = find_place(l, from).line;
   const txt_line *line = &l->lines[line_index];
   uint32_t cells = line->end - line->first, slot = cells_before(l, from, line_index);
+  bool forward = right != line->rtl;
   txt_pos passed = from; // Past characters that take no room.
   while (right ? slot < cells : slot > 0) {
     uint32_t cell = l->order[line->first + (right ? slot : slot - 1)];
@@ -163,17 +188,20 @@ static txt_pos move_visually(const txt_layout *l, txt_pos from, bool right) {
     txt_pos to = simplest(l, cell_edge(l, cell, right));
     passed = to;
     if (l->cells[cell].w <= 0) continue; // Stopping here would show no movement.
-    // The end of a wrapped line and the start of the next are one place in the text; show the latter.
-    if (to.trailing && line->soft && to.byte == cell_byte(l, line->end)) to.trailing = false;
+    // The end of a wrapped line and the start of the next are one place in the text. At the line's edge the
+    // latter is shown, if that's where the arrow would come in.
+    if (forward && to.trailing && line->soft && to.byte == cell_byte(l, line->end) &&
+        at_edge(l, line, slot, right)) {
+      txt_pos next = enter_line(l, line + 1, right);
+      if (next.byte == to.byte && !next.trailing) return next;
+    }
     return to;
   }
-  bool forward = right != line->rtl;
   int next = line_index + (forward ? 1 : -1);
   if (next < 0 || next >= l->line_count) return passed;
-  if (forward) return (txt_pos){cell_byte(l, l->lines[next].first), false};
-  txt_pos to = line_end(l, &l->lines[next]);
-  // The start of a wrapped line can be the same place in the text as the end of the one before.
-  bool same = to.byte == cell_byte(l, line->first) && l->lines[next].end > l->lines[next].first;
+  txt_pos to = enter_line(l, &l->lines[next], right);
+  // Coming back over a wrap, the edge can be the very place in the text that's being left.
+  bool same = !forward && l->lines[next].soft && to.byte == passed.byte;
   return same ? move_visually(l, (txt_pos){to.byte, true}, right) : to;
 }
 

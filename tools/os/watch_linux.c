@@ -10,7 +10,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-enum { FULL_PATH = 4096 + TLS_PATH_BUFFER };
+enum { FULL_PATH = 4096 + TLS_PATH_BUFFER, RETRY_MS = 2000 };
 
 #define WATCHED                                                                                              \
   (IN_CREATE | IN_DELETE | IN_MODIFY | IN_CLOSE_WRITE | IN_ATTRIB | IN_MOVED_FROM | IN_MOVED_TO |            \
@@ -26,9 +26,16 @@ struct tls_watch {
   int fd;
   char root[4096];
   BAS_ARRAY(folder) folders;
-  bas_map by_wd; // watch descriptor to index in folders
+  bas_map by_wd;     // watch descriptor to index in folders
+  bool incomplete;   // the root or something below it could not be watched, so try again
+  uint64_t retry_ns; // when to
   tls_path_set pending, delivered;
 };
+
+static uint64_t now_ns(void) {
+  tls_os os = tls_os_system();
+  return os.clock_ns(os.user);
+}
 
 static void full_path(const tls_watch *watch, const char *path, char out[FULL_PATH]) {
   snprintf(out, FULL_PATH, "%s%s%s", watch->root, *path ? "/" : "", path);
@@ -84,12 +91,14 @@ static tls_os_status add_tree(tls_watch *watch, const char *path, bool report) {
     return *path ? TLS_OS_OK : errno == ENOENT ? TLS_OS_NOT_FOUND : TLS_OS_DENIED;
   }
   remember(watch, wd, path);
+  // Out of descriptors or memory leaves what is below unwatched; a folder that is gone or closed to us has
+  // nothing to watch.
   int fd = open(full, O_RDONLY | O_DIRECTORY | O_CLOEXEC | (*path ? O_NOFOLLOW : 0));
-  if (fd < 0) return TLS_OS_OK;
+  if (fd < 0) return errno == EMFILE || errno == ENFILE || errno == ENOMEM ? TLS_OS_FULL : TLS_OS_OK;
   DIR *dir = fdopendir(fd);
   if (!dir) {
     close(fd);
-    return TLS_OS_OK;
+    return TLS_OS_FULL;
   }
   tls_os_status status = TLS_OS_OK;
   for (struct dirent *entry; status == TLS_OS_OK && (entry = readdir(dir));) {
@@ -108,6 +117,13 @@ static tls_os_status add_tree(tls_watch *watch, const char *path, bool report) {
   return status;
 }
 
+// Something is no longer watched: say that it may have changed, and try again later.
+static void lose(tls_watch *watch) {
+  watch->incomplete = true;
+  watch->retry_ns = now_ns() + RETRY_MS * UINT64_C(1000000);
+  tls_path_set_rescan(&watch->pending);
+}
+
 static void handle(tls_watch *watch, const struct inotify_event *event, bool *overflowed) {
   if (event->mask & IN_Q_OVERFLOW) {
     *overflowed = true;
@@ -116,6 +132,7 @@ static void handle(tls_watch *watch, const struct inotify_event *event, bool *ov
   uint64_t at;
   if (event->wd <= 0 || !bas_map_get(&watch->by_wd, (uint64_t)event->wd, &at)) return;
   if (event->mask & IN_IGNORED) {
+    if (!*watch->folders.items[at].path) lose(watch);
     forget(watch, (int)at);
     return;
   }
@@ -123,7 +140,7 @@ static void handle(tls_watch *watch, const struct inotify_event *event, bool *ov
   if (event->mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_UNMOUNT)) {
     // Below the root, the parent's own events tell the story.
     if (!*path) {
-      tls_path_set_rescan(&watch->pending);
+      lose(watch);
       drop_tree(watch, "");
     }
     return;
@@ -137,7 +154,7 @@ static void handle(tls_watch *watch, const struct inotify_event *event, bool *ov
   if (event->mask & (IN_MOVED_FROM | IN_DELETE)) drop_tree(watch, child);
   // A folder already watched keeps its watch and takes the new name.
   if (event->mask & (IN_CREATE | IN_MOVED_TO)) {
-    if (add_tree(watch, child, true) != TLS_OS_OK) tls_path_set_rescan(&watch->pending);
+    if (add_tree(watch, child, true) != TLS_OS_OK) lose(watch);
   }
 }
 
@@ -158,8 +175,19 @@ bool tls_watch_poll(tls_watch *watch, tls_changes *out) {
   if (overflowed) {
     // Lost events may include new folders, so watch the tree afresh.
     drop_tree(watch, "");
-    add_tree(watch, "", false);
-    tls_path_set_rescan(&watch->pending);
+    if (add_tree(watch, "", false) != TLS_OS_OK)
+      lose(watch);
+    else
+      tls_path_set_rescan(&watch->pending);
+  } else if (watch->incomplete && now_ns() >= watch->retry_ns) {
+    // A folder that was moved away may be back, or watches and descriptors may be free again. What happened
+    // in between is for the rescan to find.
+    if (add_tree(watch, "", false) == TLS_OS_OK) {
+      watch->incomplete = false;
+      tls_path_set_rescan(&watch->pending);
+    } else {
+      watch->retry_ns = now_ns() + RETRY_MS * UINT64_C(1000000);
+    }
   }
   return tls_path_set_take(&watch->pending, &watch->delivered, out);
 }

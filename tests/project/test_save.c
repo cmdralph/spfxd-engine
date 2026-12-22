@@ -1,6 +1,10 @@
 #include "faulty_os.h"
 #include "project/fixture.h"
 
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
 static spfx_id scene_of(fixture *f, const char *path) {
   spfx_id scene = spfx_project_find(f->project, path);
   CHECK(scene.value != 0);
@@ -8,13 +12,15 @@ static spfx_id scene_of(fixture *f, const char *path) {
 }
 
 static void set_speed(fixture *f, const char *path, int speed) {
-  CHECK(spfx_doc_set_int(spfx_project_store(f->project), (spfx_at){.doc = scene_of(f, path)}, "speed", speed));
+  CHECK(
+      spfx_doc_set_int(spfx_project_store(f->project), (spfx_at){.doc = scene_of(f, path)}, "speed", speed));
 }
 
 TEST(save_writes_only_what_changed) {
   fixture f;
   fixture_new(&f, "save");
-  put(&f, "scenes/two.scene.toml", "spfx = \"scene 1\"\nid = \"3f5kznwj47ta\"\n# Mine\nspeed   =  1 # slow\n");
+  put(&f, "scenes/two.scene.toml",
+      "spfx = \"scene 1\"\nid = \"3f5kznwj47ta\"\n# Mine\nspeed   =  1 # slow\n");
   fixture_open(&f);
   spfx_store *store = spfx_project_store(f.project);
   CHECK(spfx_project_save(f.project)); // Nothing to do.
@@ -141,8 +147,8 @@ static bool save_with_fault(fixture *f, int n, bool stop) {
     old_ones += is_old(f, i);
   }
   if (!(new_ones == SAVED || (!ok && old_ones == SAVED)))
-    test_fail(__FILE__, __LINE__, "%s at change %d: %d new, %d old", stop ? "stopping" : "failing", n, new_ones,
-              old_ones);
+    test_fail(__FILE__, __LINE__, "%s at change %d: %d new, %d old", stop ? "stopping" : "failing", n,
+              new_ones, old_ones);
   CHECK_INT(spfx_project_check(f->project), 0);
   if (new_ones == SAVED && ok) CHECK(!leftovers(f));
   // A later save clears nothing it should not, and works.
@@ -238,6 +244,58 @@ TEST(save_is_blocked_by_damage) {
   put(&f, "scenes/one.scene.toml", "spfx = \"scene 1\"\nid = \"" SCENE_ID "\"\nspeed = 1\n");
   CHECK(spfx_project_save(f.project));
   CHECK(strstr(text_of(&f, "scenes/one.scene.toml"), "speed = 2\n") != NULL);
+  CHECK(strstr(text_of(&f, "scenes/two.scene.toml"), "speed = 2\n") != NULL);
+  fixture_end(&f);
+}
+
+#ifdef _WIN32
+static void set_read_only(const fixture *f, const char *path, bool read_only) {
+  char full[1200];
+  snprintf(full, sizeof(full), "%s/%s", f->root, path);
+  CHECK(SetFileAttributesA(full, read_only ? FILE_ATTRIBUTE_READONLY : FILE_ATTRIBUTE_NORMAL));
+}
+#else
+static void set_mode(const fixture *f, const char *path, unsigned mode) {
+  char full[1200];
+  snprintf(full, sizeof(full), "%s/%s", f->root, path);
+  CHECK_INT(chmod(full, (mode_t)mode), 0);
+}
+static void set_read_only(const fixture *f, const char *path, bool read_only) {
+  set_mode(f, path, read_only ? 0444 : 0644);
+}
+
+TEST(save_keeps_the_permissions_of_a_file) {
+  fixture f;
+  fixture_new(&f, "mode");
+  fixture_open(&f);
+  set_mode(&f, "scenes/one.scene.toml", 0600);
+  set_speed(&f, "scenes/one.scene.toml", 2);
+  CHECK(spfx_project_save(f.project));
+  char full[1200];
+  struct stat st;
+  snprintf(full, sizeof(full), "%s/scenes/one.scene.toml", f.root);
+  CHECK_INT(stat(full, &st), 0);
+  CHECK_INT(st.st_mode & 07777, 0600);
+  fixture_end(&f);
+}
+#endif
+
+TEST(save_refuses_a_read_only_file_and_names_it) {
+  fixture f;
+  fixture_new(&f, "read-only");
+  put(&f, "scenes/two.scene.toml", "spfx = \"scene 1\"\nid = \"3f5kznwj47ta\"\nspeed = 1\n");
+  fixture_open(&f);
+  set_speed(&f, "scenes/one.scene.toml", 2);
+  set_speed(&f, "scenes/two.scene.toml", 2);
+  set_read_only(&f, "scenes/two.scene.toml", true);
+  CHECK(!spfx_project_save(f.project));
+  CHECK(said(&f, "save.read-only-file"));
+  CHECK(strstr(f.message, "scenes/two.scene.toml") != NULL);
+  CHECK(strstr(text_of(&f, "scenes/one.scene.toml"), "speed = 1\n") != NULL);
+  CHECK(strstr(text_of(&f, "scenes/two.scene.toml"), "speed = 1\n") != NULL);
+  CHECK(!there(&f, "scenes/one.scene.toml" TLS_TEMP_SUFFIX));
+  set_read_only(&f, "scenes/two.scene.toml", false);
+  CHECK(spfx_project_save(f.project));
   CHECK(strstr(text_of(&f, "scenes/two.scene.toml"), "speed = 2\n") != NULL);
   fixture_end(&f);
 }

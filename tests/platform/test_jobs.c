@@ -3,6 +3,7 @@
 
 #include <SDL3/SDL.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 
 enum { ITEMS = 10000 };
 
@@ -135,4 +136,45 @@ TEST(background_jobs_have_room_for_deep_recursion) {
   }
   plt_jobs_destroy(jobs);
   CHECK_INT(levels, 2000);
+}
+
+// An allocator of the program's own need not be safe on several threads, so it mustn't be asked from any but
+// the owner's.
+typedef struct {
+  SDL_ThreadID owner;
+  atomic_int foreign;
+} owned_heap;
+
+static void *owned_fn(void *user, void *ptr, size_t old_size, size_t new_size) {
+  owned_heap *h = user;
+  (void)old_size;
+  if (SDL_GetCurrentThreadID() != h->owner) atomic_fetch_add(&h->foreign, 1);
+  if (!new_size) {
+    free(ptr);
+    return NULL;
+  }
+  return realloc(ptr, new_size);
+}
+
+typedef struct {
+  plt_jobs *jobs;
+  atomic_int worked;
+} follow_state;
+
+static void count_follow_up(void *user) {
+  atomic_fetch_add(&((follow_state *)user)->worked, 1);
+}
+
+static void queue_follow_ups(void *user) {
+  follow_state *s = user;
+  for (int i = 0; i < 50; i++) plt_jobs_background(s->jobs, count_follow_up, NULL, s);
+}
+
+TEST(jobs_queued_by_workers_leave_the_allocator_alone) {
+  owned_heap heap = {.owner = SDL_GetCurrentThreadID()};
+  follow_state s = {.jobs = plt_jobs_create((spfx_allocator){owned_fn, &heap}, 4)};
+  for (int i = 0; i < 20; i++) plt_jobs_background(s.jobs, queue_follow_ups, NULL, &s);
+  plt_jobs_destroy(s.jobs);
+  CHECK_INT(atomic_load(&s.worked), 1000);
+  CHECK_INT(atomic_load(&heap.foreign), 0);
 }

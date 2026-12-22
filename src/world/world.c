@@ -8,7 +8,7 @@ spfx_world *spfx_world_create(const spfx_world_desc *desc) {
   spfx_allocator a = bas_allocator_or_default(desc->allocator);
   spfx_world *w = BAS_NEW(a, spfx_world);
   w->allocator = a;
-  w->flush_count = 1;
+  w->flush_count = w->stamp = w->flushed = 1;
   bas_slots_init(&w->slots, a);
   bas_map_init(&w->stable, a);
   bas_map_init(&w->instances, a);
@@ -23,6 +23,11 @@ spfx_world *spfx_world_create(const spfx_world_desc *desc) {
 void spfx_world_destroy(spfx_world *w) {
   if (!w) return;
   BAS_ASSERT(w->phase != WLD_DELIVER, "An event handler can't destroy its world.");
+  if (w->phase == WLD_DELIVER) { // The delivery under way goes on reading the world.
+    wld_report(w, "world.destroy-in-handler", (spfx_entity){0}, NULL, 0,
+               "Destroy it after the tick has ended.", "A handler tried to destroy its world. It was kept.");
+    return;
+  }
   spfx_allocator a = w->allocator;
   wld_events_destroy(w);
   wld_pools_destroy(w);
@@ -54,7 +59,9 @@ spfx_registry *spfx_world_registry(const spfx_world *w) {
 }
 
 static void next_flush(spfx_world *w) {
-  if (!++w->flush_count) w->flush_count = 1; // Zero marks a loop that has not started.
+  if (!++w->flush_count) w->flush_count = 1;
+  if (!++w->stamp) w->stamp = 1; // Zero marks a loop that has not started.
+  w->flushed = w->stamp;
   w->born = 0;
 }
 
