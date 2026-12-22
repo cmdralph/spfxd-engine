@@ -53,9 +53,10 @@ typedef struct spfx_pack_entry {
   spfx_id asset;
   uint64_t offset, size;
 } spfx_pack_entry;
+// The project's settings, an SPFX_BLOB_SETTINGS blob, are always there and are found as "project.toml".
 typedef struct spfx_pack_path {
   spfx_id asset;
-  uint32_t offset, length;
+  uint32_t offset, length; // of the text, counted from the start of the file; not NUL-terminated
 } spfx_pack_path;
 
 typedef enum spfx_load_state {

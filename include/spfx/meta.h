@@ -13,6 +13,7 @@ typedef struct spfx_field_meta {
   const char *label;     // NULL: made from the name.
   const char *doc;       // Tooltip and reference text.
   const char *unit;      // "m", "m/s", "deg", "deg/s", "s", "px", "%" or NULL.
+  const char *says;      // A sentence with the value in it: "Jumps {} high". NULL: none.
   const char *sheet;     // Phrase such as "{entity} color": set, add, compare and changed blocks. NULL: none.
   double min, max, step; // All zero: unbounded.
   const char *const *value_labels; // ENUM: one per value.
@@ -33,6 +34,11 @@ typedef struct spfx_meta {
   const spfx_item_meta *functions;
   uint32_t function_count;
 } spfx_meta;
+
+// The metadata of every engine schema, one entry per schema file, for the inspector, the sheet editor and
+// reference docs.
+SPFX_API extern const spfx_meta *const spfx_engine_meta[];
+SPFX_API extern const uint32_t spfx_engine_meta_count;
 
 #ifdef __cplusplus
 }

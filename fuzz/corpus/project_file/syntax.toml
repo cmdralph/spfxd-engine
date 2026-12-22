@@ -1,0 +1,20 @@
+spfx = "scene 1"
+id = "2f5kznwj47ta"
+
+[window]
+size = [1, 2]
+"quoted key".'b' = 1979-05-27 07:32:00Z
+[entity.25b9ee0zbgj0] # A
+a = """
+[entity.1hy43kwjrp1x]
+\"""\
+  x"""""
+b = '''
+#'''''
+c = { a = 1, "b.c" = [ {}, { d.e = [ [ ] ] } ], } # c
+d = [ 1, # one
+  +inf, 0x1F, 1_000.5e-3, ]
+e . f = '\'
+[ entity . 1hy43kwjrp1x ]
+parent = "25b9ee0zbgj0/2penecfseczp"
+# end

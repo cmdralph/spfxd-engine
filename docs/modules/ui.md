@@ -287,7 +287,7 @@ visibly, so source cannot lie about its order. Gutter marks show errors and brea
 
 Every colour, length and duration is a **token**. A theme gives each colour four values (light, dark, and both
 high contrast), each length three (comfortable, compact, touch) and each duration two (normal, reduced motion).
-A theme is a plain struct; the three visual directions of Phase 1 are three themes. A **style class** says how a
+A theme is a plain struct. A visual direction is more than one: a theme, components and an arrangement. A **style class** says how a
 box looks in its normal, hover, pressed and disabled states, each colour being a token or a literal. Editor code
 uses tokens only; game makers may use any colour. Unset hover and pressed looks are the normal look under the
 `HOVER` and `PRESSED` washes. A progress bar's track is `fill` and its filled part is `text`.

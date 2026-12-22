@@ -31,6 +31,26 @@ Without a POSIX shell: `cmake --workflow --preset check`.
 * Look at a new reference image before approving it. Never regenerate references to make a test pass.
 * New runtime dependencies, project-format changes and dropped features need the owner's approval.
 
+## Look and feel
+
+Look and feel matter as much as the code. Passing tests says nothing about them, and "it works" isn't done.
+
+* One design owner (an Opus agent) decides how the editor, the templates and the games look and move, and keeps
+  `docs/design.md`. Everyone else builds with its components and tokens and never invents styling: no colours,
+  sizes, icons or motion of your own. If a component is missing, ask the design owner for it.
+* Judge visuals by using the running program and looking at it full size, next to anything in `references/`.
+  Find the weakest part, fix it, and look again, for several rounds. Note each round's weakest part and its fix.
+* `references/` holds the owner's example pictures. It lies in the main checkout only and stays out of git, because
+  this repository is public and the pictures may be other people's work.
+* What the owner rejects goes into `docs/rejected.md` with the reason, the same day. Read it before designing
+  anything. Never bring a rejected idea back unless the owner asks for it.
+* At the end of Phase 1 the owner sees three clearly different directions as the same real screen, running in the
+  engine with a real project, not as mockups. Then all work on editor panels stops until they pick one. That screen
+  is finished completely and shown again before any other panel is built.
+* Values that shape how a game feels (speeds, gravity, jump height, coyote time, camera lag, shake, hit-stop,
+  timings) are named fields with a unit and a range, never numbers buried in code. They can be changed while the game
+  is running, take effect at once, and can be kept or discarded.
+
 ## Style
 
 * `.clang-format` decides layout. Public names are `spfx_snake_case`, constants and macros `SPFX_UPPER_CASE`.
