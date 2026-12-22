@@ -34,6 +34,11 @@ typedef struct spfx_meta {
   uint32_t function_count;
 } spfx_meta;
 
+// The metadata of every engine schema, one entry per schema file, for the inspector, the sheet editor and
+// reference docs.
+SPFX_API extern const spfx_meta *const spfx_engine_meta[];
+SPFX_API extern const uint32_t spfx_engine_meta_count;
+
 #ifdef __cplusplus
 }
 #endif
