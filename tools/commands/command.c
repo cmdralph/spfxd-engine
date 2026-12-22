@@ -431,10 +431,12 @@ static void add(doc_text *out, const char *format, ...) {
 }
 
 char *spfx_commands_write_docs(const spfx_commands *commands, spfx_allocator allocator) {
-  allocator = bas_allocator_or_default(allocator);
-  doc_text out = {allocator};
+  // The work is done on the engine's heap. The text leaves the engine: with no allocator its caller frees
+  // it with free(), and on Windows the engine's own default is not the heap that free() knows.
+  spfx_allocator working = bas_allocator_or_default(allocator);
+  doc_text out = {working};
   bas_arena arena;
-  bas_arena_init(&arena, allocator, 2048);
+  bas_arena_init(&arena, working, 2048);
   add(&out, "# Commands\n");
   for (int i = 0; i < commands->items.count; i++) {
     const spfx_command *command = commands->items.items[i];
@@ -450,7 +452,8 @@ char *spfx_commands_write_docs(const spfx_commands *commands, spfx_allocator all
   }
   bas_arena_free(&arena);
   // Handed out with exactly its own size, which is what the caller's allocator is told when it is freed.
-  char *text = allocator.fn(allocator.user, NULL, 0, out.len + 1);
+  char *text =
+      allocator.fn ? allocator.fn(allocator.user, NULL, 0, out.len + 1) : (char *)malloc(out.len + 1);
   if (text) memcpy(text, out.ptr, out.len + 1);
   doc_text_free(&out);
   return text;
