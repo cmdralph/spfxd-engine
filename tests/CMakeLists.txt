@@ -1,17 +1,28 @@
-# spfx_test(<name> SOURCES ... [LINK ...]) builds one program from its tests and runs it as one CTest entry.
-add_library(test_main STATIC test_main.c)
+# Every folder here is one test program over the files inside it, and one CTest entry of the same name.
+add_library(test_main OBJECT test_main.c)
 target_include_directories(test_main PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(test_main PRIVATE spfx_flags)
 
-function(spfx_test name)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LINK")
-  add_executable(test_${name} ${arg_SOURCES} $<TARGET_OBJECTS:test_main>)
-  # Tests may reach private headers; programs may not.
-  target_include_directories(test_${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src")
-  target_link_libraries(test_${name} PRIVATE spfx_flags spfx ${arg_LINK})
-  add_test(NAME ${name} COMMAND test_${name} WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
-  set_tests_properties(${name} PROPERTIES TIMEOUT 60)
-endfunction()
+# Programs may only use public headers. Tests may also reach the private ones.
+add_library(test_private INTERFACE)
+target_include_directories(test_private INTERFACE
+  "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/tools")
+target_link_libraries(test_private INTERFACE spfx_flags spfx_tools spfx
+  dep::sdl dep::luau_tools dep::freetype dep::harfbuzz dep::tomlc17)
 
-spfx_test(base SOURCES base/test_containers.c base/test_math.c base/test_text.c)
-spfx_test(platform SOURCES platform/test_jobs.c LINK dep::sdl)
+file(GLOB folders LIST_DIRECTORIES true CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*")
+foreach(folder IN LISTS folders)
+  get_filename_component(name "${folder}" NAME)
+  if(NOT IS_DIRECTORY "${folder}" OR name STREQUAL "data")
+    continue()
+  endif()
+  spfx_sources(sources "${folder}")
+  if(NOT sources)
+    continue()
+  endif()
+  add_executable(test_${name} ${sources} $<TARGET_OBJECTS:test_main>)
+  target_link_libraries(test_${name} PRIVATE test_private)
+  add_test(NAME ${name} COMMAND test_${name} WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+  set_tests_properties(${name} PROPERTIES TIMEOUT 60 ENVIRONMENT "SPFX_TEST_OUTPUT=${CMAKE_BINARY_DIR}/test-output")
+endforeach()
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/test-output")

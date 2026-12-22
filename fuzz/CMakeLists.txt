@@ -1,0 +1,17 @@
+# fuzz/<name>.c defines LLVMFuzzerTestOneInput for one parser. fuzz/corpus/<name>/ holds inputs worth keeping.
+# Normally each target replays its corpus plus damaged copies of it, as a test. With SPFX_FUZZ it's a real fuzzer.
+file(GLOB targets CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.c")
+list(REMOVE_ITEM targets "${CMAKE_CURRENT_SOURCE_DIR}/replay_main.c")
+foreach(file IN LISTS targets)
+  get_filename_component(name "${file}" NAME_WE)
+  add_executable(fuzz_${name} "${file}")
+  target_link_libraries(fuzz_${name} PRIVATE test_private)
+  if(SPFX_FUZZ)
+    target_compile_options(fuzz_${name} PRIVATE -fsanitize=fuzzer)
+    target_link_options(fuzz_${name} PRIVATE -fsanitize=fuzzer)
+  else()
+    target_sources(fuzz_${name} PRIVATE replay_main.c)
+    add_test(NAME fuzz_${name} COMMAND fuzz_${name} "${CMAKE_CURRENT_SOURCE_DIR}/corpus/${name}")
+    set_tests_properties(fuzz_${name} PROPERTIES TIMEOUT 60)
+  endif()
+endforeach()

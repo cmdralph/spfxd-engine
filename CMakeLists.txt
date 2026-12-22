@@ -11,6 +11,7 @@ endif()
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(SpfxOptions)
 include(SpfxDeps)
+include(SpfxSources)
 
 enable_testing()
 
@@ -19,4 +20,6 @@ foreach(dep sdl luau freetype harfbuzz sheenbidi libunibreak tomlc17 wuffs cgltf
 endforeach()
 
 add_subdirectory(src)
+add_subdirectory(tools)
 add_subdirectory(tests)
+add_subdirectory(fuzz)
