@@ -12,6 +12,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(SpfxOptions)
 include(SpfxDeps)
 include(SpfxSources)
+include(SpfxEmbed)
 
 enable_testing()
 

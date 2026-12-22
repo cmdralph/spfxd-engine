@@ -4,7 +4,7 @@ schema = 1
 doc = "Where a sprite lives."
 values = [
   { name = "layer", label = "2D layer", doc = "Drawn by layer and order" },
-  { name = "world", label = "3D world", doc = "Shares depth, lights and shadows with meshes" },
+  { name = "world", label = "3D world", doc = "Shares depth and lights with meshes" },
 ]
 
 [enum.sprite_filter]
@@ -43,6 +43,5 @@ filter = { type = "sprite_filter", doc = "How pixels are sampled." }
 billboard = { type = "sprite_billboard", doc = "3D world only: turning to the camera." }
 flip_x = { type = "bool", label = "Flip horizontally", net = true, sheet = "{entity} is mirrored", doc = "Mirror left to right." }
 flip_y = { type = "bool", label = "Flip vertically", net = true, doc = "Mirror top to bottom." }
-lit = { type = "bool", doc = "Affected by lights." }
-casts_shadow = { type = "bool", doc = "Casts a shadow (3D world only)." }
+unlit = { type = "bool", doc = "Ignore lights and show the picture as drawn." }
 hidden = { type = "bool", net = true, sheet = "{entity} sprite is hidden", doc = "Keep the sprite but do not draw it." }

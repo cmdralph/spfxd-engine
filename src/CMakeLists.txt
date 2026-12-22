@@ -8,3 +8,6 @@ target_link_libraries(spfx PRIVATE spfx_flags
 if(UNIX AND NOT APPLE)
   target_link_libraries(spfx PUBLIC m)
 endif()
+
+# The face used when a system offers none, and in tests that must look the same everywhere.
+spfx_embed(spfx txt_builtin_font "${PROJECT_SOURCE_DIR}/assets/fonts/Roboto-Regular.ttf")

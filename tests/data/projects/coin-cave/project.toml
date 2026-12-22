@@ -1,0 +1,22 @@
+spfx = "project 1"
+id = "59s346q3d25v"
+name = "Coin Cave"
+engine = "0.1"
+start_scene = "@2f5kznwj47ta scenes/level1.scene.toml"
+window.size = [1280, 720]
+world.pixels_per_unit = 16.0
+export.macos.bundle_id = "com.example.coincave"
+
+# Input actions are objects, so two people can add actions without clashing.
+
+[action.64f5v37e3s3e] # move_left
+name = "move_left"
+keys = ["key:a", "key:left", "pad:dpad_left", "pad:left_x-"]
+
+[action.08jt97kb6cq6] # move_right
+name = "move_right"
+keys = ["key:d", "key:right", "pad:dpad_right", "pad:left_x+"]
+
+[action.843dzvmxxqkf] # jump
+name = "jump"
+keys = ["key:space", "pad:south"]

@@ -1,0 +1,16 @@
+spfx = "prefab 1"
+id = "777zxyyk596n"
+
+[entity.4ya1dq91k5gq] # Coin
+name = "Coin"
+tags = ["coin"]
+sprite.image = "@3pm5q1nxw1rn art/coin.png"
+circle_collider_2d.radius = 0.4
+circle_collider_2d.sensor = true
+script.coin.source = "@4c0nv7hg2m5t scripts/coin.luau"
+
+[entity.2penecfseczp] # Glow
+name = "Glow"
+parent = "4ya1dq91k5gq"
+light.color = "#ffe27a"
+light.range = 1.5

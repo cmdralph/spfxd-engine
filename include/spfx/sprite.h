@@ -18,7 +18,7 @@ SPFX_API extern const spfx_schema spfx_sprite_schema;
 typedef uint8_t spfx_sprite_mode;
 enum {
   SPFX_SPRITE_MODE_LAYER = 0, // Drawn by layer and order
-  SPFX_SPRITE_MODE_WORLD = 1, // Shares depth, lights and shadows with meshes
+  SPFX_SPRITE_MODE_WORLD = 1, // Shares depth and lights with meshes
 };
 
 // How pixels are sampled.
@@ -52,16 +52,15 @@ typedef struct spfx_sprite {
   spfx_sprite_billboard billboard; // 3D world only: turning to the camera.
   bool flip_x;                     // Mirror left to right.
   bool flip_y;                     // Mirror top to bottom.
-  bool lit;                        // Affected by lights.
-  bool casts_shadow;               // Casts a shadow (3D world only).
+  bool unlit;                      // Ignore lights and show the picture as drawn.
   bool hidden;                     // Keep the sprite but do not draw it.
-  uint8_t reserved_[4];
+  uint8_t reserved_[5];
 } spfx_sprite;
 
 SPFX_STATIC_ASSERT(sizeof(spfx_sprite) == 80, "spfx_sprite layout");
 SPFX_STATIC_ASSERT(offsetof(spfx_sprite, color) == 8, "spfx_sprite layout");
 SPFX_STATIC_ASSERT(offsetof(spfx_sprite, frame) == 56, "spfx_sprite layout");
-SPFX_STATIC_ASSERT(offsetof(spfx_sprite, reserved_) == 76, "spfx_sprite layout");
+SPFX_STATIC_ASSERT(offsetof(spfx_sprite, reserved_) == 75, "spfx_sprite layout");
 
 // Adds a sprite, or replaces the one there, with *value; an all-zero color means white. NULL value: adds the
 // defaults, or leaves an existing one alone. Never NULL: a mistake is reported and the writes are discarded.

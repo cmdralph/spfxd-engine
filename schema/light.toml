@@ -17,5 +17,4 @@ color = { type = "color", default = [1, 1, 1, 1], net = true, sheet = "{entity} 
 energy = { type = "f32", default = 1, range = [0.001, 100], step = 0.1, was = ["intensity"], net = "smooth", sheet = "{entity} brightness", doc = "To switch the light off, hide it." }
 range = { type = "f32", unit = "m", default = 10, range = [0.01, 10000], doc = "Point and spot: how far it reaches." }
 angle = { type = "f32", unit = "deg", default = 45, range = [1, 179], doc = "Spot: the full width of the cone." }
-shadows = { type = "bool", doc = "Casts shadows." }
 hidden = { type = "bool", net = true, sheet = "{entity} light is off" }
