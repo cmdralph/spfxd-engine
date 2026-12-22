@@ -1,6 +1,8 @@
 // When ticks and frames happen, and in which order.
 #include "support.h"
 
+#include <spfx/blob.h>
+
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_iostream.h>
 #include <spfx/sprite.h>
@@ -205,6 +207,36 @@ TEST(a_damaged_pack_beside_the_program_stops_it) {
   desc.scene = "";
   play_start(&p, &desc); // Without a pack there are simply no assets.
   CHECK(spfx_app_update(p.app, 0.02));
+  play_close(&p);
+}
+
+TEST(a_program_that_needs_its_pack_does_not_start_without_it) {
+  const char *folder = SDL_GetBasePath();
+  char path[1024];
+  snprintf(path, sizeof(path), "%sgame.spfxpack", folder);
+  play p;
+  spfx_app_desc desc = play_prepare(&p);
+  desc.assets = NULL;
+  desc.scene = "";
+  desc.needs_pack = true;
+  char *argv[] = {(char *)(uintptr_t)"game"};
+  CHECK_INT(spfx_run(1, argv, &desc), 1);
+  CHECK(strstr(p.reports.message, "\"game.spfxpack\"") && strstr(p.reports.message, folder));
+  CHECK(strstr(p.reports.hint, "Install the game again") != NULL);
+  play_expect(&p, "app.no-pack");
+  CHECK_INT(p.starts, 0);
+
+  spfx_pack_header empty = {.magic = SPFX_PACK_MAGIC, .version = SPFX_PACK_VERSION};
+  CHECK(SDL_SaveFile(path, &empty, sizeof(empty)));
+  play_start(&p, &desc);
+  CHECK(SDL_RemovePath(path));
+  CHECK_INT(p.starts, 1);
+  play_close(&p);
+
+  // A source of the program's own does as well.
+  desc = play_prepare(&p);
+  desc.needs_pack = true;
+  play_start(&p, &desc);
   play_close(&p);
 }
 

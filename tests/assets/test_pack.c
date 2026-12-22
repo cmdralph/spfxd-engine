@@ -209,3 +209,28 @@ TEST(a_pack_is_read_from_a_file) {
   CHECK_INT(memory.bytes, 0);
   free(b.file.bytes);
 }
+
+// A pack never fails: what isn't in it is unknown, and what is damaged is refused. Both are said here.
+TEST(what_a_pack_cannot_give_is_reported) {
+  built b = build(10);
+  reports said = {0};
+  const spfx_asset_source *pack = open_built(&b, &said);
+  spfx_pack_entry entry;
+  memcpy(&entry, b.file.bytes + b.entries + sizeof(entry), sizeof(entry)); // The second, with the id 6.
+  memset(b.file.bytes + entry.offset, 0, 4);
+  spfx_assets *assets = ast_create(&(ast_desc){.source = pack, .diag = report_sink(&said)});
+  CHECK(pack && assets);
+  const uint64_t ids[] = {4, 6}; // Not there, and damaged.
+  for (int i = 0; i < 2; i++) {
+    const ast_material *material = ast_get_material(assets, ID(ids[i]));
+    ast_update(assets, true);
+    CHECK(material->state == AST_FAILED);
+    CHECK_INT(said.count, 1);
+    CHECK_INT(said.asset.value, ids[i]);
+    if (!i) CHECK_STR(said.code, "asset.missing");
+    said = (reports){0};
+  }
+  ast_destroy(assets);
+  ast_pack_close(pack);
+  free(b.file.bytes);
+}

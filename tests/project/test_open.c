@@ -116,6 +116,35 @@ TEST(open_scripts_follow_the_files) {
   fixture_end(&f);
 }
 
+TEST(open_a_scene_says_only_what_its_script_does_not) {
+  fixture f;
+  start(&f, "open-broken");
+  put(&f, "scripts/fox.luau", "-- spfx:id " SCRIPT_ID "\nreturn {\n");
+  look_again(&f);
+  f.said[0] = 0;
+  CHECK(cooked(&f, "speed") == -1);
+  CHECK_STR(f.said, ""); // The script's own cook says it, with the line.
+  const spfx_asset_source *source = spfx_project_source(f.project);
+  const void *blob;
+  size_t size;
+  spfx_load_state state = SPFX_LOAD_PENDING;
+  for (int i = 0; i < 10000 && state == SPFX_LOAD_PENDING; i++) {
+    spfx_project_update(f.project);
+    state = source->get(source->user, id_of(SCRIPT_ID), &blob, &size);
+    if (state == SPFX_LOAD_PENDING) SDL_Delay(1);
+  }
+  CHECK_INT(state, SPFX_LOAD_FAILED);
+  CHECK_STR(f.said, " script.syntax ");
+
+  // Of a script that isn't there, nobody else could say which object wants it.
+  drop(&f, "scripts/fox.luau");
+  look_again(&f);
+  f.said[0] = 0;
+  CHECK(cooked(&f, "speed") == -1);
+  CHECK(said(&f, "import.scene-script"));
+  fixture_end(&f);
+}
+
 TEST(open_scripts_follow_unsaved_edits) {
   fixture f;
   start(&f, "open-edits");
