@@ -387,7 +387,8 @@ passes the pack's source and behaves the same.
 **Watching** uses FSEvents, inotify or ReadDirectoryChangesW (SDL has no watcher or file lock). Events are
 only hints: after 30 ms of quiet the named files are stat'ed and hashed, our own writes are recognised by
 hash, and everything is rescanned on window focus and when the system reports dropped events. A failed
-cook or compile keeps the previous blob running and shows the error.
+cook or compile keeps the previous blob running and shows the error. A watcher that loses its root or a folder
+tries again every two seconds and asks for a rescan once it is back.
 
 ## 12. Live link and Play
 
