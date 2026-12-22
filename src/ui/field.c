@@ -416,15 +416,22 @@ ui_line_view ui_line_look(spfx_ui *ui, const ui_line *line) {
 // The caret in points, relative to the top left of the text.
 static spfx_rect caret_rect(const ui_surface *s, const txt_layout *layout, const ui_line_view *view) {
   spfx_rect c = txt_layout_caret(layout, (txt_pos){(uint32_t)view->caret, view->trailing});
-  // It ends where the letter after it begins, so that it covers none of it.
-  return (spfx_rect){c.x / s->scale - UI_CARET_W, c.y / s->scale, UI_CARET_W, c.h / s->scale};
+  float x = c.x / s->scale - UI_CARET_W / 2; // Centred on the gap between the letters.
+  if (!view->caret) { // Before the first letter it would touch it, so it stands a little into the padding.
+    float width = txt_layout_size(layout).width;
+    if (c.x <= 0.5f)
+      x -= UI_CARET_START;
+    else if (c.x >= width - 0.5f) // Right to left.
+      x += UI_CARET_START;
+  }
+  return (spfx_rect){x, c.y / s->scale, UI_CARET_W, c.h / s->scale};
 }
 
 void ui_line_follow(spfx_ui *ui, ui_surface *s, const ui_node *node, ui_line *line, const ui_line_view *view,
                     spfx_rect area, bool focused) {
   const txt_layout *layout = ui_plain_text(ui, s, node, view->text);
   spfx_rect caret = caret_rect(s, layout, view);
-  float width = txt_layout_size(layout).width / s->scale;
+  float width = txt_layout_size(layout).width / s->scale + caret.w; // With the caret after the last letter.
   if (!focused) {
     line->scroll = 0;
     return;
@@ -472,17 +479,23 @@ void ui_line_paint(spfx_ui_draw *draw, const ui_node *node, const ui_line *line,
   spfx_ui_color text = node->disabled ? SPFX_UI_C_TEXT_DISABLED : SPFX_UI_C_TEXT;
   spfx_color color =
       node->disabled ? ui_color(ui, text) : ui_ink(ui, ui_style_of(ui, node)->normal.text, SPFX_UI_C_TEXT);
-  // Long text stops at the padding; the caret before the first letter stands just outside it.
-  ui_clip(draw, (spfx_rect){area.x - UI_CARET_W, area.y, area.w + UI_CARET_W, area.h});
+  // Long text stops at the padding; the caret may stand just outside it.
+  uint16_t outer[4];
+  memcpy(outer, draw->clip, sizeof(outer));
+  ui_clip(draw, area);
   if (focused)
     highlight(draw, layout, origin, view->select_from, view->select_to, 0, ui_color(ui, SPFX_UI_C_SELECTION));
   ui_draw_layout(draw, layout, origin, color);
   highlight(draw, layout, origin, view->under_from, view->under_to, 1, color);
-  if (focused && caret_shows(ui, line)) {
+  // While something is selected, the selection says where typing goes.
+  if (focused && view->select_from == view->select_to && caret_shows(ui, line)) {
     spfx_rect c = caret_rect(draw->surface, layout, view);
     c.x += origin.x;
     c.y += origin.y;
     spfx_color accent = ui_color(ui, SPFX_UI_C_ACCENT);
+    float reach = UI_CARET_W / 2 + UI_CARET_START;
+    memcpy(draw->clip, outer, sizeof(outer));
+    ui_clip(draw, (spfx_rect){area.x - reach, area.y, area.w + 2 * reach, area.h});
     spfx_ui_draw_rect(draw, c, accent, 0, 0, accent);
   }
 }
@@ -659,9 +672,10 @@ uint32_t spfx_ui_field(spfx_ui *ui, const char *name, char *buffer, size_t capac
   if (fits) {
     const char *shown = f->view.len || !f->placeholder ? f->view.text : f->placeholder;
     float icon = box.icon ? spfx_ui_points(ui, SPFX_UI_N_MARK) + spfx_ui_points(ui, UI_XS) : 0;
-    ui_fit_width(ui, n, icon + ui_text_span(ui, s, n, shown), &f->kept, f->editing || f->line.composing);
+    ui_fit_width(ui, n, icon + ui_text_span(ui, s, n, shown) + UI_CARET_W, &f->kept,
+                 f->editing || f->line.composing);
   }
-  n->decl.value = bas_arena_strdup(ui->arena, view_of(&f->line));
+  n->decl.value = f->view.text; // As shown, with what an input method is composing.
   n->decl.paint = field_paint;
   n->decl.placed = field_placed;
   n->decl.drags = true; // A finger selects.

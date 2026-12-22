@@ -2,6 +2,7 @@
 // callbacks use. Everything here ends up on whole device pixels, so edges are sharp at any scale.
 #include "ui/icons.h"
 #include "ui/internal.h"
+#include "ui/widgets.h"
 
 #define RADIUS_MAX 4096.0f // Pixels. More than any box needs, and small enough to compute with.
 #define WIDTH_MAX  63.0f   // Pixels of a border or line, stored in quarters in a byte.
@@ -12,6 +13,7 @@
 #define BAR_REST     0.35f
 #define BAR_REACTING 0.6f
 
+#define LINK_LINE  2.0f      // From the baseline to a link's line.
 #define DASHES_MAX 100000.0f // Pieces of one path.
 
 // ---- Colours ----
@@ -331,29 +333,46 @@ static look blend(look from, look to, float t) {
   return (look){mix(from.fill, to.fill, t), mix(from.text, to.text, t), mix(from.border, to.border, t)};
 }
 
+// Where typing goes is always worth showing; other boxes show the focus only to those who use keys.
+static bool shows_focus(const ui_surface *s, const ui_node *node) {
+  bool typed_in = node->decl.widget == UI_W_FIELD || node->decl.widget == UI_W_NUMBER;
+  return s->focus == node->id && (s->focus_visible || typed_in);
+}
+
+static bool is_link(const ui_node *node) {
+  return node->decl.box.style == SPFX_UI_STYLE_LINK;
+}
+
 // The look under the pointer: the style's own, or the normal one under the theme's washes.
-static look react(const spfx_ui *ui, const ui_node *node, const spfx_ui_style *style, look normal) {
+static look react(const spfx_ui_draw *draw, const ui_node *node, const spfx_ui_style *style, look normal) {
+  const spfx_ui *ui = draw->ui;
   look hover = normal, press = normal, out = normal;
-  hover.fill = over(ui_color(ui, SPFX_UI_C_HOVER), normal.fill);
-  press.fill = over(ui_color(ui, SPFX_UI_C_PRESSED), normal.fill);
+  if (!is_link(node)) { // Words in a sentence don't become a button; their line answers.
+    hover.fill = over(ui_color(ui, SPFX_UI_C_HOVER), normal.fill);
+    press.fill = over(ui_color(ui, SPFX_UI_C_PRESSED), normal.fill);
+  }
   if (node->hover_t > 0) out = blend(out, look_in(ui, &style->hover, hover), node->hover_t);
   // Holding the button in a field selects text, which has to stay readable for as long as that takes.
-  if (node->press_t > 0 && node->decl.widget != UI_W_FIELD)
+  if (node->press_t > 0 && node->decl.widget != UI_W_FIELD && !is_link(node))
     out = blend(out, look_in(ui, &style->pressed, press), node->press_t);
+  // One strong edge at a time: the ring is that edge now.
+  if (style->normal.border.token && !is_link(node) && shows_focus(draw->surface, node))
+    out.border = ui_color(ui, SPFX_UI_C_BORDER);
   return out;
 }
 
-static look look_of(const spfx_ui *ui, const ui_node *node, spfx_color inherited) {
+static look look_of(const spfx_ui_draw *draw, const ui_node *node, spfx_color inherited) {
+  const spfx_ui *ui = draw->ui;
   const spfx_ui_style *style = ui_style_of(ui, node);
+  ui_widget widget = (ui_widget)node->decl.widget;
   look l = look_in(ui, &style->normal, (look){.text = inherited});
-  if ((node->decl.state & UI_IS_SELECTED) && node->decl.widget != UI_W_TAB) // Tabs show it with a line.
+  if ((node->decl.state & UI_IS_SELECTED) && widget != UI_W_TAB) // Tabs show it with a line.
     l.fill = over(ink(ui, ui->styles.items[SPFX_UI_STYLE_SELECTED].style.normal.fill, l.fill), l.fill);
   if (node->disabled) return look_in(ui, &style->disabled, l);
   // A check box answers with its square and a slider with its handle, and a plain box doesn't answer at all.
-  ui_widget widget = (ui_widget)node->decl.widget;
   if (!(node->decl.box.flags & SPFX_UI_CLICKABLE) || widget == UI_W_CHECKBOX || widget == UI_W_SLIDER)
     return l;
-  return react(ui, node, style, l);
+  return react(draw, node, style, l);
 }
 
 static void draw_checkbox(spfx_ui_draw *draw, const ui_node *node, spfx_rect at, spfx_color text) {
@@ -369,7 +388,7 @@ static void draw_checkbox(spfx_ui_draw *draw, const ui_node *node, spfx_rect at,
     // An empty square has nothing but its edge to be found by.
     square.border = ui_color(ui, SPFX_UI_C_BORDER_FIELD);
     if (on) square = look_in(ui, &primary->normal, (look){.text = text});
-    square = react(ui, node, on ? primary : field, square);
+    square = react(draw, node, on ? primary : field, square);
   }
   spfx_ui_draw_rect(draw, at, square.fill, spfx_ui_points(ui, SPFX_UI_N_RADIUS_S),
                     ui_points(ui, field->border_width), square.border);
@@ -413,8 +432,11 @@ static void draw_node(spfx_ui_draw *draw, ui_node *node, const look *l) {
   snap(draw, node->rect, rect);
   push_shadow(draw, rect, radius, to_px(draw, ui_points(ui, style->shadow)));
   float border = border_px(draw, ui_points(ui, style->border_width));
-  ui_quad *quad = push_box(draw, rect, l->fill, radius, border, l->border);
+  bool tab = node->decl.widget == UI_W_TAB, link = is_link(node);
+  if (tab) radius = to_px(draw, spfx_ui_points(ui, SPFX_UI_N_RADIUS_S));
+  ui_quad *quad = push_box(draw, rect, l->fill, radius, link ? 0 : border, l->border);
   if (quad) quad->shape = style->edges & 15;
+  if (quad && tab) quad->radius[2] = quad->radius[3] = 0; // It stands on its line.
   push_image(draw, box->image, rect, (float[4]){0, 0, 1, 1}, radius, (spfx_color){1, 1, 1, 1});
   if (clips(node)) clip_further(draw, node->rect); // What it holds itself, like its children.
   spfx_ui_draw custom = *draw;
@@ -432,7 +454,16 @@ static void draw_node(spfx_ui_draw *draw, ui_node *node, const look *l) {
   else
     ui_draw_icon(draw, (spfx_ui_icon)box->icon, icon, l->text);
   const txt_layout *layout = ui_text_of(ui, draw->surface, node);
-  if (layout) ui_draw_layout(draw, layout, (spfx_vec2){text.x, text.y}, l->text);
+  if (!layout) return;
+  if (link) { // Under the letters, so that it doesn't cut through a "g". It belongs to the words, not to the
+              // box.
+    txt_size size = txt_layout_size(layout);
+    float left = roundf(to_px(draw, text.x)), right = left + ceilf(size.width);
+    float y = roundf(to_px(draw, text.y)) + roundf(size.height - size.line_height + size.ascent) +
+              roundf(to_px(draw, LINK_LINE));
+    push_box(draw, (float[4]){left, y, right, y + border}, l->border, 0, 0, l->border);
+  }
+  ui_draw_layout(draw, layout, (spfx_vec2){text.x, text.y}, l->text);
 }
 
 // ---- Over its children ----
@@ -453,35 +484,69 @@ static void draw_scrollbar(spfx_ui_draw *draw, const ui_node *node, int axis) {
   spfx_ui_draw_rect(draw, thumb, color, RADIUS_MAX, 0, (spfx_color){0});
 }
 
+// What the focus ring goes round, in points.
+typedef struct ring {
+  spfx_rect around;
+  float corner, gap[2]; // The gap is for each axis.
+  bool on_line;         // Ends at the lower edge and covers the line there.
+} ring;
+
+static ring ring_of(const spfx_ui_draw *draw, ui_node *node) {
+  spfx_ui *ui = draw->ui;
+  const ui_surface *s = draw->surface;
+  const spfx_ui_style *style = ui_style_of(ui, node);
+  ring r = {.around = node->rect, .corner = ui_points(ui, style->radius)};
+  // Boxes without a shape of their own get the corners of all other controls.
+  if (!(r.corner > 0)) r.corner = spfx_ui_points(ui, SPFX_UI_N_RADIUS_S);
+  // On a fill of nearly its own colour the ring would only make the box look larger.
+  bool filled = style->normal.fill.token == SPFX_UI_C_ACCENT_FILL;
+  spfx_rect label;
+  switch (node->decl.widget) {
+  case UI_W_CHECKBOX: // Its label would touch a ring around all of it.
+    ui_content_of(ui, s, node, &r.around, &label);
+    filled = (node->decl.state & UI_IS_CHECKED) || (node->decl.box.flags & SPFX_UI_MIXED);
+    break;
+  case UI_W_SLIDER:
+    if (!ui_slider_handle(ui, node, &r.around)) break;
+    r.corner = r.around.w / 2;
+    filled = true;
+    break;
+  case UI_W_TABS:
+    for (uint32_t c = node->first_child; c; c = ui_at(s, c)->next) {
+      const ui_node *tab = ui_at(s, c);
+      if (!(tab->decl.state & UI_IS_SELECTED)) continue;
+      r.around = tab->rect;
+      r.on_line = true;
+    }
+    break;
+  default: break;
+  }
+  if (filled) r.gap[UI_X] = r.gap[UI_Y] = 1;
+  if (is_link(node)) r.gap[UI_X] = 2; // The box ends where the words do.
+  return r;
+}
+
 // Just outside the box, or inside it where that would be cut off or lie on the next row.
 static void draw_focus(spfx_ui_draw *draw, ui_node *node) {
-  spfx_ui *ui = draw->ui;
-  ui_widget widget = (ui_widget)node->decl.widget;
-  const spfx_ui_style *style = ui_style_of(ui, node);
-  bool row = widget == UI_W_ROW || widget == UI_W_TREE_ROW;
-  bool filled = style->normal.fill.token == SPFX_UI_C_ACCENT_FILL;
-  spfx_rect box = node->rect, text;
-  float corner = ui_points(ui, style->radius);
-  if (widget == UI_W_CHECKBOX) { // Its label would touch a ring around all of it.
-    ui_content_of(ui, draw->surface, node, &box, &text);
-    filled = (node->decl.state & UI_IS_CHECKED) || (node->decl.box.flags & SPFX_UI_MIXED);
+  float r[4], width = border_px(draw, spfx_ui_points(draw->ui, SPFX_UI_N_FOCUS_W)), radius = 0;
+  spfx_color color = ui_color(draw->ui, SPFX_UI_C_FOCUS_RING);
+  if (node->decl.widget == UI_W_ROW || node->decl.widget == UI_W_TREE_ROW) {
+    snap(draw, node->rect, r);
+    push_box(draw, r, (spfx_color){0}, to_px(draw, ui_points(draw->ui, ui_style_of(draw->ui, node)->radius)),
+             width, color);
+    return;
   }
-  // Boxes without a shape of their own get the corners of all other controls.
-  if (!row && !(corner > 0)) corner = spfx_ui_points(ui, SPFX_UI_N_RADIUS_S);
-
-  float r[4], width = border_px(draw, spfx_ui_points(ui, SPFX_UI_N_FOCUS_W)), radius = to_px(draw, corner);
-  // On a fill of nearly its own colour the ring would only make the box look larger.
-  float out = width + (filled ? border_px(draw, 1) : 0);
-  snap(draw, box, r);
-  if (!row) {
-    const uint16_t *clip = draw->clip;
-    for (int i = 0; i < 2; i++) {
-      if (r[i] - out >= (float)clip[i]) r[i] -= out;
-      if (r[i + 2] + out <= (float)clip[i + 2]) r[i + 2] += out;
-    }
-    radius += out;
+  ring shape = ring_of(draw, node);
+  snap(draw, shape.around, r);
+  const uint16_t *clip = draw->clip;
+  for (int i = 0; i < 2; i++) {
+    float out = width + (shape.gap[i] > 0 ? border_px(draw, shape.gap[i]) : 0);
+    if (r[i] - out >= (float)clip[i]) r[i] -= out;
+    if (r[i + 2] + out <= (float)clip[i + 2] && !(i == UI_Y && shape.on_line)) r[i + 2] += out;
+    radius = to_px(draw, shape.corner) + out;
   }
-  push_box(draw, r, (spfx_color){0}, radius, width, ui_color(ui, SPFX_UI_C_FOCUS_RING));
+  ui_quad *quad = push_box(draw, r, (spfx_color){0}, radius, width, color);
+  if (quad && shape.on_line) quad->radius[2] = quad->radius[3] = 0;
 }
 
 static void finish_node(spfx_ui_draw *draw, ui_node *node) {
@@ -489,10 +554,7 @@ static void finish_node(spfx_ui_draw *draw, ui_node *node) {
   clip_to(draw, node->clip);
   draw_scrollbar(draw, node, UI_X);
   draw_scrollbar(draw, node, UI_Y);
-  const ui_surface *s = draw->surface;
-  // Where typing goes is always worth showing; other boxes show the focus only to those who use keys.
-  bool typed_in = node->decl.widget == UI_W_FIELD || node->decl.widget == UI_W_NUMBER;
-  if (s->focus == node->id && (s->focus_visible || typed_in)) draw_focus(draw, node);
+  if (shows_focus(draw->surface, node)) draw_focus(draw, node);
 }
 
 // ---- The whole list ----
@@ -527,7 +589,7 @@ void ui_record(spfx_ui *ui, ui_surface *surface) {
       finish_node(&draw, open[depth].node);
     }
     draw.alpha = (depth ? open[depth - 1].alpha : 1) * node->shown_t * (1 - share(node->decl.box.fade));
-    look l = look_of(ui, node, depth ? open[depth - 1].text : ui_color(ui, SPFX_UI_C_TEXT));
+    look l = look_of(&draw, node, depth ? open[depth - 1].text : ui_color(ui, SPFX_UI_C_TEXT));
     bool popup = surface->overlay && node->parent == surface->overlay;
     if (popup && (node->decl.box.flags & SPFX_UI_MODAL)) draw_scrim(&draw);
     if (shows(node)) draw_node(&draw, node, &l);

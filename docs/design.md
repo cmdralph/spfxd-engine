@@ -42,7 +42,8 @@ lines. Never from capitals or letter spacing.
 
 Weights: 400 to read, 500 to press, 600 for names. A line never changes weight when its state changes, because it would
 move its neighbours. Numbers that change have digits of equal width. Text that wraps has lines of 1.4 times its size and
-stays under 70 characters wide.
+stays under 70 characters wide. In a line, words, fields and numbers share the baseline; what has no text (icon, slider,
+swatch, picture) is centred on the height of the capital letters.
 
 **Space.** 4, 8, 12, 16, 24 (`SPACE_XS` to `SPACE_XL`) and nothing between. Things that belong together are 4 or 8
 apart, groups 16, sections 24. Prefer space to a line, and a line to a box. Left edges line up over the whole height of
@@ -57,8 +58,9 @@ a panel: labels on one edge, values on another. Controls and rows are 26 high, t
 
 **Edges and depth.** What touches shares a hairline. What floats has a shadow and `RADIUS_M`. Nothing has both a border
 that can be seen from afar and a shadow. Fields are a quiet fill with a quiet edge. Hovering makes the edge strong,
-focus rings it. That the value sits on a fill is what says "you can change this", so **plain values that can't be
-changed never have a fill**. At one level of nesting there are no more boxes: groups inside a panel use space.
+focus rings it. A fill says "this is a value, and you can change it", so **plain values that can't be changed never have
+one**, and neither do buttons: they are an edge around a word, and only the main one is filled. A choice is a value and
+looks like a field. At one level of nesting there are no more boxes: groups inside a panel use space.
 
 **Icons.** Line drawings on a 16-point grid, strokes of 1.5, round ends, in the colour of the text beside them. Icons
 stand with a word, except in five places where a row of them is quicker to read: play, pause, step, close, and the kind
@@ -141,6 +143,11 @@ A choice between them is a choice of structure. If someone can turn one into ano
   "9 more", which stays open once opened. A script's own fields come right after the position, because they are what the
   person made. A field never disappears while the thing stays selected.
 * Pointing at a row lights the thing up in the scene, and the other way round.
+* In the scene, a press selects and a drag moves. Shift adds, ⌘ toggles. During a drag Shift keeps to one axis and ⌘ turns
+  snapping round. Dragging empty scene draws a box, in Canvas it pans and Shift draws the box. A thing that fills the
+  view, like a backdrop, counts as empty until it is selected. In 3D a drag stays on the ground, not on the glass.
+* While the game runs, clicks are the game's and ⌘-click selects. Paused, a plain click selects. Nothing in the scene can
+  be dragged until Stop.
 
 **From opening the editor to a running change, for someone new**
 

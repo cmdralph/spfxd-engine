@@ -107,13 +107,40 @@ bool ui_fits_text(spfx_ui_size width) {
   return width.kind == SPFX_UI_SIZE_FIT && width.min > 0;
 }
 
-void ui_fit_width(const spfx_ui *ui, ui_node *node, float content, float *kept, bool editing) {
+static float padding_across(const spfx_ui *ui, const ui_node *node) {
   spfx_ui_size pad = node->decl.box.pad_x;
   if (pad.kind != SPFX_UI_SIZE_PT && pad.kind != SPFX_UI_SIZE_TOKEN) pad = ui_style_of(ui, node)->pad_x;
-  float width = content + 2 * ui_points(ui, pad);
+  return 2 * ui_points(ui, pad);
+}
+
+void ui_keep_room(const spfx_ui *ui, ui_node *node, float content) {
+  spfx_ui_size *w = &node->decl.box.width;
+  if (w->kind == SPFX_UI_SIZE_PT || w->kind == SPFX_UI_SIZE_TOKEN) return;
+  float need = content + padding_across(ui, node);
+  if (w->max > 0) need = BAS_MIN(need, w->max);
+  w->min = BAS_MAX(w->min, need);
+}
+
+void ui_fit_width(const spfx_ui *ui, ui_node *node, float content, float *kept, bool editing) {
+  float width = content + padding_across(ui, node);
   *kept = editing ? BAS_MAX(*kept, width) : width;
   spfx_ui_size *w = &node->decl.box.width;
   *w = (spfx_ui_size){.kind = SPFX_UI_SIZE_PT, .value = *kept, .min = w->min, .max = w->max};
+}
+
+void ui_draw_track(spfx_ui_draw *draw, spfx_rect r, float filled, spfx_color rest, spfx_color fill,
+                   bool outlined) {
+  spfx_ui *ui = draw->ui;
+  if (outlined) {
+    float edge = spfx_ui_points(ui, SPFX_UI_N_BORDER_W);
+    spfx_ui_draw_rect(draw, r, ui_color(ui, SPFX_UI_C_SURFACE_1), r.h / 2, edge,
+                      ui_color(ui, SPFX_UI_C_BORDER));
+    r = (spfx_rect){r.x + edge, r.y + edge, r.w - 2 * edge, r.h - 2 * edge};
+    filled = BAS_MIN(filled - edge, r.w);
+  } else {
+    spfx_ui_draw_rect(draw, r, rest, r.h / 2, 0, rest);
+  }
+  if (filled > 0) spfx_ui_draw_rect(draw, (spfx_rect){r.x, r.y, filled, r.h}, fill, r.h / 2, 0, fill);
 }
 
 void ui_part(spfx_ui *ui, spfx_ui_box box) {
@@ -138,6 +165,9 @@ bool spfx_ui_button(spfx_ui *ui, const char *text, const spfx_ui_box *given) {
   if (box.text_align == SPFX_UI_START) box.text_align = SPFX_UI_CENTER;
   ui_default_size(&box.height, SPFX_UI_TOKEN(CONTROL_H), 0);
   ui_node *n = ui_open(ui, &box, UI_W_BUTTON, text);
+  // A button never shortens its word: a row that lacks room wraps or scrolls instead.
+  if (n->id && !(box.flags & SPFX_UI_WRAP) && text)
+    ui_keep_room(ui, n, (float)ui_text_width(ui, ui->building, n));
   bool hit = n->id && ui_signal_of(ui->building, n).activated && !ui_declared_disabled(ui);
   ui_close(ui);
   return hit;
@@ -176,17 +206,16 @@ static void progress_drop(spfx_ui *ui, void *state) {
 static void progress_paint(spfx_ui_draw *draw, const ui_node *n) {
   const ui_progress *d = n->widget;
   spfx_ui *ui = draw->ui;
-  spfx_color track = ui_color(ui, SPFX_UI_C_BORDER), fill = ui_color(ui, SPFX_UI_C_ACCENT);
-  if (n->decl.box.style) { // A health bar's colours come from its class.
+  bool own = n->decl.box.style, outlined = ui->prefs.high_contrast && !own;
+  spfx_color track = ui_color(ui, SPFX_UI_C_BORDER);
+  spfx_color fill = ui_color(ui, outlined ? SPFX_UI_C_ACCENT_FILL : SPFX_UI_C_ACCENT);
+  if (own) { // A health bar's colours come from its class.
     const spfx_ui_style *style = ui_style_of(ui, n);
     track = ui_ink(ui, style->normal.fill, SPFX_UI_C_BORDER);
     fill = ui_ink(ui, style->normal.text, SPFX_UI_C_ACCENT);
   }
   if (n->disabled) fill = ui_color(ui, SPFX_UI_C_TEXT_DISABLED);
-  spfx_rect r = n->rect;
-  spfx_ui_draw_rect(draw, r, track, r.h / 2, 0, track);
-  if (d->fraction > 0)
-    spfx_ui_draw_rect(draw, (spfx_rect){r.x, r.y, r.w * d->fraction, r.h}, fill, r.h / 2, 0, fill);
+  ui_draw_track(draw, n->rect, n->rect.w * d->fraction, track, fill, outlined);
 }
 
 void spfx_ui_progress(spfx_ui *ui, const char *name, float fraction, const spfx_ui_box *given) {
@@ -307,7 +336,7 @@ static int combo_list(spfx_ui *ui, ui_node *combo, const char *name, const char 
   for (int i = 0; i < BAS_MIN(count, COMBO_MEASURED); i++)
     wide = BAS_MAX(wide, ui_text_span(ui, s, combo, items[i]) + beside);
   wide = BAS_MIN(wide, UI_MENU_MAX_W);
-  float room = s->size.y - UI_SCREEN_MARGIN - 2 * pad;
+  float room = ui_popup_room(ui, s, UI_Y) - 2 * pad;
   float high = BAS_MIN((float)count * row_h, BAS_MAX(room, row_h));
 
   int picked = -1;

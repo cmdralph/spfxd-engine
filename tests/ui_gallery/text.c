@@ -41,10 +41,37 @@ static void paragraphs(spfx_ui *ui) {
                         .flags = SPFX_UI_WRAP, .gap = SPFX_UI_TOKEN(SPACE_XS)));
   static double height = 2.5;
   spfx_ui_label(ui, "When you press Jump, the fox jumps", NULL);
-  spfx_ui_number(ui, "height", &height, &(spfx_ui_number_desc){.unit = "m"});
-  spfx_ui_label(ui, "high,", BOX(.flags = SPFX_UI_GLUE));
+  spfx_ui_number(ui, "height", &height, &(spfx_ui_number_desc){.box = {.width = {.min = 1}}, .unit = "m"});
+  spfx_ui_label(ui, "high", NULL);
+  spfx_ui_label(ui, ",", BOX(.flags = SPFX_UI_GLUE));
   spfx_ui_label(ui, "as long as it stands on the ground.", BOX(.flags = SPFX_UI_WRAP));
   spfx_ui_end(ui);
+  spfx_ui_end(ui);
+}
+
+// Boxes without text in a sentence: each stands centred on the height of the capitals beside it.
+static void controls_in_a_sentence(spfx_ui *ui, const char *id, float size) {
+  static double glow = 40;
+  uint16_t swatch = spfx_ui_style_set(
+      ui, "swatch",
+      &(spfx_ui_style){.normal = {.fill = {.token = SPFX_UI_C_ACCENT}}, .radius = SPFX_UI_TOKEN(RADIUS_S)});
+  spfx_ui_begin(ui, BOX(.id = id, .layout = SPFX_UI_ROW, .width = SPFX_UI_PT(420), .flags = SPFX_UI_WRAP,
+                        .gap = SPFX_UI_TOKEN(SPACE_XS)));
+  spfx_ui_label(ui, "The Lantern glows", BOX(.text_size = size));
+  spfx_ui_slider(ui, "Glow", &glow, 0, 100, BOX(.width = SPFX_UI_PT(72)));
+  spfx_ui_label(ui, "bright, shines", BOX(.text_size = size));
+  spfx_ui_button(ui, NULL, BOX(.icon = SPFX_UI_ICON_LIGHT, .label = "Light"));
+  spfx_ui_label(ui, "when on and is painted", BOX(.text_size = size));
+  spfx_ui_leaf(ui, BOX(.id = "swatch", .label = "Color", .style = swatch, .width = SPFX_UI_TOKEN(MARK),
+                       .height = SPFX_UI_TOKEN(MARK)));
+  spfx_ui_label(ui, "this color.", BOX(.text_size = size));
+  spfx_ui_end(ui);
+}
+
+static void sentences(spfx_ui *ui) {
+  spfx_ui_begin(ui, BOX(.id = "mixed", .layout = SPFX_UI_ROW, .gap = SPFX_UI_TOKEN(SPACE_XL)));
+  controls_in_a_sentence(ui, "plain", spfx_ui_points(ui, SPFX_UI_N_TEXT_M));
+  controls_in_a_sentence(ui, "large", spfx_ui_points(ui, SPFX_UI_N_TEXT_L));
   spfx_ui_end(ui);
 }
 
@@ -105,6 +132,7 @@ void build_text_page(spfx_ui *ui, void *user) {
   sizes(ui);
   weights(ui);
   paragraphs(ui);
+  sentences(ui);
   surfaces(ui);
   spfx_ui_leaf(ui, BOX(.id = "icons", .draw = draw_icons, .width = SPFX_UI_GROW, .height = SPFX_UI_PT(150)));
   spfx_ui_end(ui);

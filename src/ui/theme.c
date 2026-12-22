@@ -25,7 +25,9 @@ void spfx_ui_theme_default(spfx_ui_theme *out) {
   *out = (spfx_ui_theme){0};
   for (int mode = 0; mode < SPFX_UI_MODE_COUNT; mode++) {
     for (int i = 1; i < SPFX_UI_C_COUNT; i++) out->color[mode][i] = SPFX_UI_RGBA(colors[i][mode]);
-    out->text_weight[mode] = 0.5f;
+    // Bright text on a dark ground looks thinner than it is. This brings both as close to the text of other
+    // programs as it can.
+    out->text_weight[mode] = mode == SPFX_UI_DARK || mode == SPFX_UI_DARK_CONTRAST ? 1.0f : 0.5f;
   }
   for (int density = 0; density < SPFX_UI_DENSITY_COUNT; density++)
     for (int i = 1; i < SPFX_UI_N_COUNT; i++) out->number[density][i] = numbers[i][density];
@@ -127,13 +129,16 @@ void ui_styles_init(spfx_ui *ui) {
   const spfx_ui_look disabled = {.text = INK(TEXT_DISABLED)};
   const spfx_ui_style text = {
       .normal = {.text = INK(TEXT)}, .disabled = disabled, .text_size = SPFX_UI_TOKEN(TEXT_M)};
-  // The fill says that it can be pressed or changed. The quiet edge becomes a full one in high contrast.
+  // A fill says that this is a value which can be changed. Its quiet edge is a full one in high contrast.
   spfx_ui_style control = text;
   control.normal = (spfx_ui_look){.fill = INK(SURFACE_2), .text = INK(TEXT), .border = INK(BORDER)};
   control.radius = SPFX_UI_TOKEN(RADIUS_S);
   control.border_width = SPFX_UI_TOKEN(BORDER_W);
 
+  // A button is an edge around a word, so that nobody takes it for a value.
   spfx_ui_style button = control;
+  button.normal = (spfx_ui_look){.text = INK(TEXT), .border = INK(BORDER_FIELD)};
+  button.disabled.border = INK(BORDER);
   button.pad_x = SPFX_UI_TOKEN(SPACE_M);
   button.weight = 500;
   spfx_ui_style primary = button;
@@ -143,10 +148,11 @@ void ui_styles_init(spfx_ui *ui) {
   danger.normal.text = INK(DANGER);
   spfx_ui_style quiet = button;
   quiet.normal = (spfx_ui_look){.text = INK(TEXT)};
+  quiet.disabled = disabled;
   quiet.pad_x = SPFX_UI_TOKEN(SPACE_S);
 
   spfx_ui_style field = control;
-  field.hover.border = INK(BORDER_FIELD);
+  field.hover.border = field.pressed.border = INK(BORDER_FIELD);
   field.pad_x = SPFX_UI_TOKEN(SPACE_S);
 
   spfx_ui_style panel = text;
@@ -243,7 +249,7 @@ uint16_t spfx_ui_style_set(spfx_ui *ui, const char *name, const spfx_ui_style *s
 
 const spfx_ui_style *ui_style_of(const spfx_ui *ui, const ui_node *node) {
   static const uint8_t usual[UI_W_COUNT] = {
-      [UI_W_BUTTON] = SPFX_UI_STYLE_BUTTON,   [UI_W_COMBO] = SPFX_UI_STYLE_BUTTON,
+      [UI_W_BUTTON] = SPFX_UI_STYLE_BUTTON,   [UI_W_COMBO] = SPFX_UI_STYLE_FIELD,
       [UI_W_FIELD] = SPFX_UI_STYLE_FIELD,     [UI_W_NUMBER] = SPFX_UI_STYLE_FIELD,
       [UI_W_TAB] = SPFX_UI_STYLE_TAB,         [UI_W_MENU_ITEM] = SPFX_UI_STYLE_MENU_ITEM,
       [UI_W_POPUP] = SPFX_UI_STYLE_POPUP,     [UI_W_MENU] = SPFX_UI_STYLE_POPUP,

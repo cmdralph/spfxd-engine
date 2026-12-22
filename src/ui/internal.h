@@ -138,6 +138,7 @@ struct ui_node {
   double pos[2], size[2], pad[2][2], gap; // Layout, before snapping to pixels.
   double fit[2], least[2];                // The size it wants, and how far it shrinks when space is short.
   double base;                            // Its first text's baseline below its top; negative: none.
+  double capitals;                        // How far that text's capital letters reach above the baseline.
   double safe[2][2];                      // Insets it overlaps, from the last layout.
   const txt_layout *text;                 // NULL, or valid while text_frame is the current one.
   uint64_t text_frame;
@@ -359,8 +360,10 @@ void ui_content_of(spfx_ui *ui, const ui_surface *surface, ui_node *node, spfx_r
 double ui_text_width(spfx_ui *ui, const ui_surface *surface, ui_node *node);
 double ui_text_height(spfx_ui *ui, const ui_surface *surface, ui_node *node, double width, double *least);
 void ui_text_cut(spfx_ui *ui, const ui_surface *surface, ui_node *node, double height);
-// How far below the top of a box of this height the baseline of its own text is; negative without text.
-double ui_text_base(spfx_ui *ui, const ui_surface *surface, ui_node *node, double height);
+// The height of the line that fields, numbers and combos draw themselves; 0 for every other box.
+double ui_value_height(spfx_ui *ui, const ui_surface *surface, const ui_node *node);
+// Sets `base` and `capitals` for the box's own text or value in a box of this height. False if it has none.
+bool ui_text_base(spfx_ui *ui, const ui_surface *surface, ui_node *node, double height);
 float ui_text_points(const spfx_ui *ui, const ui_node *node); // Its text size with the user's scale.
 // A row height as whole pixels, in points and exact enough to multiply by ten million. A row token grows with
 // the user's text size.
