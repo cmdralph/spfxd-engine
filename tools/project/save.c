@@ -418,7 +418,7 @@ static outcome attempt(save *s, const prj_save_lock *lock) {
     if (s->items.items[i].placed) settle_item(project, &s->items.items[i]);
   if (listed && result == SAVE_OK) project->os.remove_path(project->os.user, project->user_dir, lock->name);
   project->revision++;
-  cok_files_changed(project->cook);
+  project->files_changed = true;
   return result;
 }
 

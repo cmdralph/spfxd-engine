@@ -141,12 +141,31 @@ void prj_edit_listener(void *user, const spfx_doc_edit *edit, spfx_doc_origin or
     bas_map_set(&project->edited, edit->at.doc.value, 1);
 }
 
-void prj_flush_edits(spfx_project *project) {
+// Moves the edits of finished steps to what is to be told.
+static void take_edits(spfx_project *project) {
   if (!project->edits_over) return;
   project->edits_over = false;
   if (!project->edited.count) return;
   project->revision++;
   for (uint32_t i = 0; i < project->edited.capacity; i++)
-    if (project->edited.keys[i]) cok_touch(project->cook, (spfx_id){project->edited.keys[i]});
+    if (project->edited.keys[i]) bas_map_set(&project->touched, project->edited.keys[i], 1);
   bas_map_clear(&project->edited);
+}
+
+void prj_flush_changes(spfx_project *project) {
+  take_edits(project);
+  if (!project->touched.count && !project->files_changed) return;
+  // Taken first: a callback may ask for a blob, which comes back here.
+  bas_map touched = project->touched;
+  bool files_changed = project->files_changed;
+  bas_map_init(&project->touched, project->allocator);
+  project->files_changed = false;
+  for (int i = 0; i < project->attachments.count; i++) {
+    prj_attachment attachment = project->attachments.items[i];
+    if (attachment.changed) attachment.changed(project, attachment.data);
+  }
+  if (files_changed) cok_files_changed(project->cook);
+  for (uint32_t i = 0; i < touched.capacity; i++)
+    if (touched.keys[i]) cok_touch(project->cook, (spfx_id){touched.keys[i]});
+  bas_map_free(&touched);
 }

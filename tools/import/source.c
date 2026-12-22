@@ -226,7 +226,7 @@ static spfx_load_state source_get(void *user, spfx_id id, const void **blob, siz
   cok_state *cook = user;
   spfx_project *project = cook->project;
   if (!id.value) return SPFX_LOAD_UNKNOWN;
-  prj_flush_edits(project);
+  prj_flush_changes(project);
   spfx_id owner = cok_owner_of(project, id);
   const prj_file *file = owner.value ? prj_file_of(project, owner) : NULL;
   cok_asset *asset = asset_for(cook, owner.value ? owner : id);
