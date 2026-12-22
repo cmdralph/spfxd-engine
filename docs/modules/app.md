@@ -58,7 +58,8 @@ A plain C program that works on a project folder opens it with `spfx_project_ope
 
 ## 5. The Phase 1 editor
 
-`programs/editor/` has two halves that only meet in one header, so that the look can change without touching the logic:
+`programs/editor/` has two halves that only meet in `session/session.h`, so that the look can change without touching
+the logic:
 
 * **`session/`**: the open project, commands, selection, the two worlds, play state, the viewport camera, picking and
   dragging, the log, pending live changes. It draws nothing and is tested without a window.
@@ -89,6 +90,7 @@ play world at once, without a restart, and marks it as pending. Pending values a
 before: keep one, keep all (one undo step in the documents) or discard. Script fields and components work the same way,
 because a script is a component.
 
-A plain C program gets the same through `libspfx_tools`: a tuning panel over the running game, opened with a key in
-development builds, that lists every field with a range, of components and scripts, and writes kept values to the
-project. A C game therefore puts its feel values in a component of its own schema rather than in `#define`s.
+The interface is `include/spfx/tools/inspect.h`. A plain C program gets the same through `libspfx_tools`:
+`spfx_tune_panel` is a panel over the running game, opened with F1, that lists every field with a range, of components
+and scripts, and writes kept values to the project. Changed values are applied again when a scene restarts, so tuning a
+jump survives the player's death. A C game therefore puts its feel values in a component of its own schema rather than in `#define`s.
