@@ -115,13 +115,28 @@ static void find_things(ins_panel *panel, bas_arena *arena, thing_list *things) 
   BAS_ARRAY_FREE(allocator, &known.tunable);
 }
 
-// The one chosen last, also after a restart has made it anew.
+static bool has_script(const ins_panel *panel, spfx_entity entity) {
+  spfx_type types[64];
+  size_t count = spfx_components(panel->world, entity, types, BAS_COUNT(types));
+  const spfx_registry *registry = spfx_world_registry(panel->world);
+  for (size_t i = 0; i < BAS_MIN(count, BAS_COUNT(types)); i++) {
+    const spfx_type_info *type = spfx_registry_type(registry, types[i]);
+    if (type && ins_script_of(type->name).value) return true;
+  }
+  return false;
+}
+
+// The one chosen last, also after a restart has made it anew. Before that, one with a script, because that is
+// what the person tuning made.
 static int chosen_thing(ins_panel *panel, const thing_list *things) {
   for (int i = 0; i < things->count; i++) {
     if (things->items[i].entity.id == panel->chosen.id) return i;
   }
   for (int i = 0; panel->chosen_stable.value && i < things->count; i++) {
     if (spfx_stable_id(panel->world, things->items[i].entity).value == panel->chosen_stable.value) return i;
+  }
+  for (int i = 0; i < things->count; i++) {
+    if (has_script(panel, things->items[i].entity)) return i;
   }
   return 0;
 }
@@ -289,20 +304,22 @@ static void begin_under(spfx_ui *ui, uint64_t key) {
 static void changed_line(spfx_ui *ui, bas_arena *arena, const spfx_tuned *change, const ins_change *record,
                          size_t index, action *wanted) {
   float small = spfx_ui_points(ui, SPFX_UI_N_TEXT_S);
-  begin_under(ui, 0);
-  spfx_ui_label(ui, bas_arena_printf(arena, "was %s", readable(arena, &change->property, change->before)),
-                &(spfx_ui_box){.id = "was",
-                               .style = SPFX_UI_STYLE_MUTED,
-                               .text_size = small,
-                               .width = SPFX_UI_GROW,
-                               .pad_x = SPFX_UI_TOKEN(SPACE_S)});
-  spfx_ui_begin(ui, &(spfx_ui_box){.id = "choices", .layout = SPFX_UI_ROW, .gap = SPFX_UI_TOKEN(SPACE_XS)});
+  // Set from the right and over the whole row: beside two buttons the control alone would cut the old value.
+  spfx_ui_begin(ui, &(spfx_ui_box){.id = "under",
+                                   .layout = SPFX_UI_ROW,
+                                   .align = SPFX_UI_CENTER,
+                                   .gap = SPFX_UI_TOKEN(SPACE_XS),
+                                   .width = SPFX_UI_GROW});
+  spfx_ui_leaf(ui, &(spfx_ui_box){.width = SPFX_UI_GROW, .role = SPFX_UI_ROLE_HIDDEN});
+  spfx_ui_label(
+      ui, bas_arena_printf(arena, "was %s", readable(arena, &change->property, change->before)),
+      &(spfx_ui_box){
+          .id = "was", .style = SPFX_UI_STYLE_MUTED, .text_size = small, .pad_x = SPFX_UI_TOKEN(SPACE_S)});
   if (!change->cannot_keep &&
       spfx_ui_button(ui, "Keep", &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET, .text_size = small}))
     *wanted = (action){KEEP, index};
   if (spfx_ui_button(ui, "Discard", &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET, .text_size = small}))
     *wanted = (action){DISCARD, index};
-  spfx_ui_end(ui);
   spfx_ui_end(ui);
   const char *notes[] = {change->cannot_keep,
                          record->replaced ? "The game changes this while it runs." : NULL};
@@ -557,7 +574,7 @@ void ins_panel_build(spfx_ui *ui, void *user) {
   if (!spfx_ui_is_editing(ui)) panel->editing = 0;
 
   // It fades in and out where it is, and stays while it fades.
-  spfx_ui_begin(ui, &(spfx_ui_box){.id = "tuning-layer",
+  spfx_ui_begin(ui, &(spfx_ui_box){.id = "spfx-tuning-layer",
                                    .width = SPFX_UI_GROW,
                                    .height = SPFX_UI_GROW,
                                    .layout = SPFX_UI_STACK,

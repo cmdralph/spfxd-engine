@@ -138,3 +138,133 @@ TEST(a_project_runs_and_takes_in_changes_made_on_disk) {
     fixture_end(&f);
   }
 }
+
+// ---- Broken scripts ----
+
+#define OTHER_ID "3c4k9wq0m2ht"
+
+static const char TWO_SCRIPTS[] =
+    "spfx = \"scene 1\"\nid = \"" SCENE_ID "\"\n\n"
+    "[entity.59zt24mnpzx4]\nname = \"Walker\"\n"
+    "script.walk.source = \"@" SCRIPT_ID " scripts/walk.luau\"\nscript.walk.speed = 2.0\n\n"
+    "[entity.25b9ee0zbgj0]\nname = \"Counter\"\n"
+    "script.count.source = \"@" OTHER_ID " scripts/count.luau\"\n";
+
+// Counts its ticks in its state, and shows them as its height.
+#define COUNT(factor)                                                                                        \
+  "function Count.tick(self: Self, dt: number)\n  self.steps += 1\n  self.entity.y = self.steps * " factor   \
+  "\nend\n"
+
+static const struct {
+  const char *text, *said;
+} breaks[] = {
+    {"function Count.tick(self: Self, dt: number\n", " script.syntax "}, // Never becomes a payload.
+    {"error('on purpose')\n", " script.error "},                         // Fails when it's loaded.
+};
+
+static void put_count(const fixture *f, const char *text) {
+  char all[640];
+  snprintf(all, sizeof(all),
+           "-- spfx:id " OTHER_ID "\n--!strict\nlocal fields = spfx.fields({ steps = spfx.state(0) })\n"
+           "type Self = typeof(fields)\nlocal Count = { fields = fields }\n%sreturn Count\n",
+           text);
+  put(f, "scripts/count.luau", all);
+}
+
+static spfx_app *open_two(fixture *f, const char *count, int *starts) {
+  fixture_empty(f, "app");
+  put(f, "project.toml",
+      "spfx = \"project 1\"\nid = \"" PROJECT_ID "\"\nname = \"Test\"\n"
+      "start_scene = \"@" SCENE_ID " scenes/two.scene.toml\"\n");
+  put(f, "scenes/two.scene.toml", TWO_SCRIPTS);
+  put_walk(f, "+=");
+  put_count(f, count);
+  f->project = spfx_project_open(
+      &(spfx_project_desc){.root = f->root, .user_dir = f->user, .diag = fixture_sink(f), .watch = true});
+  CHECK(f->project != NULL);
+  if (!f->project) return NULL;
+  spfx_app *app = spfx_app_create(&(spfx_app_desc){.assets = spfx_project_source(f->project),
+                                                   .user = starts,
+                                                   .start = count_start,
+                                                   .headless = true,
+                                                   .workers = -1,
+                                                   .diag = fixture_sink(f)});
+  CHECK(app != NULL);
+  for (Uint64 end = SDL_GetTicks() + 10000; app && !*starts && SDL_GetTicks() < end;) spfx_app_update(app, 0);
+  return app;
+}
+
+static float counted(spfx_app *app) {
+  spfx_world *w = spfx_app_world(app);
+  spfx_entity e = spfx_find(w, (spfx_entity){0}, "Counter");
+  return e.id ? spfx_transform_get(w, e)->position.y : NAN;
+}
+
+// Lets everything arrive that follows from a change: the script's cook, and the scene's.
+static void settle(spfx_app *app) {
+  for (int i = 0; i < 300; i++) {
+    spfx_app_update(app, 0);
+    SDL_Delay(1);
+  }
+}
+
+TEST(a_broken_script_is_said_once_and_the_rest_runs_until_it_is_mended) {
+  for (int i = 0; i < 2; i++) {
+    fixture f;
+    int starts = 0;
+    spfx_app *app = open_two(&f, breaks[i].text, &starts);
+    if (app) {
+      settle(app);
+      spfx_app_update(app, 3.0 / 60);
+      CHECK_NEAR(walker_x(app), 6, 1e-4);
+      CHECK_NEAR(counted(app), 0, 0);
+      CHECK_STR(f.said, breaks[i].said);
+
+      f.said[0] = 0;
+      put_count(&f, COUNT("1"));
+      // The scene starts over, which puts the walker back.
+      for (Uint64 end = SDL_GetTicks() + 10000; walker_x(app) > 0 && SDL_GetTicks() < end;)
+        spfx_app_update(app, 0);
+      settle(app);
+      CHECK_NEAR(walker_x(app), 0, 0);
+      spfx_app_update(app, 3.0 / 60);
+      CHECK_NEAR(walker_x(app), 6, 1e-4);
+      CHECK_NEAR(counted(app), 3, 1e-4);
+      CHECK_INT(starts, 1);
+      CHECK_STR(f.said, "");
+      spfx_app_destroy(app);
+    }
+    fixture_end(&f);
+  }
+}
+
+TEST(a_script_that_breaks_during_the_game_goes_on_with_its_last_good_version) {
+  for (int i = 0; i < 2; i++) {
+    fixture f;
+    int starts = 0;
+    spfx_app *app = open_two(&f, COUNT("1"), &starts);
+    if (app) {
+      spfx_app_update(app, 3.0 / 60);
+      CHECK_NEAR(counted(app), 3, 1e-4);
+      put_count(&f, breaks[i].text);
+      for (Uint64 end = SDL_GetTicks() + 10000; !f.said[0] && SDL_GetTicks() < end;) spfx_app_update(app, 0);
+      settle(app);
+      spfx_app_update(app, 2.0 / 60);
+      CHECK_NEAR(counted(app), 5, 1e-4);
+      CHECK_NEAR(walker_x(app), 10, 1e-4);
+      CHECK_STR(f.said, breaks[i].said);
+
+      f.said[0] = 0;
+      put_count(&f, COUNT("10"));
+      settle(app);
+      for (Uint64 end = SDL_GetTicks() + 10000; counted(app) < 10 && SDL_GetTicks() < end;)
+        spfx_app_update(app, 1.0 / 60);
+      CHECK(counted(app) >= 60); // At least the sixth step of the same game.
+      CHECK(walker_x(app) >= 12);
+      CHECK_INT(starts, 1);
+      CHECK_STR(f.said, "");
+      spfx_app_destroy(app);
+    }
+    fixture_end(&f);
+  }
+}

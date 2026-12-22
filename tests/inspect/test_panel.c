@@ -183,8 +183,11 @@ TEST(a_new_value_shows_what_it_was_and_can_be_discarded) {
   step(s);
   CHECK(shows(s, "was 4"));
   CHECK(shows(s, "1 change"));
+  // The old value is never cut: its box is as wide as beside no buttons at all.
+  float was = rect(s, "tuning/body/feel.speed/under/was").w;
+  CHECK(was > 30);
   CHECK(shows(s, "There is no project to keep it in."));
-  CHECK(!box(s, "tuning/body/feel.speed/under/choices/Keep").id);
+  CHECK(!box(s, "tuning/body/feel.speed/under/Keep").id);
 
   act(s, "tuning/body/feel.heavy/value/control/Heavy", SPFX_UI_ACT_ACTIVATE, NULL);
   CHECK(fixture_read(s->game, s->game->fox)->heavy);
@@ -192,7 +195,7 @@ TEST(a_new_value_shows_what_it_was_and_can_be_discarded) {
   CHECK(shows(s, "was off"));
   CHECK(shows(s, "2 changes"));
 
-  click(s, "tuning/body/feel.speed/under/choices/Discard");
+  click(s, "tuning/body/feel.speed/under/Discard");
   CHECK_NEAR(fixture_read(s->game, s->game->fox)->speed, 4, 0);
   CHECK(!shows(s, "was 4"));
   CHECK(!feed_key(s, 'a')); // A button that was clicked doesn't hold on to the keyboard.
@@ -268,7 +271,7 @@ TEST(keep_saves_at_once_and_says_where) {
   feed_key(s, SPFX_UI_KEY_F1);
   act(s, "tuning/body/feel.speed/Running speed", SPFX_UI_ACT_SET_VALUE, "7.5");
   s->game->fail_writes = true;
-  click(s, "tuning/body/feel.speed/under/choices/Keep");
+  click(s, "tuning/body/feel.speed/under/Keep");
   CHECK(shows(s, "Couldn't write one.scene.toml."));
   CHECK(shows(s, "1 change"));
   s->panel.now_ns += 5000 * MS;
@@ -283,5 +286,17 @@ TEST(keep_saves_at_once_and_says_where) {
   s->panel.now_ns += 2500 * MS;
   step(s);
   CHECK(!shows(s, "Kept in"));
+  screen_close(s);
+}
+
+TEST(before_anything_is_chosen_it_shows_a_thing_with_a_script) {
+  screen *s = screen_open(800, 900);
+  spfx_world_clear(s->game->world);
+  spfx_entity rock = spfx_spawn(s->game->world, &(spfx_spawn_desc){.name = "Rock"});
+  spfx_sprite_add(s->game->world, rock, NULL);
+  s->game->fox = fixture_spawn(s->game, FOX_ID);
+  feed_key(s, SPFX_UI_KEY_F1);
+  CHECK(shows(s, "value=\"Fox\""));
+  CHECK(shows(s, "Jump height"));
   screen_close(s);
 }

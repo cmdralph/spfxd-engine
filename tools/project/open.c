@@ -1,7 +1,8 @@
 // Opens a project with all that belongs to it: the engine's schema and importers, and the environment that
-// knows every script. project.c knows none of these.
+// knows every script and event sheet. project.c knows none of these.
 #include "import/import.h"
 #include "project/project.h"
+#include "script/shim.h"
 
 #include <spfx/meta.h>
 #include <spfx/tools/script.h>
@@ -12,7 +13,7 @@ typedef struct known_script {
   spfx_id id;
   char *path;
   prj_stamp stamp; // Of the file when the environment got its text.
-  bool seen;
+  bool sheet, seen;
 } known_script;
 
 typedef struct scripts {
@@ -49,10 +50,10 @@ static spfx_type declare_script(void *user, spfx_id script, spfx_registry *regis
   return spfx_script_declare_type(((scripts *)user)->env, script, registry);
 }
 
-static known_script *known_of(scripts *self, const prj_file *file) {
+static known_script *known_of(scripts *self, const prj_file *file, bool sheet) {
   for (int i = 0; i < self->known.count; i++)
     if (self->known.items[i].id.value == file->id.value) return &self->known.items[i];
-  BAS_PUSH(self->allocator, &self->known, (known_script){.id = file->id});
+  BAS_PUSH(self->allocator, &self->known, (known_script){.id = file->id, .sheet = sheet});
   return &self->known.items[self->known.count - 1];
 }
 
@@ -76,25 +77,47 @@ static void give_text(spfx_project *project, scripts *self, const prj_file *file
   tls_os_data_free(project->allocator, &text);
 }
 
-// Brings the environment up to date with every script.
-static void take_changes(spfx_project *project, void *data) {
-  scripts *self = data;
-  for (int i = 0; i < self->known.count; i++) self->known.items[i].seen = false;
+static void give_sheet(spfx_project *project, scripts *self, const prj_file *file) {
+  // Quiet about a sheet with mistakes: cooking it names them.
+  if (prj_load(project, file->id))
+    sct_sheet_give(self->env, self->store, file->id);
+  else
+    spfx_script_env_set_file(self->env, file->id, file->path, NULL, 0);
+}
+
+// Brings the environment up to date with the scripts or with the sheets that changed, or with all of them.
+// Says whether there were any.
+static bool take_kind(spfx_project *project, scripts *self, bool sheets, bool all) {
+  bool any = false;
   for (int i = 0; i < project->files.count; i++) {
     const prj_file *file = project->files.items[i];
-    if (file->problem || prj_file_missing(file) || strcmp(file->type, "script")) continue;
-    if (!note(self, known_of(self, file), file)) continue;
-    give_text(project, self, file);
+    if (file->problem || prj_file_missing(file) || strcmp(file->type, sheets ? "sheet" : "script")) continue;
+    if (!note(self, known_of(self, file, sheets), file) && !all) continue;
+    if (sheets)
+      give_sheet(project, self, file);
+    else
+      give_text(project, self, file);
     prj_link_redeclare(project, file->id);
+    any = true;
   }
   for (int i = self->known.count; i-- > 0;) {
     known_script *known = &self->known.items[i];
-    if (known->seen) continue;
+    if (known->seen || known->sheet != sheets) continue;
     spfx_script_env_set_file(self->env, known->id, known->path, NULL, 0);
     prj_link_redeclare(project, known->id);
     set_path(self, known, NULL);
     *known = self->known.items[--self->known.count];
+    any = true;
   }
+  return any;
+}
+
+// Sheets come after the scripts and again whenever a script changed, because they use what scripts declare.
+static void take_changes(spfx_project *project, void *data) {
+  scripts *self = data;
+  for (int i = 0; i < self->known.count; i++) self->known.items[i].seen = false;
+  bool scripts_changed = take_kind(project, self, false, false);
+  take_kind(project, self, true, scripts_changed);
   bas_map_clear(&self->edited);
 }
 

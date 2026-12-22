@@ -30,8 +30,8 @@ typedef struct builder {
   spfx_allocator allocator;
   bas_arena arena;
   const char *out_dir;
-  const char *name, *executable, *identifier;
-  const char *app, *partial; // Below out_dir.
+  const char *name, *file, *executable, *identifier; // file: the app's name; executable: the program's.
+  const char *app, *partial;                         // Below out_dir.
 } builder;
 
 static bool fail(const builder *b, const char *code, const char *hint, const char *format, ...)
@@ -80,6 +80,14 @@ static const char *file_name_for(builder *b, const char *name) {
   return out;
 }
 
+// macOS reads the program's name out of Info.plist with accented letters taken apart. That is then not the
+// name of the file the signature sealed, and the app fails verification. The app keeps the whole name.
+static const char *program_name(const char *file) {
+  for (const char *c = file; *c; c++)
+    if ((unsigned char)*c >= 0x80) return "game";
+  return file;
+}
+
 static const char *setting(builder *b, spfx_id settings, const char *key) {
   char value[512];
   if (!spfx_doc_get_string(b->store, (spfx_at){settings, {0}}, key, value, sizeof(value))) return NULL;
@@ -93,7 +101,8 @@ static bool read_settings(builder *b) {
   if (!b->name || !*b->name)
     return fail(b, "export.settings", "Add a line such as: name = \"My Game\"",
                 "project.toml gives the game no name.");
-  b->executable = file_name_for(b, b->name);
+  b->file = file_name_for(b, b->name);
+  b->executable = program_name(b->file);
   b->identifier = setting(b, settings, "export.macos.bundle_id");
   if (!b->identifier) {
     // Stable for this project and unlike any other's, which is what macOS needs to tell apps apart.
@@ -291,7 +300,7 @@ static bool export_app(builder *b, const spfx_export_desc *desc) {
   if (b->os.random_u64(b->os.user, &random) != TLS_OS_OK)
     return fail(b, "export.write", NULL, "The operating system gave no random number.");
   const char *suffix = bas_arena_printf(&b->arena, "%08x", (unsigned)random);
-  b->app = bas_arena_printf(&b->arena, "%s.app", b->executable);
+  b->app = bas_arena_printf(&b->arena, "%s.app", b->file);
   b->partial = bas_arena_printf(&b->arena, "%s.partial-%s", b->app, suffix);
   // Asked again before publishing, but there is no point in cooking a game that has nowhere to go.
   bool exists;

@@ -228,7 +228,7 @@ static void report_missing(spfx_scripts *scripts, lua_State *L, spfx_entity enti
     scr_report_dead(scripts, L, entity, field);
     return;
   }
-  scr_report(scripts, L, SPFX_ERROR, "script.no-component", "Check it first: `if entity.name_of_it then`.",
+  scr_report(scripts, L, SPFX_ERROR, "script.no-component", "Check it first, as in `if entity.sprite then`.",
              "You used `%s` of `%s`, but \"%s\" does not have it any more.", field, b->name,
              spfx_entity_name(scripts->world, entity));
 }

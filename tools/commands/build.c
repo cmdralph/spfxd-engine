@@ -4,6 +4,7 @@
 #include "os/os.h"
 
 #include <spfx/tools/export.h>
+#include <spfx/tools/script.h>
 
 #include <stdio.h>
 
@@ -47,6 +48,30 @@ static const char *file_name(const char *path) {
 
 // ---- new ----
 
+#define START_SCENE "scenes/main.scene.toml"
+
+// Opened like any other project, so the scene is written the way every later change is.
+static bool add_start_scene(spfx_call *call, const char *folder) {
+  spfx_project *project = spfx_project_open(
+      &(spfx_project_desc){.root = folder, .diag = call->store->context.diag, .workers = 0});
+  if (!project) return false;
+  spfx_store *store = spfx_project_store(project);
+  spfx_id settings = spfx_project_find(project, "project.toml");
+  spfx_id scene = spfx_store_new(store, "scene", START_SCENE);
+  bool ok = settings.value && scene.value && spfx_doc_begin(store, "New project");
+  if (ok) {
+    ok =
+        cmd_fill_scene(store, scene, true) && spfx_doc_set_ref(store, (spfx_at){settings, {0}}, "start_scene",
+                                                               &(spfx_ref){.asset = scene}, START_SCENE);
+    if (ok)
+      ok = spfx_doc_commit(store) && spfx_project_save(project);
+    else
+      spfx_doc_cancel(store);
+  }
+  spfx_project_close(project);
+  return ok;
+}
+
 static bool run_new(spfx_call *call) {
   const char *folder = spfx_call_string(call, "folder"), *name = spfx_call_string(call, "name");
   if (!name) {
@@ -58,16 +83,53 @@ static bool run_new(spfx_call *call) {
   if (!*name || strcmp(name, ".") == 0 || strcmp(name, "..") == 0 || strcmp(name, "/") == 0)
     return fail(call, "Add a name, such as: spfx new . \"My Game\"", "A new project needs a name.");
   if (!spfx_project_create(folder, name, call->store->context.diag)) return false;
+  if (!add_start_scene(call, folder))
+    return fail(call, "Delete the folder and make the project again.",
+                "The project was made, but its start scene could not be written.");
   say(call, "Made the project %s in %s.", name, folder);
   return true;
 }
 
 // ---- check, id ----
 
+// The errors in scripts and event sheets, which the project's own check does not look for.
+static size_t check_code(spfx_call *call, spfx_project *project) {
+  spfx_script_env *env = spfx_project_script_env(project);
+  size_t count = spfx_project_assets(project, NULL, 0), errors = 0;
+  spfx_id *assets = BAS_ARENA_ARRAY(&call->arena, spfx_id, count);
+  spfx_project_assets(project, assets, count);
+  // Sheets first: compiling one is what gives the environment the code to type-check.
+  for (size_t i = 0; env && i < count; i++) {
+    spfx_asset_info info;
+    if (!spfx_project_asset(project, assets[i], &info) || info.missing || strcmp(info.type, "sheet"))
+      continue;
+    // Finding it loads it. A file that does not parse has been reported by the project's check.
+    spfx_id sheet = spfx_project_find(project, info.path);
+    spfx_bytes luau = {0}, payload = {0};
+    if (spfx_store_state(call->store, sheet) != SPFX_DOC_OK) {
+      assets[i] = (spfx_id){0};
+    } else if (!spfx_sheet_compile(env, call->store, sheet, false, &luau, &payload)) {
+      assets[i] = (spfx_id){0};
+      errors++;
+    }
+    spfx_script_free(env, luau);
+    spfx_script_free(env, payload);
+  }
+  for (size_t i = 0; env && i < count; i++) {
+    spfx_asset_info info;
+    if (!spfx_project_asset(project, assets[i], &info) || info.missing ||
+        (strcmp(info.type, "script") && strcmp(info.type, "sheet")))
+      continue;
+    errors += spfx_script_check(env, assets[i]);
+  }
+  return errors;
+}
+
 static bool run_check(spfx_call *call) {
   spfx_project *project = need_project(call);
   if (!project) return false;
   size_t errors = spfx_project_check(project);
+  errors += check_code(call, project);
   if (errors) {
     return fail(call, "Each one is listed above with what to do about it.",
                 errors == 1 ? "The project has %zu problem." : "The project has %zu problems.", errors);
@@ -212,8 +274,8 @@ static bool run_redo(spfx_call *call) {
 
 static const spfx_command new_command = {
     .name = "new",
-    .title = "New Project",
-    .summary = "Creates an empty project in a folder.",
+    .title = "New project",
+    .summary = "Creates a project with a start scene in a folder.",
     .example = "\"My Game\"",
     .params = {{"folder", SPFX_PARAM_FILE, false, "Where to make it. It is created if it isn't there."},
                {"name", SPFX_PARAM_STRING, true, "What the game is called. Left out: the folder's name."}},
@@ -223,8 +285,8 @@ static const spfx_command new_command = {
 
 static const spfx_command check_command = {
     .name = "check",
-    .title = "Check Project",
-    .summary = "Finds damaged files, missing references and repeated IDs.",
+    .title = "Check project",
+    .summary = "Finds damaged files, missing references and script errors.",
     .example = "",
     .run = run_check,
 };
@@ -241,7 +303,7 @@ static const spfx_command id_command = {
 
 static const spfx_command cook_command = {
     .name = "cook",
-    .title = "Cook Assets",
+    .title = "Cook assets",
     .summary = "Prepares source files the way the game loads them.",
     .example = "",
     .run = run_cook,
@@ -249,7 +311,7 @@ static const spfx_command cook_command = {
 
 static const spfx_command pack_command = {
     .name = "pack",
-    .title = "Pack Game",
+    .title = "Pack game",
     .summary = "Writes everything the game needs into one file.",
     .example = "game.spfxpack",
     .params = {{"file", SPFX_PARAM_FILE, false, "The pack to write."},
@@ -271,7 +333,7 @@ static const spfx_command export_command = {
 
 static const spfx_command run_command = {
     .name = "run",
-    .title = "Run Command File",
+    .title = "Run command file",
     .summary = "Runs a file of commands. It does not start the game.",
     .example = "commands.txt",
     .params = {{"file", SPFX_PARAM_FILE, false,
@@ -304,6 +366,6 @@ static const spfx_command redo_command = {
 
 const spfx_command *const cmd_build_commands[] = {
     &new_command,    &check_command, &id_command,   &cook_command, &pack_command,
-    &export_command, &run_command,   &undo_command, &redo_command,
+    &export_command, &run_command,   &undo_command, &redo_command, &cmd_scene_new_command,
 };
 const int cmd_build_command_count = BAS_COUNT(cmd_build_commands);

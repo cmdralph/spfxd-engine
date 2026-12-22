@@ -22,7 +22,7 @@ static void folder_of(const rig *r, char out[1024]) {
 TEST(command_every_example_runs_and_undoes) {
   spfx_commands *all = spfx_commands_create((spfx_allocator){0});
   size_t count = spfx_commands_count(all);
-  CHECK_INT(count, 17);
+  CHECK_INT(count, 18);
   for (size_t i = 0; i < count; i++) {
     const spfx_command *command = spfx_commands_at(all, i);
     rig r;
@@ -48,7 +48,8 @@ TEST(command_every_example_runs_and_undoes) {
              strcmp(command->name, "export") == 0 ? " player=player" : "");
     if (!run(&r, line))
       test_fail(__FILE__, __LINE__, "\"%s\" failed: [%s] %s", line, r.seen.codes, r.seen.text);
-    if (edits) {
+    // It changes no scene there was, so it has a test of its own.
+    if (edits && strcmp(command->name, "scene.new") != 0) {
       char *after = text_of(&r, r.scene);
       CHECK(strcmp(after, before) != 0);
       r.context.focus = r.scene;
@@ -69,6 +70,67 @@ TEST(command_every_example_runs_and_undoes) {
   spfx_commands_destroy(all);
 }
 
+// The document a command made, which is no file until it is saved.
+static spfx_id document_at(rig *r, const char *path) {
+  spfx_id ids[64];
+  size_t count = spfx_store_documents(r->store, ids, 64);
+  for (size_t i = 0; i < count && i < 64; i++)
+    if (strcmp(spfx_store_path(r->store, ids[i]), path) == 0) return ids[i];
+  return (spfx_id){0};
+}
+
+TEST(command_scene_new_adds_a_filled_scene) {
+  rig r;
+  rig_start(&r, "scene-new");
+  CHECK(run(&r, "scene.new scenes\\level2.scene.toml"));
+  spfx_id scene = document_at(&r, "scenes/level2.scene.toml");
+  CHECK(scene.value != 0);
+  if (!scene.value) return;
+  char *made = text_of(&r, scene);
+  CHECK(strstr(made, "name = \"Camera\"") != NULL);
+  CHECK(strstr(made, "camera.projection = \"orthographic\"") != NULL);
+  CHECK(strstr(made, "camera.background = \"#3e4a61\"") != NULL);
+  // Only a new project's first scene has things in it.
+  CHECK(strstr(made, "sprite.") == NULL);
+  r.context.focus = scene;
+  CHECK(run(&r, "undo"));
+  char *undone = text_of(&r, scene);
+  CHECK(strstr(undone, "[entity.") == NULL);
+  CHECK(run(&r, "redo"));
+  char *redone = text_of(&r, scene);
+  CHECK_STR(redone, made);
+  SDL_free(made);
+  SDL_free(undone);
+  SDL_free(redone);
+  CHECK(spfx_project_save(r.project));
+  CHECK(spfx_project_find(r.project, "scenes/level2.scene.toml").value == scene.value);
+  rig_stop(&r);
+}
+
+TEST(command_scene_new_refuses_a_bad_or_taken_path) {
+  rig r;
+  rig_start(&r, "scene-new-refused");
+  static const char *const LINES[][2] = {
+      {"scene.new scenes/level1.scene.toml", "There is already a file scenes/level1.scene.toml."},
+      {"scene.new scenes/level2.toml", "is not a scene's path."},
+      {"scene.new scenes/.scene.toml", "is not a scene's path."},
+      {"scene.new ../outside.scene.toml", "is not a scene's path."},
+      {"scene.new /tmp/outside.scene.toml", "is not a scene's path."},
+  };
+  spfx_id ids[64];
+  size_t before = spfx_store_documents(r.store, ids, 64);
+  for (size_t i = 0; i < sizeof(LINES) / sizeof(LINES[0]); i++) {
+    CHECK(!run(&r, LINES[i][0]));
+    if (!strstr(r.seen.text, LINES[i][1]))
+      test_fail(__FILE__, __LINE__, "\"%s\" said %s", LINES[i][0], r.seen.text);
+  }
+  CHECK_INT(spfx_store_documents(r.store, ids, 64), before);
+  // Twice in a row: the first is not a file yet, and still takes the path.
+  CHECK(run(&r, "scene.new scenes/level2.scene.toml"));
+  CHECK(!run(&r, "scene.new scenes/level2.scene.toml"));
+  rig_stop(&r);
+}
+
 TEST(command_every_one_is_described) {
   spfx_commands *all = spfx_commands_create((spfx_allocator){0});
   const char *previous = "";
@@ -77,6 +139,10 @@ TEST(command_every_one_is_described) {
     CHECK(strcmp(previous, command->name) < 0);
     previous = command->name;
     CHECK(command->title && *command->title);
+    // Titles are read on screen in sentence case.
+    for (const char *word = strchr(command->title, ' '); word; word = strchr(word + 1, ' '))
+      if (word[1] >= 'A' && word[1] <= 'Z' && strncmp(word + 1, "ID", 2) != 0)
+        test_fail(__FILE__, __LINE__, "\"%s\" is not in sentence case", command->title);
     CHECK(command->summary && command->summary[strlen(command->summary) - 1] == '.');
     CHECK(strlen(command->summary) <= 60); // One line of "spfx help".
     for (int p = 0; p < SPFX_COMMAND_PARAMS && command->params[p].name; p++)
@@ -89,7 +155,7 @@ TEST(command_every_one_is_described) {
 
   char *docs = spfx_commands_write_docs(all, (spfx_allocator){0});
   CHECK(docs != NULL);
-  CHECK(strstr(docs, "## entity.add\n\nAdd Entity. Adds an empty entity") != NULL);
+  CHECK(strstr(docs, "## entity.add\n\nAdd entity. Adds an empty entity") != NULL);
   CHECK(strstr(docs, "spfx entity.add <doc> <name> [parent]") != NULL);
   CHECK(strstr(docs, "| `name` | What to call it. |") != NULL);
   CHECK(strstr(docs, "Example: `spfx set scenes/level1.scene.toml Lights/Torch light.range 8`") != NULL);
@@ -158,6 +224,9 @@ TEST(command_added_by_a_module_behaves_like_the_others) {
 TEST(command_new_names_the_project) {
   char folder[1024], line[1400], path[1400];
   fresh_folder("new", folder);
+  char user[1100];
+  snprintf(user, sizeof(user), "%s/user", folder);
+  SDL_setenv_unsafe("SPFX_USER_DIR", user, 1);
   seen s = {0};
   spfx_store *store = spfx_store_create(&(spfx_store_desc){.diag = {seen_diag, &s}});
   spfx_commands *commands = spfx_commands_create((spfx_allocator){0});
@@ -168,7 +237,13 @@ TEST(command_new_names_the_project) {
   snprintf(path, sizeof(path), "%s/Caf\xc3\xa9 \xf0\x9f\x8e\xae/project.toml", folder);
   char *settings = read_text(path);
   CHECK(strstr(settings, "name = \"Caf\xc3\xa9 \xf0\x9f\x8e\xae\"") != NULL);
+  CHECK(strstr(settings, "scenes/main.scene.toml") != NULL);
   SDL_free(settings);
+  snprintf(path, sizeof(path), "%s/Caf\xc3\xa9 \xf0\x9f\x8e\xae/scenes/main.scene.toml", folder);
+  char *scene = read_text(path);
+  CHECK(strstr(scene, "name = \"Camera\"") && strstr(scene, "name = \"Ground\"") &&
+        strstr(scene, "name = \"Square\""));
+  SDL_free(scene);
 
   CHECK(!spfx_command_run(commands, &context, line)); // It holds a project already.
   snprintf(line, sizeof(line), "new \"%s/two\" \"Second Game\"", folder);
@@ -211,6 +286,38 @@ TEST(command_build_reports_a_broken_project) {
   CHECK(strstr(r.seen.codes, "export.check") != NULL);
   snprintf(path, sizeof(path), "%s/out", root);
   CHECK(!SDL_GetPathInfo(path, NULL));
+  rig_stop(&r);
+}
+
+TEST(command_check_reports_a_script_with_a_type_error) {
+  rig r;
+  rig_start(&r, "script-error");
+  CHECK(run(&r, "check"));
+  char path[1100];
+  snprintf(path, sizeof(path), "%s/scripts/broken.luau", r.root);
+  write_text(path, "local speed: number = \"fast\"\nreturn {}\n");
+  spfx_project_update(r.project);
+  spfx_project_close(r.project);
+  r.project = open_project(r.root, &r.seen);
+  r.context.project = r.project;
+  r.store = spfx_project_store(r.project);
+  CHECK(!run(&r, "check"));
+  CHECK(strstr(r.seen.text, "The project has 1 problem.") != NULL);
+  rig_stop(&r);
+}
+
+TEST(command_check_reports_a_sheet_that_cannot_work) {
+  rig r;
+  rig_start(&r, "sheet-error");
+  char path[1100];
+  snprintf(path, sizeof(path), "%s/sheets/broken.sheet.toml", r.root);
+  write_text(path, "spfx = \"sheet 1\"\nid = \"3zzzzzzzzzzz\"\n\n[row.3zzzzzzzzzz1]\non = \"nonsense\"\n");
+  spfx_project_close(r.project);
+  r.project = open_project(r.root, &r.seen);
+  r.context.project = r.project;
+  r.store = spfx_project_store(r.project);
+  CHECK(!run(&r, "check"));
+  CHECK(strstr(r.seen.text, "The project has 1 problem.") != NULL);
   rig_stop(&r);
 }
 
