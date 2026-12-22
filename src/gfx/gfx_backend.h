@@ -44,7 +44,7 @@ typedef struct gfx_draw_state {
   bool wide_indices;
   gfx_bound_texture textures[2][SPFX_SHADER_MAX_TEXTURES]; // [stage][slot]
   uint32_t dirty;                                          // GFX_DIRTY_*
-  uint32_t texture_dirty[2]; // One bit per slot, only below the shader's texture_count.
+  uint32_t texture_dirty[2]; // One bit per slot, only for slots the shader reads.
 } gfx_draw_state;
 
 typedef struct gfx_window_image {
