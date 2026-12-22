@@ -441,6 +441,9 @@ spfx set scenes/level1.scene.toml Lights/Torch transform.position "[4.0, 2.0, 0.
 
 `spfx id` prints fresh IDs for hand-written levels. Command-line runs have no undo of their own; git does.
 
+`export` refuses on Windows, which cannot mark the app's program as one;
+a zip that records the mark comes with the phase that exports for all systems.
+
 ## 15. Trust and limits
 
 * Every path from a file is project-relative: no `..`, drive or absolute paths, no control characters, no
