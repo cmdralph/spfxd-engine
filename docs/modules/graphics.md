@@ -303,6 +303,8 @@ figures below are estimates until measured.
 - 5,000 meshes that share a few models are a few draws. 5,000 *different* meshes are 5,000 draws plus shadow
   casters; if that misses the budget, static meshes are merged when the game is cooked.
 - A steady frame makes no engine heap allocation: arenas, pooled targets and grown streams are reused.
+- Copying a window's own texture to the screen costs 0.3 ms at 1920 x 1080 on Metal and 0.55 ms on OpenGL, the
+  showing included (`./dev bench window`, M5).
 - **No hitches from pipelines**: engine pipelines are made when the renderer is created (and for a window's
   format when it is first seen), material pipelines when the material loads. Nothing is created because
   something became visible. `pipelines_created` in the statistics must be 0 in a steady frame. SDL's Vulkan

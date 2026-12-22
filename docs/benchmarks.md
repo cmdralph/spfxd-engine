@@ -31,6 +31,7 @@ With no promise, so only for comparison:
 | Despawn 100 entities with sprites, then the tick that frees them | 6.5 and 5.5 µs, then 2.4 and 1.8 µs |
 | Empty game: start to first picture drawn | 0.8 and 1.8 s |
 | The same on the first launch of a new export | 6.3 and 3.3 s |
+| Copying a finished 1920 × 1080 picture to the window, showing included (`window`) | 0.30 ms on Metal, 0.55 ms on OpenGL, at a load of 25 |
 | Empty game: processor time while nothing changes | 2.4 % and 2.2 % of one core, about 92 wake-ups a second |
 
 A development build (`./dev build bench_move50k`, then `build/dev/bin/bench_move50k`) notes who wrote each transform.

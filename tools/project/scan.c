@@ -66,7 +66,7 @@ void prj_stamp_of(prj_stamp *stamp, tls_os_status status, const tls_os_info *inf
   if (status == TLS_OS_OK) *stamp = (prj_stamp){true, info->size, info->file, info->modified_ns};
 }
 
-static bool stamp_equal(const prj_stamp *a, const prj_stamp *b) {
+bool prj_stamp_equal(const prj_stamp *a, const prj_stamp *b) {
   return a->there == b->there && a->size == b->size && a->file == b->file && a->modified_ns == b->modified_ns;
 }
 
@@ -113,7 +113,8 @@ prj_file *prj_file_add(spfx_project *project, const char *path, const char *type
 typedef struct found_file {
   const char *path; // Of the asset, also for a sidecar.
   bool sidecar;
-  bool named; // By the system: an equal stamp then doesn't mean equal content.
+  bool named;           // By the system: an equal stamp then doesn't mean equal content.
+  bool doubtful, wrong; // Of its spelling.
   prj_problem problem;
   prj_stamp stamp;
 } found_file;
@@ -124,6 +125,7 @@ typedef struct sync {
   BAS_ARRAY(found_file) found;
   uint32_t covered, seen; // Marks for prj_file.sweep.
   bool changed;
+  bas_map spelled; // Hashes of paths that a folder really lists, and of the folders that were listed.
 } sync;
 
 static void add_found(sync *s, const char *path, const tls_os_info *info, prj_problem problem, bool named) {
@@ -227,10 +229,130 @@ static void look_at(sync *s, const char *path) {
   }
 }
 
+// ---- Letter case ----
+
+static uint64_t spelling(const char *kind, spfx_str path) {
+  return (bas_hash_str(path) ^ bas_hash_str(bas_str(kind))) | 1;
+}
+
+static bool enter_none(void *user, const char *path) {
+  (void)user, (void)path;
+  return false;
+}
+
+// Whether the folders list this path letter by letter. Asking for the file itself doesn't tell: on macOS and
+// Windows it answers to every spelling. What can't be listed counts as right.
+static bool is_spelled_so(sync *s, const char *path) {
+  spfx_project *project = s->project;
+  for (size_t from = 0;;) {
+    const char *slash = strchr(path + from, '/');
+    size_t len = slash ? (size_t)(slash - path) : strlen(path);
+    spfx_str folder = {path, from ? from - 1 : 0};
+    if (!bas_map_get(&s->spelled, spelling("folder", folder), NULL)) {
+      char name[TLS_PATH_BUFFER];
+      memcpy(name, path, folder.len);
+      name[folder.len] = 0;
+      tls_os_list list;
+      tls_os_status status =
+          project->os.list(project->os.user, project->root, name, &(tls_os_list_desc){.enter = enter_none},
+                           project->allocator, &list);
+      if (status != TLS_OS_OK) return true;
+      bas_map_set(&s->spelled, spelling("folder", folder), 1);
+      for (int i = 0; i < list.count; i++)
+        bas_map_set(&s->spelled, spelling("entry", bas_str(list.items[i].path)), 1);
+      tls_os_list_free(&list);
+    }
+    if (!bas_map_get(&s->spelled, spelling("entry", (spfx_str){path, len}), NULL)) return false;
+    if (!slash) return true;
+    from = len + 1;
+  }
+}
+
+static bool only_case_differs(const char *a, const char *b) {
+  return strcmp(a, b) != 0 && !tls_path_compare_folded(a, b);
+}
+
+static int end_of_group(const sync *s, int from) {
+  int end = from + 1;
+  while (end < s->found.count && !strcmp(s->found.items[end].path, s->found.items[from].path)) end++;
+  return end;
+}
+
+// After a rename that changes only letter case the old name still answers, so one file is found under two.
+// Leaves out the names that no folder lists, and covers known ones that were spelled differently.
+static void drop_wrong_spellings(sync *s) {
+  spfx_project *project = s->project;
+  bas_map numbers; // Of a file to its first item + 1.
+  bas_map_init(&numbers, project->allocator);
+  for (int i = 0; i < s->found.count; i = end_of_group(s, i)) {
+    found_file *item = &s->found.items[i];
+    uint64_t other;
+    if (!item->stamp.file) continue;
+    if (!bas_map_get(&numbers, item->stamp.file, &other))
+      bas_map_set(&numbers, item->stamp.file, (uint64_t)i + 1);
+    else if (only_case_differs(s->found.items[other - 1].path, item->path))
+      item->doubtful = s->found.items[other - 1].doubtful = true;
+  }
+  BAS_ARRAY(prj_file *) known = {0};
+  for (int i = 0; i < project->files.count && numbers.count; i++) {
+    prj_file *file = project->files.items[i];
+    uint64_t number = file->main.there ? file->main.file : file->sidecar.file, at;
+    if (!number || !bas_map_get(&numbers, number, &at) ||
+        !only_case_differs(s->found.items[at - 1].path, file->path))
+      continue;
+    s->found.items[at - 1].doubtful = true;
+    BAS_PUSH(project->allocator, &known, file);
+  }
+  for (int i = 0; i < s->found.count; i = end_of_group(s, i)) {
+    found_file *item = &s->found.items[i];
+    char path[TLS_PATH_BUFFER];
+    const prj_file named = {.path = (char *)(uintptr_t)item->path,
+                            .home = item->sidecar ? PRJ_HOME_SIDECAR : PRJ_HOME_DOCUMENT};
+    item->wrong = item->doubtful && !is_spelled_so(s, prj_text_path(&named, path));
+    for (int k = i + 1; k < end_of_group(s, i); k++) s->found.items[k].wrong = item->wrong;
+  }
+  for (int i = 0; i < known.count; i++) {
+    uint64_t at = 0;
+    const prj_file *file = known.items[i];
+    bas_map_get(&numbers, file->main.there ? file->main.file : file->sidecar.file, &at);
+    if (!s->found.items[at - 1].wrong) cover(s, file->path, false);
+  }
+  int kept = 0;
+  for (int i = 0; i < s->found.count; i++)
+    if (!s->found.items[i].wrong) s->found.items[kept++] = s->found.items[i];
+  s->found.count = kept;
+  BAS_ARRAY_FREE(project->allocator, &known);
+  bas_map_free(&numbers);
+}
+
 static int by_found(const void *a, const void *b) {
   const found_file *x = a, *y = b;
   int order = strcmp(x->path, y->path);
   return order ? order : (int)x->sidecar - (int)y->sidecar;
+}
+
+// A sidecar whose name differs from that of its file in letter case still belongs to it where the system
+// finds it under the file's name.
+static void join_sidecars(sync *s) {
+  const spfx_project *project = s->project;
+  bool joined = false;
+  for (int i = 0; i < s->found.count; i = end_of_group(s, i)) {
+    found_file *lone = &s->found.items[i];
+    for (int k = 0; k < s->found.count && lone->sidecar; k = end_of_group(s, k)) {
+      const found_file *main = &s->found.items[k];
+      if (main->sidecar || end_of_group(s, k) != k + 1 || !only_case_differs(main->path, lone->path))
+        continue;
+      char path[TLS_PATH_BUFFER];
+      const prj_file named = {.path = (char *)(uintptr_t)main->path, .home = PRJ_HOME_SIDECAR};
+      tls_os_info info;
+      if (project->os.info(project->os.user, project->root, prj_text_path(&named, path), &info) != TLS_OS_OK)
+        continue;
+      lone->path = main->path;
+      joined = true;
+      break;
+    }
+  }
+  if (joined) qsort(s->found.items, (size_t)s->found.count, sizeof(found_file), by_found);
 }
 
 // ---- Comparing ----
@@ -281,13 +403,20 @@ static void add_fresh(sync *s, const sight *now, bool quiet) {
       file->id = found.id.value ? found.id : prj_derived_id(project, file->path);
       if (!found.id.value && !strcmp(file->path, PRJ_FILE)) file->id = project->id;
       file->id_written = found.id.value != 0;
+      file->noted = found.content;
+      const prj_index_entry *entry = prj_index_at(&project->index, file->path);
+      // A file without a written ID may be compared with others, so its content is read anew.
+      if (entry && file->id_written && entry->id.value == file->id.value) file->content = entry->content;
     }
   }
   if (file->problem != PRJ_FINE && !quiet) prj_report_problem(project, file);
 }
 
-static void forget(prj_file *file) {
+static void forget(spfx_project *project, prj_file *file) {
   file->news = prj_file_missing(file) ? PRJ_NO_NEWS : PRJ_WENT;
+  if (!prj_file_missing(file)) file->left = file->main;
+  // Then the sidecar it left behind is an asset without its file again.
+  if (prj_left_sidecar(file)) tls_path_set_add(&project->hints, file->settings_at);
   file->main = file->sidecar = (prj_stamp){0};
 }
 
@@ -301,12 +430,13 @@ static void compare(sync *s, prj_file *file, const sight *now) {
   if (!has_identity(file->problem) || now->problem != PRJ_FINE) {
     if (file->problem == now->problem) return;
     bool quiet = file->problem == PRJ_UNREADABLE;
-    forget(file);
+    forget(s->project, file);
     s->changed = true;
     add_fresh(s, now, quiet);
     return;
   }
-  bool main = !stamp_equal(&file->main, &now->main), sidecar = !stamp_equal(&file->sidecar, &now->sidecar);
+  bool main = !prj_stamp_equal(&file->main, &now->main);
+  bool sidecar = !prj_stamp_equal(&file->sidecar, &now->sidecar);
   if (!main && !sidecar && !now->named) return;
   prj_file old = *file;
   file->main = now->main;
@@ -317,17 +447,23 @@ static void compare(sync *s, prj_file *file, const sight *now) {
     file->main = old.main, file->sidecar = old.sidecar;
     return;
   }
-  if (found.id.value && found.id.value != file->id.value) {
+  bool copy = prj_is_copy(file) && found.id.value == file->copy_of.value;
+  if (found.id.value && found.id.value != file->id.value && !copy) {
     // Another asset has taken this place.
     file->main = old.main, file->sidecar = old.sidecar;
-    forget(file);
+    forget(s->project, file);
     add_fresh(s, now, false);
     return;
   }
   bool document = file->home == PRJ_HOME_DOCUMENT, typed = strcmp(file->type, "file") != 0;
   // What was a document stays one, even if nothing in it says so any more.
   file->suspect = found.damaged || (document && typed && !found.type);
-  if (found.id.value) {
+  if (file->sidecar.there) file->noted = found.content;
+  if (main && file->main.there) file->content.known = false;
+  if (copy) {
+    file->id_wanted = true;
+  } else if (found.id.value) {
+    file->copy_of = (spfx_id){0};
     file->id_written = true;
     file->id_wanted = false;
   } else if (file->id_written && !file->suspect) {
@@ -335,15 +471,20 @@ static void compare(sync *s, prj_file *file, const sight *now) {
     file->id_wanted = true;
   }
   if (document && found.type && !(typed && file->suspect)) file->type = found.type;
-  if (old.main.there != file->main.there) s->changed = true;
-  if (old.main.there && !file->main.there)
+  // One that lost its ID to another may be mended enough for a new one.
+  if (old.main.there != file->main.there || file->problem == PRJ_REPEATED_ID) s->changed = true;
+  if (old.main.there && !file->main.there) {
     file->news = PRJ_WENT;
-  else
+    file->left = old.main;
+  } else {
     file->news = main || sidecar ? PRJ_TOUCHED : PRJ_NAMED;
+  }
 }
 
 static void compare_all(sync *s) {
   if (s->found.count) qsort(s->found.items, (size_t)s->found.count, sizeof(found_file), by_found);
+  drop_wrong_spellings(s);
+  join_sidecars(s);
   int known = s->project->files.count; // Fresh ones are added behind these and don't disturb the search.
   for (int i = 0; i < s->found.count;) {
     sight now = {.path = s->found.items[i].path};
@@ -366,7 +507,7 @@ static void compare_all(sync *s) {
     prj_file *file = s->project->files.items[i];
     if (file->sweep != s->covered) continue;
     if (!prj_file_missing(file) || file->sidecar.there) s->changed = true;
-    forget(file);
+    forget(s->project, file);
   }
 }
 
@@ -410,7 +551,7 @@ static void find_twins(spfx_project *project) {
 // The place of `gone` was taken over by `file`, which has the same ID: it moved.
 static void move_file(spfx_project *project, prj_file *gone, prj_file *file) {
   file->known = gone->known;
-  file->hash = gone->hash;
+  file->hash = prj_left_sidecar(file) ? (tls_sha256){0} : gone->hash;
   file->refused = gone->refused;
   file->faulty = gone->faulty;
   file->conflicted = gone->conflicted;
@@ -421,59 +562,75 @@ static void move_file(spfx_project *project, prj_file *gone, prj_file *file) {
   prj_event(project, SPFX_PROJECT_MOVED, file->id);
 }
 
-// Decides who holds each ID. Files that were fine keep theirs, then come others in the order of their paths,
-// then those that are gone.
-static void settle(spfx_project *project) {
-  find_twins(project);
+static bool wants_id(const prj_file *file) {
+  return !prj_file_missing(file) && (file->problem == PRJ_FINE || file->problem == PRJ_REPEATED_ID);
+}
+
+static void settle_claims(spfx_project *project) {
+  prj_claims claims;
+  prj_claims_init(&claims, project->allocator);
   bas_map_clear(&project->by_id);
   for (int i = 0; i < project->files.count; i++) {
     prj_file *file = project->files.items[i];
-    if (file->problem == PRJ_FINE && file->news != PRJ_FRESH && !prj_file_missing(file))
+    if (!wants_id(file)) continue;
+    const prj_file *holder = prj_file_of(project, file->id);
+    if (!holder || prj_claims_more(project, &claims, file, holder))
       bas_map_set(&project->by_id, file->id.value, (uintptr_t)file);
   }
+  prj_claims_free(&claims);
   for (int i = 0; i < project->files.count; i++) {
     prj_file *file = project->files.items[i];
-    bool waiting = file->problem == PRJ_REPEATED_ID || (file->problem == PRJ_FINE && file->news == PRJ_FRESH);
-    if (!waiting || prj_file_missing(file)) continue;
-    if (!prj_file_of(project, file->id)) {
-      if (file->problem != PRJ_FINE) file->news = PRJ_FRESH;
+    if (!wants_id(file)) continue;
+    if (prj_file_of(project, file->id) != file) {
+      prj_lose_claim(project, file);
+    } else if (file->problem != PRJ_FINE) {
       file->problem = PRJ_FINE;
-      bas_map_set(&project->by_id, file->id.value, (uintptr_t)file);
-    } else if (file->problem != PRJ_REPEATED_ID) {
-      file->problem = PRJ_REPEATED_ID;
-      prj_report_problem(project, file);
+      file->news = PRJ_FRESH;
     }
   }
-  int kept = 0;
-  for (int i = 0; i < project->files.count; i++) {
-    prj_file *file = project->files.items[i];
-    prj_file *holder = NULL;
-    bool keep = true;
-    if (prj_file_missing(file) && has_identity(file->problem)) {
-      holder = prj_file_of(project, file->id);
-      bool held = file->problem == PRJ_FINE && file->news != PRJ_FRESH;
-      if (!held && !file->sidecar.there) {
-        keep = false; // It never counted.
-      } else if (!holder) {
-        file->problem = PRJ_FINE;
-        bas_map_set(&project->by_id, file->id.value, (uintptr_t)file);
-      } else if (held && !prj_file_missing(holder)) {
-        move_file(project, file, holder);
-        keep = false;
-      } else if (file->sidecar.there) {
-        file->problem = PRJ_REPEATED_ID;
-      } else {
-        keep = false;
-      }
-    } else if (prj_file_missing(file)) {
-      keep = false; // A link or a bad name that is gone.
-    }
-    if (keep)
-      project->files.items[kept++] = file;
-    else
-      prj_file_free(project, file);
+}
+
+// Decides what becomes of a file that is gone. False if nothing of it is left to remember.
+static bool settle_gone(spfx_project *project, prj_file *file) {
+  if (!has_identity(file->problem)) return false; // A link or a bad name.
+  prj_file *holder = prj_file_of(project, file->id);
+  bool held = file->problem == PRJ_FINE && file->news != PRJ_FRESH;
+  if (!held && !file->sidecar.there) return false; // It never counted.
+  if (!holder) {
+    file->problem = PRJ_FINE;
+    bas_map_set(&project->by_id, file->id.value, (uintptr_t)file);
+    return true;
   }
-  project->files.count = kept;
+  if (held && !prj_file_missing(holder)) {
+    move_file(project, file, holder);
+    return false;
+  }
+  // The sidecar that waits to follow the holder counts as that one's.
+  const char *left = prj_left_sidecar(holder);
+  char path[TLS_PATH_BUFFER];
+  if (!file->sidecar.there || (left && !strcmp(left, prj_text_path(file, path)))) return false;
+  file->problem = PRJ_REPEATED_ID;
+  return true;
+}
+
+// Decides who holds each ID: first the files that are there, then those that are gone, and of these first the
+// ones that left a sidecar.
+static void settle(spfx_project *project) {
+  find_twins(project);
+  prj_follow_moves(project);
+  settle_claims(project);
+  prj_return_ids(project);
+  for (int sidecar = 1; sidecar >= 0; sidecar--) {
+    int kept = 0;
+    for (int i = 0; i < project->files.count; i++) {
+      prj_file *file = project->files.items[i];
+      if (!prj_file_missing(file) || file->sidecar.there != sidecar || settle_gone(project, file))
+        project->files.items[kept++] = file;
+      else
+        prj_file_free(project, file);
+    }
+    project->files.count = kept;
+  }
 }
 
 void prj_report_problem(spfx_project *project, const prj_file *file) {
@@ -584,10 +741,12 @@ void prj_sync(spfx_project *project, const char *const *paths, int count) {
   project->sweep += 2;
   s.covered = project->sweep, s.seen = project->sweep + 1;
   bas_arena_init(&s.names, project->allocator, 0);
+  bas_map_init(&s.spelled, project->allocator);
   for (int i = 0; i < count; i++) look_at(&s, paths[i]);
   compare_all(&s);
   BAS_ARRAY_FREE(project->allocator, &s.found);
   bas_arena_free(&s.names);
+  bas_map_free(&s.spelled);
   if (s.changed) {
     settle(project);
     sort_files(project);
@@ -596,4 +755,5 @@ void prj_sync(spfx_project *project, const char *const *paths, int count) {
   }
   // Telling may add hints but never files, so the list stays as it is.
   for (int i = 0; i < project->files.count; i++) tell(project, project->files.items[i]);
+  prj_hold_repairs(project);
 }

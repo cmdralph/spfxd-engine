@@ -88,7 +88,7 @@ TEST(a_script_that_fails_in_every_tick_is_one_line) {
   rig_play(&r);
   char *before = scene_text(&r);
   CHECK(ses_play_start(r.ses));
-  for (int i = 0; i < 2000 && ses_play_state(r.ses) != SES_PLAYING; i++) rig_frames(&r, 1);
+  rig_playing(&r);
   Uint64 end = SDL_GetTicks() + 2500; // The runtime counts what repeats once a second.
   while (SDL_GetTicks() < end) {
     rig_frames(&r, 10);

@@ -86,6 +86,29 @@ TEST(destroyed_materials_are_not_reported_every_frame) {
   close_rig(&t);
 }
 
+// A game that makes and destroys materials all the time, and has forgotten one that it still uses.
+TEST(a_dead_material_is_reported_once_however_many_others_die) {
+  rig t;
+  open_rig(&t);
+  rnd_material gone = rnd_material_create(t.renderer, &(rnd_material_desc){0});
+  rnd_material_destroy(t.renderer, gone);
+  for (int frame = 0; frame < 100; frame++) {
+    rnd_material brief = rnd_material_create(t.renderer, &(rnd_material_desc){0});
+    const rnd_material used[2] = {gone, brief};
+    draw(&t, used, 2, false);
+    rnd_material_destroy(t.renderer, brief);
+  }
+  CHECK_INT(t.reports, 1);
+  // Even one that uses each of them once more gives up speaking at some point.
+  for (int frame = 0; frame < 100; frame++) {
+    const rnd_material used[1] = {rnd_material_create(t.renderer, &(rnd_material_desc){0})};
+    rnd_material_destroy(t.renderer, used[0]);
+    draw(&t, used, 1, false);
+  }
+  CHECK(t.reports > 2 && t.reports < 40);
+  close_rig(&t);
+}
+
 // Passes of a frame: scene, canvas, and with a grid also the overlay.
 static int passes(const rig *t) {
   return recording_count(&t->r, "pass_begin");
@@ -178,4 +201,33 @@ TEST(cards_without_samples_draw_the_scene_directly) {
     CHECK_INT(t.r.diag_count, 0);
     close_rig(&t);
   }
+}
+
+// A window has a format of its own, whose pipelines are made when it is first drawn into.
+TEST(a_window_whose_pipelines_failed_is_drawn_later) {
+  rig t;
+  open_rig(&t);
+  uint64_t storage;
+  SDL_Window *window = (SDL_Window *)(void *)&storage; // Only its address matters.
+  CHECK(gfx_window_attach(t.gfx, window, false));
+  int attempts = 0, drawn = 0, frames = 0;
+  for (; frames < 200 && !drawn; frames++) {
+    t.r.fail = frames == 0 ? "pipeline_create" : NULL;
+    recording_clear(&t.r);
+    CHECK(gfx_frame_begin(t.gfx));
+    rnd_frame_begin(t.renderer);
+    uint32_t width, height;
+    gfx_texture image = gfx_window_acquire(t.gfx, window, &width, &height);
+    rnd_list *list = rnd_view_list(t.renderer);
+    rnd_list_reset(list, &(rnd_camera){.orthographic = true, .ortho_height = 1}, &(rnd_environment){0});
+    rnd_draw(t.renderer, list, &(rnd_target){.texture = image, .clear = true});
+    CHECK(gfx_frame_end(t.gfx));
+    attempts += recording_count(&t.r, "pipeline_create");
+    drawn = passes(&t);
+  }
+  CHECK_INT(drawn, 1);
+  CHECK(frames > 2);      // Not at once in every frame.
+  CHECK_INT(attempts, 3); // One of each kind, made once.
+  gfx_window_detach(t.gfx, window);
+  close_rig(&t);
 }
