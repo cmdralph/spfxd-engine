@@ -1,7 +1,6 @@
 // Starting other programs on Windows.
 #include "internal.h"
 
-#define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
 #define MOST_LETTERS 32768

@@ -6,6 +6,41 @@
 
 // ---- Reading ----
 
+// "script.player": the place of a script among an object's components. With `create`, a free one named after the
+// file if the script isn't there.
+static const char *slot_of(ses_session *ses, spfx_at at, spfx_id script, const char *create) {
+  size_t count = spfx_doc_keys(ses->store, at, NULL, 0);
+  const char **keys = ses_arena_alloc(ses->frame, count * sizeof(*keys));
+  spfx_doc_keys(ses->store, at, keys, count);
+  for (size_t i = 0; i < count; i++) {
+    size_t length = strlen(keys[i]);
+    spfx_ref ref;
+    if (strncmp(keys[i], "script.", 7) != 0 || length < 7 + 8 || strcmp(keys[i] + length - 7, ".source") != 0)
+      continue;
+    if (spfx_doc_get_ref(ses->store, at, keys[i], &ref) && ref.asset.value == script.value)
+      return ses_text(ses->frame, "%.*s", (int)(length - 7), keys[i]);
+  }
+  if (!create) return NULL;
+  // Only what a bare key may hold.
+  char *stem = ses_text(ses->frame, "%s", create[0] ? create : "script");
+  for (char *c = stem; *c; c++) {
+    if (*c >= 'A' && *c <= 'Z') *c = (char)(*c - 'A' + 'a');
+    if (!((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '_')) *c = '_';
+  }
+  const char *slot = ses_text(ses->frame, "script.%s", stem);
+  for (unsigned number = 2; spfx_doc_has_component(ses->store, at, slot); number++)
+    slot = ses_text(ses->frame, "script.%s_%u", stem, number);
+  return slot;
+}
+
+// Where a property of a thing stands in its document. The same script may have another place in each.
+static const char *key_of(ses_session *ses, ses_item item, const spfx_property *p) {
+  spfx_id script;
+  if (!ses_script_of(ses->registry, p->type, &script)) return p->key;
+  const char *slot = slot_of(ses, ses_at(ses, item.id), script, NULL);
+  return slot ? ses_text(ses->frame, "%s.%s", slot, p->info->name) : p->key;
+}
+
 // The thing whose properties are shown.
 static ses_item shown(const ses_session *ses) {
   size_t count;
@@ -41,7 +76,9 @@ const void *ses_property_get(ses_session *ses, const spfx_property *property, bo
 
 bool ses_property_is_set(ses_session *ses, const spfx_property *property) {
   ses_item item = shown(ses);
-  return item.id.value && property && spfx_doc_get(ses->store, ses_at(ses, item.id), property->key) != NULL;
+  if (!item.id.value || !property) return false;
+  const char *key = ses_running(ses) ? property->key : key_of(ses, item, property);
+  return spfx_doc_get(ses->store, ses_at(ses, item.id), key) != NULL;
 }
 
 // ---- Writing ----
@@ -58,27 +95,28 @@ static bool is_floats(const spfx_property *p) {
 
 static bool write_document(ses_session *ses, ses_item item, const spfx_property *p, const void *value) {
   spfx_at at = ses_at(ses, item.id);
+  const char *key = key_of(ses, item, p);
   if (p->info->count <= 1 && p->info->kind == SPFX_KIND_ENTITY) {
     // Documents name an object, not an entity of this world.
     spfx_entity entity;
     memcpy(&entity, value, sizeof(entity));
-    if (!entity.id) return spfx_doc_set(ses->store, at, p->key, NULL);
+    if (!entity.id) return spfx_doc_set(ses->store, at, key, NULL);
     ses_item target = ses_item_of(ses, entity);
     if (!target.id.value) return false;
     spfx_ref ref = {.object = {target.id}, .depth = 1};
-    return spfx_doc_set_ref(ses->store, at, p->key, &ref, spfx_entity_name(ses->edit, entity));
+    return spfx_doc_set_ref(ses->store, at, key, &ref, spfx_entity_name(ses->edit, entity));
   }
   if (p->info->count <= 1 && p->info->kind == SPFX_KIND_ASSET) {
     spfx_ref ref = {0};
     spfx_asset_info info;
     memcpy(&ref.asset, value, sizeof(ref.asset));
     if (spfx_project_asset(ses->project, ref.asset, &info)) // With its path, for people who read the file.
-      return spfx_doc_set_ref(ses->store, at, p->key, &ref, info.path);
+      return spfx_doc_set_ref(ses->store, at, key, &ref, info.path);
   }
   size_t length = spfx_property_format(p, value, NULL, 0);
   char *text = ses_arena_alloc(ses->frame, length + 1);
   spfx_property_format(p, value, text, length + 1);
-  return spfx_doc_set(ses->store, at, p->key, text);
+  return spfx_doc_set(ses->store, at, key, text);
 }
 
 // Ends a change in progress. Its step is committed, or everything goes back.
@@ -205,7 +243,7 @@ bool ses_property_reset(ses_session *ses, const spfx_property *property) {
   if (!count || !spfx_doc_begin(ses->store, ses_text(ses->frame, "Reset %s", property->label))) return false;
   for (size_t i = 0; i < count; i++)
     if (spfx_property_get(ses->edit, items[i].entity, property))
-      spfx_doc_set(ses->store, ses_at(ses, items[i].id), property->key, NULL);
+      spfx_doc_set(ses->store, ses_at(ses, items[i].id), key_of(ses, items[i], property), NULL);
   return ses_finish(ses);
 }
 
@@ -266,33 +304,6 @@ size_t ses_addable(ses_session *ses, ses_component *out, size_t max) {
     count++;
   }
   return count;
-}
-
-// "script.player": the place of a script among an object's components. With `create`, a free one named after the
-// file if the script isn't there.
-static const char *slot_of(ses_session *ses, spfx_at at, spfx_id script, const char *create) {
-  size_t count = spfx_doc_keys(ses->store, at, NULL, 0);
-  const char **keys = ses_arena_alloc(ses->frame, count * sizeof(*keys));
-  spfx_doc_keys(ses->store, at, keys, count);
-  for (size_t i = 0; i < count; i++) {
-    size_t length = strlen(keys[i]);
-    spfx_ref ref;
-    if (strncmp(keys[i], "script.", 7) != 0 || length < 7 + 8 || strcmp(keys[i] + length - 7, ".source") != 0)
-      continue;
-    if (spfx_doc_get_ref(ses->store, at, keys[i], &ref) && ref.asset.value == script.value)
-      return ses_text(ses->frame, "%.*s", (int)(length - 7), keys[i]);
-  }
-  if (!create) return NULL;
-  // Only what a bare key may hold.
-  char *stem = ses_text(ses->frame, "%s", create[0] ? create : "script");
-  for (char *c = stem; *c; c++) {
-    if (*c >= 'A' && *c <= 'Z') *c = (char)(*c - 'A' + 'a');
-    if (!((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '_')) *c = '_';
-  }
-  const char *slot = ses_text(ses->frame, "script.%s", stem);
-  for (unsigned number = 2; spfx_doc_has_component(ses->store, at, slot); number++)
-    slot = ses_text(ses->frame, "script.%s_%u", stem, number);
-  return slot;
 }
 
 bool ses_add_component(ses_session *ses, const char *name) {
