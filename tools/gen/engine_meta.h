@@ -10,7 +10,7 @@ extern const spfx_meta spfx_entity_meta;
 extern const spfx_meta spfx_environment_meta;
 extern const spfx_meta spfx_light_meta;
 extern const spfx_meta spfx_mesh_meta;
-extern const spfx_meta spfx_script_meta;
+extern const spfx_meta spfx_script_component_meta;
 extern const spfx_meta spfx_sprite_meta;
 extern const spfx_meta spfx_transform_meta;
 

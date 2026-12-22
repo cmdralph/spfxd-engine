@@ -8,7 +8,7 @@ const spfx_meta *const spfx_engine_meta[] = {
   &spfx_environment_meta,
   &spfx_light_meta,
   &spfx_mesh_meta,
-  &spfx_script_meta,
+  &spfx_script_component_meta,
   &spfx_sprite_meta,
   &spfx_transform_meta,
 };

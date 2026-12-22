@@ -7,7 +7,7 @@
 #include <spfx/light.h>
 #include <spfx/mesh.h>
 #include <spfx/meta.h>
-#include <spfx/script.h>
+#include <spfx/script_component.h>
 #include <spfx/sprite.h>
 #include <stdlib.h>
 
@@ -646,19 +646,19 @@ TEST(tables_match_the_structs) {
   CHECK_NEAR(defaults->energy, 1, 0);
   CHECK_NEAR(defaults->angle, 45, 0);
   CHECK_INT(defaults->kind, SPFX_LIGHT_KIND_POINT);
-  CHECK(!spfx_script_schema.types[0].defaults);
+  CHECK(!spfx_script_component_schema.types[0].defaults);
   CHECK_INT(spfx_mesh_schema.types[0].fields[1].count, 8);
   CHECK_INT(spfx_mesh_schema.types[0].fields[1].size, sizeof(spfx_material_ref));
   CHECK_STR(spfx_mesh_schema.types[0].fields[1].asset, "material");
-  CHECK_INT(spfx_script_schema.events[0].fields[0].kind, SPFX_KIND_ENTITY);
-  CHECK_INT(spfx_script_schema.events[0].fields[3].size, 192);
+  CHECK_INT(spfx_script_component_schema.events[0].fields[0].kind, SPFX_KIND_ENTITY);
+  CHECK_INT(spfx_script_component_schema.events[0].fields[3].size, 192);
 }
 
 TEST(labels_line_up_with_the_tables) {
   // The schemas whose tables need nothing from the world module.
-  static const spfx_schema *const schemas[] = {&spfx_camera_schema, &spfx_environment_schema,
-                                               &spfx_light_schema,  &spfx_mesh_schema,
-                                               &spfx_script_schema, &spfx_sprite_schema};
+  static const spfx_schema *const schemas[] = {
+      &spfx_camera_schema, &spfx_environment_schema,      &spfx_light_schema,
+      &spfx_mesh_schema,   &spfx_script_component_schema, &spfx_sprite_schema};
   CHECK(spfx_engine_meta_count >= 8);
   for (int i = 0; i < BAS_COUNT(schemas); i++) {
     const spfx_type_info *type = &schemas[i]->types[0];
