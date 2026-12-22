@@ -97,7 +97,7 @@ struct callback_checker : sct_reporter {
 
 } // namespace
 
-void sct_check_callbacks(const sct_source *source, spfx_diag_sink diag) {
+static void check_here(const sct_source *source, spfx_diag_sink diag) {
   try {
     if (source->text.len > SCT_MAX_SOURCE) return;
     Allocator allocator;
@@ -124,4 +124,8 @@ void sct_check_callbacks(const sct_source *source, spfx_diag_sink diag) {
   } catch (const std::exception &) {
     // These are only warnings. Compiling the same file reports that it is too large.
   }
+}
+
+void sct_check_callbacks(const sct_source *source, spfx_diag_sink diag) {
+  sct_deep([&] { check_here(source, diag); }, nullptr); // Compiling it reports that there is no thread.
 }
