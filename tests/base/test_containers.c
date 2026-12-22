@@ -38,6 +38,38 @@ TEST(arena_reuses_blocks_after_reset) {
   CHECK_INT(h.bytes, 0);
 }
 
+// A text that grows by a character a frame, or a scene that gains a sprite: several arrays in one arena, all
+// a little larger each round.
+TEST(arena_that_grows_slowly_holds_a_bounded_amount) {
+  static const size_t sizes[] = {4, 4, 1, 1, 32, 4, 4, 16}; // Bytes per item of each array.
+  heap h = {0};
+  bas_arena arena;
+  bas_arena_init(&arena, (spfx_allocator){heap_fn, &h}, 0);
+  for (size_t items = 1000; items <= 70000; items += 7) {
+    bas_arena_reset(&arena);
+    size_t need = 0;
+    for (int i = 0; i < BAS_COUNT(sizes); i++) {
+      memset(bas_arena_alloc(&arena, items * sizes[i]), 0, items * sizes[i]);
+      need += items * sizes[i];
+    }
+    if ((size_t)h.bytes > 4 * need + 4 * 65536) {
+      test_fail(__FILE__, __LINE__, "%zu items need %zu bytes and the arena holds %lld", items, need,
+                h.bytes);
+      break;
+    }
+  }
+  // The same round again takes nothing new.
+  int calls = 0;
+  for (int round = 0; round < 3; round++) {
+    bas_arena_reset(&arena);
+    for (int i = 0; i < BAS_COUNT(sizes); i++) bas_arena_alloc(&arena, 70000 * sizes[i]);
+    if (!round) calls = h.calls;
+  }
+  CHECK_INT(h.calls, calls);
+  bas_arena_free(&arena);
+  CHECK_INT(h.bytes, 0);
+}
+
 TEST(arena_restore_gives_back_only_what_came_after) {
   bas_arena arena;
   bas_arena_init(&arena, bas_allocator_or_default((spfx_allocator){0}), 128);
