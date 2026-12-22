@@ -249,6 +249,8 @@ void look_keys(look *l);
 
 void look_space(look *l); // Takes up what is left.
 void look_gap(look *l, float points);
+// At the lower edge of a STACK over a list that goes on below: its end fades into the surface.
+void look_goes_on(look *l);
 bool look_icon_button(look *l, spfx_ui_icon icon, const char *name, look_do what, bool on);
 // Play or Stop, Pause and Step. With `all`, the last two are there while editing as well, disabled.
 void look_transport(look *l, bool all, bool words);

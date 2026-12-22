@@ -117,6 +117,23 @@ void look_start_with(look *l) {
   look_ask(l, LOOK_DO_CHOOSE, 0);
 }
 
+static void draw_goes_on(spfx_ui_draw *draw, spfx_rect r, void *user) {
+  (void)user;
+  spfx_color full = spfx_ui_draw_color(draw, SPFX_UI_C_SURFACE_1), none = full;
+  none.a = 0;
+  spfx_ui_draw_gradient(draw, r, none, full, true);
+}
+
+void look_goes_on(look *l) {
+  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "goes on",
+                                     .role = SPFX_UI_ROLE_HIDDEN,
+                                     .flags = SPFX_UI_PASSTHROUGH,
+                                     .anchor = SPFX_UI_BOTTOM,
+                                     .width = SPFX_UI_GROW,
+                                     .height = SPFX_UI_PT(40),
+                                     .draw = draw_goes_on});
+}
+
 // ---- A value that is only tried ----
 
 const char *look_other(look *l, const look_prop *p, const char **word) {
@@ -177,7 +194,8 @@ void look_problem(look *l, size_t index, bool where) {
         l->ui, p->hint,
         &(spfx_ui_box){
             .id = "hint", .style = SPFX_UI_STYLE_MUTED, .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP});
-  bool goes = where && (p->item.id.value || p->file.value);
+  bool named = p->where && p->where[0]; // What is missing altogether is nowhere to go to.
+  bool goes = where && named && (p->item.id.value || p->file.value);
   if (goes || p->fix) {
     spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "ways",
                                         .layout = SPFX_UI_ROW,

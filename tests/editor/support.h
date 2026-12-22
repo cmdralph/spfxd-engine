@@ -46,6 +46,8 @@ double desk_number(desk *d, const char *key);
 // Saves what is on the screen as <SPFX_TEST_OUTPUT>/editor/<name>.bmp and returns how many colours it has,
 // which is few if something went missing.
 int desk_picture(desk *d, const char *name);
+// How much of a piece of the screen (in points) looks different after `change`: 0 to 1.
+float desk_changed_by(desk *d, spfx_rect piece, void (*change)(desk *d));
 void desk_dump(desk *d); // Every box, to stderr.
 
 #endif

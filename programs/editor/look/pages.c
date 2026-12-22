@@ -207,9 +207,11 @@ static void page(look *l) {
   spfx_ui_end(l->ui);
   troubles(l);
   if (!l->chosen_count) {
+    part_begin(l, "nothing", 0);
     spfx_ui_label(l->ui, "Choose something in the scene, or in the list below it, to read about it here.",
                   &(spfx_ui_box){.id = "how", .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP});
     look_start_with(l);
+    spfx_ui_end(l->ui);
   }
   for (size_t i = 0; i < l->section_count; i++) section(l, &l->sections[i]);
   inside(l);
@@ -338,11 +340,16 @@ static void things(look *l, float width) {
   uint64_t lit = look_node_id(ses_hovered(l->ses));
   ses_item under = {0};
   int64_t row;
+  spfx_ui_id last = {0};
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "index",
+                                      .layout = SPFX_UI_STACK,
+                                      .width = SPFX_UI_GROW,
+                                      .height = SPFX_UI_PT(l->side[LOOK_PAGES][0])});
   spfx_ui_list_begin(l->ui, "Everything in the scene",
                      &(spfx_ui_list_desc){.count = (int64_t)rows,
                                           .box = {.style = l->classes[LOOK_SIDE],
                                                   .width = SPFX_UI_GROW,
-                                                  .height = SPFX_UI_PT(l->side[LOOK_PAGES][0]),
+                                                  .height = SPFX_UI_GROW,
                                                   .pad_x = LOOK_TOKEN(SPACE_S),
                                                   .pad_y = LOOK_TOKEN(SPACE_S)}});
   while (spfx_ui_list_next(l->ui, &row)) {
@@ -359,8 +366,13 @@ static void things(look *l, float width) {
         under = all[at].node->row.item;
     }
     spfx_ui_end(l->ui);
+    if (row + 1 == (int64_t)rows) last = spfx_ui_last_id(l->ui);
   }
   spfx_ui_list_end(l->ui);
+  // Without this a list whose rows end exactly at the edge looks complete.
+  spfx_rect box = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui)), end = spfx_ui_rect_of(l->ui, last);
+  if (!last.id || end.y + end.h > box.y + box.h + 1) look_goes_on(l);
+  spfx_ui_end(l->ui);
   uint64_t now = look_node_id(under);
   if (now || l->lit_by_list) ses_set_hovered(l->ses, under);
   l->lit_by_list = now != 0;

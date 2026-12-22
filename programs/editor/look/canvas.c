@@ -4,7 +4,8 @@
 
 #define MARGIN    16.0f
 #define PILL_H    40.0f
-#define PILL_SIDE 212.0f // Both halves of the pill are as wide, so that Play stands in the window's middle.
+#define PILL_PLAY 84.0f  // The same while playing, when only the problems are beside it.
+#define PILL_SIDE 248.0f // Both halves of the pill are as wide, so that Play stands in the window's middle.
 #define CARD_W    304.0f
 #define OUTLINE_W 264.0f
 #define BAR_WIDE  440.0f
@@ -35,9 +36,15 @@ static void pill(look *l) {
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,
                                       .gap = LOOK_TOKEN(SPACE_XS),
-                                      .width = SPFX_UI_PT(PILL_SIDE)});
+                                      .width = SPFX_UI_PT(editing ? PILL_SIDE : PILL_PLAY)});
   if (editing) {
-    if (look_icon_button(l, SPFX_UI_ICON_OUTLINE, "Outline  O", LOOK_DO_NONE, l->outline_open))
+    if (spfx_ui_button(l->ui, ses_scene_name(l->ses),
+                       &(spfx_ui_box){.id = "outline",
+                                      .label = look_text(l, "Outline of %s", ses_scene_name(l->ses)),
+                                      .tip = "What is in this scene  O",
+                                      .icon = SPFX_UI_ICON_OUTLINE,
+                                      .style = SPFX_UI_STYLE_QUIET,
+                                      .width = {.kind = SPFX_UI_SIZE_FIT, .max = 104}}))
       l->outline_open = !l->outline_open;
     if (look_icon_button(l, SPFX_UI_ICON_PLUS, "Add something", LOOK_DO_NONE, false))
       spfx_ui_popup_open(l->ui, "add");
@@ -62,7 +69,7 @@ static void pill(look *l) {
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,
                                       .gap = LOOK_TOKEN(SPACE_XS),
-                                      .width = SPFX_UI_PT(editing ? PILL_SIDE : PILL_SIDE - 60)});
+                                      .width = SPFX_UI_PT(editing ? PILL_SIDE : PILL_PLAY - 60)});
   look_space(l);
   if (editing) {
     look_icon_button(l, SPFX_UI_ICON_GRID, "Grid", LOOK_DO_GRID, l->grid);

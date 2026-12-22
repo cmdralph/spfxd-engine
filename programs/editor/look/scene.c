@@ -166,6 +166,7 @@ static void read_markers(look *l, overlay *o, float k) {
   o->lit = look_node_id(ses_hovered(l->ses));
   for (size_t i = 0; i < count; i++) {
     ses_marker m = o->markers[i];
+    if (m.kind == SES_KIND_ENVIRONMENT) continue; // It is everywhere, so a mark at one place would lie.
     if (shows_itself(l, m.item) && look_node_id(m.item) != o->lit) continue;
     m.pixel = to_points(m.pixel, k);
     o->markers[o->marker_count++] = m;

@@ -187,12 +187,13 @@ static void head(look *l, columns c) {
   }
   spfx_ui_end(l->ui);
   line(l);
+  bool playing = l->play != SES_EDITING;
+  if (!l->chosen_count) return; // No values, so no columns.
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "columns",
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,
                                       .width = SPFX_UI_GROW,
                                       .height = LOOK_TOKEN(ROW_H)});
-  bool playing = l->play != SES_EDITING;
   spfx_ui_leaf(l->ui,
                &(spfx_ui_box){.id = "label", .width = SPFX_UI_PT(c.label), .role = SPFX_UI_ROLE_HIDDEN});
   spfx_ui_label(

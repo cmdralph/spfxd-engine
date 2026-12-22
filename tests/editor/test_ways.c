@@ -214,3 +214,61 @@ TEST(values_read_as_a_person_writes_them) {
   }
   desk_close(&d);
 }
+
+static void delete_chosen(desk *d) {
+  desk_key(d, 0, SPFX_UI_KEY_DELETE);
+  desk_frames(d, 4);
+}
+
+// What is where the thing with this name stands: the picture changes there when the thing is deleted.
+static float drawn(desk *d, const char *name, spfx_vec2 low, spfx_vec2 high) {
+  ses_item item = {0};
+  for (size_t i = 1; i < d->look->node_count; i++)
+    if (!strcmp(d->look->nodes[i].row.name, name)) item = d->look->nodes[i].row.item;
+  CHECK(item.id.value != 0);
+  spfx_vec2 a = desk_place(d, low.x, high.y), b = desk_place(d, high.x, low.y);
+  desk_move(d, d->look->scene.x + 4, d->look->scene.y + 4);
+  ses_select_item(d->ses, item, SES_SELECT_ONLY);
+  // Inside the outline of what is selected, and without it: neither line nor card may count.
+  return desk_changed_by(d, (spfx_rect){a.x, a.y, b.x - a.x, b.y - a.y}, delete_chosen);
+}
+
+// The scene shows sprites and models together, or it isn't the scene.
+TEST(the_fox_and_the_well_are_both_in_the_picture) {
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    desk d;
+    if (!desk_open(&d, "both", (look_way)way, LOOK_DARK, 1)) return;
+    float well = drawn(&d, "Well", SPFX_VEC2(-8.5f, 0.2f), SPFX_VEC2(-7.5f, 0.8f));
+    if (well < 0.5f)
+      test_fail(__FILE__, __LINE__, "way %d: only %.2f of the well is drawn", way, (double)well);
+    float fox = drawn(&d, "Fox", SPFX_VEC2(-6.2f, 0.4f), SPFX_VEC2(-5.8f, 0.6f));
+    if (fox < 0.5f) test_fail(__FILE__, __LINE__, "way %d: only %.2f of the fox is drawn", way, (double)fox);
+    desk_close(&d);
+  }
+}
+
+TEST(the_canvas_names_the_scene_and_opens_its_outline) {
+  desk d;
+  if (!desk_open(&d, "named", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  CHECK(!desk_has(&d, "outline/Outline"));
+  CHECK(desk_press(&d, "pill/before/outline"));
+  desk_frames(&d, 4);
+  CHECK(d.look->outline_open);
+  desk_close(&d);
+}
+
+TEST(a_problem_without_a_place_offers_no_way_there) {
+  desk d;
+  if (!desk_open(&d, "nowhere", LOOK_PAGES, LOOK_DARK, 1)) return;
+  CHECK(desk_press(&d, "fix"));
+  desk_frames(&d, 4);
+  size_t before = d.look->trouble_count;
+  bas_report(ses_diag(d.ses),
+             (spfx_diag){.severity = SPFX_ERROR, .code = "test.nowhere", .asset = {0x123456789}},
+             "Something is gone.");
+  desk_frames(&d, 4);
+  CHECK_INT(d.look->trouble_count, before + 1);
+  CHECK(desk_has(&d, "trouble/what"));
+  CHECK(!desk_has(&d, "trouble/go"));
+  desk_close(&d);
+}

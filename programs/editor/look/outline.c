@@ -75,6 +75,14 @@ static void sort_nodes(look *l) {
   qsort(l->by_id, l->node_count - 1, sizeof(*l->by_id), by_number);
 }
 
+// Children always come after their parents, so one walk from the end finds what leads to a match.
+static void match(look *l) {
+  for (size_t i = 0; i < l->node_count; i++)
+    l->nodes[i].visible = i && matches(l->nodes[i].row.name, l->filter);
+  for (size_t i = l->node_count; i-- > 1;)
+    if (l->nodes[i].visible) l->nodes[l->nodes[i].parent].visible = true;
+}
+
 void look_outline_read(look *l) {
   uint64_t version = ses_outline_version(l->ses) * 2 + 1;
   if (l->nodes_version != version) {
@@ -95,11 +103,7 @@ void look_outline_read(look *l) {
       for (uint32_t i = 0; i < l->nodes[0].count; i++)
         spfx_ui_tree_set_open(l->tree, l->nodes[1 + i].id, true);
   }
-  // Children always come after their parents, so one walk from the end finds what leads to a match.
-  for (size_t i = 0; i < l->node_count; i++)
-    l->nodes[i].visible = i && matches(l->nodes[i].row.name, l->filter);
-  for (size_t i = l->node_count; i-- > 1;)
-    if (l->nodes[i].visible) l->nodes[l->nodes[i].parent].visible = true;
+  match(l);
 
   uint64_t now = l->chosen_count == 1 ? look_node_id(l->chosen) : 0;
   if (now && now != l->revealed) spfx_ui_tree_reveal(l->tree, now);
@@ -225,6 +229,7 @@ void look_filter(look *l) {
   uint32_t phases =
       spfx_ui_field(l->ui, "Filter", l->filter, sizeof(l->filter),
                     &(spfx_ui_field_desc){.box = {.width = SPFX_UI_GROW}, .placeholder = "Filter by name"});
-  // What matches was found before this field was built, so it takes another pass to show it.
-  if (phases & (SPFX_UI_EDIT_CHANGED | SPFX_UI_EDIT_CANCELLED)) spfx_ui_invalidate(l->ui, l->screen);
+  if (!(phases & (SPFX_UI_EDIT_CHANGED | SPFX_UI_EDIT_CANCELLED))) return;
+  match(l); // Now, because the tree is built next and keeps its rows until the filter changes again.
+  spfx_ui_invalidate(l->ui, l->screen); // What was measured before this field fits the old rows.
 }

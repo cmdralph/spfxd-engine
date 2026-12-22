@@ -274,6 +274,48 @@ int desk_picture(desk *d, const char *name) {
   return s.colors;
 }
 
+typedef struct copy {
+  uint8_t *rgba;
+  int width, height;
+  bool done;
+} copy;
+
+static void take_copy(void *user, const uint8_t *rgba, int width, int height) {
+  copy *c = user;
+  *c = (copy){.width = width, .height = height, .done = true};
+  if (!rgba) return;
+  c->rgba = SDL_malloc((size_t)width * (size_t)height * 4);
+  memcpy(c->rgba, rgba, (size_t)width * (size_t)height * 4);
+}
+
+static copy look_at(desk *d) {
+  copy c = {0};
+  spfx_app_capture(d->app, take_copy, &c);
+  for (int i = 0; i < 1000 && !c.done; i++) spfx_app_update(d->app, 0);
+  CHECK(c.rgba != NULL);
+  return c;
+}
+
+float desk_changed_by(desk *d, spfx_rect piece, void (*change)(desk *d)) {
+  copy before = look_at(d);
+  change(d);
+  copy after = look_at(d);
+  float k = spfx_get_window(d->app).scale;
+  int seen = 0, changed = 0;
+  if (before.rgba && after.rgba && before.width == after.width && before.height == after.height)
+    for (int y = (int)(piece.y * k); y < (int)((piece.y + piece.h) * k); y++)
+      for (int x = (int)(piece.x * k); x < (int)((piece.x + piece.w) * k); x++) {
+        if (x < 0 || y < 0 || x >= before.width || y >= before.height) continue;
+        const uint8_t *a = before.rgba + ((size_t)y * (size_t)before.width + (size_t)x) * 4;
+        const uint8_t *b = after.rgba + ((size_t)y * (size_t)before.width + (size_t)x) * 4;
+        seen++;
+        changed += abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2]) > 24;
+      }
+  SDL_free(before.rgba);
+  SDL_free(after.rgba);
+  return seen ? (float)changed / (float)seen : 0;
+}
+
 static void write_out(void *user, const char *bytes, size_t length) {
   fwrite(bytes, 1, length, user);
 }
