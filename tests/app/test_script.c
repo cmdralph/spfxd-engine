@@ -7,7 +7,7 @@
 #include <spfx/cooked.h>
 #include <spfx/transform.h>
 
-enum { WALKER = 70, SCRIPTED_SCENE = 71 };
+enum { WALKER = 70, SCRIPTED_SCENE = 71, OTHER = 72 };
 
 static const char walk[] = "local T = {}\n"
                            "function T.tick(self, dt) self.entity.x += self.speed end\n"
@@ -136,6 +136,96 @@ TEST(a_wrong_repair_does_not_start_the_scene_over) {
   for (int i = 0; i < 3; i++) spfx_app_update(p.app, 1.0 / 60);
   play_expect(&p, "script.error");
   CHECK(spfx_alive(w, e));
+  play_close(&p);
+}
+
+static void put_other(play *p, const char *source) {
+  spfx_bytes payload = rig_build((payload_desc){.id = OTHER}, source);
+  fake_put(p->source, OTHER, SPFX_LOAD_READY,
+           make_blob(SPFX_BLOB_SCRIPT, OTHER, NULL, 0, payload.ptr, payload.len));
+  free((void *)(uintptr_t)payload.ptr);
+}
+
+// Cooked while the second script couldn't be read, so the scene needs it but nothing has it.
+static void put_scene_without_other(play *p, const char *other) {
+  rig r;
+  rig_open(&r);
+  CHECK(rig_load(&r, walker, walk, NULL));
+  rig_spawn(&r, "Walker", WALKER);
+  rig_spawn(&r, other, 0);
+  spfx_bytes bytes = spfx_cook(r.world, (spfx_entity){0}, ID(SCRIPTED_SCENE), (spfx_allocator){0});
+  const uint64_t needs[] = {WALKER, OTHER};
+  fake_put(p->source, SCRIPTED_SCENE, SPFX_LOAD_READY,
+           make_blob(SPFX_BLOB_SCENE, SCRIPTED_SCENE, needs, 2, bytes.ptr, bytes.len));
+  play_item(p, SCRIPTED_SCENE)->path = "scenes/scripted.scene";
+  spfx_cooked_free((spfx_allocator){0}, bytes);
+  rig_close(&r);
+}
+
+TEST(a_script_nothing_in_the_scene_has_does_not_start_it_over) {
+  play p;
+  spfx_app_desc desc = play_prepare(&p);
+  put_script(&p, walk);
+  put_other(&p, "return {}\n");
+  put_scene_without_other(&p, "Other");
+  desc.scene = "scenes/scripted.scene";
+  play_start(&p, &desc);
+  spfx_app_update(p.app, 3.0 / 60);
+  CHECK_NEAR(walked(&p), 3, 1e-5);
+
+  // As when a script is saved: it comes again, and so does the scene, which is still the same.
+  put_script(&p, walk_back);
+  fake_announce(p.source, WALKER);
+  fake_announce(p.source, SCRIPTED_SCENE);
+  for (int i = 0; i < 2; i++) spfx_app_update(p.app, 1.0 / 60);
+  CHECK_NEAR(walked(&p), 1, 1e-5);
+
+  // A scene that really changed is still mentioned.
+  put_scene_without_other(&p, "Another");
+  fake_announce(p.source, SCRIPTED_SCENE);
+  spfx_app_update(p.app, 1.0 / 60);
+  play_expect(&p, "app.scene-changed");
+  CHECK_NEAR(walked(&p), 0, 1e-5);
+  play_close(&p);
+}
+
+TEST(a_script_that_failed_at_first_is_attached_once_it_is_mended) {
+  play p;
+  spfx_app_desc desc = play_prepare(&p);
+  put_script(&p, walk);
+  put_scripted_scene(&p);
+  fake_put(p.source, WALKER, SPFX_LOAD_FAILED, (blob){0});
+  desc.scene = "scenes/scripted.scene";
+  play_start(&p, &desc);
+  spfx_app_update(p.app, 3.0 / 60);
+  CHECK_NEAR(walked(&p), 0, 0);
+  CHECK_INT(p.reports.count, 0); // The source has said why.
+  put_script(&p, walk);
+  fake_announce(p.source, WALKER);
+  spfx_app_update(p.app, 0);
+  spfx_app_update(p.app, 3.0 / 60);
+  CHECK_NEAR(walked(&p), 6, 1e-5);
+  CHECK_INT(p.starts, 1);
+  play_close(&p);
+}
+
+TEST(a_healthy_script_changes_while_another_is_missing) {
+  play p;
+  open_scripted(&p, walk);
+  put_other(&p, broken);
+  put_scene_without_other(&p, "Other");
+  fake_announce(p.source, SCRIPTED_SCENE);
+  spfx_app_update(p.app, 0);
+  p.reports = (reports){0}; // That the scene changed.
+  CHECK(spfx_load_scene(p.app, "scenes/scripted.scene"));
+  for (int i = 0; i < 5; i++) spfx_app_update(p.app, 0);
+  play_expect(&p, "script.error");
+  spfx_app_update(p.app, 3.0 / 60);
+  CHECK_NEAR(walked(&p), 3, 1e-5);
+  put_script(&p, walk_back);
+  fake_announce(p.source, WALKER);
+  for (int i = 0; i < 2; i++) spfx_app_update(p.app, 1.0 / 60);
+  CHECK_NEAR(walked(&p), 1, 1e-5); // The new code, from where the game was.
   play_close(&p);
 }
 

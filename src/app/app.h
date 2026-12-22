@@ -214,16 +214,16 @@ void app_ui_update(spfx_app *app);
 
 typedef struct app_scenes {
   spfx_id current, wanted;
-  bool waiting;              // `wanted` replaces the world's contents when it has arrived.
-  bool started;              // `start` has been called.
-  bool missing;              // The scene asked for last isn't there or can't be read.
-  bool lacking;              // The scene in place lacks a script that runs by now, and starts over with it.
-  bool unknown;              // A scene just read has a script that isn't loaded.
-  uint64_t content;          // Hash of the current scene's payload.
-  bool said_camera;          // That it has none.
-  spfx_id settings;          // Their asset.
-  bas_map scripts;           // Those tried so far, and how it went.
-  BAS_ARRAY(spfx_id) needed; // Scripts of the scene last looked at.
+  bool waiting;               // `wanted` replaces the world's contents when it has arrived.
+  bool started;               // `start` has been called.
+  bool missing;               // The scene asked for last isn't there or can't be read.
+  bool unknown;               // A scene just read has a script that isn't loaded.
+  uint64_t content;           // Hash of the current scene's payload.
+  bool said_camera;           // That it has none.
+  spfx_id settings;           // Their asset.
+  bas_map scripts;            // Those tried so far, and how it went.
+  BAS_ARRAY(spfx_id) needed;  // Scripts of the scene last looked at.
+  BAS_ARRAY(spfx_id) lacking; // What the scene in place has to do without. It starts over with the scripts.
 } app_scenes;
 
 // Takes in what arrived or changed. Between ticks, and inside a frame if there are graphics.
