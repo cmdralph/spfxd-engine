@@ -7,8 +7,11 @@ static void take(void *user, const spfx_diag *diag) {
   fixture *f = user;
   if (f->count < BAS_COUNT(f->seen)) {
     seen_diag *s = &f->seen[f->count];
-    *s = (seen_diag){
-        .severity = diag->severity, .line = diag->line, .column = diag->column, .asset = diag->asset};
+    *s = (seen_diag){.severity = diag->severity,
+                     .line = diag->line,
+                     .column = diag->column,
+                     .asset = diag->asset,
+                     .object = diag->object};
     SDL_strlcpy(s->code, diag->code ? diag->code : "", sizeof(s->code));
     SDL_strlcpy(s->message, diag->message, sizeof(s->message));
     SDL_strlcpy(s->hint, diag->hint ? diag->hint : "", sizeof(s->hint));

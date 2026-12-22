@@ -11,7 +11,7 @@ typedef struct seen_diag {
   spfx_severity severity;
   int line, column;
   char code[48], message[320], hint[320], path[64];
-  spfx_id asset;
+  spfx_id asset, object;
 } seen_diag;
 
 typedef struct fixture {

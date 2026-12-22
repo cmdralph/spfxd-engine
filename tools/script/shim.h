@@ -99,7 +99,9 @@ typedef struct sct_file {
   sct_source source; // Owned by the arena.
   bas_arena arena;
   spfx_script_declaration declaration;
-  bool declared; // The declaration has no errors.
+  bool declared;         // The declaration has no errors.
+  const sct_line *lines; // Where each line of a sheet came from. Owned by the arena; NULL for a script.
+  size_t line_count;
 } sct_file;
 
 struct spfx_script_env {
@@ -116,6 +118,11 @@ struct spfx_script_env {
 };
 
 const sct_file *sct_env_file(const spfx_script_env *env, spfx_id script); // NULL if unknown
+
+// Says that a file was generated from a sheet: problems in line i + 1 are then reported for the row and block
+// of entry i, with its label in front. Copies the lines. Setting the file's text again forgets them, and an
+// unknown script is ignored.
+void sct_env_set_lines(spfx_script_env *env, spfx_id script, const sct_line *lines, size_t count);
 
 // What a declaration in this environment may refer to. The component names live in the arena.
 sct_names sct_env_names(const spfx_script_env *env, bas_arena *arena);
