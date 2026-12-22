@@ -221,6 +221,11 @@ static int load_chunk(lua_State *L) {
   char name[LUA_IDSIZE + 1];
   snprintf(name, sizeof(name), "=%s", code->blob.path);
   work->refused = luau_load(thread, name, (const char *)code->blob.code.ptr, code->blob.code.len, 0) != 0;
+  if (work->refused && !strcmp(lua_tostring(thread, -1), "not enough memory")) {
+    scr_of(L)->collector.after_oom = true;
+    lua_xmove(thread, L, 1);
+    lua_error(L);
+  }
   return 0;
 }
 

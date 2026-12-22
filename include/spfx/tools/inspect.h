@@ -64,6 +64,11 @@ SPFX_API bool spfx_property_parse(const spfx_property *property, const char *tex
 
 // Writes a value into a running world at once, limited to the property's range, and remembers it as a change.
 // Setting the old value again forgets the change. False if the entity or component is gone.
+//
+// The value is written once, not held against the game: if a script sets the field again, the game wins, and
+// nothing fights it every frame. The change stays listed with the tuned value, which is what Keep writes and
+// what a restarted scene gets, once. A value a script keeps setting is better tuned where the script reads
+// it from, such as an @export field.
 SPFX_API bool spfx_tune(spfx_inspector *inspector, spfx_world *world, spfx_entity entity,
                         const spfx_property *property, const void *value);
 
@@ -85,7 +90,8 @@ typedef struct spfx_tuned {
 // are. Valid until the next call on this inspector. They also outlive the world they were made in.
 SPFX_API size_t spfx_tune_list(const spfx_inspector *inspector, spfx_tuned *out, size_t max);
 // Writes a change, or all that can be kept, into the project's documents as one step that can be undone. The
-// documents still have to be saved. False, with the changes still listed, if a write failed.
+// documents still have to be saved. False, with the changes still listed, if a write failed or none of what
+// was asked for can be kept.
 SPFX_API bool spfx_tune_keep(spfx_inspector *inspector, size_t index);
 // Puts the value from before the change back into the running world (NULL: none is running) and forgets it.
 SPFX_API void spfx_tune_discard(spfx_inspector *inspector, spfx_world *world, size_t index);
@@ -94,7 +100,8 @@ SPFX_API void spfx_tune_discard(spfx_inspector *inspector, spfx_world *world, si
 
 // Call from `frame`. F1 opens and closes a panel over the running game that lists every property with a
 // range, of components and scripts, with Keep and Discard. Kept values are saved to the project at once.
-// The game goes on running beside it.
+// The game goes on running beside it. It calls spfx_tune_update itself, and turns the app's UI dark. Destroy
+// the inspector before the app, say in `stop`.
 SPFX_API void spfx_tune_panel(spfx_app *app, spfx_inspector *inspector);
 
 #ifdef __cplusplus

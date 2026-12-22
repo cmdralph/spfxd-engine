@@ -44,10 +44,16 @@ TEST(source_ready_pending_failed) {
     CHECK(heard(&f, SPFX_PROJECT_COOKED, a));
     CHECK_STR(cooked(&f, "loud.TXT2"), "capital");
     CHECK_STR(cooked(&f, "scenes/one.scene.toml"), "");
+    f.said[0] = 0; // Whoever asks says nothing more about a failure, so each has to come with a reason.
     CHECK_STR(cooked(&f, "fails.txt"), "[failed]");
+    CHECK(f.said[0]);
     CHECK(heard(&f, SPFX_PROJECT_COOK_FAILED, find(&f, "fails.txt")));
+    f.said[0] = 0;
     CHECK_STR(cooked(&f, "silent.txt"), "[failed]");
+    CHECK(f.said[0]);
+    f.said[0] = 0;
     CHECK_STR(cooked(&f, "bad.txt"), "[failed]");
+    CHECK(f.said[0]);
     CHECK_STR(cooked(&f, "music.ogg"), "[failed]");
     CHECK(said(&f, "cook.no-importer"));
     CHECK_INT(state_of(&f, (spfx_id){123}), SPFX_LOAD_UNKNOWN);
@@ -248,6 +254,31 @@ TEST(source_files_that_come_and_go) {
   look_again(&f);
   CHECK(named(&f, late));
   CHECK_STR(cooked_id(&f, late), "back");
+  fixture_end(&f);
+}
+
+TEST(source_a_file_that_becomes_unusable_says_so) {
+  fixture f;
+  fixture_new(&f, "unusable");
+  put(&f, "a.txt.meta.toml", "spfx = \"asset 1\"\nid = \"7e6szaeavsnt\"\n");
+  put(&f, "a.txt", "say one\n");
+  cook_open(&f);
+  spfx_id a = id_of("7e6szaeavsnt");
+  CHECK_STR(cooked_id(&f, a), "one");
+  settle(&f);
+  f.said[0] = 0;
+  move(&f, "a.txt.meta.toml", "a.ogg.meta.toml");
+  move(&f, "a.txt", "a.ogg");
+  look_again(&f);
+  CHECK(named(&f, a));
+  CHECK_INT(state_of(&f, a), SPFX_LOAD_FAILED);
+  CHECK_STR(f.said, " cook.no-importer ");
+  CHECK_INT(state_of(&f, a), SPFX_LOAD_FAILED);
+  CHECK_STR(f.said, " cook.no-importer "); // Once.
+  move(&f, "a.ogg.meta.toml", "a.txt.meta.toml");
+  move(&f, "a.ogg", "a.txt");
+  look_again(&f);
+  CHECK_STR(cooked_id(&f, a), "one");
   fixture_end(&f);
 }
 

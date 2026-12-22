@@ -46,7 +46,7 @@ static inline void rig_on_diag(void *user, const spfx_diag *diag) {
   rig_text(out->path, sizeof(out->path), diag->path);
 }
 
-// How many diagnostics have this code; -1 stands for any severity.
+// How many diagnostics have this code.
 static inline int rig_reports(const rig *r, const char *code) {
   int count = 0;
   for (int i = 0; i < BAS_MIN(r->count, BAS_COUNT(r->diags)); i++) count += !strcmp(r->diags[i].code, code);
@@ -137,6 +137,14 @@ static inline double rig_number(rig *r, spfx_entity e, uint64_t script, const ch
   spfx_script_value value;
   if (!spfx_script_get(r->scripts, e, (spfx_id){script}, field, &value)) return -12345;
   return value.kind == SPFX_KIND_BOOL ? value.as.boolean : value.as.number;
+}
+
+// Loads `body` as the function go(self) of a script of its own on a new entity, and calls it.
+static inline bool rig_run(rig *r, uint64_t id, const char *body, spfx_script_value *result) {
+  char source[8192];
+  snprintf(source, sizeof(source), "local T = {} function T.go(self) %s\nend return T", body);
+  if (!rig_load(r, (payload_desc){.id = id}, source, NULL)) return false;
+  return spfx_script_call(r->scripts, rig_spawn(r, "Tester", id), (spfx_id){id}, "go", NULL, 0, result);
 }
 
 #define NUMBER_FIELD(field, value)                                                                           \

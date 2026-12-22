@@ -11,7 +11,7 @@ static int page_class(size_t size) {
 }
 
 void scr_heap_init(scr_heap *heap, spfx_allocator base, size_t limit) {
-  *heap = (scr_heap){.base = base, .limit = limit};
+  *heap = (scr_heap){.base = base, .limit = limit, .reserve = SCR_RESERVE};
 }
 
 void scr_heap_free(scr_heap *heap) {
@@ -53,7 +53,7 @@ void *scr_heap_alloc(void *user, void *ptr, size_t old_size, size_t new_size) {
     heap->used -= old_size;
     return NULL;
   }
-  size_t limit = heap->limit + (heap->reserve_open ? SCR_RESERVE : 0);
+  size_t limit = heap->limit + (heap->reserve_open ? heap->reserve : 0);
   if (new_size > old_size && (heap->used > limit || new_size - old_size > limit - heap->used)) return NULL;
   void *out;
   if (ptr && page_class(old_size) < 0 && page_class(new_size) < 0) {
