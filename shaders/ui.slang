@@ -80,8 +80,9 @@ float box_distance(float2 p, float4 rect, float4 radius) {
 }
 
 float4 draw_box(Varyings v, float2 p) {
-  float down = saturate((p.y - v.rect.y) / (v.rect.w - v.rect.y));
-  float4 color = lerp(premultiplied(v.color), premultiplied(v.color2), down);
+  float2 along = saturate((p - v.rect.xy) / (v.rect.zw - v.rect.xy));
+  bool across = ((v.what >> 16) & 255) != 0;
+  float4 color = lerp(premultiplied(v.color), premultiplied(v.color2), across ? along.x : along.y);
   float outer = cover(box_distance(p, v.rect, v.radius));
   float width = float((v.what >> 8) & 255) * 0.25;
   if (width > 0.0 && outer > 0.0) {
@@ -142,7 +143,7 @@ float bar(float2 p, float2 center, float2 extent) {
   return max(d.x, d.y);
 }
 
-// Shapes on a square of 16 units, in the order of spfx_ui_mark. The result is a distance in pixels.
+// Shapes on a square of 16 units, in the order of spfx_ui_icon. The result is a distance in pixels.
 float mark_distance(uint shape, float2 pixel, float side) {
   float unit = side / 16.0;
   float2 p = pixel / unit;

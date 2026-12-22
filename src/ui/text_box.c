@@ -47,8 +47,8 @@ static void limit(ui_node *node, float width, int lines) {
 
 // The mark's side and the space after it.
 static void mark_size(const spfx_ui *ui, const ui_node *node, double *side, double *space) {
-  *side = node->decl.box.mark ? (double)spfx_ui_points(ui, SPFX_UI_N_MARK) : 0;
-  *space = node->decl.box.mark && node->decl.box.text ? (double)spfx_ui_points(ui, SPFX_UI_N_SPACE_S) : 0;
+  *side = node->decl.box.icon ? (double)spfx_ui_points(ui, SPFX_UI_N_MARK) : 0;
+  *space = node->decl.box.icon && node->decl.box.text ? (double)spfx_ui_points(ui, SPFX_UI_N_SPACE_S) : 0;
 }
 
 double ui_text_width(spfx_ui *ui, const ui_surface *surface, ui_node *node) {

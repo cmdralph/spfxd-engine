@@ -11,10 +11,16 @@
 #define BAR_REST     0.35f
 #define BAR_REACTING 0.6f
 
+#define DASHES_MAX 100000.0f // Pieces of one path.
+
 // ---- Colours ----
 
+static float share(float v) {
+  return v > 0 ? BAS_MIN(v, 1.0f) : 0; // Zero for NaN.
+}
+
 static uint8_t to_byte(float v) {
-  return (uint8_t)((v > 0 ? BAS_MIN(v, 1.0f) : 0.0f) * 255.0f + 0.5f); // Zero for NaN.
+  return (uint8_t)(share(v) * 255.0f + 0.5f);
 }
 
 static void store_color(const spfx_ui_draw *draw, uint8_t out[4], spfx_color c) {
@@ -86,18 +92,45 @@ static void round_corners(ui_quad *quad, float radius_px) {
   for (int i = 0; i < 4; i++) quad->radius[i] = radius;
 }
 
-static void push_box(spfx_ui_draw *draw, const float rect[4], spfx_color fill, float radius_px, float border,
-                     spfx_color edge) {
+static ui_quad *push_box(spfx_ui_draw *draw, const float rect[4], spfx_color fill, float radius_px,
+                         float border, spfx_color edge) {
   bool edged = border > 0 && edge.a > 0;
-  if (!(fill.a > 0) && !edged) return;
+  if (!(fill.a > 0) && !edged) return NULL;
   ui_quad *quad = push(draw, UI_QUAD_BOX, rect);
-  if (!quad) return;
+  if (!quad) return NULL;
   store_color(draw, quad->color, fill);
   store_color(draw, quad->color2, fill);
   round_corners(quad, radius_px);
-  if (!edged) return;
+  if (!edged) return quad;
   store_color(draw, quad->border_color, edge);
   quad->border = (uint8_t)(border * 4);
+  return quad;
+}
+
+static void push_shadow(spfx_ui_draw *draw, const float rect[4], float radius_px, float spread_px) {
+  spfx_color color = ui_color(draw->ui, SPFX_UI_C_SHADOW);
+  float spread = roundf(BAS_MIN(spread_px, 255.0f)), down = roundf(spread / 4);
+  if (!(spread >= 1) || !(color.a > 0)) return;
+  float at[4] = {rect[0], rect[1] + down, rect[2], rect[3] + down};
+  float reach[4] = {at[0] - spread, at[1] - spread, at[2] + spread, at[3] + spread};
+  ui_quad *quad = push(draw, UI_QUAD_SHADOW, reach);
+  if (!quad) return;
+  memcpy(quad->rect, at, sizeof(quad->rect)); // The shader adds the spread again.
+  store_color(draw, quad->color, color);
+  round_corners(quad, radius_px);
+  quad->softness = (uint8_t)spread;
+  quad->border = (uint8_t)down;
+}
+
+static void push_line(spfx_ui_draw *draw, const float ends[4], float width_px, spfx_color color) {
+  float out = width_px / 2 + 1; // One more pixel for the soft edge.
+  float rect[4] = {floorf(BAS_MIN(ends[0], ends[2]) - out), floorf(BAS_MIN(ends[1], ends[3]) - out),
+                   ceilf(BAS_MAX(ends[0], ends[2]) + out), ceilf(BAS_MAX(ends[1], ends[3]) + out)};
+  ui_quad *quad = push(draw, UI_QUAD_LINE, rect);
+  if (!quad) return;
+  store_color(draw, quad->color, color);
+  memcpy(quad->radius, ends, sizeof(quad->radius));
+  quad->softness = (uint8_t)(width_px * 4 + 0.5f);
 }
 
 static void push_image(spfx_ui_draw *draw, spfx_texture texture, const float rect[4], const float uv[4],
@@ -107,8 +140,7 @@ static void push_image(spfx_ui_draw *draw, spfx_texture texture, const float rec
   ui_quad *quad = push(draw, UI_QUAD_IMAGE, rect);
   if (!quad) return;
   store_color(draw, quad->color, tint);
-  for (int i = 0; i < 4; i++)
-    quad->uv[i] = (uint16_t)((uv[i] > 0 ? BAS_MIN(uv[i], 1.0f) : 0.0f) * 65535.0f + 0.5f);
+  for (int i = 0; i < 4; i++) quad->uv[i] = (uint16_t)(share(uv[i]) * 65535.0f + 0.5f);
   round_corners(quad, radius_px);
   // Quads that need no texture are drawn with whichever is bound.
   ui_cmd *cmd = &s->cmds.items[s->cmds.count - 1];
@@ -152,28 +184,65 @@ void spfx_ui_draw_rect(spfx_ui_draw *draw, spfx_rect rect, spfx_color fill, floa
   push_box(draw, r, fill, to_px(draw, radius), border_px(draw, border_width), border);
 }
 
-// A level or upright line gets a whole width and covers whole pixels instead of two halves.
-static void sharpen(float *a, float *b, float *width) {
-  *width = roundf(*width);
-  *a = *b = roundf(*a - *width / 2) + *width / 2;
+void spfx_ui_draw_gradient(spfx_ui_draw *draw, spfx_rect rect, spfx_color from, spfx_color to, bool down) {
+  float r[4];
+  snap(draw, rect, r);
+  ui_quad *quad = push(draw, UI_QUAD_BOX, r);
+  if (!quad) return;
+  store_color(draw, quad->color, from);
+  store_color(draw, quad->color2, to);
+  quad->softness = !down;
+}
+
+// A position across a line of this width at which the line covers whole pixels instead of two halves.
+static float sharpen(float at, float width) {
+  return roundf(at - width / 2) + width / 2;
+}
+
+static spfx_vec2 point_px(const spfx_ui_draw *draw, spfx_vec2 p, float level_width) {
+  spfx_vec2 out = {to_px(draw, p.x), to_px(draw, p.y)};
+  if (level_width > 0) out = (spfx_vec2){sharpen(out.x, level_width), sharpen(out.y, level_width)};
+  return out;
+}
+
+void spfx_ui_draw_path(spfx_ui_draw *draw, const spfx_vec2 *points, int count, float width, spfx_color color,
+                       float dash, float space) {
+  if (!(width > 0) || !(color.a > 0) || count < 1) return;
+  float w = BAS_MIN(BAS_MAX(to_px(draw, width), 1.0f), WIDTH_MAX), length = 0;
+  bool level = true; // Every piece is, so all of them can sit on whole pixels and still meet.
+  for (int i = 1; i < count; i++) {
+    level = level && (points[i].x == points[i - 1].x || points[i].y == points[i - 1].y);
+    length += to_px(draw, hypotf(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
+  }
+  if (!isfinite(length)) return;
+  if (level) w = roundf(w);
+  // The round ends belong to a dash, so it is as long as asked for and the space stays open.
+  float on = BAS_MAX(to_px(draw, dash) - w, 0.0f), period = on + w + BAS_MAX(to_px(draw, space), 0.0f);
+  bool dashed = dash > 0 && space > 0 && length / period < DASHES_MAX;
+  spfx_vec2 a = point_px(draw, points[0], level ? w : 0);
+  if (count == 1) push_line(draw, (float[4]){a.x, a.y, a.x, a.y}, w, color);
+  float phase = 0; // How far into a dash and the space after it the piece begins.
+  for (int i = 1; i < count; i++) {
+    spfx_vec2 b = point_px(draw, points[i], level ? w : 0);
+    float piece = hypotf(b.x - a.x, b.y - a.y);
+    if (!dashed) {
+      push_line(draw, (float[4]){a.x, a.y, b.x, b.y}, w, color);
+    } else if (piece > 0) {
+      float dx = (b.x - a.x) / piece, dy = (b.y - a.y) / piece;
+      for (int k = 0; (float)k * period - phase <= piece; k++) {
+        float start = (float)k * period - phase, from = BAS_MAX(start, 0.0f), to = BAS_MIN(start + on, piece);
+        if (to >= from)
+          push_line(draw, (float[4]){a.x + dx * from, a.y + dy * from, a.x + dx * to, a.y + dy * to}, w,
+                    color);
+      }
+      phase = fmodf(phase + piece, period);
+    }
+    a = b;
+  }
 }
 
 void spfx_ui_draw_line(spfx_ui_draw *draw, spfx_vec2 a, spfx_vec2 b, float width, spfx_color color) {
-  if (!(width > 0) || !(color.a > 0)) return;
-  float p[4] = {to_px(draw, a.x), to_px(draw, a.y), to_px(draw, b.x), to_px(draw, b.y)};
-  float w = BAS_MIN(BAS_MAX(to_px(draw, width), 1.0f), WIDTH_MAX);
-  if (p[0] == p[2] && p[1] != p[3])
-    sharpen(&p[0], &p[2], &w);
-  else if (p[1] == p[3] && p[0] != p[2])
-    sharpen(&p[1], &p[3], &w);
-  float out = w / 2 + 1; // One more pixel for the soft edge.
-  float rect[4] = {floorf(BAS_MIN(p[0], p[2]) - out), floorf(BAS_MIN(p[1], p[3]) - out),
-                   ceilf(BAS_MAX(p[0], p[2]) + out), ceilf(BAS_MAX(p[1], p[3]) + out)};
-  ui_quad *quad = push(draw, UI_QUAD_LINE, rect);
-  if (!quad) return;
-  store_color(draw, quad->color, color);
-  memcpy(quad->radius, p, sizeof(quad->radius));
-  quad->softness = (uint8_t)(w * 4 + 0.5f);
+  spfx_ui_draw_path(draw, (spfx_vec2[2]){a, b}, 2, width, color, 0, 0);
 }
 
 void spfx_ui_draw_image(spfx_ui_draw *draw, spfx_texture texture, spfx_rect rect, spfx_rect uv,
@@ -209,14 +278,15 @@ void ui_draw_layout(spfx_ui_draw *draw, const txt_layout *layout, spfx_vec2 top_
   push_layout(draw, layout, roundf(to_px(draw, top_left.x)), roundf(to_px(draw, top_left.y)), color);
 }
 
-void ui_draw_mark(spfx_ui_draw *draw, spfx_ui_mark mark, spfx_rect rect, spfx_color color) {
-  if (mark == SPFX_UI_MARK_NONE || !(color.a > 0)) return;
+void spfx_ui_draw_icon(spfx_ui_draw *draw, spfx_ui_icon icon, spfx_vec2 position, float size,
+                       spfx_color color) {
+  if ((unsigned)icon >= SPFX_UI_ICON_COUNT || icon == SPFX_UI_ICON_NONE || !(color.a > 0)) return;
   float r[4];
-  snap(draw, rect, r);
+  snap(draw, (spfx_rect){position.x, position.y, size, size}, r);
   ui_quad *quad = push(draw, UI_QUAD_MARK, r);
   if (!quad) return;
   store_color(draw, quad->color, color);
-  quad->shape = (uint8_t)mark;
+  quad->shape = (uint8_t)icon;
 }
 
 // ---- What a box looks like ----
@@ -276,7 +346,9 @@ static void draw_checkbox(spfx_ui_draw *draw, const ui_node *node, spfx_rect at,
   }
   spfx_ui_draw_rect(draw, at, square.fill, spfx_ui_points(ui, SPFX_UI_N_RADIUS_S),
                     ui_points(ui, field->border_width), square.border);
-  if (on) ui_draw_mark(draw, mixed ? SPFX_UI_MARK_DASH : SPFX_UI_MARK_CHECK, at, square.text);
+  if (on)
+    spfx_ui_draw_icon(draw, mixed ? SPFX_UI_ICON_DASH : SPFX_UI_ICON_CHECK, (spfx_vec2){at.x, at.y}, at.w,
+                      square.text);
 }
 
 // ---- One box ----
@@ -311,14 +383,14 @@ static void draw_node(spfx_ui_draw *draw, ui_node *node, const look *l) {
   spfx_ui *ui = draw->ui;
   const spfx_ui_box *box = &node->decl.box;
   const spfx_ui_style *style = ui_style_of(ui, node);
-  float radius = ui_points(ui, style->radius);
+  float rect[4], radius = to_px(draw, ui_points(ui, style->radius));
   clip_to(draw, node->clip);
-  spfx_ui_draw_rect(draw, node->rect, l->fill, radius, ui_points(ui, style->border_width), l->border);
-  if (box->image.id) {
-    float rect[4];
-    snap(draw, node->rect, rect);
-    push_image(draw, box->image, rect, (float[4]){0, 0, 1, 1}, to_px(draw, radius), (spfx_color){1, 1, 1, 1});
-  }
+  snap(draw, node->rect, rect);
+  push_shadow(draw, rect, radius, to_px(draw, ui_points(ui, style->shadow)));
+  float border = border_px(draw, ui_points(ui, style->border_width));
+  ui_quad *quad = push_box(draw, rect, l->fill, radius, border, l->border);
+  if (quad) quad->shape = style->edges & 15;
+  push_image(draw, box->image, rect, (float[4]){0, 0, 1, 1}, radius, (spfx_color){1, 1, 1, 1});
   if (clips(node)) clip_further(draw, node->rect); // What it holds itself, like its children.
   spfx_ui_draw custom = *draw;
   if (box->draw) box->draw(&custom, node->rect, box->draw_user);
@@ -327,13 +399,13 @@ static void draw_node(spfx_ui_draw *draw, ui_node *node, const look *l) {
   if (node->decl.widget != UI_W_SPLITTER) clip_further(&custom, node->rect);
   if (node->decl.paint) node->decl.paint(&custom, node);
 
-  if (!box->mark && !box->text) return;
-  spfx_rect mark, text;
-  ui_content_of(ui, draw->surface, node, &mark, &text);
-  if (box->mark && node->decl.widget == UI_W_CHECKBOX)
-    draw_checkbox(draw, node, mark, l->text);
+  if (!box->icon && !box->text) return;
+  spfx_rect icon, text;
+  ui_content_of(ui, draw->surface, node, &icon, &text);
+  if (box->icon && node->decl.widget == UI_W_CHECKBOX)
+    draw_checkbox(draw, node, icon, l->text);
   else
-    ui_draw_mark(draw, (spfx_ui_mark)box->mark, mark, l->text);
+    spfx_ui_draw_icon(draw, (spfx_ui_icon)box->icon, (spfx_vec2){icon.x, icon.y}, icon.w, l->text);
   const txt_layout *layout = ui_text_of(ui, draw->surface, node);
   if (layout) ui_draw_layout(draw, layout, (spfx_vec2){text.x, text.y}, l->text);
 }
@@ -343,16 +415,16 @@ static void draw_node(spfx_ui_draw *draw, ui_node *node, const look *l) {
 static void draw_scrollbar(spfx_ui_draw *draw, const ui_node *node, int axis) {
   const spfx_ui *ui = draw->ui;
   spfx_rect track, thumb;
-  if (!ui_scrollbar(ui, node, axis, &track, &thumb)) return;
-  bool held = draw->surface->bar_node == node->id && draw->surface->bar_axis == axis;
+  if (!(node->bar_t > 0) || !ui_scrollbar(ui, node, axis, &track, &thumb)) return;
+  float hot = node->bar_hot_t[axis];
   float room = BAS_MAX((axis == UI_X ? track.h : track.w) - BAR_MARGIN, 1.0f);
-  float width = held ? room : BAS_MIN(BAR_WIDTH, room);
+  float rest = BAS_MIN(BAR_WIDTH, room), width = rest + (room - rest) * hot;
   if (axis == UI_X)
     thumb = (spfx_rect){thumb.x + BAR_MARGIN, track.y + room - width, thumb.w - 2 * BAR_MARGIN, width};
   else
     thumb = (spfx_rect){track.x + room - width, thumb.y + BAR_MARGIN, width, thumb.h - 2 * BAR_MARGIN};
   spfx_color color = ui_color(ui, SPFX_UI_C_TEXT_MUTED);
-  color.a *= held ? BAR_REACTING : BAR_REST;
+  color.a *= (BAR_REST + (BAR_REACTING - BAR_REST) * hot) * node->bar_t;
   spfx_ui_draw_rect(draw, thumb, color, RADIUS_MAX, 0, (spfx_color){0});
 }
 
@@ -399,26 +471,35 @@ static void draw_scrim(spfx_ui_draw *draw) {
 }
 
 void ui_record(spfx_ui *ui, ui_surface *surface) {
-  // The boxes around the current one, and the text colour that those inside inherit.
+  // The boxes around the current one, and what those inside inherit.
   struct {
     const ui_node *node;
     spfx_color text;
+    float alpha;
   } open[UI_MAX_DEPTH + 4]; // The root, the overlay and a popup come on top of the limit.
   int depth = 0;
   spfx_ui_draw draw = {.ui = ui, .surface = surface, .alpha = 1};
   surface->quads.count = surface->cmds.count = 0;
   for (int i = 0; i < surface->order.count; i++) {
     ui_node *node = ui_at(surface, surface->order.items[i]);
-    while (depth && open[depth - 1].node->end <= (uint32_t)i) finish_node(&draw, open[--depth].node);
+    while (depth && open[depth - 1].node->end <= (uint32_t)i) {
+      draw.alpha = open[--depth].alpha;
+      finish_node(&draw, open[depth].node);
+    }
+    draw.alpha = (depth ? open[depth - 1].alpha : 1) * node->shown_t * (1 - share(node->decl.box.fade));
     look l = look_of(ui, node, depth ? open[depth - 1].text : ui_color(ui, SPFX_UI_C_TEXT));
     bool popup = surface->overlay && node->parent == surface->overlay;
     if (popup && (node->decl.box.flags & SPFX_UI_MODAL)) draw_scrim(&draw);
     if (shows(node)) draw_node(&draw, node, &l);
     BAS_ASSERT(depth < BAS_COUNT(open), "Boxes are nested deeper than ui_open allows.");
     open[depth].node = node;
-    open[depth++].text = l.text;
+    open[depth].text = l.text;
+    open[depth++].alpha = draw.alpha;
   }
-  while (depth) finish_node(&draw, open[--depth].node);
+  while (depth) {
+    draw.alpha = open[--depth].alpha;
+    finish_node(&draw, open[depth].node);
+  }
 
   int mode = (ui->prefs.dark ? SPFX_UI_DARK : SPFX_UI_LIGHT) +
              (ui->prefs.high_contrast ? SPFX_UI_LIGHT_CONTRAST - SPFX_UI_LIGHT : 0);

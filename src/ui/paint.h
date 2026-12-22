@@ -9,12 +9,12 @@
 #include <spfx/ui.h>
 
 typedef enum ui_quad_kind {
-  UI_QUAD_BOX = 0, // Fill, gradient from the top, corner radii and border. `shape` says which edges have the
-                   // border: 1 top, 2 right, 4 bottom, 8 left; 0 is all of them.
+  UI_QUAD_BOX = 0, // Fill from color to color2, downwards or, with `softness` set, to the right; corner radii
+                   // and border. `shape` holds the SPFX_UI_EDGE_* that have the border; 0 is all of them.
   UI_QUAD_SHADOW,  // Of the box `border` pixels further up, `softness` pixels wide, and not under that box.
   UI_QUAD_GLYPH,   // Coverage from the atlas; uv in texels.
   UI_QUAD_IMAGE,   // The command's texture; uv in 0..65535 across it.
-  UI_QUAD_MARK,    // A shape drawn in the shader; `shape` is a spfx_ui_mark.
+  UI_QUAD_MARK,    // A shape drawn in the shader; `shape` is a spfx_ui_icon.
   UI_QUAD_LINE     // Round-ended line; radius holds x0, y0, x1, y1; softness is width in quarter pixels.
 } ui_quad_kind;
 

@@ -457,6 +457,5 @@ struct spfx_ui_draw {
 
 // Text laid out by a widget itself, with its top left rounded to a whole pixel.
 void ui_draw_layout(spfx_ui_draw *draw, const txt_layout *layout, spfx_vec2 top_left, spfx_color color);
-void ui_draw_mark(spfx_ui_draw *draw, spfx_ui_mark mark, spfx_rect rect, spfx_color color);
 
 #endif

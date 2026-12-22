@@ -221,7 +221,7 @@ static void hash_looks(ui_surface *s) {
     ui_node *n = ui_at(s, s->order.items[i]);
     const ui_decl *d = &n->decl;
     uint64_t parts[] = {n->id,       d->box.image.id, d->box.flags, d->box.style,
-                        d->box.mark, d->state,        n->disabled,  0};
+                        d->box.icon, d->state,        n->disabled,  0};
     parts[7] = hash_text(d->value, hash_text(d->box.text, 1));
     n->looks = bas_hash(&n->rect, sizeof(n->rect), bas_hash(parts, sizeof(parts), 0));
   }
