@@ -22,6 +22,7 @@ typedef struct ins_panel {
   char note[200];   // "Kept in player.scene", or why keeping failed.
   uint64_t note_until_ns;
   bool note_failed;
+  size_t tried; // How many names were tried when the things were last listed.
 } ins_panel;
 
 // An spfx_ui_build_fn over an ins_panel. F1 opens and closes it.

@@ -92,14 +92,16 @@ static uint64_t name_key(const char *name) {
 // The name as it is, or with the first number from 2 up that nothing listed before is called. `taken` holds
 // every name handed out, each with the number to try next for another of that name, so that a level with
 // thousands of coins doesn't compare each with all before it.
-static const char *own_name(bas_map *taken, bas_arena *arena, const char *name) {
+static const char *own_name(bas_map *taken, bas_arena *arena, const char *name, size_t *tried) {
   uint64_t key = name_key(name), next = 0;
+  ++*tried;
   if (!bas_map_get(taken, key, &next)) {
     bas_map_set(taken, key, 2);
     return bas_arena_strdup(arena, bas_str(name));
   }
   for (;;) {
     const char *label = bas_arena_printf(arena, "%s %llu", name, (unsigned long long)next++);
+    ++*tried;
     if (bas_map_get(taken, name_key(label), NULL)) continue;
     bas_map_set(taken, key, next);
     bas_map_set(taken, name_key(label), 2);
@@ -113,12 +115,13 @@ static void find_things(ins_panel *panel, bas_arena *arena, thing_list *things) 
   known_types known = {.allocator = allocator};
   bas_map taken;
   bas_map_init(&taken, allocator);
+  panel->tried = 0;
   spfx_entity entity = spfx_first_child(panel->world, (spfx_entity){0});
   while (entity.id) {
     if (tunable(panel, &known, entity)) {
       const char *name = spfx_entity_name(panel->world, entity);
       if (!name[0]) name = "Unnamed";
-      BAS_PUSH(allocator, things, (thing){entity, own_name(&taken, arena, name)});
+      BAS_PUSH(allocator, things, (thing){entity, own_name(&taken, arena, name, &panel->tried)});
     }
     spfx_entity next = spfx_first_child(panel->world, entity);
     while (!next.id && entity.id) {

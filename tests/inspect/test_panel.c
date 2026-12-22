@@ -3,7 +3,6 @@
 #include "support.h"
 
 #include <stdlib.h>
-#include <time.h>
 
 #define MS 1000000ull
 
@@ -285,28 +284,16 @@ TEST(every_thing_has_a_name_of_its_own_in_the_list) {
   screen_close(s);
 }
 
-// The least processor time that building the panel over so many things of one name takes.
-static double build_time(int things) {
+// Counted, not timed, because a busy machine must not fail it. Comparing each with all before it takes
+// millions.
+TEST(naming_thousands_of_things_compares_each_only_with_its_own_name) {
   screen *s = screen_open(800, 900);
-  for (int i = 1; i < things; i++) spawn_sprite(s, "Coin", (uint64_t)i);
+  size_t others = s->panel.tried;
+  for (int i = 1; i <= 4000; i++) spawn_sprite(s, "Coin", (uint64_t)i);
   feed_key(s, SPFX_UI_KEY_F1);
-  double least = 1e9;
-  for (int run = 0; run < 5; run++) {
-    s->panel.now_ns += 200 * MS;
-    spfx_ui_invalidate(s->ui, (spfx_ui_surface){0});
-    clock_t start = clock();
-    spfx_ui_update(s->ui, s->panel.now_ns);
-    least = BAS_MIN(least, (double)(clock() - start) / CLOCKS_PER_SEC);
-  }
+  CHECK(s->panel.tried >= 4000);
+  CHECK(s->panel.tried <= others + 2 * 4000 + 10);
   screen_close(s);
-  return least;
-}
-
-// Eight times as many things may take eight times as long, and some more for memory, but not sixty-four.
-TEST(the_panel_keeps_up_with_thousands_of_things) {
-  double few = build_time(1000), many = build_time(8000);
-  printf("panel: %.2f ms for 1000 things, %.2f ms for 8000\n", few * 1000, many * 1000);
-  CHECK(many < 20 * few + 0.002);
 }
 
 TEST(with_nothing_to_tune_it_says_how_to_get_something) {
