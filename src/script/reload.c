@@ -307,6 +307,7 @@ static void complete(spfx_scripts *scripts, load_item *item, spfx_script_report 
   if (!item->code->next) return;
   uint32_t started = 0, instances = spfx_count(scripts->world, module->type);
   uint32_t applied = follow_defaults(scripts, item);
+  scr_instances_restart(scripts, module, true); // Their `start` never got to its end.
   for (int i = 0; i < module->instances.count; i++) {
     const scr_instance *instance = module->instances.items[i];
     if (!instance->started || scr_instance_gone(scripts, instance)) continue;
