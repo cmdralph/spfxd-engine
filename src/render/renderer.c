@@ -22,12 +22,14 @@ static void fill_material(rnd_material_slot *slot, const rnd_material_desc *desc
   spfx_vec3 albedo = rnd_linear(base), emissive = rnd_linear(desc->emissive);
   float roughness = desc->roughness > 0.0f ? spfx_clamp(desc->roughness, 0.04f, 1.0f) : 0.8f;
   float metallic = desc->metallic > 0.0f ? spfx_min(desc->metallic, 1.0f) : 0.0f;
-  slot->gpu = (rnd_gpu_material){.base_color = {albedo.x, albedo.y, albedo.z, 1},
-                                 .emissive = {emissive.x, emissive.y, emissive.z, 0},
-                                 .surface = {roughness, metallic, 0, desc->double_sided ? 1.0f : 0.0f}};
+  slot->gpu = (rnd_gpu_material){
+      .base_color = {albedo.x, albedo.y, albedo.z, base.a},
+      .emissive = {emissive.x, emissive.y, emissive.z, 0},
+      .surface = {roughness, metallic, RND_CUTOUT_ALPHA, desc->double_sided ? 1.0f : 0.0f}};
   slot->albedo = desc->albedo;
   slot->sampler = desc->sampler;
   slot->double_sided = desc->double_sided;
+  slot->cutout = desc->cutout;
 }
 
 rnd_material rnd_material_create(rnd_renderer *r, const rnd_material_desc *desc) {

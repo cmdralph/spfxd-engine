@@ -154,6 +154,7 @@ static void sort_meshes(view *v) {
     uint32_t material = rnd_material_slot_of(r, m->material);
     rnd_mesh_pipeline pipeline = is_mirrored(model) ? RND_MESH_MIRRORED : RND_MESH_PLAIN;
     if (r->materials.items[material].double_sided) pipeline = RND_MESH_DOUBLE_SIDED;
+    if (r->materials.items[material].cutout) pipeline += RND_MESH_CUTOUT;
     rnd_mesh_state state = {.vertex_buffer = m->vertices.buffer.id,
                             .index_buffer = m->indices.buffer.id,
                             .vertex_offset = m->vertices.offset,
@@ -164,9 +165,9 @@ static void sort_meshes(view *v) {
                             .pipeline = (uint16_t)pipeline,
                             .wide = m->wide_indices};
     uint32_t number = mesh_state_number(r, &state);
-    // Cutting the state's number to 22 bits can only cost batches: they are built from `states`.
-    uint64_t key = (uint64_t)pipeline << 62 | (uint64_t)material << 42 |
-                   (uint64_t)(number & 0x3FFFFFu) << 20 | depth_key(v, model[3], model[7], model[11]);
+    // Cutting the state's number to 21 bits can only cost batches: they are built from `states`.
+    uint64_t key = (uint64_t)pipeline << 61 | (uint64_t)material << 41 |
+                   (uint64_t)(number & 0x1FFFFFu) << 20 | depth_key(v, model[3], model[7], model[11]);
     states[i] = number;
     items[count++] = (rnd_sort_item){key, m->sequence, (uint32_t)i};
   }
@@ -174,7 +175,8 @@ static void sort_meshes(view *v) {
   v->meshes = make_run(v, items, states, count);
   r->meshes += (uint32_t)count;
 }
-_Static_assert(RND_MATERIAL_INDEX_BITS == 20, "the mesh sort key has 20 bits for the material");
+_Static_assert(RND_MATERIAL_INDEX_BITS == 20 && RND_MESH_PIPELINES <= 8,
+               "the mesh sort key has 20 bits for the material and 3 for the pipeline");
 
 // ---- Instances ----
 
@@ -440,9 +442,8 @@ static void bind_instances(view *v, const item_run *run, const rnd_batch *batch,
 
 static void draw_sprites(view *v, const item_run *run, gfx_pipeline pipeline) {
   if (!run->batch_count) return;
-  rnd_gpu_material material = v->r->materials.items[0].gpu;
-  material.surface[2] = 0.5f; // World sprites keep the texels that are at least half opaque.
-  gfx_set_uniforms(v->gfx, SPFX_SLOT_MATERIAL, &material, sizeof(material));
+  const rnd_gpu_material *plain = &v->r->materials.items[0].gpu;
+  gfx_set_uniforms(v->gfx, SPFX_SLOT_MATERIAL, plain, sizeof(*plain));
   bind_quad(v, pipeline);
   bind_lights(v);
   for (int i = 0; i < run->batch_count; i++) {

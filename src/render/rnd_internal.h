@@ -6,6 +6,8 @@
 
 #define RND_DATA_TEXELS (RND_DATA_WIDTH * RND_DATA_ROWS)
 
+#define RND_CUTOUT_ALPHA 0.5f // Cut-out surfaces keep what is at least this opaque.
+
 #define RND_SCENE_TARGETS       8 // View sizes with 3D content that one frame can use without remaking them.
 #define RND_SCENE_UNUSED_FRAMES 60u
 
@@ -18,7 +20,7 @@ typedef struct rnd_material_slot {
   gfx_sampler sampler;
   uint32_t generation; // 12 bits.
   uint32_t next_free;
-  bool live, double_sided;
+  bool live, double_sided, cutout;
 } rnd_material_slot;
 
 typedef struct rnd_scene_target {
@@ -27,11 +29,13 @@ typedef struct rnd_scene_target {
   uint64_t last_used; // Frame number.
 } rnd_scene_target;
 
+// The order is the drawing order: solid meshes first, so that they hide as much as possible.
 typedef enum rnd_mesh_pipeline {
   RND_MESH_PLAIN = 0,
   RND_MESH_MIRRORED,
   RND_MESH_DOUBLE_SIDED,
-  RND_MESH_PIPELINES
+  RND_MESH_CUTOUT, // The same three again, cut out.
+  RND_MESH_PIPELINES = 2 * RND_MESH_CUTOUT
 } rnd_mesh_pipeline;
 
 // The pipelines that draw into one format of canvas.
@@ -58,7 +62,7 @@ struct rnd_renderer {
   spfx_diag_sink diag;
   gfx_format scene_format;
 
-  gfx_shader sprite_shader, cutout_shader, mesh_shader, composite_shader;
+  gfx_shader sprite_shader, sprite_cutout_shader, mesh_shader, mesh_cutout_shader, composite_shader;
   rnd_canvas canvas_rgba, canvas_bgra;
   gfx_pipeline scene_sprite;
   gfx_pipeline scene_mesh[RND_MESH_PIPELINES];

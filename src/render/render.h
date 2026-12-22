@@ -26,6 +26,7 @@ typedef struct rnd_material_desc {
   float roughness;       // 0 is 0.8; 0.04 is a mirror finish.
   float metallic;
   bool double_sided;
+  bool cutout; // Leaves out pixels under half opacity: image, base colour and tint multiplied.
 } rnd_material_desc;
 
 // Where a view is drawn.
