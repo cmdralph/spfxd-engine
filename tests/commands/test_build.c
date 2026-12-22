@@ -321,6 +321,36 @@ TEST(command_check_reports_a_sheet_that_cannot_work) {
   rig_stop(&r);
 }
 
+TEST(command_check_lists_what_only_cooking_finds) {
+  rig r;
+  rig_start(&r, "check-warnings");
+  // The sample's physics components are not in this version, so it has warnings of its own.
+  CHECK(run(&r, "component.remove scenes/level1.scene.toml Player rigid_body_2d"));
+  CHECK(run(&r, "component.remove scenes/level1.scene.toml Player box_collider_2d"));
+  CHECK(spfx_project_save(r.project));
+  CHECK(run(&r, "check"));
+  CHECK(strstr(r.seen.printed, "No problems found.") != NULL);
+  CHECK(spfx_doc_set(r.store, at(&r, "Player"), "sprite.colour", "\"#ff0000\""));
+  // The second time the scene comes from the cache.
+  for (int i = 0; i < 2; i++) {
+    CHECK(run(&r, "check"));
+    CHECK(strstr(r.seen.codes, "import.scene-unknown-field") != NULL);
+    CHECK(strstr(r.seen.text, "sprite.colour") != NULL);
+    CHECK(strstr(r.seen.printed, "No errors, but 1 warning, listed above.") != NULL);
+  }
+  // A picture that is no picture fails the check.
+  char path[1100];
+  snprintf(path, sizeof(path), "%s/art/hero.png", r.root);
+  write_text(path, "not a picture");
+  spfx_project_close(r.project);
+  r.project = open_project(r.root, &r.seen);
+  r.context.project = r.project;
+  r.store = spfx_project_store(r.project);
+  CHECK(!run(&r, "check"));
+  CHECK(strstr(r.seen.text, "The project has 1 problem.") != NULL);
+  rig_stop(&r);
+}
+
 TEST(command_cook_reports_a_damaged_source) {
   char root[1024], path[1200];
   fresh_project("damaged-source", root);

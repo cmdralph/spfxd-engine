@@ -29,7 +29,7 @@ struct piece {
 };
 
 sht_type type_of(sht_kind kind, bool maybe = false) {
-  return sht_type{kind, maybe, nullptr};
+  return sht_type{kind, maybe, nullptr, false};
 }
 
 std::string quoted(const std::string &text) {
@@ -224,7 +224,7 @@ struct printer {
     const spfx_registry *registry = names->env->registry;
     const spfx_type_info *info = spfx_registry_type(registry, spfx_registry_find(registry, name));
     piece out = plain(self ? std::string("self.") + name : present(entity) + "." + name, typed);
-    out.type = sht_type{SHT_COMPONENT, !self, info};
+    out.type = sht_type{SHT_COMPONENT, !self, info, false};
     if (self) sht_name_list_add(names, &names->needs, info->name);
     out.owner = thing(entity);
     out.words = possessive(out.owner) + " " + with_spaces(name);
@@ -492,9 +492,51 @@ struct printer {
     return sht_quote(names->arena, spfx_str{text.data, text.size}, mark);
   }
 
-  piece binary(AstExprBinary *node) {
+  // A value of which only the truth counts. An entity is true if there is one, whichever way it says so.
+  piece condition(AstExpr *expr) {
+    if (AstExprGroup *group = expr->as<AstExprGroup>()) {
+      piece inner = condition(group->expr);
+      piece out = plain("(" + inner.code + ")", "(" + inner.typed + ")", inner.type);
+      return out;
+    }
+    if (AstExprBinary *node = expr->as<AstExprBinary>())
+      if (node->op == AstExprBinary::And || node->op == AstExprBinary::Or) return binary(node, true);
+    piece out = print(expr);
+    if (out.type.kind != SHT_ENTITY) return out;
+    if (!out.words.empty()) {
+      out.subject = out.words;
+      out.predicate = "there";
+    }
+    if (out.type.nobody) {
+      out.code = present(out) + ".alive";
+      out.priority = SHT_WORD_BINDS;
+      out.type = type_of(SHT_BOOL);
+    }
+    return out;
+  }
+
+  piece binary(AstExprBinary *node, bool as_condition = false) {
     static const int priorities[AstExprBinary::Op__Count] = {6, 6, 7, 7, 7, 7, 10, 5, 3, 3, 3, 3, 3, 3, 2, 1};
-    piece left = print(node->left), right = print(node->right);
+    bool either = node->op == AstExprBinary::Or;
+    piece left = as_condition || node->op == AstExprBinary::And ? condition(node->left) : print(node->left);
+    piece right = as_condition ? condition(node->right) : print(node->right);
+    if (either && left.type.nobody) { // The left one counts only if there is one.
+      piece out = plain("if " + present(left) + ".alive then " + left.code + " else " + right.code,
+                        left.typed + " or " + right.typed);
+      if (right.type.kind == SHT_ENTITY) out.type = right.type;
+      out.priority = 0;
+      return out;
+    }
+    if (node->op == AstExprBinary::CompareEq || node->op == AstExprBinary::CompareNe) {
+      const piece &one = left.type.nobody ? left : right, &other = left.type.nobody ? right : left;
+      if (one.type.nobody && other.type.kind == SHT_NIL) {
+        bool equal = node->op == AstExprBinary::CompareEq;
+        piece out = plain((equal ? "not " : "") + present(one) + ".alive",
+                          left.typed + (equal ? " == " : " ~= ") + right.typed, type_of(SHT_BOOL));
+        out.priority = equal ? SHT_NOT_BINDS : SHT_WORD_BINDS;
+        return out;
+      }
+    }
     const std::string op = " " + toString(node->op) + " ";
     const sht_type a = left.type, b = right.type;
     sht_type type = {};
@@ -505,14 +547,14 @@ struct printer {
     else if (node->op < AstExprBinary::Concat && a.kind == SHT_NUMBER && b.kind == SHT_NUMBER)
       type.kind = SHT_NUMBER;
     else if (node->op >= AstExprBinary::And && a.kind == b.kind && a.kind != SHT_COMPONENT)
-      type = type_of(a.kind, a.maybe || b.maybe);
+      type = sht_type{a.kind, a.maybe || b.maybe, nullptr, a.nobody || b.nobody};
     piece out = plain(left.code + op + right.code, left.typed + op + right.typed, type);
     out.priority = priorities[node->op];
     return out;
   }
 
   piece unary(AstExprUnary *node) {
-    piece inner = print(node->expr);
+    piece inner = node->op == AstExprUnary::Op::Not ? condition(node->expr) : print(node->expr);
     const std::string sign = toString(node->op) + (node->op == AstExprUnary::Op::Not ? " " : "");
     // Two minus signs in a row would start a comment.
     if (node->op == AstExprUnary::Op::Minus && inner.code[0] == '-') {
@@ -532,11 +574,11 @@ struct printer {
 
   piece choice(AstExprIfElse *node) {
     if (!node->hasThen || !node->hasElse || node->conditionLocal) refuse();
-    piece a = print(node->condition), b = print(node->trueExpr), c = print(node->falseExpr);
+    piece a = condition(node->condition), b = print(node->trueExpr), c = print(node->falseExpr);
     piece out = plain("if " + a.code + " then " + b.code + " else " + c.code,
                       "if " + a.typed + " then " + b.typed + " else " + c.typed);
     if (b.type.kind == c.type.kind && b.type.kind != SHT_COMPONENT)
-      out.type = type_of(b.type.kind, b.type.maybe || c.type.maybe);
+      out.type = sht_type{b.type.kind, b.type.maybe || c.type.maybe, nullptr, b.type.nobody || c.type.nobody};
     out.priority = 0;
     return out;
   }
@@ -753,89 +795,28 @@ piece read(printer &out, spfx_str text) {
   }
   if (!parsed.errors.empty() || !parsed.root) throw parse_problem(parsed, text);
   out.source = text;
-  piece value = out.print(parsed.root);
+  piece value = out.form == SHT_FORM_CONDITION ? out.condition(parsed.root) : out.print(parsed.root);
   if (out.form == SHT_FORM_CALL && !parsed.root->is<AstExprCall>())
     throw wrong{quoted(value.typed) + " doesn't do anything.", "Write a call, such as `print(\"hi\")`."};
   if (out.form == SHT_FORM_TARGET) out.check_target(value);
   return value;
 }
 
-// Runs f, which may throw. Until it succeeds, out shows the text as it was typed.
-template <typename F> bool guarded(sht_names *names, spfx_str text, sht_value *out, F f) {
+} // namespace
+
+bool sht_read_value(sht_names *names, sht_form form, spfx_str text, sht_value *out) {
   names->problem = names->hint = nullptr;
+  // Until the value turns out to be one, it's shown as it was typed.
   *out = sht_value{};
   out->typed = sht_quote(names->arena, spfx_str{text.ptr, BAS_MIN(text.len, size_t(SHT_MAX_VALUE))}, 0);
   try {
-    f();
+    printer from = {names, text, form};
+    from.finish(read(from, text), out);
+    if (!from.warning.empty()) fail(names, wrong{from.warning, from.warning_hint});
     return true;
   } catch (const wrong &error) {
     return fail(names, error);
   } catch (const std::exception &) {
     return fail(names, wrong{"This value is too complicated.", ""});
   }
-}
-
-void keep_warning(sht_names *names, const printer &from) {
-  if (!from.warning.empty()) fail(names, wrong{from.warning, from.warning_hint});
-}
-
-// Where the expression that starts at i ends: at its closing bracket, or at the end of the text.
-size_t end_of_insert(spfx_str text, size_t i) {
-  int open = 0;
-  for (; i < text.len; i++) {
-    char c = text.ptr[i];
-    if (c == '"' || c == '\'' || c == '`') {
-      for (i++; i < text.len && text.ptr[i] != c; i++)
-        if (text.ptr[i] == '\\') i++;
-    } else if (c == '{') {
-      open++;
-    } else if (c == '}' && !open--) {
-      return i;
-    }
-  }
-  return text.len;
-}
-
-} // namespace
-
-bool sht_read_value(sht_names *names, sht_form form, spfx_str text, sht_value *out) {
-  return guarded(names, text, out, [&] {
-    printer from = {names, text, form};
-    from.finish(read(from, text), out);
-    keep_warning(names, from);
-  });
-}
-
-bool sht_read_text(sht_names *names, spfx_str text, sht_value *out) {
-  return guarded(names, text, out, [&] {
-    if (text.len > SHT_MAX_VALUE) throw wrong{"This text is too long.", "Split it in two."};
-    printer from = {names, text, SHT_FORM_VALUE};
-    std::string code, letters;
-    bool inserts = false;
-    auto escaped = [&](char mark) {
-      return std::string(sht_quote(names->arena, spfx_str{letters.data(), letters.size()}, mark));
-    };
-    for (size_t i = 0; i < text.len; i++) {
-      char c = text.ptr[i];
-      bool twice = i + 1 < text.len && text.ptr[i + 1] == c;
-      if (c != '{' || twice) {
-        letters += c;
-        if ((c == '{' || c == '}') && twice) i++;
-        continue;
-      }
-      size_t end = end_of_insert(text, i + 1);
-      if (end >= text.len)
-        throw wrong{"A { in the text has no } after it.", "To show the bracket itself, write {{."};
-      piece value = read(from, spfx_str{text.ptr + i + 1, end - i - 1});
-      code += escaped('`') + printer::inserted(value.code);
-      letters.clear();
-      inserts = true;
-      i = end;
-    }
-    piece all = plain(inserts ? "`" + code + escaped('`') + "`" : "\"" + escaped('"') + "\"", out->typed,
-                      type_of(SHT_TEXT));
-    all.constant = !inserts;
-    from.finish(all, out);
-    keep_warning(names, from);
-  });
 }

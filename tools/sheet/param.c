@@ -88,6 +88,67 @@ static const char *vector_of(const sht_names *names, const char *raw) {
   return text;
 }
 
+// ---- Texts with values in them ----
+
+// Where the expression that starts at i ends: at its closing bracket, or at the end of the text.
+static size_t end_of_insert(spfx_str text, size_t i) {
+  int open = 0;
+  for (; i < text.len; i++) {
+    char c = text.ptr[i];
+    if (c == '"' || c == '\'' || c == '`') {
+      for (i++; i < text.len && text.ptr[i] != c; i++)
+        if (text.ptr[i] == '\\') i++;
+    } else if (c == '{') {
+      open++;
+    } else if (c == '}' && !open--) {
+      return i;
+    }
+  }
+  return text.len;
+}
+
+bool sht_read_text(sht_names *names, spfx_str text, sht_value *out) {
+  names->problem = names->hint = NULL;
+  const char *typed = sht_quote(names->arena, (spfx_str){text.ptr, BAS_MIN(text.len, SHT_MAX_VALUE)}, 0);
+  *out = (sht_value){.typed = typed, .type = {.kind = SHT_TEXT}, .priority = SHT_WORD_BINDS};
+  if (text.len > SHT_MAX_VALUE) return refuse(names, "Split it in two.", "This text is too long.");
+  if (!bas_utf8_valid(text)) return refuse(names, NULL, "This isn't plain text.");
+  const char *code = "", *warning = NULL, *warning_hint = NULL;
+  char *letters = bas_arena_alloc(names->arena, text.len + 1); // Since the last insert.
+  size_t count = 0;
+  out->constant = true;
+  for (size_t i = 0; i < text.len; i++) {
+    char c = text.ptr[i];
+    bool twice = i + 1 < text.len && text.ptr[i + 1] == c;
+    if (c != '{' || twice) {
+      letters[count++] = c;
+      if ((c == '{' || c == '}') && twice) i++;
+      continue;
+    }
+    size_t end = end_of_insert(text, i + 1);
+    if (end >= text.len)
+      return refuse(names, "To show the bracket itself, write {{.", "A { in the text has no } after it.");
+    sht_value value;
+    if (!sht_read_value(names, SHT_FORM_VALUE, (spfx_str){text.ptr + i + 1, end - i - 1}, &value))
+      return false;
+    if (!warning) {
+      warning = names->problem;
+      warning_hint = names->hint;
+    }
+    // `{{` in a Luau text means something else, and a table would begin like that.
+    code = bas_arena_printf(names->arena, *value.code == '{' ? "%s%s{(%s)}" : "%s%s{%s}", code,
+                            sht_quote(names->arena, (spfx_str){letters, count}, '`'), value.code);
+    count = 0;
+    out->constant = false;
+    i = end;
+  }
+  const char *rest = sht_quote(names->arena, (spfx_str){letters, count}, out->constant ? '"' : '`');
+  out->code = bas_arena_printf(names->arena, out->constant ? "\"%s%s\"" : "`%s%s`", code, rest);
+  names->problem = warning;
+  names->hint = warning_hint;
+  return true;
+}
+
 // ---- Parameters ----
 
 static bool read_expression(sht_names *names, sht_form form, const char *key, const char *raw,
@@ -164,7 +225,10 @@ bool sht_read_param(sht_names *names, const spfx_store *store, spfx_at at, const
     return !strcmp(param->name, "seconds") || sht_read_value(names, SHT_FORM_VALUE, SPFX_STR("self"), out);
   }
   if (param->kind == SPFX_SHEET_EXPRESSION || param->kind == SPFX_SHEET_TARGET) {
+    const char *op = sht_field_text(names, store, at, "op");
+    bool truth = op && (!strcmp(op, "test") || !strcmp(op, "wait_until"));
     sht_form form = param->kind == SPFX_SHEET_TARGET ? SHT_FORM_TARGET
+                    : truth                          ? SHT_FORM_CONDITION
                     : !strcmp(param->name, "call")   ? SHT_FORM_CALL
                                                      : SHT_FORM_VALUE;
     return read_expression(names, form, param->name, raw, out);
@@ -296,7 +360,7 @@ bool sht_read_variable(sht_names *names, const spfx_store *store, spfx_at at, sh
     return refuse(names, "Leave out its value, and set it in a row or in the inspector.",
                   "`%s` holds an entity, which can't be written here.", name);
   if (!*code) return refuse(names, type->form, "The value of `%s` has to be a %s.", name, type->name);
-  out->type = (sht_type){.kind = type->kind};
+  out->type = (sht_type){.kind = type->kind, .nobody = !local && type->kind == SHT_ENTITY};
   return true;
 }
 

@@ -39,6 +39,14 @@ TEST(conditions_have_code_and_a_sentence) {
       {"op = 'test'\nnot = true\nvalue = 'open and score > 1'", "not (self.open and self.score > 1)",
        "It isn't true that open and score > 1"},
       {"op = 'test'\nvalue = 'self.sprite.hidden'", "self.sprite.hidden", "Its sprite is hidden"},
+      // An entity variable that is empty holds a nobody, which Luau would take for true.
+      {"op = 'test'\nvalue = 'other'", "self.other.alive", "other is there"},
+      {"op = 'test'\nnot = true\nvalue = 'other'", "not self.other.alive", "other isn't there"},
+      {"op = 'compare'\nleft = 'other'\nis = '=='\nright = 'nil'", "not self.other.alive",
+       "other isn't there"},
+      {"op = 'compare'\nleft = 'other'\nis = '~='\nright = 'nil'", "self.other.alive", "other is there"},
+      {"op = 'compare'\nnot = true\nleft = 'other'\nis = '=='\nright = 'nil'", "self.other.alive",
+       "other is there"},
       {"op = 'test'\nvalue = 'math.random() < 0.3'", "math.random() < 0.3", NULL},
       {"op = 'input_pressed'\naction = 'jump'", "input.pressed(\"jump\")", "jump was just pressed"},
       {"op = 'input_pressed'\nnot = true\naction = 'jump'", "not input.pressed(\"jump\")",
@@ -160,7 +168,7 @@ TEST(menus_list_every_word_under_its_heading) {
       ",start,every,else",
       "compare,test,input_pressed,input_held,input_released,has,is_near",
       ("destroy,face,is_near,move,say,set,add,subtract,toggle,wait,wait_until,stop,log,script,shake_screen,"
-      "stamp"),
+       "stamp"),
   };
   static const char *const groups[] = {"When", "Values Input Things", "Things Values Time Other"};
   bench *b = bench_open();

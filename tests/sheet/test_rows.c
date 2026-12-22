@@ -185,6 +185,12 @@ TEST(rows_can_have_variables) {
               "        found = nearest(\"coin\", self.entity.position) :: Entity\n"
               "        self.score = if found then 1 else 0\n"
               "    end\n");
+  // It stays nil if the sheet's variable is empty.
+  EXPECT_CODE(b,
+              VARIABLE("1", "name = 'other'\ntype = 'entity'") ROW("")
+                  LOCAL("9", "name = 'found'\ntype = 'entity'")
+                      DO("1", "op = 'set'\ntarget = 'found'\nvalue = 'other'"),
+              "        found = if self.other.alive then self.other else nil :: any\n");
   EXPECT_CODE(b,
               SCORE OPEN ROW("") LOCAL("9", "name = 'half'\nvalue = 0.5") IF("1", TEST_OPEN)
                   DO("1", "op = 'add'\ntarget = 'score'\nvalue = 'half'"),
