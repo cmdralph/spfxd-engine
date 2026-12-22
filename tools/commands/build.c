@@ -1,0 +1,309 @@
+// The commands about a whole project: making one, checking and building it, command files and undo.
+#include "commands/cmd.h"
+#include "import/cook.h"
+#include "os/os.h"
+
+#include <spfx/tools/export.h>
+
+#include <stdio.h>
+
+static void say(spfx_call *call, const char *format, ...) SPFX_PRINTF(2, 3);
+static void say(spfx_call *call, const char *format, ...) {
+  va_list args;
+  va_start(args, format);
+  spfx_call_print(call, bas_arena_vprintf(&call->arena, format, args));
+  va_end(args);
+}
+
+static bool fail(spfx_call *call, const char *hint, const char *format, ...) SPFX_PRINTF(3, 4);
+static bool fail(spfx_call *call, const char *hint, const char *format, ...) {
+  va_list args;
+  va_start(args, format);
+  const char *message = bas_arena_vprintf(&call->arena, format, args);
+  va_end(args);
+  return spfx_call_fail(call, message, hint);
+}
+
+static spfx_project *need_project(spfx_call *call) {
+  spfx_project *project = spfx_call_project(call);
+  if (!project) {
+    fail(call, "Run it in a project's folder, or give --project=<folder>.", "%s needs a project.",
+         call->command->name);
+  }
+  return project;
+}
+
+// Where a path splits into the folder it is in and its own name. Both kinds of slash count on Windows.
+static const char *file_name(const char *path) {
+  const char *name = path;
+  for (const char *c = path; *c; c++) {
+#ifdef _WIN32
+    if (*c == '\\') name = c + 1;
+#endif
+    if (*c == '/') name = c + 1;
+  }
+  return name;
+}
+
+// ---- new ----
+
+static bool run_new(spfx_call *call) {
+  const char *folder = spfx_call_string(call, "folder"), *name = spfx_call_string(call, "name");
+  if (!name) {
+    // Trailing slashes are not part of the folder's name.
+    size_t length = strlen(folder);
+    while (length > 1 && (folder[length - 1] == '/' || folder[length - 1] == '\\')) length--;
+    name = file_name(bas_arena_strdup(&call->arena, (spfx_str){folder, length}));
+  }
+  if (!*name || strcmp(name, ".") == 0 || strcmp(name, "..") == 0 || strcmp(name, "/") == 0)
+    return fail(call, "Add a name, such as: spfx new . \"My Game\"", "A new project needs a name.");
+  if (!spfx_project_create(folder, name, call->store->context.diag)) return false;
+  say(call, "Made the project %s in %s.", name, folder);
+  return true;
+}
+
+// ---- check, id ----
+
+static bool run_check(spfx_call *call) {
+  spfx_project *project = need_project(call);
+  if (!project) return false;
+  size_t errors = spfx_project_check(project);
+  if (errors) {
+    return fail(call, "Each one is listed above with what to do about it.",
+                errors == 1 ? "The project has %zu problem." : "The project has %zu problems.", errors);
+  }
+  say(call, "No problems found.");
+  return true;
+}
+
+static bool run_id(spfx_call *call) {
+  double count = spfx_call_number(call, "count", 1);
+  if (count < 1 || count > 1000) return fail(call, NULL, "count must be from 1 to 1000.");
+  for (int i = 0; i < (int)count; i++) {
+    spfx_id id = spfx_store_new_id(call->store);
+    if (!id.value) return false;
+    char text[SPFX_ID_TEXT_SIZE];
+    spfx_id_format(id, text);
+    say(call, "%s", text);
+  }
+  return true;
+}
+
+// ---- cook, pack, export ----
+
+static bool run_cook(spfx_call *call) {
+  spfx_project *project = need_project(call);
+  if (!project) return false;
+  size_t cooked = 0, failed = 0;
+  if (!cok_cook_all(project, &(spfx_cook_target){0}, &cooked, &failed)) {
+    return fail(call, "Each one is listed above with what to do about it.",
+                failed == 1 ? "%zu file could not be cooked." : "%zu files could not be cooked.", failed);
+  }
+  say(call, cooked == 1 ? "Cooked %zu file." : "Cooked %zu files.", cooked);
+  return true;
+}
+
+static bool run_pack(spfx_call *call) {
+  spfx_project *project = need_project(call);
+  if (!project) return false;
+  const char *file = spfx_call_string(call, "file");
+  spfx_cook_target target = {.release = spfx_call_number(call, "release", 0) != 0};
+  if (!spfx_project_pack(project, &target, file)) return fail(call, NULL, "No pack was written.");
+  say(call, "Packed the game into %s.", file);
+  return true;
+}
+
+static bool run_export(spfx_call *call) {
+  spfx_project *project = need_project(call);
+  if (!project) return false;
+  spfx_export_desc desc = {.out_dir = spfx_call_string(call, "folder"),
+                           .player = spfx_call_string(call, "player")};
+  if (!spfx_export_macos(project, &desc)) return fail(call, NULL, "The game was not exported.");
+  say(call, "Exported the game into %s.", desc.out_dir);
+  return true;
+}
+
+// ---- run ----
+
+// Runs one line of a command file. False ends the file and takes back what the lines before it did.
+static bool run_line(spfx_call *call, const char *line, int number) {
+  int argc;
+  const char **argv;
+  const char *why;
+  if (!cmd_split(&call->arena, line, &argc, &argv, &why))
+    return fail(call, NULL, "Line %d can't be read: %s.", number, why);
+  if (!argc) return true;
+  const spfx_command *command = spfx_commands_find(call->commands, argv[0]);
+  if (command &&
+      (command->run == call->command->run || (command->flags & (SPFX_COMMAND_DISK | SPFX_COMMAND_WINDOW)))) {
+    return fail(call, "Run it on its own, after this file.", "Line %d: %s can't be used in a command file.",
+                number, command->name);
+  }
+  if (cmd_run(call->commands, call->context, call->store, argc, argv)) return true;
+  return fail(call, NULL, "Line %d failed, so nothing in the file was done.", number);
+}
+
+static bool run_lines(spfx_call *call, char *text) {
+  int number = 0, ran = 0;
+  for (char *line = text; line;) {
+    char *end = strchr(line, '\n');
+    if (end) *end = 0;
+    number++;
+    while (*line == ' ' || *line == '\t') line++;
+    if (*line && *line != '#' && *line != '\r') {
+      if (!run_line(call, line, number)) return false;
+      ran++;
+    }
+    line = end ? end + 1 : NULL;
+  }
+  say(call, ran == 1 ? "Ran %d command." : "Ran %d commands.", ran);
+  return true;
+}
+
+static bool run_file(spfx_call *call) {
+  const char *path = spfx_call_string(call, "file");
+  const char *name = file_name(path);
+  const char *folder =
+      name == path ? "." : bas_arena_strdup(&call->arena, (spfx_str){path, (size_t)(name - path)});
+  spfx_allocator a = call->commands->allocator;
+  tls_os os = tls_os_system();
+  tls_os_data data;
+  tls_os_status status = os.read_file(os.user, folder, name, CMD_MAX_FILE, a, &data);
+  if (status != TLS_OS_OK) return fail(call, NULL, "%s can't be read: %s.", path, tls_os_explain(status));
+  bool done = false;
+  if (strlen((const char *)data.bytes) != data.size) {
+    fail(call, "Give a text file with one command on each line.", "%s is not a text file.", path);
+  } else {
+    char *text = (char *)data.bytes;
+    if (strncmp(text, "\xef\xbb\xbf", 3) == 0) text += 3;
+    done = run_lines(call, text);
+  }
+  tls_os_data_free(a, &data);
+  return done;
+}
+
+// ---- undo, redo ----
+
+static bool undo_enabled(const spfx_call *call) {
+  return spfx_doc_undo_label(call->store, call->context->focus) != NULL;
+}
+
+static bool redo_enabled(const spfx_call *call) {
+  return spfx_doc_redo_label(call->store, call->context->focus) != NULL;
+}
+
+static bool run_undo(spfx_call *call) {
+  spfx_id focus = call->context->focus;
+  const char *label = bas_arena_strdup(&call->arena, bas_str(spfx_doc_undo_label(call->store, focus)));
+  if (!spfx_doc_undo(call->store, focus)) return false;
+  say(call, "Undid %s.", label);
+  return true;
+}
+
+static bool run_redo(spfx_call *call) {
+  spfx_id focus = call->context->focus;
+  const char *label = bas_arena_strdup(&call->arena, bas_str(spfx_doc_redo_label(call->store, focus)));
+  if (!spfx_doc_redo(call->store, focus)) return false;
+  say(call, "Redid %s.", label);
+  return true;
+}
+
+// ---- The table ----
+
+static const spfx_command new_command = {
+    .name = "new",
+    .title = "New Project",
+    .summary = "Creates an empty project in a folder.",
+    .example = "\"My Game\"",
+    .params = {{"folder", SPFX_PARAM_FILE, false, "Where to make it. It is created if it isn't there."},
+               {"name", SPFX_PARAM_STRING, true, "What the game is called. Left out: the folder's name."}},
+    .flags = SPFX_COMMAND_DISK,
+    .run = run_new,
+};
+
+static const spfx_command check_command = {
+    .name = "check",
+    .title = "Check Project",
+    .summary = "Finds damaged files, missing references and repeated IDs.",
+    .example = "",
+    .run = run_check,
+};
+
+static const spfx_command id_command = {
+    .name = "id",
+    .title = "New ID",
+    .summary = "Prints new IDs for files written by hand.",
+    .example = "3",
+    .params = {{"count", SPFX_PARAM_INT, true, "How many, from 1 to 1000. Left out: one."}},
+    .flags = SPFX_COMMAND_HIDDEN,
+    .run = run_id,
+};
+
+static const spfx_command cook_command = {
+    .name = "cook",
+    .title = "Cook Assets",
+    .summary = "Prepares source files the way the game loads them.",
+    .example = "",
+    .run = run_cook,
+};
+
+static const spfx_command pack_command = {
+    .name = "pack",
+    .title = "Pack Game",
+    .summary = "Writes everything the game needs into one file.",
+    .example = "game.spfxpack",
+    .params = {{"file", SPFX_PARAM_FILE, false, "The pack to write."},
+               {"release", SPFX_PARAM_BOOL, true, "true to leave out names only the editor needs."}},
+    .flags = SPFX_COMMAND_DISK,
+    .run = run_pack,
+};
+
+static const spfx_command export_command = {
+    .name = "export",
+    .title = "Export for macOS",
+    .summary = "Makes a macOS app that runs without the engine.",
+    .example = "build",
+    .params = {{"folder", SPFX_PARAM_FILE, false, "The folder the app goes into."},
+               {"player", SPFX_PARAM_FILE, true, "The macOS player to use. Left out: the one beside spfx."}},
+    .flags = SPFX_COMMAND_DISK,
+    .run = run_export,
+};
+
+static const spfx_command run_command = {
+    .name = "run",
+    .title = "Run Command File",
+    .summary = "Runs a file of commands. It does not start the game.",
+    .example = "commands.txt",
+    .params = {{"file", SPFX_PARAM_FILE, false,
+                "One command on each line; lines starting with # are notes."}},
+    .flags = SPFX_COMMAND_EDITS,
+    .run = run_file,
+};
+
+static const spfx_command undo_command = {
+    .name = "undo",
+    .title = "Undo",
+    .summary = "Takes back the last change.",
+    .shortcut = "mod+z",
+    .example = "",
+    .flags = SPFX_COMMAND_WINDOW,
+    .enabled = undo_enabled,
+    .run = run_undo,
+};
+
+static const spfx_command redo_command = {
+    .name = "redo",
+    .title = "Redo",
+    .summary = "Makes the change that was taken back again.",
+    .shortcut = "mod+shift+z",
+    .example = "",
+    .flags = SPFX_COMMAND_WINDOW,
+    .enabled = redo_enabled,
+    .run = run_redo,
+};
+
+const spfx_command *const cmd_build_commands[] = {
+    &new_command,    &check_command, &id_command,   &cook_command, &pack_command,
+    &export_command, &run_command,   &undo_command, &redo_command,
+};
+const int cmd_build_command_count = BAS_COUNT(cmd_build_commands);
