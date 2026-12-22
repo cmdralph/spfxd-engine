@@ -76,11 +76,11 @@ static bool add_start_scene(spfx_call *call, const char *folder) {
 
 // ---- What "new" takes back ----
 
-// All that making a project can put into its folder, the files before the folders that hold them. The engine's
-// own cache, ".spfx", comes on top.
+// All that making a project can put into its folder, the files before the folders that hold them. The
+// engine's own cache, ".spfx", comes on top.
 static const char *const NEW_PATHS[] = {
-    "project.toml", ".gitignore", ".gitattributes", START_SCENE, "scenes",  "prefabs",
-    "sheets",       "materials",  "art",            "models",    "scripts",
+    "project.toml", ".gitignore", ".gitattributes", START_SCENE, "scenes", "prefabs", "sheets",
+    "materials",    "art",        "models",         "scripts",
 };
 #define NEW_CACHE ".spfx"
 
@@ -102,10 +102,17 @@ static void look_before(spfx_call *call, const tls_os *os, const char *folder, b
   for (int i = 0; i < BAS_COUNT(NEW_PATHS); i++) before->there[i] = is_there(os, folder, NEW_PATHS[i]);
   const char *path = folder;
   while (*path && before->missing_count < BAS_COUNT(before->missing) && !SDL_GetPathInfo(path, NULL)) {
-    before->missing[before->missing_count++] = path;
+    // Trailing slashes are not part of the folder's name.
+    size_t end = strlen(path);
+    while (end > 1 && (path[end - 1] == '/' || path[end - 1] == '\\')) end--;
+    path = bas_arena_strdup(&call->arena, (spfx_str){path, end});
     size_t length = (size_t)(file_name(path) - path);
     while (length > 1 && (path[length - 1] == '/' || path[length - 1] == '\\')) length--;
     const char *parent = bas_arena_strdup(&call->arena, (spfx_str){path, length});
+    // A link that leads nowhere has no target to show, and is there all the same: it was not made here.
+    tls_os_info info;
+    if (os->info(os->user, *parent ? parent : ".", file_name(path), &info) == TLS_OS_OK) break;
+    before->missing[before->missing_count++] = path;
     if (strcmp(parent, path) == 0) break;
     path = parent;
   }
@@ -131,8 +138,10 @@ static void take_back(spfx_call *call, const tls_os *os, const char *folder, con
 
 // What would stop a new project half made is looked for before anything is made.
 static bool may_make(spfx_call *call, const tls_os *os, const char *folder) {
-  // A folder that holds a project already is refused by the making itself.
-  if (!is_there(os, folder, "project.toml") && is_there(os, folder, START_SCENE)) {
+  // A folder that holds a project already is refused by the making itself, and so is whatever stands in the
+  // way of looking.
+  tls_os_info info;
+  if (!is_there(os, folder, "project.toml") && os->info(os->user, folder, START_SCENE, &info) == TLS_OS_OK) {
     return fail(call, "Make the project in another folder, or move that file away first.",
                 "There is already a %s in %s, so no project was made.", START_SCENE, folder);
   }

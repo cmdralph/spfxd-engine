@@ -354,11 +354,32 @@ TEST(command_new_that_fails_leaves_only_what_was_there) {
   CHECK(strstr(s.text, "Delete") == NULL);
   snprintf(path, sizeof(path), "%s/late", folder);
   CHECK(there(path, "notes.txt") && there(path, "scenes"));
-  static const char *const MADE[] = {"project.toml", ".gitignore", ".gitattributes", ".spfx", "prefabs",
-                                     "sheets",       "materials",  "art",            "models", "scripts"};
+  static const char *const MADE[] = {"project.toml", ".gitignore", ".gitattributes", ".spfx",
+                                     "prefabs",      "sheets",     "materials",      "art",
+                                     "models",       "scripts"};
   for (int i = 0; i < BAS_COUNT(MADE); i++)
     if (there(path, MADE[i])) test_fail(__FILE__, __LINE__, "%s was left behind", MADE[i]);
   CHECK(spfx_command_run(commands, &context, line));
+
+  // A link of theirs that leads nowhere is not something that was made here.
+  snprintf(path, sizeof(path), "%s/dangling", folder);
+  CHECK_INT(symlink("nowhere/at-all", path), 0);
+  snprintf(line, sizeof(line), "new \"%s/dangling\" \"My Game\"", folder);
+  CHECK(!spfx_command_run(commands, &context, line));
+  struct stat link;
+  CHECK_INT(lstat(path, &link), 0);
+
+  // A file where the folder for the scenes goes is not a start scene that is there already.
+  snprintf(path, sizeof(path), "%s/blocked", folder);
+  CHECK(SDL_CreateDirectory(path));
+  snprintf(path, sizeof(path), "%s/blocked/scenes", folder);
+  write_text(path, "mine\n");
+  s.text[0] = 0;
+  snprintf(line, sizeof(line), "new \"%s/blocked\" \"My Game\"", folder);
+  CHECK(!spfx_command_run(commands, &context, line));
+  CHECK(strstr(s.text, "already a scenes/main.scene.toml") == NULL);
+  snprintf(path, sizeof(path), "%s/blocked", folder);
+  CHECK(there(path, "scenes") && !there(path, "project.toml") && !there(path, "art"));
 #endif
   spfx_commands_destroy(commands);
   spfx_store_destroy(store);
