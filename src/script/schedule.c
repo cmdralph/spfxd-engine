@@ -53,7 +53,7 @@ void scr_dispatch(spfx_scripts *scripts, scr_module *module, scr_callback callba
   int function = callback == SCR_CALL_TICK ? code->tick_ref : code->frame_ref;
   if (function == LUA_NOREF || module->stopped || !module->instances.count) return;
   scr_batch *batch = scripts->batch;
-  *batch = (scr_batch){.module = module, .end = module->instances.count};
+  *batch = (scr_batch){.module = module, .end = module->synced};
   for (int failures = 0; failures < FAILURES_MAX; failures++) {
     if (!scripts->dispatch_thread)
       scr_thread_reset(scripts, &scripts->dispatch_thread, &scripts->dispatch_thread_ref);
@@ -101,7 +101,7 @@ static uint32_t finish(spfx_scripts *scripts, uint64_t start) {
 }
 
 static void start_new(spfx_scripts *scripts, scr_module *module) {
-  int count = module->instances.count;
+  int count = module->synced;
   for (int i = 0; i < count && !module->stopped; i++) {
     scr_instance *instance = module->instances.items[i];
     const scr_base *row = (const scr_base *)instance->row;

@@ -116,6 +116,8 @@ scr_outcome scr_task_run(spfx_scripts *scripts, scr_task *task, lua_State *from,
   }
   if (status == LUA_YIELD && task->wait != SCR_WAIT_NONE) return SCR_WAITING;
   scr_report_error(scripts, task->thread, &who);
+  if (task->callback == SCR_CALL_START && scripts->limits.tripped && task->instance)
+    task->instance->cut_short = true;
   scr_task_finish(scripts, task);
   return SCR_FAILED;
 }
@@ -198,9 +200,7 @@ void scr_tasks_wake(spfx_scripts *scripts) {
 static scr_instance *check_self(lua_State *L, const char *function, bool starts) {
   spfx_scripts *scripts = scr_of(L);
   const scr_self *self = lua_touserdatatagged(L, 1, SCR_TAG_SELF);
-  if (starts && scripts->phase == SCR_FRAMING)
-    scr_raise(L, "script.not-in-frame", "Do it in `tick`, or in a sequence.",
-              "`self:%s` can't be used in `frame`, which only changes how things look.", function);
+  if (starts) scr_check_not_in_frame(L, "self:", function);
   if (self->instance && !scr_instance_gone(scripts, self->instance)) return self->instance;
   if (starts)
     scr_report(scripts, L, SPFX_ERROR, "script.gone", "Check `self.entity.alive` first.",

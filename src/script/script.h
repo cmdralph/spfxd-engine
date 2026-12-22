@@ -36,9 +36,12 @@
   X(entity)                                                                                                  \
   X(run)                                                                                                     \
   X(run_once)                                                                                                \
-  X(stop) X(position) X(x) X(y) X(z) X(rotation) X(angle) X(scale) X(name) X(alive) X(active) X(parent)      \
-      X(has) X(add) X(remove) X(despawn) X(find) X(children) X(world_position) X(teleport) X(get) X(set)     \
-          X(next) X(now) X(tick) X(step) X(r) X(g) X(b) X(a)
+  X(stop)                                                                                                    \
+  X(position)                                                                                                \
+  X(x)                                                                                                       \
+  X(y) X(z) X(rotation) X(angle) X(scale) X(name) X(alive) X(active) X(parent) X(has) X(add) X(remove)       \
+      X(despawn) X(find) X(children) X(world_position) X(teleport) X(get) X(set) X(next) X(now) X(tick)      \
+          X(step) X(r) X(g) X(b) X(a)
 #define SCR_ATOM_ENUM(name) SCR_ATOM_##name,
 enum { SCR_ATOMS(SCR_ATOM_ENUM) SCR_ATOM_COUNT };
 
@@ -108,15 +111,20 @@ spfx_type scr_declare_type(const scr_blob *blob, spfx_registry *registry);
 typedef struct scr_heap {
   spfx_allocator base;
   size_t used, peak, limit; // What Luau holds. Pooled pages do not count.
-  size_t reserve;           // How far the engine's own work may go beyond the limit...
-  uint32_t reserve_open;    // ...while this is not zero.
+  // How far beyond the limit a script may go for a moment. Then `over` is set, and at its next safepoint
+  // everything is collected: only what is still in use then counts as too much.
+  size_t burst;
+  bool over;
+  uint64_t *next_check;  // Set to 0 along with `over`.
+  size_t reserve;        // How far the engine's own work may go beyond the limit...
+  uint32_t reserve_open; // ...while this is not zero.
   void *free_pages[2];
   uint32_t free_count[2];
 } scr_heap;
 
 #define SCR_RESERVE ((size_t)1 << 20)
 
-void scr_heap_init(scr_heap *heap, spfx_allocator base, size_t limit);
+void scr_heap_init(scr_heap *heap, spfx_allocator base, size_t limit, uint64_t *next_check);
 void scr_heap_free(scr_heap *heap);                                            // After lua_close.
 void *scr_heap_alloc(void *heap, void *ptr, size_t old_size, size_t new_size); // A lua_Alloc.
 
@@ -210,6 +218,7 @@ void scr_library_open(lua_State *L); // Before the globals are frozen. Raises.
 
 // ---- report.c: errors into spfx_diag ----
 
+_Noreturn void scr_raise_memory(lua_State *L); // Says who holds how much.
 // Raises an error in plain words. Call it only where Luau may raise.
 _Noreturn void scr_raise(lua_State *L, const char *code, const char *hint, const char *format, ...)
     SPFX_PRINTF(4, 5);
@@ -346,6 +355,8 @@ typedef struct scr_access {
 } scr_access;
 void scr_make_metatable(lua_State *L, int tag, const scr_access *access);
 void scr_check_world(lua_State *L); // Raises while a file loads: the scene does not exist yet.
+// Raises in `frame`, for what changes the game and not only its looks. The two texts together name it.
+void scr_check_not_in_frame(lua_State *L, const char *prefix, const char *name);
 
 // Fills a binding from a description. `extra` is room for that many more props, added with scr_binding_add
 // before scr_binding_index. Strings are copied.
@@ -398,6 +409,7 @@ typedef struct scr_code {
   uint32_t state_count;
   int exports_ref, start_ref, tick_ref, frame_ref;
   int env_ref;      // The file's globals. Kept, so that `env` never names another table.
+  int fields_ref;   // The table given to spfx.fields.
   int state_ref;    // Initial values of the state fields.
   int snapshot_ref; // What the file's own locals held after loading.
   const void *env;  // Tells which version a function belongs to.
@@ -412,6 +424,7 @@ struct scr_module {
   bool stopped;                        // Over a limit.
   scr_code *code;                      // The newest version, then older ones.
   BAS_ARRAY(scr_instance *) instances; // In storage order.
+  int synced;                          // How many the last sync found. Ones made since stand behind them.
   BAS_ARRAY(scr_instance *) walk;      // Scratch for the next order.
   bas_map by_entity;                   // entity -> scr_instance *
 };
@@ -443,6 +456,7 @@ struct scr_instance {
   uint32_t rows, seen; // `seen`: the sync that last found its row.
   uint32_t tasks;      // Its running sequences.
   bool started, warned;
+  bool cut_short; // Its `start` was stopped by a limit.
 };
 
 // Walks the pages: notes new, moved and gone rows, and drops what belonged to gone ones.
@@ -455,6 +469,9 @@ bool scr_instance_gone(const spfx_scripts *scripts, const scr_instance *instance
 bool scr_instance_runs(const spfx_scripts *scripts,
                        const scr_instance *instance);                   // Not gone, off or stopped.
 void scr_instance_start(spfx_scripts *scripts, scr_instance *instance); // If it has not started.
+// Ends their sequences and lets `start` run again at the next tick; returns how many. Either all, or only
+// those whose `start` was stopped by a limit.
+uint32_t scr_instances_restart(spfx_scripts *scripts, scr_module *module, bool only_cut_short);
 void scr_add_needs(spfx_scripts *scripts, const scr_module *module, spfx_entity entity);
 
 // ---- task.c: sequences ----

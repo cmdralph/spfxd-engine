@@ -95,7 +95,7 @@ static void close_heap(spfx_scripts *scripts, int room) {
   lua_gc(scripts->L, LUA_GCSTOP, 0);
   scripts->collector = (scr_collector){.next_at = SIZE_MAX};
   scripts->heap.limit = scripts->heap.used + (size_t)room;
-  scripts->heap.reserve = 0;
+  scripts->heap.reserve = scripts->heap.burst = 0;
 }
 
 // One in eight stays, because Luau returns a page when nothing in it is used.

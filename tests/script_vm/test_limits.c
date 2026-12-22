@@ -107,6 +107,50 @@ TEST(limit_memory) {
   check_stopped(few_steps, "while true do pcall(string.rep, 'a', 1e10) end", "script.too-long");
 }
 
+// Values that are large but soon garbage are no reason to stop, whatever their size and wherever they are
+// made.
+TEST(limit_memory_counts_what_is_in_use) {
+  static const char *const bodies[] = {
+      "for i = 1, 300 do local b = buffer.create(2 ^ 20) end return 1",
+      "for i = 1, 60 do local b = buffer.create(5 * 2 ^ 20) end return 1",
+      "for i = 1, 60 do local s = string.rep('a', 5e6 + i) end return 1",
+      "for i = 1, 60 do local t = table.create(300000, i) end return 1",
+      // Something that stays, and garbage beside it.
+      "local keep = table.create(150000, 1) for i = 1, 60 do local b = buffer.create(3 * 2 ^ 20) end return "
+      "#keep",
+      "local ok = coroutine.wrap(function() for i = 1, 60 do local b = buffer.create(5 * 2 ^ 20) end return "
+      "1 end)() "
+      "return ok",
+      // After an error the memory is there again, in the same call.
+      "local ok = pcall(function() local t = {} for i = 1, 1e9 do t[i] = {i} end end) "
+      "for i = 1, 10 do local b = buffer.create(4 * 2 ^ 20) end return ok == false and 1",
+  };
+  for (int i = 0; i < BAS_COUNT(bodies); i++) {
+    rig r;
+    rig_open_with(&r, NULL, little_memory);
+    spfx_script_value v;
+    if (!rig_run(&r, 1, bodies[i], &v) || v.kind != SPFX_KIND_F64 || r.count) {
+      test_fail(__FILE__, __LINE__, "memory ran out in: %s", bodies[i]);
+      rig_dump(&r);
+    }
+    rig_close(&r);
+  }
+}
+
+TEST(limit_memory_of_many_short_calls) {
+  rig r;
+  rig_open_with(&r, NULL, little_memory);
+  CHECK(rig_load(&r, (payload_desc){.id = 1},
+                 "local T = {} function T.tick(self) local b = buffer.create(2 ^ 20) end return T", NULL));
+  for (int i = 0; i < 100; i++) rig_spawn(&r, "Unit", 1);
+  rig_tick(&r, 3);
+  CHECK_QUIET(&r);
+  spfx_scripts_stats stats;
+  spfx_scripts_get_stats(r.scripts, &stats);
+  CHECK(stats.heap_peak_bytes <= 2 * (6 << 20) + SCR_RESERVE);
+  rig_close(&r);
+}
+
 TEST(limit_memory_is_kept) {
   rig r;
   rig_open_with(&r, NULL, little_memory);
@@ -114,7 +158,8 @@ TEST(limit_memory_is_kept) {
   spfx_scripts_stats stats;
   spfx_scripts_get_stats(r.scripts, &stats);
   CHECK(stats.heap_peak_bytes > 4 << 20);
-  CHECK(stats.heap_peak_bytes <= (6 << 20) + SCR_RESERVE);
+  CHECK(stats.heap_peak_bytes <=
+        2 * (6 << 20) + SCR_RESERVE); // Beyond the limit only until the next safepoint.
   CHECK(strstr(r.diags[0].message, "\"test\" holds the most") != NULL);
   // The next entry collects, and all of it is there again.
   CHECK(rig_run(&r, 2, "local t = table.create(200000, 1) return #t", NULL));
@@ -197,7 +242,8 @@ static void *count_alloc(void *user, void *ptr, size_t old_size, size_t new_size
 TEST(heap_reuses_pages) {
   counted counter = {0};
   scr_heap heap;
-  scr_heap_init(&heap, (spfx_allocator){count_alloc, &counter}, 1 << 20);
+  uint64_t next_check = 16;
+  scr_heap_init(&heap, (spfx_allocator){count_alloc, &counter}, 1 << 20, &next_check);
   const size_t sizes[] = {(16 << 10) - 24, (32 << 10) - 24};
   for (int i = 0; i < BAS_COUNT(sizes); i++) {
     void *page = scr_heap_alloc(&heap, NULL, 0, sizes[i]);
@@ -210,13 +256,34 @@ TEST(heap_reuses_pages) {
     scr_heap_alloc(&heap, page, sizes[i], 0);
   }
   CHECK_INT(heap.used, 0);
-  CHECK(scr_heap_alloc(&heap, NULL, 0, (1 << 20) + 1) == NULL);
+  CHECK(scr_heap_alloc(&heap, NULL, 0, (2 << 20) + 1) == NULL);
   CHECK(scr_heap_alloc(&heap, NULL, 0, SIZE_MAX) == NULL);
   void *small = scr_heap_alloc(&heap, NULL, 0, 10);
-  CHECK(scr_heap_alloc(&heap, small, 10, 2 << 20) == NULL); // The old block stays good.
+  CHECK(scr_heap_alloc(&heap, small, 10, 3 << 20) == NULL); // The old block stays good.
   small = scr_heap_alloc(&heap, small, 10, 20);
   CHECK(small != NULL);
   scr_heap_alloc(&heap, small, 20, 0);
+  CHECK_INT(heap.used, 0);
+  scr_heap_free(&heap);
+}
+
+TEST(heap_lets_a_script_pass_the_limit_once) {
+  counted counter = {0};
+  scr_heap heap;
+  uint64_t next_check = 16;
+  scr_heap_init(&heap, (spfx_allocator){count_alloc, &counter}, 1000, &next_check);
+  void *a = scr_heap_alloc(&heap, NULL, 0, 1000);
+  CHECK(a && !heap.over && next_check == 16);
+  void *b = scr_heap_alloc(&heap, NULL, 0, 600); // Beyond the limit: it is asked to collect at once.
+  CHECK(b && heap.over && next_check == 0);
+  CHECK(scr_heap_alloc(&heap, NULL, 0, 401) == NULL);
+  void *c = scr_heap_alloc(&heap, NULL, 0, 400);
+  CHECK(c != NULL);
+  CHECK_INT(heap.used, 2000);
+  CHECK(scr_heap_alloc(&heap, NULL, 0, 1) == NULL); // Twice the limit is the end.
+  scr_heap_alloc(&heap, a, 1000, 0);
+  scr_heap_alloc(&heap, b, 600, 0);
+  scr_heap_alloc(&heap, c, 400, 0);
   CHECK_INT(heap.used, 0);
   scr_heap_free(&heap);
 }
