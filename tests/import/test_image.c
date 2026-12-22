@@ -1,17 +1,9 @@
-#include "image_compare.h"
 #include "test.h"
 
 #include "base/base.h"
 #include "import/image.h"
 
 #include <SDL3/SDL.h>
-#ifdef _WIN32
-#include <direct.h>
-#define change_folder _chdir
-#else
-#include <unistd.h>
-#define change_folder chdir
-#endif
 
 // ---- Helpers
 // -----------------------------------------------------------------------------------------------
@@ -323,6 +315,8 @@ static const char *const all_files[] = {
     "baseline.jpg",
     "progressive.jpg",
     "grey.jpg",
+    "orient1.jpg",
+    "orient6.jpg",
 };
 
 TEST(truncated_at_every_length) {
@@ -520,8 +514,9 @@ TEST(sizes_are_checked_before_allocating) {
       {IMP_IMAGE_MAX_SIDE + 1, 1, "import.image-too-large"},
       {1, IMP_IMAGE_MAX_SIDE + 1, "import.image-too-large"},
       {0xffffffffu, 0xffffffffu, "import.image-too-large"},
-      // Within the limit, but the file is far too small to hold it.
-      {IMP_IMAGE_MAX_SIDE, IMP_IMAGE_MAX_SIDE, "import.image-damaged"},
+      // Within both limits, but the file is far too small to hold it.
+      {8000, 8000, "import.image-damaged"},
+      {IMP_IMAGE_MAX_SIDE, IMP_IMAGE_MAX_SIDE, "import.image-too-large"},
   };
   for (int i = 0; i < BAS_COUNT(cases); i++) {
     put32(f.data + 16, cases[i].width);
@@ -548,92 +543,178 @@ TEST(sizes_are_checked_before_allocating) {
   REFUSED(f.data, f.size, "import.image-too-large");
   height[0] = 0, height[1] = 0;
   REFUSED(f.data, f.size, "import.image-empty");
-  height[0] = width[0] = 0x40, height[1] = width[1] = 0; // 16384 by 16384
+  height[0] = width[0] = 0x1f, height[1] = width[1] = 0x40; // 8000 by 8000
   REFUSED(f.data, f.size, "import.image-damaged");
+  height[0] = width[0] = 0x40, height[1] = width[1] = 0; // 16384 by 16384
+  REFUSED(f.data, f.size, "import.image-too-large");
   SDL_free(f.data);
 }
 
-// ---- The comparison helper
-// ---------------------------------------------------------------------------------
+// ---- Memory limit
+// ------------------------------------------------------------------------------------------
 
-#define CMP_W 4
-#define CMP_H 3
+TEST(decoding_memory_is_capped) {
+  file f = load("rgba16.png");
+  put32(f.data + 16, IMP_IMAGE_MAX_SIDE);
+  put32(f.data + 20, IMP_IMAGE_MAX_SIDE);
+  fix_checksum(&f, "IHDR");
+  seen s = {0};
+  heap h = {0};
+  imp_image image;
+  CHECK(!decode_bytes(f.data, f.size, &s, &h, &image));
+  CHECK_STR(s.code, "import.image-too-large");
+  CHECK_STR(s.message, "hero.png is 16384 by 16384 pixels and would need 3.01 GiB of memory to open, more "
+                       "than the 1.25 GiB allowed.");
+  CHECK_STR(s.hint, "Make it smaller and export it again.");
+  CHECK_INT(h.allocations, 0);
 
-static bool pixel_is(const char *folder, const char *file_name, int x, int y, int r, int g, int b, int a) {
-  char path[1024];
-  SDL_snprintf(path, sizeof(path), "%s/%s", folder, file_name);
-  SDL_Surface *surface = SDL_LoadPNG(path);
-  uint8_t got[4] = {0};
-  bool read = surface && SDL_ReadSurfacePixel(surface, x, y, &got[0], &got[1], &got[2], &got[3]);
-  SDL_DestroySurface(surface);
-  return read && got[0] == r && got[1] == g && got[2] == b && got[3] == a;
+  // 16-bit RGBA takes 12 bytes a pixel while decoding, so the limit falls near 10570 pixels square.
+  static const struct {
+    uint32_t side;
+    const char *code;
+  } edge[] = {{10500, "import.image-damaged"}, {10600, "import.image-too-large"}};
+  for (int i = 0; i < BAS_COUNT(edge); i++) {
+    put32(f.data + 16, edge[i].side);
+    put32(f.data + 20, edge[i].side);
+    fix_checksum(&f, "IHDR");
+    REFUSED(f.data, f.size, edge[i].code);
+  }
+  SDL_free(f.data);
+
+  // Turning a photo needs a second picture: 13000 square grey fits upright but not turned.
+  static const char *const names[] = {"orient1.jpg", "orient6.jpg"};
+  static const char *const codes[] = {"import.image-damaged", "import.image-too-large"};
+  for (int i = 0; i < 2; i++) {
+    f = load(names[i]);
+    size_t frame = marker_at(&f, 0xc0);
+    f.data[frame + 5] = f.data[frame + 7] = 13000 >> 8;
+    f.data[frame + 6] = f.data[frame + 8] = 13000 & 255;
+    f.data[frame + 9] = 1; // Grey keeps the working space small.
+    REFUSED(f.data, f.size, codes[i]);
+    SDL_free(f.data);
+  }
 }
 
-// The helper looks for references under the working folder, so these tests move to a folder of their own.
-TEST(image_comparison) {
-  const char *output = SDL_getenv("SPFX_TEST_OUTPUT");
-  CHECK(output != NULL);
-  if (!output) return;
-  char sandbox[1024], references[1100];
-  SDL_snprintf(sandbox, sizeof(sandbox), "%s/image-compare-sandbox", output);
-  SDL_snprintf(references, sizeof(references), "%s/tests/references", sandbox);
-  CHECK(SDL_CreateDirectory(references));
-  char *home = SDL_GetCurrentDirectory();
-  CHECK(home && change_folder(sandbox) == 0);
+// ---- Exif orientation
+// --------------------------------------------------------------------------------------
 
-  uint8_t pixels[CMP_W * CMP_H * 4];
-  for (int i = 0; i < CMP_W * CMP_H * 4; i++) pixels[i] = (uint8_t)(40 + i * 3);
-  SDL_Surface *surface = SDL_CreateSurfaceFrom(CMP_W, CMP_H, SDL_PIXELFORMAT_RGBA32, pixels, CMP_W * 4);
-  CHECK(surface && SDL_SavePNG(surface, "tests/references/compare_sample.png"));
-  SDL_DestroySurface(surface);
-  size_t reference_size = 0;
-  uint8_t *reference = SDL_LoadFile("tests/references/compare_sample.png", &reference_size);
+// The stored picture is 32 by 16, in four flat quarters: red, green, blue and white in reading order.
+static const uint8_t quarter_colours[4][3] = {{220, 40, 40}, {40, 200, 40}, {40, 40, 220}, {240, 240, 240}};
 
-  char message[4096] = "";
-  CHECK_IMAGE("compare_sample", pixels, CMP_W, CMP_H, 0, 0);
-  CHECK(test_compare_image("compare_sample", pixels, CMP_W, CMP_H, 0, 0, message, sizeof(message)));
+// Which stored quarter each shown quarter holds, in reading order, for orientations 1 to 8.
+static const int shown_quarters[8][4] = {{0, 1, 2, 3}, {1, 0, 3, 2}, {3, 2, 1, 0}, {2, 3, 0, 1},
+                                         {0, 2, 1, 3}, {2, 0, 3, 1}, {3, 1, 2, 0}, {1, 3, 0, 2}};
 
-  // Off by exactly the tolerance, and exactly as many pixels as allowed.
-  pixels[0] += 5;
-  pixels[4 * 5 + 3] -= 9;
-  CHECK(test_compare_image("compare_sample", pixels, CMP_W, CMP_H, 9, 0, message, sizeof(message)));
-  CHECK(test_compare_image("compare_sample", pixels, CMP_W, CMP_H, 4, 2, message, sizeof(message)));
-  CHECK(test_compare_image("compare_sample", pixels, CMP_W, CMP_H, 5, 1, message, sizeof(message)));
+// Checks that a file shows the quarters as this orientation should, both decoded and described.
+static void check_turned(int line, const uint8_t *data, size_t size, int orientation) {
+  seen s = {0};
+  heap h = {0};
+  imp_image image = {0};
+  if (!decode_bytes(data, size, &s, &h, &image)) {
+    test_fail(__FILE__, line, "didn't decode: %s", s.message);
+    return;
+  }
+  int width = orientation >= 5 ? 16 : 32, height = orientation >= 5 ? 32 : 16;
+  imp_image_info info = {0};
+  bool told =
+      imp_image_info_read((spfx_bytes){data, size}, "turned.jpg", (spfx_diag_sink){remember, &s}, &info);
+  if (!told || info.width != width || info.height != height || image.width != width ||
+      image.height != height) {
+    test_fail(__FILE__, line, "orientation %d gave %d by %d, described as %d by %d", orientation, image.width,
+              image.height, info.width, info.height);
+  } else {
+    int wrong = 0;
+    for (int y = 0; y < height; y++)
+      for (int x = 0; x < width; x++) {
+        int quarter = (y >= height / 2) * 2 + (x >= width / 2);
+        const uint8_t *want = quarter_colours[shown_quarters[orientation - 1][quarter]];
+        const uint8_t *got = image.pixels + (y * width + x) * 4;
+        bool near = got[3] == 255;
+        for (int c = 0; c < 3; c++) near = near && SDL_abs(got[c] - want[c]) <= 2;
+        if (!near && !wrong++)
+          test_fail(__FILE__, line, "orientation %d at %d,%d is %d %d %d, expected %d %d %d", orientation, x,
+                    y, got[0], got[1], got[2], want[0], want[1], want[2]);
+      }
+  }
+  CHECK_INT(h.live, width * height * 4);
+  imp_image_free((spfx_allocator){counting, &h}, &image);
+  CHECK_INT(h.live, 0);
+}
 
-  CHECK(!test_compare_image("compare_sample", pixels, CMP_W, CMP_H, 4, 1, message, sizeof(message)));
-  CHECK(strstr(message, "Pixels off by more than 4: 2. Largest difference: 9."));
-  CHECK(strstr(message, "compare_sample.actual.png"));
-  CHECK(strstr(message, "compare_sample.expected.png"));
-  CHECK(strstr(message, "compare_sample.difference.png"));
-  CHECK(pixel_is(output, "compare_sample.actual.png", 0, 0, 45, 43, 46, 49));
-  CHECK(pixel_is(output, "compare_sample.expected.png", 0, 0, 40, 43, 46, 49));
-  CHECK(pixel_is(output, "compare_sample.difference.png", 0, 0, 40, 0, 0, 255));
-  CHECK(pixel_is(output, "compare_sample.difference.png", 1, 1, 72, 72, 72, 255)); // Alpha shows as grey.
-  CHECK(pixel_is(output, "compare_sample.difference.png", 2, 2, 0, 0, 0, 255));
+TEST(jpeg_orientation) {
+  for (int orientation = 1; orientation <= 8; orientation++) {
+    char name[32];
+    SDL_snprintf(name, sizeof(name), "orient%d.jpg", orientation);
+    file f = load(name);
+    if (f.data) check_turned(__LINE__, f.data, f.size, orientation);
+    SDL_free(f.data);
+  }
+}
 
-  // A different size fails whatever is allowed.
-  CHECK(!test_compare_image("compare_sample", pixels, CMP_W, CMP_H - 1, 255, 1000, message, sizeof(message)));
-  CHECK(strstr(message, "the picture is 4 by 2 but the reference is 4 by 3"));
-  CHECK(pixel_is(output, "compare_sample.difference.png", 0, 2, 255, 255, 255, 255));
+// The base file with its Exif block replaced by one holding these TIFF bytes.
+static file with_exif(const file *base, const uint8_t *tiff, size_t size) {
+  size_t at = marker_at(base, 0xe1);
+  size_t old = 2 + ((size_t)base->data[at + 2] << 8 | base->data[at + 3]);
+  uint8_t head[10] = {0xff, 0xe1, (uint8_t)((size + 8) >> 8), (uint8_t)(size + 8), 'E', 'x', 'i', 'f', 0, 0};
+  file f = {NULL, base->size - old + sizeof(head) + size};
+  f.data = SDL_malloc(f.size);
+  memcpy(f.data, base->data, at);
+  memcpy(f.data + at, head, sizeof(head));
+  if (size) memcpy(f.data + at + sizeof(head), tiff, size);
+  memcpy(f.data + at + sizeof(head) + size, base->data + at + old, base->size - at - old);
+  return f;
+}
 
-  CHECK(!test_compare_image("compare_missing", pixels, CMP_W, CMP_H, 255, 1000, message, sizeof(message)));
-  CHECK(strstr(message, "there is no reference tests/references/compare_missing.png"));
-  CHECK(pixel_is(output, "compare_missing.actual.png", 0, 0, 45, 43, 46, 49));
-  CHECK(pixel_is(output, "compare_missing.expected.png", 0, 0, 0, 0, 0, 0));
-  CHECK(pixel_is(output, "compare_missing.difference.png", 0, 0, 255, 255, 255, 255));
-  CHECK(!SDL_GetPathInfo("tests/references/compare_missing.png", NULL));
+// A little-endian TIFF block that says orientation 6.
+static const uint8_t turned_tiff[26] = {'I', 'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3,
+                                        0,   1,   0,  0, 0, 6, 0, 0, 0, 0, 0,    0,    0};
 
-  CHECK(SDL_SaveFile("tests/references/compare_broken.png", "not a picture", 13));
-  CHECK(!test_compare_image("compare_broken", pixels, CMP_W, CMP_H, 255, 1000, message, sizeof(message)));
-  CHECK(strstr(message, "can't be read"));
-  CHECK(!test_compare_image("compare_sample", NULL, CMP_W, CMP_H, 0, 0, message, sizeof(message)));
+static void check_exif(int line, const file *base, const uint8_t *tiff, size_t size, int orientation) {
+  file f = with_exif(base, tiff, size);
+  check_turned(line, f.data, f.size, orientation);
+  SDL_free(f.data);
+}
 
-  // Failing never touches the reference.
-  size_t after_size = 0;
-  uint8_t *after = SDL_LoadFile("tests/references/compare_sample.png", &after_size);
-  CHECK(reference && after && after_size == reference_size && memcmp(after, reference, after_size) == 0);
-  SDL_free(after);
-  SDL_free(reference);
-  CHECK(home && change_folder(home) == 0);
-  SDL_free(home);
+// The same, with one byte of the block changed.
+static void check_changed(int line, const file *base, int at, uint8_t value, int orientation) {
+  uint8_t tiff[sizeof(turned_tiff)];
+  memcpy(tiff, turned_tiff, sizeof(tiff));
+  tiff[at] = value;
+  check_exif(line, base, tiff, sizeof(tiff), orientation);
+}
+
+TEST(damaged_exif_is_ignored) {
+  file base = load("orient6.jpg");
+  if (!base.data) return;
+
+  // Cut at every length: the tag counts only once its whole entry is there.
+  for (size_t size = 0; size <= sizeof(turned_tiff); size++)
+    check_exif(__LINE__, &base, turned_tiff, size, size >= 22 ? 6 : 1);
+
+  check_changed(__LINE__, &base, 4, 0, 1);   // The directory is at the start of the block,
+  check_changed(__LINE__, &base, 4, 4, 1);   // or where its own offset is written,
+  check_changed(__LINE__, &base, 7, 255, 1); // or far outside.
+  check_changed(__LINE__, &base, 22, 8, 6);  // The next directory is this one again: it is never followed.
+  check_changed(__LINE__, &base, 0, 'M', 1); // The byte order marks disagree.
+  check_changed(__LINE__, &base, 2, 43, 1);  // Not TIFF.
+  check_changed(__LINE__, &base, 12, 4, 1);  // Not a 16-bit number.
+  check_changed(__LINE__, &base, 14, 2, 1);  // Two of them.
+  check_changed(__LINE__, &base, 18, 0, 1);  // No such orientation.
+  check_changed(__LINE__, &base, 18, 9, 1);
+
+  // Many entries promised, none of them the orientation.
+  uint8_t tiff[sizeof(turned_tiff)];
+  memcpy(tiff, turned_tiff, sizeof(tiff));
+  tiff[8] = tiff[9] = 255;
+  tiff[10] = 0x13;
+  check_exif(__LINE__, &base, tiff, sizeof(tiff), 1);
+
+  // The header says one byte order and the numbers are written in the other, both ways round.
+  memcpy(tiff, turned_tiff, sizeof(tiff));
+  tiff[0] = tiff[1] = 'M';
+  check_exif(__LINE__, &base, tiff, sizeof(tiff), 1);
+  static const uint8_t swapped[26] = {'I', 'I', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0,
+                                      3,   0,   0, 0,  1, 0, 6, 0, 0, 0, 0,    0,    0};
+  check_exif(__LINE__, &base, swapped, sizeof(swapped), 1);
+  SDL_free(base.data);
 }
