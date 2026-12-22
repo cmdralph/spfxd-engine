@@ -43,9 +43,11 @@ static void fill(rnd_list *list, const bench_frames *b, int frame, void *user) {
 
 int main(void) {
   bool good = true;
+  int measured = 0; // Backends.
   for (int opengl = 0; opengl < 2; opengl++) {
     bench_frames b;
     if (!bench_frames_open(&b, opengl)) continue;
+    measured++;
     b.width = 1920;
     b.height = 1080;
     for (int samples = 1; samples <= 4; samples += 3) {
@@ -62,11 +64,12 @@ int main(void) {
         snprintf(what, sizeof what, "%s, %s, %d sample%s", b.backend, world ? "in the world" : "on layers",
                  samples, samples > 1 ? "s" : "");
         bench_series series = bench_frames_run(&b, r, fill, &mode);
+        if (rnd_stats(r).sprites != SPRITES) series = (bench_series){0};
         good = bench_report(what, &series, "ms", FRAME_GOAL_MS, FRAME_LIMIT_MS) && good;
       }
       rnd_destroy(r);
     }
     bench_frames_close(&b);
   }
-  return good ? 0 : 1;
+  return good && measured ? 0 : 1;
 }

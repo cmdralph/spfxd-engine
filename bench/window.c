@@ -45,9 +45,11 @@ static double frame(bench_frames *b, SDL_Window *window, gfx_texture target) {
 
 int main(void) {
   bool good = true;
+  int measured = 0; // Backends.
   for (int opengl = 0; opengl < 2; opengl++) {
     bench_frames b;
     if (!bench_frames_open(&b, opengl)) continue;
+    measured++;
     SDL_Window *window = open_window(b.gfx);
     if (!window || !gfx_window_attach(b.gfx, window, false)) return 1;
     gfx_texture texture = gfx_texture_create(
@@ -56,7 +58,7 @@ int main(void) {
     bench_series copied = {0}, plain = {0}, more = {0};
     for (int i = 0; i < FRAMES; i++) { // In turn, so that a busy machine slows both down alike.
       double with = frame(&b, window, (gfx_texture){0}), without = frame(&b, NULL, texture);
-      if (with < 0 || i < FRAMES - BENCH_ROUNDS) continue;
+      if (with < 0 || without < 0 || i < FRAMES - BENCH_ROUNDS) continue;
       bench_add(&copied, with);
       bench_add(&plain, without);
       bench_add(&more, with - without);
@@ -70,5 +72,5 @@ int main(void) {
     bench_frames_close(&b);
   }
   SDL_Quit();
-  return good ? 0 : 1;
+  return good && measured ? 0 : 1;
 }
