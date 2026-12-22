@@ -229,6 +229,7 @@ Nothing is ever lost by opening a file: what cannot be understood is kept or lef
 | syntax error | that block is reported with file and line; the others load; read-only until fixed | never |
 | error appearing while open | the last good version stays in the editor and the game | save waits |
 | merge markers | read-only, offers resolve | never |
+| a `.toml` without our `spfx =` line | another program's: nobody looks into it, and it is reported only if something refers to it | never |
 | newer format number | read-only | never |
 | unknown type, component or field | kept, shown greyed, editable around | byte for byte |
 | wrong value type or range | the default is used, the line kept, a diagnostic | as written |
@@ -236,6 +237,11 @@ Nothing is ever lost by opening a file: what cannot be understood is kept or lef
 | missing parent or a cycle | shown at top level, lines kept, a diagnostic | as written |
 | reference to nothing | kept, resolves to none, listed by check with a fix | as written |
 | over a limit (section 15) | refused with the limit named | never |
+
+A damaged file is reported once for each content it has, with its first mistake, by whoever reads it first: the
+scan when the head is damaged, else whatever uses the file. It keeps its ID where that can still be read or was
+known, so asking for it fails with a reason that has been given and never says "missing". Mending it is enough
+for everything that waited to carry on.
 
 A schema rename is declared with `was = [...]`: the old key is read as the new one and rewritten only when
 that line changes. A format number rises only when an older engine could not keep the meaning. A changed
@@ -434,6 +440,9 @@ spfx set scenes/level1.scene.toml Lights/Torch transform.position "[4.0, 2.0, 0.
 ```
 
 `spfx id` prints fresh IDs for hand-written levels. Command-line runs have no undo of their own; git does.
+
+`export` refuses on Windows, which cannot mark the app's program as one;
+a zip that records the mark comes with the phase that exports for all systems.
 
 ## 15. Trust and limits
 

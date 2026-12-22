@@ -137,11 +137,11 @@ TEST(a_dragged_number_moves_by_steps_and_commits) {
   spfx_vec2 p = middle_of(&f, "Speed");
   drag_to(&f, p, 20);
   CHECK_INT(a.locks, 1);
-  CHECK_NEAR(a.value, 1.2, 1e-9);
+  CHECK_NEAR(a.value, 1.16, 1e-9); // The 4 points that started the drag don't count.
   spfx_ui_feed(f.ui, f.surface,
                &(spfx_ui_event){.type = SPFX_UI_EVENT_POINTER_MOVE, .x = p.x + 20, .y = p.y, .dx = 30});
   ui_step(&f);
-  CHECK_NEAR(a.value, 1.5, 1e-9);
+  CHECK_NEAR(a.value, 1.46, 1e-9);
   pointer(&f, SPFX_UI_EVENT_POINTER_UP, p.x + 20, p.y);
   settle(&f);
   CHECK_INT(a.unlocks, 1);
@@ -351,5 +351,95 @@ TEST(a_narrow_number_gives_up_its_unit_and_then_its_prefix_before_a_digit) {
   }
   CHECK_INT(states, 7);
   SEES(&f, "value=\"1234.5 m\""); // What it says to a screen reader stays whole.
+  ui_fixture_close(&f);
+}
+
+TEST(taking_hold_of_the_handle_changes_nothing_until_it_moves) {
+  panel a = {.level = 5};
+  ui_fixture f;
+  open_panel(&f, &a);
+  spfx_rect r = ui_rect_at(&f, "Volume");
+  float middle = r.x + r.w / 2, y = r.y + r.h / 2; // The handle stands in the middle at half.
+  pointer(&f, SPFX_UI_EVENT_POINTER_MOVE, middle + 6, y);
+  pointer(&f, SPFX_UI_EVENT_POINTER_DOWN, middle + 6, y);
+  CHECK_NEAR(a.level, 5, 0);
+  pointer(&f, SPFX_UI_EVENT_POINTER_UP, middle + 6, y);
+  settle(&f);
+  CHECK_NEAR(a.level, 5, 0);
+  CHECK_STR(a.slider.text, "");
+  CHECK(!spfx_ui_is_editing(f.ui));
+  pointer(&f, SPFX_UI_EVENT_POINTER_DOWN, middle + 6, y);
+  pointer(&f, SPFX_UI_EVENT_POINTER_MOVE, middle + 26, y);
+  CHECK_NEAR(a.level, 5 + 20.0 / 200 * 10, 1e-5); // As far as the pointer went: 200 points of travel.
+  pointer(&f, SPFX_UI_EVENT_POINTER_UP, middle + 26, y);
+  settle(&f);
+  CHECK_STR(a.slider.text, "BC K");
+  ui_fixture_close(&f);
+}
+
+TEST(a_number_drag_starts_where_the_threshold_ends) {
+  panel a = {.value = 10, .desc = {.step = 1}};
+  ui_fixture f;
+  open_panel(&f, &a);
+  spfx_vec2 p = middle_of(&f, "Speed");
+  pointer(&f, SPFX_UI_EVENT_POINTER_MOVE, p.x, p.y);
+  pointer(&f, SPFX_UI_EVENT_POINTER_DOWN, p.x, p.y);
+  pointer(&f, SPFX_UI_EVENT_POINTER_MOVE, p.x + 3, p.y);
+  CHECK_NEAR(a.value, 10, 0);
+  pointer(&f, SPFX_UI_EVENT_POINTER_MOVE, p.x + 5, p.y);
+  CHECK_NEAR(a.value, 11, 0);
+  pointer(&f, SPFX_UI_EVENT_POINTER_UP, p.x + 5, p.y);
+  ui_fixture_close(&f);
+}
+
+TEST(a_focused_number_answers_the_clipboard_keys) {
+  panel a = {.value = 12.345};
+  ui_fixture f;
+  open_panel(&f, &a);
+  CHECK(act(&f, "Speed", SPFX_UI_ACT_FOCUS, NULL));
+  press(&f, 'c', SPFX_UI_MOD_PRIMARY);
+  CHECK(!spfx_ui_is_editing(f.ui));
+  a.value = 0;
+  press(&f, 'v', SPFX_UI_MOD_PRIMARY);
+  settle(&f);
+  CHECK_NEAR(a.value, 12.345, 1e-12);
+  press(&f, SPFX_UI_KEY_ENTER, 0);
+  settle(&f);
+  a.value = 7;
+  press(&f, 'x', SPFX_UI_MOD_PRIMARY);
+  settle(&f);
+  CHECK(spfx_ui_is_editing(f.ui));
+  CHECK_NEAR(a.value, 7, 0); // Nothing is a number yet.
+  SEES(&f, "number \"Speed\" value=\"\"");
+  press(&f, SPFX_UI_KEY_ESCAPE, 0);
+  settle(&f);
+  a.value = 0;
+  press(&f, 'v', SPFX_UI_MOD_PRIMARY);
+  settle(&f);
+  CHECK_NEAR(a.value, 7, 0); // What was cut.
+  press(&f, SPFX_UI_KEY_ENTER, 0);
+  settle(&f);
+  press(&f, 'a', SPFX_UI_MOD_PRIMARY);
+  settle(&f);
+  CHECK(spfx_ui_is_editing(f.ui));
+  write_text(&f, "5");
+  CHECK_NEAR(a.value, 5, 0);
+  ui_fixture_close(&f);
+}
+
+TEST(escape_lets_go_of_a_handle_that_was_only_held) {
+  panel a = {.level = 5};
+  ui_fixture f;
+  open_panel(&f, &a);
+  spfx_rect r = ui_rect_at(&f, "Volume");
+  float middle = r.x + r.w / 2, y = r.y + r.h / 2;
+  pointer(&f, SPFX_UI_EVENT_POINTER_MOVE, middle, y);
+  pointer(&f, SPFX_UI_EVENT_POINTER_DOWN, middle, y);
+  press(&f, SPFX_UI_KEY_ESCAPE, 0);
+  pointer(&f, SPFX_UI_EVENT_POINTER_MOVE, middle + 50, y);
+  pointer(&f, SPFX_UI_EVENT_POINTER_UP, middle + 50, y);
+  settle(&f);
+  CHECK_NEAR(a.level, 5, 0);
+  CHECK_STR(a.slider.text, "");
   ui_fixture_close(&f);
 }

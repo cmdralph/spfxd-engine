@@ -7,10 +7,10 @@ typedef HRESULT(WINAPI *get_color_fn)(DWORD *color, BOOL *opaque);
 
 void app_system_read(app_prefs *prefs) {
   HIGHCONTRASTW contrast = {.cbSize = sizeof(contrast)};
-  if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0)) {
+  // Microsoft's pages say to give lpszDefaultScheme to LocalFree. That damaged the heap when the settings
+  // were read again on Windows Server 2025, and neither Firefox nor .NET does it (docs/verified.md).
+  if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0))
     prefs->high_contrast = contrast.dwFlags & HCF_HIGHCONTRASTON;
-    LocalFree(contrast.lpszDefaultScheme); // The system allocates it for the caller.
-  }
   BOOL animated = TRUE;
   if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animated, 0)) prefs->reduced_motion = !animated;
 

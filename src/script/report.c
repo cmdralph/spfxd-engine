@@ -234,6 +234,12 @@ static void describe_memory(spfx_scripts *scripts, lua_State *thread, report_err
     snprintf(out->message, sizeof(out->message), "Scripts have used up their %.0f MB of memory.", limit);
 }
 
+void scr_raise_memory(lua_State *L) {
+  report_error error = {0};
+  describe_memory(scr_of(L), L, &error);
+  scr_raise(L, error.code, error.hint, "%s", error.message);
+}
+
 static void describe_trip(const spfx_scripts *scripts, const scr_running *who, report_error *out) {
   out->code = "script.too-long";
   out->hint = who->module ? "Look for a loop that never ends. Save the file to start the script again."

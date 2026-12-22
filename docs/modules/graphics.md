@@ -284,7 +284,13 @@ one-pixel quads on top of everything. A view can leave them out. They work in an
 ## 7. Performance
 
 Budgets (plan.md): 60 fps on a fanless M5 MacBook Air at 1080p with 50,000 moving lit sprites, or 5,000
-visible meshes with shadows. The figures below are estimates until measured.
+visible meshes with shadows. `./dev bench sprites` and `./dev bench meshes` measure both, still without shadows. The
+figures below are estimates until measured.
+
+- 4 samples per pixel, measured on an M5 at 1920 x 1080 and 3840 x 2160 while other builds ran: on Metal they add 0.4
+  and 0.5 ms to a frame with 500 meshes of 1,000 triangles, on OpenGL 2.9 and 4.9 ms, because its driver stores all
+  samples before it averages them. With 5,000 such meshes, most of whose triangles are smaller than a pixel, they add
+  about 3 ms on Metal and 3.5 and 6 ms on OpenGL.
 
 - 50,000 sprites are 2.8 MB of instance data a frame. Interpolation, filling and sorting are split over jobs.
   CPU cost should be a few milliseconds.

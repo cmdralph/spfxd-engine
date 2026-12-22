@@ -1,12 +1,15 @@
 // The spfx program itself: exit status, messages, quoting and what ends up on disk.
 #include "project_fixture.h"
 
-// Runs spfx in a folder with these arguments and collects everything it prints. Returns its exit status.
-static int spfx(const char *folder, const char *const *arguments, char *out, size_t size) {
-  const char *args[16] = {NULL};
-  char program[1024];
-  snprintf(program, sizeof(program), "%sspfx", SDL_GetBasePath());
-  args[0] = program;
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
+// Runs a copy of spfx in a folder with these arguments and collects everything it prints. Returns its exit
+// status.
+static int spfx_at_path(const char *program, const char *folder, const char *const *arguments, char *out,
+                        size_t size) {
+  const char *args[16] = {program};
   int count = 0;
   while (arguments[count]) args[count + 1] = arguments[count], count++;
   SDL_Environment *environment = SDL_GetEnvironment();
@@ -29,9 +32,18 @@ static int spfx(const char *folder, const char *const *arguments, char *out, siz
   }
   char *printed = SDL_ReadProcess(process, NULL, &status);
   if (printed) snprintf(out, size, "%s", printed);
+  // The same bytes on every system, so what reads the output never meets Windows' line ends.
+  CHECK(!strchr(out, '\r'));
   SDL_free(printed);
   SDL_DestroyProcess(process);
   return status;
+}
+
+// The same with the spfx that stands beside this program.
+static int spfx(const char *folder, const char *const *arguments, char *out, size_t size) {
+  char program[1024];
+  snprintf(program, sizeof(program), "%sspfx", SDL_GetBasePath());
+  return spfx_at_path(program, folder, arguments, out, size);
 }
 
 #define SPFX(folder, ...) spfx(folder, (const char *const[]){__VA_ARGS__, NULL}, out, sizeof(out))
@@ -146,3 +158,41 @@ TEST(cli_changes_are_saved_and_failures_are_not) {
   snprintf(sub, sizeof(sub), "%s/game.spfxpack", root);
   CHECK(SDL_GetPathInfo(sub, NULL));
 }
+
+// What is beside spfx decides this, so the test runs a copy in a folder of its own. On Windows the command
+// refuses before it looks for a player.
+#ifndef _WIN32
+TEST(cli_export_says_which_player_is_needed) {
+  char out[8192], root[1024], folder[1100], original[1100], copy[1200], player[1200], into[1200], app[1300],
+      named[1300];
+  fresh_project("cli-player", root);
+  snprintf(folder, sizeof(folder), "%s/../bin", root);
+  CHECK(SDL_CreateDirectory(folder));
+  snprintf(original, sizeof(original), "%sspfx", SDL_GetBasePath());
+  snprintf(copy, sizeof(copy), "%s/spfx", folder);
+  CHECK(SDL_CopyFile(original, copy));
+  CHECK_INT(chmod(copy, 0755), 0);
+  snprintf(into, sizeof(into), "%s/../out", root);
+  snprintf(app, sizeof(app), "%s/Coin Cave.app", into);
+  const char *const export[] = {"export", into, NULL};
+
+  CHECK_INT(spfx_at_path(copy, root, export, out, sizeof(out)), 1);
+  SAYS("There is no macOS player beside spfx");
+  SAYS("Build the player on a Mac, then name it with player=<file>.");
+  CHECK(!SDL_GetPathInfo(app, NULL));
+
+  snprintf(player, sizeof(player), "%s/player", folder);
+  write_text(player, "a program for another system");
+  CHECK_INT(spfx_at_path(copy, root, export, out, sizeof(out)), 1);
+  SAYS("isn't a macOS program.");
+  SAYS("Build the player on a Mac, then name it with player=<file>.");
+  CHECK(!SDL_GetPathInfo(app, NULL));
+
+  // What the hint says to do works.
+  write_fake_program(player);
+  snprintf(named, sizeof(named), "player=%s", player);
+  const char *const with_player[] = {"export", into, named, NULL};
+  CHECK_INT(spfx_at_path(copy, root, with_player, out, sizeof(out)), 0);
+  CHECK(SDL_GetPathInfo(app, NULL));
+}
+#endif

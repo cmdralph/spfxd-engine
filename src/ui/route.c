@@ -3,8 +3,6 @@
 #include "ui/internal.h"
 
 #define NOTCH_POINTS 48.0 // A wheel notch: two rows.
-#define SLOP_MOUSE   4.0f
-#define SLOP_TOUCH   8.0f
 
 void ui_signals_clear(ui_surface *surface) {
   if (surface->redeliver) return; // Nobody has seen them yet.
@@ -75,7 +73,7 @@ static void point(ui_surface *s, const spfx_ui_event *e) {
 static void track_drag(ui_surface *s) {
   if (!s->active) return;
   if (!s->pointer_locked) s->drag = (spfx_vec2){s->pointer.x - s->press_at.x, s->pointer.y - s->press_at.y};
-  if (hypotf(s->drag.x, s->drag.y) > (s->touch ? SLOP_TOUCH : SLOP_MOUSE)) s->dragging = true;
+  if (hypotf(s->drag.x, s->drag.y) > (s->touch ? UI_SLOP_TOUCH : UI_SLOP_MOUSE)) s->dragging = true;
 }
 
 static void route_move(spfx_ui *ui, ui_surface *s, const spfx_ui_event *e) {
@@ -94,7 +92,7 @@ static void route_move(spfx_ui *ui, ui_surface *s, const spfx_ui_event *e) {
     const ui_node *active = ui_node_by_id(s, s->active);
     ui_node *pressed = ui_node_by_id(s, s->pan_node);
     spfx_vec2 moved = {s->pointer.x - s->press_at.x, s->pointer.y - s->press_at.y};
-    bool far = hypotf(moved.x, moved.y) > SLOP_TOUCH;
+    bool far = hypotf(moved.x, moved.y) > UI_SLOP_TOUCH;
     if (far && pressed && !(active && active->decl.drags) && ui_pan_begin(ui, s, pressed, moved)) {
       s->active = 0; // The finger scrolls now, so what it pressed is let go without being activated.
       s->dragging = false;
@@ -331,6 +329,15 @@ static bool leaves_edit(const spfx_ui *ui, const ui_surface *s, const ui_event *
 
 static bool route_one(spfx_ui *ui, ui_surface *s, ui_event *ev) {
   if (ev->action) return route_action(s, ev);
+  spfx_ui_event_type type = ev->e.type;
+  bool pointer = type == SPFX_UI_EVENT_POINTER_DOWN || type == SPFX_UI_EVENT_SCROLL ||
+                 (type == SPFX_UI_EVENT_POINTER_MOVE && (ev->e.x != s->pointer.x || ev->e.y != s->pointer.y));
+  bool keys = type == SPFX_UI_EVENT_KEY_DOWN || type == SPFX_UI_EVENT_NAV || type == SPFX_UI_EVENT_TEXT ||
+              type == SPFX_UI_EVENT_COMPOSITION;
+  if (s->pointer_led ? keys : pointer) {
+    s->pointer_led = pointer;
+    s->takeovers++;
+  }
   switch (ev->e.type) {
   case SPFX_UI_EVENT_POINTER_MOVE: route_move(ui, s, &ev->e); return false;
   case SPFX_UI_EVENT_POINTER_DOWN: return route_press(ui, s, ev);

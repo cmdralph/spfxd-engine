@@ -100,8 +100,9 @@ size_t spfx_ui_chord_text(const spfx_ui *ui, uint8_t mods, uint32_t key, char *o
 // ---- One menu ----
 
 typedef struct ui_menu {
-  uint64_t hovered; // The item under the pointer, and since when.
+  uint64_t hovered; // The item the pointer chose, and since when.
   uint64_t hovered_ns;
+  uint32_t takeovers; // The surface's count when that was.
 } ui_menu;
 
 // One chain of menus during one build.
@@ -119,15 +120,14 @@ static bool has_items(const spfx_ui_menu_item *item) {
   return item->items && item->count > 0;
 }
 
-static char lower(char c) {
-  return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
-}
-
-// The next item after `from` whose label starts with the typed character, or -1.
-static int find_item(const spfx_ui_menu_item *items, int count, int from, char typed) {
+// The next item after `from` whose label starts with the first letter typed, or -1.
+static int find_item(const spfx_ui_menu_item *items, int count, int from, const char *typed) {
+  size_t first = 0;
+  bas_utf8_next(bas_str(typed), &first);
   for (int k = 1; k <= count; k++) {
     int i = (from + k) % count;
-    if (items[i].label && !items[i].disabled && lower(items[i].label[0]) == lower(typed)) return i;
+    if (items[i].label && !items[i].disabled && ui_starts_with(items[i].label, (spfx_str){typed, first}))
+      return i;
   }
   return -1;
 }
@@ -162,7 +162,8 @@ static void separator(spfx_ui *ui) {
 static uint32_t menu(menu_call *c, const char *name, const char *title, const spfx_ui_menu_item *items,
                      int count);
 
-// The pointer resting on an item opens its submenu, or closes the one a neighbour had opened.
+// The pointer resting on an item opens its submenu, or closes the one a neighbour had opened. Only a pointer
+// that moved since the last key does: one that merely lies there is no choice.
 static void item_hover(menu_call *c, ui_menu *state, const ui_node *n, uint64_t below, bool sub, int level) {
   spfx_ui *ui = c->ui;
   ui_surface *s = ui->building;
@@ -229,7 +230,7 @@ static uint32_t menu_item(menu_call *c, ui_menu *state, const spfx_ui_menu_item 
   uint64_t below = ui_popup_id(ui, "sub");
   n->decl.keys = UI_KEYS_ACTIVATE | UI_KEYS_X | UI_KEYS_FIND;
   spfx_ui_signal signal = ui_signal_of(s, n);
-  if (signal.hovered) item_hover(c, state, n, below, sub, level);
+  if (signal.hovered && s->pointer_led) item_hover(c, state, n, below, sub, level);
 
   int move = 0; // +1 goes into the submenu or on, -1 out of this menu.
   const ui_event *ev = disabled ? NULL : ui_event_of(ui, n);
@@ -237,7 +238,7 @@ static uint32_t menu_item(menu_call *c, ui_menu *state, const spfx_ui_menu_item 
     const spfx_ui_event *e = &ev->e;
     bool key = e->type == SPFX_UI_EVENT_KEY_DOWN, pad = e->type == SPFX_UI_EVENT_NAV;
     if (e->type == SPFX_UI_EVENT_TEXT) {
-      int j = find_item(items, count, i, e->text[0]);
+      int j = find_item(items, count, i, e->text);
       if (j >= 0) *find = (uint64_t)j + 1;
     } else if ((key && e->key == SPFX_UI_KEY_RIGHT) || (pad && e->nav == SPFX_UI_NAV_RIGHT)) {
       move = 1;
@@ -270,7 +271,7 @@ static uint32_t menu_item(menu_call *c, ui_menu *state, const spfx_ui_menu_item 
 
   bool open = sub && ui_popup_index(s, below) >= 0;
   // The current item is lit for whoever is pointing or using keys, and while its submenu is open.
-  bool current = open || (s->focus == n->id && (s->focus_visible || signal.hovered));
+  bool current = open || (s->focus == n->id && (s->focus_visible || (signal.hovered && s->pointer_led)));
   n->decl.state = (uint8_t)((current ? UI_IS_SELECTED : 0) | (item->checked ? UI_IS_CHECKED : 0) |
                             (sub ? (open ? UI_IS_EXPANDED : UI_IS_COLLAPSED) : 0));
   item_parts(ui, n, item, checks);
@@ -296,6 +297,10 @@ static uint32_t menu(menu_call *c, const char *name, const char *title, const sp
   if (level < 0 || !ui_popup_box(ui, name, &box, UI_W_MENU)) return 0;
   ui_node *n = ui_at(s, ui->stack[ui->depth]);
   ui_menu *state = ui_widget_state(ui, n, sizeof(*state), menu_drop);
+  if (state->takeovers != s->takeovers) { // Keys or the pointer took over: what it chose before is stale.
+    state->takeovers = s->takeovers;
+    state->hovered = 0;
+  }
   bool checks = false;
   for (int i = 0; i < count; i++) checks = checks || items[i].checked;
   uint32_t chosen = 0;
@@ -408,8 +413,8 @@ static uint32_t bar_item(spfx_ui *ui, ui_menu_bar *state, const spfx_ui_menu_ite
 
   bool down = ev && ((ev->e.type == SPFX_UI_EVENT_KEY_DOWN && ev->e.key == SPFX_UI_KEY_DOWN) ||
                      (ev->e.type == SPFX_UI_EVENT_NAV && ev->e.nav == SPFX_UI_NAV_DOWN));
-  bool wanted = signal.pressed || (signal.activated && s->released != n->id) || (signal.hovered && any) ||
-                down || next == i + 1;
+  bool wanted = signal.pressed || (signal.activated && s->released != n->id) ||
+                (signal.hovered && s->pointer_led && any) || down || next == i + 1;
   bool open = ui_popup_index(s, popup) >= 0;
   if (wanted && !open && !disabled) {
     int other = ui_popup_index(s, state->open);

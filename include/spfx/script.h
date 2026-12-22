@@ -49,7 +49,7 @@ typedef struct spfx_scripts_desc {
   spfx_allocator allocator; // Zero: the C heap.
   spfx_diag_sink diag;      // No function: stderr.
   spfx_script_host host;
-  size_t memory_limit;    // Bytes of script heap. 0: 64 MiB.
+  size_t memory_limit;    // Bytes of script heap in use; garbage may briefly double it. 0: 64 MiB.
   uint32_t step_limit;    // Longest a single callback may run, in VM safepoints. 0: 10,000,000.
   uint32_t time_limit_ms; // Wall-clock backstop for the same. 0: 1000.
   uint32_t gc_budget_us;  // Garbage collection per frame. 0: 1000.
@@ -91,7 +91,8 @@ SPFX_API spfx_type spfx_scripts_type(const spfx_scripts *scripts, spfx_id script
 // Field values stay. Returns the number of instances. Use it when a reload left old sequences running.
 SPFX_API uint32_t spfx_scripts_restart(spfx_scripts *scripts, spfx_id script);
 
-// Switches a script back on after it was stopped for running too long. Saving its file does the same.
+// Switches a script back on after it was stopped for running too long. If that happened in `start`, it runs
+// again on those entities. Saving its file does the same.
 SPFX_API void spfx_scripts_resume(spfx_scripts *scripts, spfx_id script);
 
 // ---- Fields and calls ----
@@ -122,7 +123,8 @@ SPFX_API bool spfx_script_set(spfx_scripts *scripts, spfx_entity entity, spfx_id
 
 // Calls `function Name.method(self, ...)` of a script on an entity, with at most 8 arguments. It runs at
 // once; if it waits, it carries on as a sequence and result is nil. result may be NULL. False if there is no
-// such method or it raised an error, which is reported.
+// such method or it raised an error, which is reported. An entity made during a tick may be called at once;
+// its `tick` begins with the next one.
 SPFX_API bool spfx_script_call(spfx_scripts *scripts, spfx_entity entity, spfx_id script, const char *method,
                                const spfx_script_value *args, size_t count, spfx_script_value *result);
 
@@ -132,8 +134,10 @@ SPFX_API bool spfx_script_call(spfx_scripts *scripts, spfx_entity entity, spfx_i
 // dt is the fixed tick length in seconds.
 SPFX_API void spfx_scripts_tick(spfx_scripts *scripts, float dt);
 
-// Runs `frame` callbacks, then collects garbage within gc_budget_us. In `frame` scripts may change how things
-// look but may not despawn or start sequences, so that replays stay exact.
+// Runs `frame` callbacks, then collects garbage within gc_budget_us. `frame` is for how things look. It may
+// write plain values, such as a position or a field, but not despawn, teleport, add or remove components,
+// switch entities on or off, start sequences, or call engine functions that return nothing. Replays stay
+// exact only if ticks never read what `frame` wrote, because the number of frames differs between runs.
 SPFX_API void spfx_scripts_frame(spfx_scripts *scripts, float dt);
 
 // ---- Inspection ----

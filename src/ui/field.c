@@ -322,6 +322,9 @@ unsigned ui_line_event(spfx_ui *ui, ui_surface *s, const ui_node *node, ui_line 
   unsigned out = 0;
   switch (e->type) {
   case SPFX_UI_EVENT_TEXT:
+    // Text may end a composition before the event that empties it: Return in this update is still the input
+    // method's.
+    if (line->composing) line->composed_ns = ui->now_ns;
     line->composing = false;
     line->compose_len = 0;
     out = insert(ui, line, e->text, BURST_TYPING) ? UI_LINE_CHANGED : 0;

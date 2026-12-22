@@ -73,10 +73,23 @@ Each entry was tested or read in the pinned source on the date shown. Anything n
 * Mesa's software drivers (llvmpipe, lavapipe) pass every drawing test on Vulkan, OpenGL and OpenGL ES in CI. Blended
   colours on 8-bit targets are up to 1.1 levels of 255 off, where graphics cards stay within 0.55.
 
+## Apple's software OpenGL (22 December 2026, macOS 15 on GitHub, macOS 27.3)
+
+* Macs without a graphics card, such as GitHub's, draw OpenGL with "Apple Software Renderer". It loses triangles that
+  reach past the view, whole or in part. Of 2,000 random triangles on a 64 x 64 target, drawn by 60 lines of plain
+  OpenGL, 94 came out clearly smaller than on an M5, and about 450 with perspective. Scissors make it worse. The
+  engine can't work around that, so GitHub's macOS check draws on Metal only and OpenGL is tested on real Macs.
+
 ## Building on Windows (22 December 2026)
 
 * Visual Studio 2026's C++ headers refuse Clang older than 22. GitHub's Windows image has LLVM 20 on its path, so
   the build uses the Clang that ships inside Visual Studio.
+* `SystemParametersInfo(SPI_GETHIGHCONTRAST)` fills in `lpszDefaultScheme`, which Microsoft's page says to free with
+  `LocalFree`. With that call our tests ended with a damaged heap (0xc0000374) on Windows Server 2025, in the one that
+  reads the settings several times. The address sanitizer saw no fault of ours. Firefox and .NET never free it, and
+  neither do we now.
+* Clang's address sanitizer works with the static runtime and libraries that aren't sanitized, if the C++ code is
+  compiled with `_DISABLE_STL_ANNOTATION` and the folder of `clang_rt.asan_dynamic-x86_64.dll` is on the path.
 
 ## Everything else (22 December 2026)
 

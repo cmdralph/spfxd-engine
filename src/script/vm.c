@@ -61,8 +61,18 @@ static bool heap_is_tight(const spfx_scripts *scripts) {
   return scripts->heap.used > scripts->heap.limit / 4 * 3;
 }
 
+static void recover_memory(spfx_scripts *scripts, lua_State *L);
+
 static void check_limits(spfx_scripts *scripts, lua_State *L) {
   scr_limits *m = &scripts->limits;
+  if (scripts->heap.over && !m->tripped) {
+    recover_memory(scripts, L);
+    if (scripts->heap.used > scripts->heap.limit) {
+      scripts->heap.over = scripts->collector.after_oom = true; // If this is caught, it all begins again.
+      lua_checkstack(L, 4);
+      scr_raise_memory(L);
+    }
+  }
   if (!m->tripped) {
     if (!scripts->collector.automatic && heap_is_tight(scripts)) {
       // Only sets a number, so it is safe here. The next allocation starts to collect.
@@ -98,7 +108,8 @@ static void on_interrupt(lua_State *L, int gc) {
 void scr_restart_steps(spfx_scripts *scripts) {
   // The clock is read at the first check, not here: most callbacks are far too short to need it.
   scripts->limits.steps = scripts->limits.started_ns = 0;
-  scripts->limits.next_check = BAS_MIN(VM_CHECK_EVERY, scripts->limits.max_steps + 1);
+  scripts->limits.next_check =
+      scripts->heap.over ? 0 : BAS_MIN(VM_CHECK_EVERY, scripts->limits.max_steps + 1);
   scripts->limits.tripped = SCR_TRIP_NONE;
   scripts->limits.heavy = 0;
 }
@@ -134,18 +145,19 @@ static void after_collection(spfx_scripts *scripts) {
   lua_gc(scripts->L, c->automatic ? LUA_GCRESTART : LUA_GCSTOP, 0);
 }
 
-static void recover_memory(spfx_scripts *scripts) {
-  scripts->collector.after_oom = false;
+// L is the state that is running, or the main one.
+static void recover_memory(spfx_scripts *scripts, lua_State *L) {
+  scripts->collector.after_oom = scripts->heap.over = false;
   scripts->heap.reserve_open++;
-  int top = lua_gettop(scripts->L);
-  if (lua_cpcall(scripts->L, collect_all, NULL) != LUA_OK) lua_settop(scripts->L, top);
+  int top = lua_gettop(L);
+  if (lua_checkstack(L, 4) && lua_cpcall(L, collect_all, NULL) != LUA_OK) lua_settop(L, top);
   scripts->heap.reserve_open--;
   after_collection(scripts);
 }
 
 int scr_resume(spfx_scripts *scripts, lua_State *thread, lua_State *from, int args, const scr_running *who) {
   if (!scripts->depth) {
-    if (scripts->collector.after_oom) recover_memory(scripts);
+    if (scripts->collector.after_oom || scripts->heap.over) recover_memory(scripts, scripts->L);
     scr_restart_steps(scripts);
     scripts->entry++;
   }
@@ -235,10 +247,10 @@ static void warn_tight(spfx_scripts *scripts) {
 void scr_vm_collect(spfx_scripts *scripts) {
   scr_collector *c = &scripts->collector;
   uint64_t start = scr_now_ns(scripts);
-  if (c->automatic && (scripts->heap.used >= c->next_at || !heap_is_tight(scripts))) {
+  if (scripts->heap.over || (c->automatic && (scripts->heap.used >= c->next_at || !heap_is_tight(scripts)))) {
     scripts->stats.gc_over_budget++;
-    warn_tight(scripts);
-    recover_memory(scripts);
+    recover_memory(scripts, scripts->L);
+    if (heap_is_tight(scripts)) warn_tight(scripts); // Garbage is no reason to worry anyone.
   } else if (!c->automatic && (c->in_cycle || scripts->heap.used >= c->next_at)) {
     scripts->heap.reserve_open++;
     int top = lua_gettop(scripts->L);

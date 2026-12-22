@@ -29,10 +29,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Linux and Windows draw on Mesa's software drivers, macOS on its own virtual graphics card.
-          - { name: Linux, os: ubuntu-24.04, gpu: "vulkan,gl,es", video: offscreen }
-          - { name: macOS, os: macos-15, gpu: "metal,gl", video: cocoa }
-          - { name: Windows, os: windows-2025, gpu: "vulkan,gl", video: windows }
+          # Linux and Windows draw on Mesa's software drivers, macOS on its own virtual graphics card. That one has
+          # no OpenGL, and Apple's software replacement loses large triangles (docs/verified.md), so OpenGL on macOS
+          # is only tested on real Macs.
+          - { name: Linux, os: ubuntu-24.04, preset: check, gpu: "vulkan,gl,es", video: offscreen }
+          - { name: macOS, os: macos-15, preset: check, gpu: metal, video: cocoa }
+          - { name: Windows, os: windows-2025, preset: check, gpu: "vulkan,gl", video: windows }
+          # Nobody here develops on Windows, so what is written only for it is also run with the address sanitizer.
+          - { name: Windows memory, os: windows-2025, preset: asan, gpu: "vulkan,gl", video: windows }
     defaults:
       run:
         shell: bash
@@ -45,9 +49,10 @@ jobs:
             .cache/pkg
             .cache/ccache
             .cache/drivers
-          key: ${{ matrix.os }}-${{ hashFiles('deps/**', 'cmake/SpfxDeps.cmake') }}-${{ github.sha }}
+          key: ${{ matrix.os }}-${{ matrix.preset }}-${{ hashFiles('deps/**', 'cmake/SpfxDeps.cmake') }}-${{ github.sha }}
           restore-keys: |
-            ${{ matrix.os }}-${{ hashFiles('deps/**', 'cmake/SpfxDeps.cmake') }}-
+            ${{ matrix.os }}-${{ matrix.preset }}-${{ hashFiles('deps/**', 'cmake/SpfxDeps.cmake') }}-
+            ${{ matrix.os }}-${{ matrix.preset }}-
             ${{ matrix.os }}-
 
       - name: Install tools (Linux)
@@ -74,6 +79,12 @@ jobs:
           llvm="$vs\\VC\\Tools\\Llvm\\x64\\bin"
           "$llvm\\clang.exe" --version
           echo "$llvm" >> "$GITHUB_PATH"
+          if [ "${{ matrix.preset }}" = asan ]; then
+            # Programs built with the sanitizer need its DLL, which lies far from the compiler.
+            dll=$(find "$(cygpath "$vs")/VC/Tools/Llvm/x64/lib/clang" -name 'clang_rt.asan_dynamic-x86_64.dll' | head -1)
+            [ -n "$dll" ] || { echo "::error::Visual Studio's Clang has no address sanitizer."; exit 1; }
+            cygpath -w "$(dirname "$dll")" >> "$GITHUB_PATH"
+          fi
 
       - name: Get software graphics drivers (Windows)
         if: runner.os == 'Windows'
@@ -91,15 +102,16 @@ jobs:
             c6da9e9a9cd77302e93fa4d1c5e1bbe7587abad80108d5dbebebe0d9ee9dd82f
           mesa=$(cygpath "$RUNNER_TEMP")/mesa/x64
           loader=$(find "$(cygpath "$RUNNER_TEMP")/loader" -path '*x64*' -name vulkan-1.dll | head -1)
-          mkdir -p build/dev/bin
+          mkdir -p build/dev/bin build/asan/bin
           cp "$mesa"/opengl32.dll "$mesa"/libgallium_wgl.dll "$loader" build/dev/bin/
+          cp build/dev/bin/*.dll build/asan/bin/
           # The loader ignores VK_DRIVER_FILES for programs with administrator rights, which everything here has.
           reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' //v "$(cygpath -w "$mesa/lvp_icd.x86_64.json")" \
             //t REG_DWORD //d 0 //f
           echo "GALLIUM_DRIVER=llvmpipe" >> "$GITHUB_ENV"
 
       - name: Build and test
-        run: cmake --workflow --preset check
+        run: cmake --workflow --preset ${{ matrix.preset }}
         env:
           SPFX_GPU_TESTS: ${{ matrix.gpu }}
           SDL_VIDEO_DRIVER: ${{ matrix.video }}
@@ -109,9 +121,11 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-output-${{ matrix.name }}
+          # Without the apps that tests sign: their files have names that GitHub refuses to store.
           path: |
-            build/dev/test-output
-            build/dev/Testing/Temporary/LastTest.log
+            build/*/test-output
+            !build/*/test-output/**/*.app/**
+            build/*/Testing/Temporary/LastTest.log
             .cache/tmp/*.log
           if-no-files-found: ignore
 

@@ -178,6 +178,7 @@ static void entity_set(lua_State *L, void *data, int atom, uint16_t *slot, int t
   }
   static const scr_prop prop_active = {.kind = SPFX_KIND_BOOL, .size = 1, .name = "active"};
   uint8_t on = 0;
+  if (atom == SCR_ATOM_active) scr_check_not_in_frame(L, "", name);
   if (atom == SCR_ATOM_active) scr_check_field(scripts, L, 3, &prop_active, &on);
   if (atom == SCR_ATOM_name && lua_type(L, 3) != LUA_TSTRING)
     scr_raise(L, "script.wrong-type", "Use `tostring`.", "`name` is a text.");
@@ -299,9 +300,6 @@ static int entity_variable(lua_State *L, spfx_scripts *scripts, spfx_entity enti
 }
 
 static int entity_despawn(lua_State *L, spfx_scripts *scripts, spfx_entity entity) {
-  if (scripts->phase == SCR_FRAMING)
-    scr_raise(L, "script.not-in-frame", "Do it in `tick`, or in a sequence.",
-              "`despawn` can't be used in `frame`, which only changes how things look.");
   spfx_author previous = scr_author_here(scripts, L);
   spfx_despawn_at(scripts->world, entity, NULL, 0);
   spfx_author_end(scripts->world, previous);
@@ -318,6 +316,9 @@ static int entity_teleport(lua_State *L, spfx_scripts *scripts, spfx_entity enti
 }
 
 static int call_method(lua_State *L, spfx_scripts *scripts, spfx_entity entity, int atom) {
+  if (atom == SCR_ATOM_add || atom == SCR_ATOM_remove || atom == SCR_ATOM_despawn ||
+      atom == SCR_ATOM_teleport)
+    scr_check_not_in_frame(L, "", scr_atom_name(scripts, atom));
   switch (atom) {
   case SCR_ATOM_add: return entity_add(L, scripts, entity);
   case SCR_ATOM_despawn: return entity_despawn(L, scripts, entity);

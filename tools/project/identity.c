@@ -40,10 +40,9 @@ prj_home prj_home_of(const char *path) {
 const char *prj_type_of(const char *path) {
   static const struct {
     const char *ending, *type;
-  } known[] = {{"luau", "script"}, {"slang", "shader"}, {"png", "image"},  {"jpg", "image"},
-               {"jpeg", "image"},  {"glb", "model"},    {"gltf", "model"}, {"wav", "sound"},
-               {"ogg", "sound"},   {"mp3", "sound"},    {"flac", "sound"}, {"ttf", "font"},
-               {"otf", "font"},    {"c", "source"},     {"h", "source"}};
+  } known[] = {{"luau", "script"}, {"slang", "shader"}, {"png", "image"}, {"jpg", "image"}, {"jpeg", "image"},
+               {"glb", "model"},   {"gltf", "model"},   {"wav", "sound"}, {"ogg", "sound"}, {"mp3", "sound"},
+               {"flac", "sound"},  {"ttf", "font"},     {"otf", "font"},  {"c", "source"},  {"h", "source"}};
   char ending[8] = "";
   const char *from = ending_of(path);
   if (strlen(from) >= sizeof(ending)) return "file";
@@ -78,26 +77,101 @@ static size_t head_size(const char *text, size_t size) {
   return size;
 }
 
+// What stands behind "key =" in the first line of the head that has it, without the opening quote. Empty if
+// none has. This finds what a reader that stops at the first mistake can't.
+static spfx_str raw_value(const char *text, size_t size, const char *key) {
+  size_t end = head_size(text, size), key_len = strlen(key);
+  for (size_t at = end >= 3 && !memcmp(text, "\xef\xbb\xbf", 3) ? 3 : 0; at < end;) {
+    const char *newline = memchr(text + at, '\n', end - at);
+    size_t stop = newline ? (size_t)(newline - text) : end;
+    while (at < stop && (text[at] == ' ' || text[at] == '\t')) at++;
+    if (stop - at > key_len && !memcmp(text + at, key, key_len)) {
+      at += key_len;
+      while (at < stop && (text[at] == ' ' || text[at] == '\t')) at++;
+      if (at < stop && text[at] == '=') {
+        at++;
+        while (at < stop && (text[at] == ' ' || text[at] == '\t')) at++;
+        if (at < stop && (text[at] == '"' || text[at] == '\'')) at++;
+        return (spfx_str){text + at, stop - at};
+      }
+    }
+    at = stop + 1;
+  }
+  return (spfx_str){0};
+}
+
+static bool in_word(char c) {
+  return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+static spfx_id raw_id(const char *text, size_t size) {
+  char id[SPFX_ID_TEXT_SIZE] = "";
+  spfx_str value = raw_value(text, size, "id");
+  if (value.len < sizeof(id) - 1 || (value.len >= sizeof(id) && in_word(value.ptr[sizeof(id) - 1])))
+    return (spfx_id){0};
+  memcpy(id, value.ptr, sizeof(id) - 1);
+  return spfx_id_parse(id);
+}
+
+static const char *known_type(spfx_project *project, spfx_str word) {
+  char type[16];
+  if (!word.len || word.len >= sizeof(type)) return NULL;
+  memcpy(type, word.ptr, word.len);
+  type[word.len] = 0;
+  return doc_type_known(type) ? prj_keep_type(project, type) : NULL;
+}
+
+// Whether a name promises one of our files, like red.material.toml.
+static bool type_in_name(spfx_project *project, const char *path) {
+  size_t end = strlen(path) - strlen(ending_of(path)), at;
+  if (!end) return false;
+  for (at = --end; at && path[at - 1] != '.' && path[at - 1] != '/'; at--) continue;
+  return at && path[at - 1] == '.' && known_type(project, (spfx_str){path + at, end - at});
+}
+
 static prj_identity identify_toml(spfx_project *project, const char *path, const void *text, size_t size) {
   const spfx_id none = {1}; // Any ID: whether it was written is asked, not compared.
   doc_context context = {.allocator = project->allocator, .diag = project->diag, .quiet = true};
   prj_identity found = {0};
+  bool ours = false;
   doc_tree *tree = doc_parse(&context, path, none, text, size);
-  if (!tree) return found;
-  if (tree->type && tree->type[0]) found.type = prj_keep_type(project, tree->type);
-  if (tree->id_written) found.id = tree->id;
+  if (tree) {
+    if (tree->type && tree->type[0]) found.type = prj_keep_type(project, tree->type);
+    if (tree->id_written) found.id = tree->id;
+    found.damaged = tree->state != SPFX_DOC_OK;
+    doc_tree_free(tree);
+  } else {
+    spfx_str value = raw_value(text, size, "spfx");
+    size_t len = 0;
+    while (len < value.len && in_word(value.ptr[len])) len++;
+    found.type = known_type(project, (spfx_str){value.ptr, len});
+    found.damaged = value.ptr || prj_is_sidecar(path);
+    // Without that line it isn't ours, but a name like level.scene.toml and an ID are enough to know which
+    // asset someone means by it.
+    ours = type_in_name(project, path);
+  }
+  if ((found.damaged || ours) && !found.id.value) found.id = raw_id(text, size);
+  return found;
+}
+
+static prj_identity identify_script(spfx_project *project, const char *path, const void *text, size_t size) {
+  prj_identity found = {prj_type_of(path), doc_id_in_script((spfx_str){size ? text : "", size}), false};
+  doc_context context = {.allocator = project->allocator, .diag = project->diag, .quiet = true};
+  doc_tree *tree = doc_parse(&context, path, (spfx_id){1}, text, size);
+  found.damaged = !tree || tree->state != SPFX_DOC_OK;
   doc_tree_free(tree);
   return found;
 }
 
 prj_identity prj_identify(spfx_project *project, const char *path, const void *text, size_t size) {
-  if (prj_home_of(path) == PRJ_HOME_SCRIPT)
-    return (prj_identity){prj_type_of(path), doc_id_in_script((spfx_str){size ? text : "", size})};
+  if (!size) text = "";
+  if (prj_home_of(path) == PRJ_HOME_SCRIPT) return identify_script(project, path, text, size);
   // Most of a large scene says nothing about what it is.
-  size_t head = size ? head_size(text, size) : 0;
+  size_t head = prj_is_sidecar(path) ? size : head_size(text, size);
   prj_identity found = identify_toml(project, path, text, head);
   // A value with several lines may have been cut in two.
-  return found.id.value || head == size ? found : identify_toml(project, path, text, size);
+  bool sure = found.id.value && !found.damaged;
+  return sure || head == size ? found : identify_toml(project, path, text, size);
 }
 
 // ---- Writing ----
@@ -184,7 +258,8 @@ static size_t string_length(const char *text, size_t size, bool *block) {
   for (size_t i = mark; i < size; i++) {
     if (quote == '"' && text[i] == '\\') {
       i++;
-    } else if (text[i] == quote && (!*block || (size - i >= 3 && text[i + 1] == quote && text[i + 2] == quote))) {
+    } else if (text[i] == quote &&
+               (!*block || (size - i >= 3 && text[i + 1] == quote && text[i + 2] == quote))) {
       return i + mark;
     } else if (!*block && text[i] == '\n') {
       return 0;

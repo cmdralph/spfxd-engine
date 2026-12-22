@@ -239,7 +239,7 @@ name = "Lantern"
 parent = "2d4f6h8k0p1q"
 transform.position = [0.44, 0.4, 1.1]
 light.color = "#ffce8f"
-light.energy = 1.8
+light.energy = 2.8
 light.range = 8.0
 script.lantern.source = "@9k6n1j4k9p7x scripts/lantern.luau"
 

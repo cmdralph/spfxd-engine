@@ -216,9 +216,22 @@ static bool run_pack(spfx_call *call) {
   return true;
 }
 
+// NTFS has no mark that says a file is a program, and an app without it never starts: macOS would refuse what
+// looks like a finished export.
+#ifdef _WIN32
+static const bool CAN_MARK_PROGRAMS = false;
+#else
+static const bool CAN_MARK_PROGRAMS = true;
+#endif
+
 static bool run_export(spfx_call *call) {
   spfx_project *project = need_project(call);
   if (!project) return false;
+  if (!CAN_MARK_PROGRAMS) {
+    return fail(
+        call, "Export on a Mac or on Linux, where it works.",
+        "Windows can't mark a file as a program, so macOS wouldn't start the app. Nothing was written.");
+  }
   spfx_export_desc desc = {.out_dir = spfx_call_string(call, "folder"),
                            .player = spfx_call_string(call, "player")};
   if (!spfx_export_macos(project, &desc)) return fail(call, NULL, "The game was not exported.");
