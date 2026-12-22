@@ -101,7 +101,8 @@ static bool good_name(const scr_blob *blob, uint32_t offset) {
   if (name[0] < 'a' || name[0] > 'z') return false;
   for (size_t i = 0; name[i]; i++) {
     char c = name[i];
-    if (i >= SCR_MAX_NAME || !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return false;
+    if (i >= SPFX_SCRIPT_MAX_NAME || !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
+      return false;
   }
   return true;
 }
@@ -116,7 +117,7 @@ static bool taken_name(const char *name) {
 
 static bool check_choices(const blob_reader *r, const scr_blob *blob, const spfx_script_field *field,
                           const char *name) {
-  if (!field->choice_count || field->choice_count > SCR_MAX_CHOICES ||
+  if (!field->choice_count || field->choice_count > SPFX_SCRIPT_MAX_CHOICES ||
       field->first_choice > blob->choice_count ||
       field->choice_count > blob->choice_count - field->first_choice)
     return refuse(r, "the choices of \"%s\" are out of range", name);
@@ -199,7 +200,7 @@ static bool check_records(const blob_reader *r, const scr_blob *blob) {
   for (uint32_t i = 0; i < blob->choice_count; i++) {
     uint32_t offset = offset_at(blob->choices, i);
     if (!offset || !good_string(blob, offset) ||
-        strnlen(scr_blob_string(blob, offset), SCR_MAX_NAME + 1) > SCR_MAX_NAME)
+        strnlen(scr_blob_string(blob, offset), SPFX_SCRIPT_MAX_NAME + 1) > SPFX_SCRIPT_MAX_NAME)
       return refuse(r, "choice %u is unusable", i + 1);
   }
   if (!check_fields(r, blob)) return false;

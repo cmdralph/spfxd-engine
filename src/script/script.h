@@ -72,9 +72,6 @@ typedef struct scr_base {
   bool disabled, started;
 } scr_base;
 
-#define SCR_MAX_CHOICES 256u // An enum is one byte.
-#define SCR_MAX_NAME    64u  // Bytes of a field, choice or component name, without the NUL.
-
 // A checked payload.
 typedef struct scr_blob {
   spfx_script_info info;
