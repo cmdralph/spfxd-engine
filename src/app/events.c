@@ -106,7 +106,10 @@ static void take(spfx_app *app, const SDL_Event *e, bool *close) {
   case SDL_EVENT_WINDOW_MOUSE_LEAVE:
     app_input_take(app, &(app_event){.ui_only = SPFX_UI_EVENT_POINTER_LEAVE});
     break;
-  case SDL_EVENT_WINDOW_FOCUS_GAINED: take_kind(app, SPFX_EVENT_FOCUS_GAINED, NULL); break;
+  case SDL_EVENT_WINDOW_FOCUS_GAINED:
+    app->system.changed = true; // The person may have been in the system's settings.
+    take_kind(app, SPFX_EVENT_FOCUS_GAINED, NULL);
+    break;
   case SDL_EVENT_WINDOW_FOCUS_LOST: take_kind(app, SPFX_EVENT_FOCUS_LOST, NULL); break;
   case SDL_EVENT_WINDOW_EXPOSED:
   case SDL_EVENT_WINDOW_SHOWN:
@@ -156,12 +159,14 @@ void app_events_take(spfx_app *app) {
       continue;
     }
     if (!app->window.handle) continue;
+    if (e.type == SDL_EVENT_SYSTEM_THEME_CHANGED) app->system.changed = true;
     SDL_Window *window = SDL_GetWindowFromEvent(&e);
     if (window == app->window.handle)
       take(app, &e, &close);
     else if (!window)
       take_pad(app, &e);
   }
+  app_prefs_refresh(app);
   if (app_window_refresh(app)) {
     app_ui_resize(app);
     take_kind(app, SPFX_EVENT_WINDOW_RESIZED, NULL);

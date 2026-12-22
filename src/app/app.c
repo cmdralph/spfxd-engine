@@ -243,6 +243,19 @@ double spfx_time(const spfx_app *app) {
   return app->time_before + (double)app->ticks / app->settings.tick_rate;
 }
 
+spfx_graphics spfx_app_graphics(const spfx_app *app) {
+  if (!app->gfx) return SPFX_GRAPHICS_AUTO;
+  const gfx_caps *caps = gfx_get_caps(app->gfx);
+  switch (caps->backend) {
+  case GFX_AUTO: break;
+  case GFX_SDL:
+    return caps->shader_target == SPFX_SHADER_TARGET_MSL ? SPFX_GRAPHICS_METAL : SPFX_GRAPHICS_VULKAN;
+  case GFX_GL: return SPFX_GRAPHICS_OPENGL;
+  case GFX_GLES: return SPFX_GRAPHICS_OPENGL_ES;
+  }
+  return SPFX_GRAPHICS_AUTO;
+}
+
 spfx_image_ref spfx_find_image(spfx_app *app, const char *path) {
   return (spfx_image_ref){ast_find(app->assets, path)};
 }
@@ -253,4 +266,8 @@ spfx_mesh_ref spfx_find_mesh(spfx_app *app, const char *path) {
 
 spfx_material_ref spfx_find_material(spfx_app *app, const char *path) {
   return (spfx_material_ref){ast_find(app->assets, path)};
+}
+
+spfx_id spfx_find_script(spfx_app *app, const char *path) {
+  return ast_find(app->assets, path);
 }
