@@ -14,10 +14,12 @@ Common rules are in `../design.md`. This file says only what is different here.
 ## The screen
 
 * The scene fills the window, always. While editing, dragging empty scene pans.
-* **Pill**, bottom middle, 40 high: Outline with the name of the scene, Add | Play | grid, zoom. Playing: Pause, Step | Stop | the play time. Play
-  and Stop are the same button in the same place, exactly in the middle of the window.
-* **Card**, 304 wide, as high as its content, at most the window minus the pill. It opens on selection,
-  beside the thing or in an upper corner, wherever it hides least: each thing counts by how much of it would vanish,
+* **Pill**, bottom middle, 40 high: Outline with the name of the scene, Add | Play | problems, grid, zoom.
+  Playing: "Playing a copy" | Stop, Pause, Step | problems. Play and Stop are the same button in the same place, exactly in the middle of the window.
+* **Card**, 304 wide, as high as its content, at most the window minus the pill. It never touches the outline of the
+  thing it is about, with 12 points between them: where it stands above the thing it ends early and its values scroll,
+  also when a tried value adds a line. "All 32 values" stays in view under them. Its ground doesn't answer to the pointer. It opens on selection,
+  beside the thing or in a corner, wherever it hides least: each thing counts by how much of it would vanish,
   the chosen one and the last jump most, backdrops not at all. The middle counts against a place, because a card there
   cuts the picture in two. **The place is chosen once.** The card stays there while
   the same thing is chosen, while values change and while the game runs, because a hand goes back to where a thing was.

@@ -33,3 +33,14 @@ Mockups don't count.
 | 2026-12-22 | All three, high contrast | Chosen rows and values in sentences were told apart by a pale fill only | They have edges |
 | 2026-12-22 | Pages, a chosen row in the last column | Cut off at its right edge | The columns count the room at both ends |
 | 2026-12-22 | Pages, choosing in the scene | The chosen thing's row could lie below the end of the index | The index brings it into view |
+| 2026-12-22 | Workbench, first view | The ground ended in a hard edge, with 74 points of bare grid below | The sample's earth and sky reach further, so the first view is a picture up to every edge, also in a window of 900 × 700 |
+| 2026-12-22 | Canvas, tuning a jump | The card lay on a corner of the fox's outline, and on more of it once a value was tried | It ends 12 points above the thing and scrolls. Moved to the right instead, it hid the high ledge a jump is meant for |
+| 2026-12-22 | All three, the grid | Its button was lit and no grid could be seen | Off at first; when on, it lies over the pictures |
+| 2026-12-22 | Pages, the index | The chosen row stopped in the fade and looked switched off; rows were cut in two at the top; steps of 24 and 16 | It comes up two rows further, the height is that of whole rows, every step is 20 |
+| 2026-12-22 | Canvas, the card | Its whole ground changed colour under the pointer | It doesn't answer |
+| 2026-12-22 | Canvas and Pages, playing | Nothing said that this is a copy | "Playing a copy" beside Stop |
+| 2026-12-22 | Pages, playing in 1280 × 720 | The bar under the scene had more to say than room | "1 value tried", and no undo or zoom there while playing |
+| 2026-12-22 | Pages in 900 × 700, after switching | The fox's feet and the ground were cut off | What the work is about stays in view with what it stands on |
+| 2026-12-22 | Workbench, the outline | A box in a box around a lit row, and around a chosen one in high contrast | One, around the whole row |
+| 2026-12-22 | Workbench, a tried value | It began 9 points right of its title, and "Missing: well.gl..." was cut beside an empty column | One edge; the name uses the empty column |
+| 2026-12-22 | All three, a missing model | A dark yellow sign on a dark disc could not be seen in the light theme | A dark sign on a light disc in both |

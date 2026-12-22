@@ -26,6 +26,7 @@ Common rules are in `../design.md`. This file says only what is different here.
   * Section names stick to the top while their section scrolls.
 * **Strip**, bottom, 26 high when closed: the latest problem in one line, and the count. It opens to 200 (100 to half
   the window) as a list: time, what, where, what to do. Printed lines of scripts are in the same list, muted.
+* The name of a missing file runs on into the second column while that is empty, because it is what to look for.
 * Nothing selected: the table shows the scene's own values, without column titles. Several things: shared rows, "—" where they differ.
 
 ## Playing and problems
