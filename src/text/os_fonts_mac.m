@@ -4,6 +4,21 @@
 #import <CoreText/CoreText.h>
 
 #define BASE_SIZE 13.0 // Points. Fallback doesn't depend on it.
+#define CASCADES  4    // Lists kept, one per language and weight in use.
+
+// The system's fallback fonts for one language and weight, made once: making them for every question took
+// milliseconds each time.
+typedef struct cascade {
+  char language[TXT_LANGUAGE_MAX];
+  uint16_t weight;
+  CFMutableArrayRef fonts;
+} cascade;
+
+typedef struct mac_fonts {
+  spfx_allocator allocator;
+  cascade lists[CASCADES];
+  int next; // The one to replace.
+} mac_fonts;
 
 static bool describe(CTFontDescriptorRef descriptor, txt_face_ref *out) {
   CFURLRef url = CTFontDescriptorCopyAttribute(descriptor, kCTFontURLAttribute);
@@ -118,41 +133,61 @@ static bool has_characters(CTFontRef font, CFStringRef text) {
   return glyphs[0] != 0;
 }
 
-// The nth font of the system's cascade for this language that has the text, not counting the first answer.
-static bool from_cascade(uint16_t weight, CFStringRef text, CFStringRef language, int n,
-                         const txt_face_ref *first, txt_face_ref *out) {
+static const cascade *cascade_for(mac_fonts *f, uint16_t weight, const char *language) {
+  for (int i = 0; i < CASCADES; i++) {
+    const cascade *c = &f->lists[i];
+    if (c->fonts && c->weight == weight && !strcmp(c->language, language)) return c;
+  }
   // The cascade of the UI font names stand-ins that have no file. This font's names real ones.
   CTFontRef base = create_chosen(true, weight);
-  if (!base) return false;
-  CFArrayRef languages = CFArrayCreate(NULL, (const void *[]){language}, 1, &kCFTypeArrayCallBacks);
-  CFArrayRef cascade = CTFontCopyDefaultCascadeListForLanguages(base, languages);
-  CFRelease(languages);
-  CFRelease(base);
-  if (!cascade) return false;
+  CFStringRef tag = CFStringCreateWithCString(NULL, language, kCFStringEncodingUTF8);
+  CFArrayRef languages = tag ? CFArrayCreate(NULL, (const void *[]){tag}, 1, &kCFTypeArrayCallBacks) : NULL;
+  CFArrayRef list = base && languages ? CTFontCopyDefaultCascadeListForLanguages(base, languages) : NULL;
+  if (languages) CFRelease(languages);
+  if (tag) CFRelease(tag);
+  if (base) CFRelease(base);
+  if (!list) return NULL;
+  cascade *c = &f->lists[f->next];
+  f->next = (f->next + 1) % CASCADES;
+  if (c->fonts) CFRelease(c->fonts);
+  *c = (cascade){.weight = weight, .fonts = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks)};
+  snprintf(c->language, sizeof(c->language), "%s", language);
+  for (CFIndex i = 0; i < CFArrayGetCount(list); i++) {
+    CTFontRef font = CTFontCreateWithFontDescriptor(CFArrayGetValueAtIndex(list, i), BASE_SIZE, NULL);
+    if (!font) continue;
+    CFArrayAppendValue(c->fonts, font);
+    CFRelease(font);
+  }
+  CFRelease(list);
+  return c;
+}
+
+// The nth font of the system's cascade for this language that has the text, not counting the first answer.
+static bool from_cascade(mac_fonts *f, const txt_face_request *request, CFStringRef text, int n,
+                         const txt_face_ref *first, txt_face_ref *out) {
+  const cascade *list = cascade_for(f, request->weight, request->language);
+  if (!list) return false;
   // The list repeats fonts, and the caller takes a repeated answer to mean that there are no more.
   CFMutableSetRef seen = CFSetCreateMutable(NULL, 0, &kCFTypeSetCallBacks);
   CFStringRef first_name = CFStringCreateWithCString(NULL, first->postscript_name, kCFStringEncodingUTF8);
   if (first_name) CFSetAddValue(seen, first_name);
   if (first_name) CFRelease(first_name);
   bool found = false;
-  for (CFIndex i = 0; i < CFArrayGetCount(cascade) && !found; i++) {
-    CTFontRef font = CTFontCreateWithFontDescriptor(CFArrayGetValueAtIndex(cascade, i), BASE_SIZE, NULL);
-    if (!font) continue;
+  for (CFIndex i = 0; i < CFArrayGetCount(list->fonts) && !found; i++) {
+    CTFontRef font = (CTFontRef)CFArrayGetValueAtIndex(list->fonts, i);
+    if (!has_characters(font, text)) continue;
     CFStringRef name = CTFontCopyPostScriptName(font);
-    if (!CFSetContainsValue(seen, name) && has_characters(font, text) && describe_font(font, out)) {
+    if (!CFSetContainsValue(seen, name) && describe_font(font, out)) {
       CFSetAddValue(seen, name);
       found = --n < 0;
     }
     CFRelease(name);
-    CFRelease(font);
   }
   CFRelease(seen);
-  CFRelease(cascade);
   return found;
 }
 
 static bool mac_fallback_face(void *user, const txt_face_request *request, txt_face_ref *out) {
-  (void)user;
   if (request->count <= 0) return false;
   CFStringRef text =
       CFStringCreateWithBytes(NULL, (const UInt8 *)request->code_points,
@@ -167,7 +202,7 @@ static bool mac_fallback_face(void *user, const txt_face_request *request, txt_f
     if (font) CFRelease(font);
     if (ok && request->attempt > 0) {
       txt_face_ref first = *out;
-      ok = from_cascade(request->weight, text, language, request->attempt - 1, &first, out);
+      ok = from_cascade(user, request, text, request->attempt - 1, &first, out);
     }
   }
   if (base) CFRelease(base);
@@ -176,7 +211,18 @@ static bool mac_fallback_face(void *user, const txt_face_request *request, txt_f
   return ok;
 }
 
+static void mac_destroy(void *user) {
+  mac_fonts *f = user;
+  for (int i = 0; i < CASCADES; i++)
+    if (f->lists[i].fonts) CFRelease(f->lists[i].fonts);
+  spfx_allocator allocator = f->allocator;
+  BAS_DELETE(allocator, f);
+}
+
 txt_os_fonts txt_os_fonts_create(spfx_allocator allocator) {
-  (void)allocator;
-  return (txt_os_fonts){.ui_face = mac_ui_face, .fallback_face = mac_fallback_face};
+  allocator = bas_allocator_or_default(allocator);
+  mac_fonts *f = BAS_NEW(allocator, mac_fonts);
+  f->allocator = allocator;
+  return (txt_os_fonts){
+      .user = f, .ui_face = mac_ui_face, .fallback_face = mac_fallback_face, .destroy = mac_destroy};
 }
