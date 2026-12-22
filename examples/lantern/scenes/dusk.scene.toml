@@ -173,7 +173,7 @@ script.solid.height = 10.0
 name = "Arch"
 parent = "7r9e1w3q5a6s"
 transform.position = [12.0, 0.0, 0.0]
-transform.rotation = [0.0, 20.0, 0.0]
+transform.rotation = [0.0, -20.0, 0.0]
 mesh.mesh = "@3a0h5c8d3g1q:mesh/arch models/arch.glb"
 
 [entity.4j6m8k0p2q3r] # Gate
@@ -190,14 +190,14 @@ script.gate.source = "@2g8e3m6n1r9z sheets/gate.sheet.toml"
 name = "Bars"
 parent = "4j6m8k0p2q3r"
 transform.position = [0.0, -1.5, 0.0]
-transform.rotation = [0.0, 20.0, 0.0]
+transform.rotation = [0.0, -20.0, 0.0]
 mesh.mesh = "@2g9e4b7c2f0p:mesh/gate models/gate.glb"
 
 [entity.7f9g1h3j5k6m] # Well
 name = "Well"
 parent = "7r9e1w3q5a6s"
 transform.position = [-8.0, 0.0, -0.6]
-transform.rotation = [0.0, 30.0, 0.0]
+transform.rotation = [0.0, -30.0, 0.0]
 mesh.mesh = "@4w8s6d9e4h2r:mesh/well models/well.glb"
 
 [entity.8n0p2r4s6t7v] # Old tree
@@ -239,16 +239,9 @@ name = "Lantern"
 parent = "2d4f6h8k0p1q"
 transform.position = [0.44, 0.4, 1.1]
 light.color = "#ffce8f"
-light.energy = 1.9
-light.range = 3.0
-script.lantern.source = "@9k6n1j4k9p7x scripts/lantern.luau"
-
-[entity.5h7k9n1q3s5t] # Lantern's reach
-name = "Lantern's reach"
-parent = "3r5s7t9v1w2x"
-light.color = "#ffce8f"
-light.energy = 0.9
+light.energy = 1.8
 light.range = 8.0
+script.lantern.source = "@9k6n1j4k9p7x scripts/lantern.luau"
 
 [entity.4y6z8a0b2c3d] # Flame
 name = "Flame"
