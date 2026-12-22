@@ -277,3 +277,39 @@ TEST(the_asset_kinds_of_a_prefab_outlive_a_change_of_layout) {
   spfx_prefab_destroy(prefab);
   core_close(&c);
 }
+
+// ---- Mistakes that release builds step over ----
+
+#ifdef NDEBUG
+static void leave(spfx_world *w, const void *payload, void *user) {
+  (void)payload;
+  ++*(int *)user;
+  spfx_world_destroy(w);
+}
+
+TEST(destroying_a_world_in_one_of_its_handlers_is_refused) {
+  core c;
+  core_open(&c);
+  int calls = 0;
+  spfx_despawned_on(c.w, (spfx_entity){0}, leave, &calls);
+  spfx_despawn(c.w, spfx_spawn(c.w, NULL));
+  spfx_despawn(c.w, spfx_spawn(c.w, NULL));
+  core_tick(&c);
+  CHECK_INT(calls, 2);
+  CHECK(core_told(&c, "world.destroy-in-handler"));
+  core_close(&c);
+}
+
+TEST(destroying_a_registry_before_its_world_is_refused) {
+  core c = {0};
+  spfx_registry *r = spfx_registry_create(core_allocator(&c), core_sink(&c));
+  c.w = spfx_world_create(
+      &(spfx_world_desc){.allocator = core_allocator(&c), .registry = r, .diag = core_sink(&c)});
+  spfx_registry_destroy(r);
+  CHECK(core_told(&c, "world.registry-in-use"));
+  CHECK(spfx_type_named(c.w, "sprite") != 0);
+  spfx_world_destroy(c.w);
+  spfx_registry_destroy(r);
+  CHECK_INT(c.bytes, 0);
+}
+#endif

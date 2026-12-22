@@ -23,6 +23,11 @@ spfx_world *spfx_world_create(const spfx_world_desc *desc) {
 void spfx_world_destroy(spfx_world *w) {
   if (!w) return;
   BAS_ASSERT(w->phase != WLD_DELIVER, "An event handler can't destroy its world.");
+  if (w->phase == WLD_DELIVER) { // The delivery under way goes on reading the world.
+    wld_report(w, "world.destroy-in-handler", (spfx_entity){0}, NULL, 0,
+               "Destroy it after the tick has ended.", "A handler tried to destroy its world. It was kept.");
+    return;
+  }
   spfx_allocator a = w->allocator;
   wld_events_destroy(w);
   wld_pools_destroy(w);

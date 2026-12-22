@@ -77,6 +77,7 @@ Spawning, despawning, adding and removing are allowed at any time, including ins
 | remove, then add the same type | the same row, reset to defaults plus the new value |
 | spawn after despawn | a new slot; slots are reused only after a flush |
 | ending a tick or frame inside a loop | programming error: asserts in development, ends the loop in release |
+| destroying the world in a handler, or a registry before its worlds | programming error: asserts in development, is reported and ignored in release |
 
 **Pointer rule: a component pointer is valid until your callback returns.** Nothing moves before that. Kept
 longer, it may point at another entity's row.

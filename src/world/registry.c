@@ -416,6 +416,14 @@ spfx_registry *spfx_registry_create(spfx_allocator allocator, spfx_diag_sink dia
 void spfx_registry_destroy(spfx_registry *r) {
   if (!r) return;
   BAS_ASSERT(!r->worlds, "Destroy the worlds that use a registry before the registry.");
+  if (r->worlds) { // Freeing it would leave them reading freed memory.
+    bas_report(r->diag,
+               (spfx_diag){.severity = SPFX_ERROR,
+                           .code = "world.registry-in-use",
+                           .hint = "Destroy the worlds that use it first."},
+               "A registry was destroyed while a world still used it, so it was kept.");
+    return;
+  }
   for (uint32_t i = 0; i < SPFX_MAX_TYPES; i++)
     if (r->types[i]) reg_free_type(r->types[i]);
   for (int i = 0; i < r->events.count; i++)
