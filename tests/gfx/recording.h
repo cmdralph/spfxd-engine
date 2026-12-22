@@ -37,6 +37,9 @@ typedef struct recording {
   uint32_t window_width, window_height;
 } recording;
 
+// Its context is a recording.
+extern const gfx_ops recording_ops;
+
 // Change the caps between recording_init and recording_start to test other devices.
 void recording_init(recording *r);
 gfx_device *recording_start(recording *r);
