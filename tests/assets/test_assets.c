@@ -356,12 +356,26 @@ TEST(a_scene_is_loaded_and_replaced_with_its_registry) {
   spfx_prefab *scene = ast_get_scene(assets, ID(5), &state);
   CHECK(scene && state == AST_READY);
 
-  // Damaged: the old scene stays, and the world module says what is wrong.
-  fake_put(source, 5, SPFX_LOAD_READY, make_blob(SPFX_BLOB_SCENE, 5, NULL, 0, cooked.ptr, cooked.len - 1));
-  fake_announce(source, 5);
-  ast_update(assets, false);
-  CHECK(said.count > 0);
   CHECK(ast_get_scene(assets, ID(5), NULL) == scene);
+
+  // Damaged or empty: the old scene stays, and the world module says what is wrong, once.
+  for (int i = 0; i < 2; i++) {
+    said.count = 0;
+    size_t size = i ? 0 : cooked.len - 1;
+    fake_put(source, 5, SPFX_LOAD_READY, make_blob(SPFX_BLOB_SCENE, 5, NULL, 0, cooked.ptr, size));
+    fake_announce(source, 5);
+    ast_update(assets, false);
+    CHECK(ast_get_scene(assets, ID(5), &state) == scene && state == AST_READY);
+    int count = said.count;
+    CHECK(count > 0);
+    CHECK(ast_get_scene(assets, ID(5), NULL) == scene);
+    CHECK_INT(said.count, count);
+  }
+  // Even after reading it again.
+  said.count = 0;
+  ast_forget_scenes(assets);
+  CHECK(ast_get_scene(assets, ID(5), &state) && state == AST_READY);
+  CHECK_INT(said.count, 0);
 
   fake_put(source, 5, SPFX_LOAD_READY, make_blob(SPFX_BLOB_SCENE, 5, NULL, 0, cooked.ptr, cooked.len));
   fake_announce(source, 5);
@@ -375,4 +389,91 @@ TEST(a_scene_is_loaded_and_replaced_with_its_registry) {
   spfx_registry_destroy(registry);
   fake_destroy(source);
   CHECK_INT(memory.bytes, 0);
+}
+
+TEST(a_scene_that_never_was_good_fails_once_until_it_changes) {
+  fixture t;
+  begin(&t); // Without a registry no scene can be read.
+  fake_put(t.source, 5, SPFX_LOAD_READY, make_blob(SPFX_BLOB_SCENE, 5, NULL, 0, "bad", 3));
+  ast_get_scene(t.assets, ID(5), NULL);
+  ast_update(t.assets, false);
+  CHECK_INT(t.said.count, 0); // Nobody has looked yet.
+  ast_state state = AST_READY;
+  for (int i = 0; i < 3; i++) CHECK(!ast_get_scene(t.assets, ID(5), &state) && state == AST_FAILED);
+  CHECK_INT(t.said.count, 1);
+  CHECK_STR(t.said.code, "asset.no-registry");
+  ast_forget_scenes(t.assets);
+  CHECK(!ast_get_scene(t.assets, ID(5), &state) && state == AST_FAILED);
+  CHECK_INT(t.said.count, 2);
+  end(&t);
+}
+
+// Script types appear only once the scripts are loaded, which is after the scene has arrived.
+TEST(a_scene_keeps_the_fields_of_types_that_come_after_it) {
+  const spfx_field_info fields[] = {{.name = "coins", .kind = SPFX_KIND_U32, .size = 4}};
+  const spfx_type_info script = {.name = "script:test", .field_count = 1, .fields = fields};
+  reports said = {0};
+  spfx_registry *author = spfx_registry_create((spfx_allocator){0}, report_sink(&said));
+  spfx_type type = spfx_registry_declare(author, &script);
+  CHECK(type);
+  spfx_world *world = spfx_world_create(&(spfx_world_desc){.registry = author});
+  uint32_t coins = 7;
+  spfx_add(world, spfx_spawn(world, NULL), type, &coins);
+  spfx_bytes cooked = spfx_cook(world, (spfx_entity){0}, ID(5), (spfx_allocator){0});
+  spfx_world_destroy(world);
+  spfx_registry_destroy(author);
+
+  spfx_registry *registry = spfx_registry_create((spfx_allocator){0}, report_sink(&said));
+  world = spfx_world_create(&(spfx_world_desc){.registry = registry});
+  fake *source = fake_create();
+  spfx_assets *assets =
+      ast_create(&(ast_desc){.source = &source->source, .registry = registry, .diag = report_sink(&said)});
+  fake_put(source, 5, SPFX_LOAD_READY, make_blob(SPFX_BLOB_SCENE, 5, NULL, 0, cooked.ptr, cooked.len));
+  spfx_id id = ID(5);
+  ast_preload(assets, &id, 1);
+  ast_update(assets, true);
+  CHECK(ast_preload(assets, &id, 1));
+  CHECK_INT(said.count, 0); // Not read yet, so nothing was unknown.
+
+  type = spfx_registry_declare(registry, &script);
+  for (int round = 0; round < 2; round++) { // As it arrived, and read again.
+    spfx_prefab *scene = ast_get_scene(assets, id, NULL);
+    CHECK(scene);
+    spfx_entity root = scene ? spfx_instantiate(world, scene, NULL) : (spfx_entity){0};
+    const uint32_t *value = spfx_get(world, root, type);
+    CHECK(value && *value == 7);
+    ast_forget_scenes(assets);
+  }
+  CHECK_INT(said.count, 0);
+  ast_destroy(assets);
+  spfx_world_destroy(world);
+  spfx_registry_destroy(registry);
+  spfx_cooked_free((spfx_allocator){0}, cooked);
+  fake_destroy(source);
+}
+
+TEST(needs_are_listed_by_type_once_each) {
+  fixture t;
+  begin(&t);
+  uint64_t scene[] = {2, 3, 4}, first[] = {3, 4}, second[] = {1, 2, 9};
+  fake_put(t.source, 1, SPFX_LOAD_READY, make_blob(SPFX_BLOB_SCENE, 1, scene, 3, "x", 1));
+  fake_put(t.source, 2, SPFX_LOAD_READY, make_blob(SPFX_BLOB_SCRIPT, 2, first, 2, "a", 1));
+  fake_put(t.source, 3, SPFX_LOAD_READY, make_blob(SPFX_BLOB_SCRIPT, 3, second, 3, "b", 1));
+  fake_put(t.source, 4, SPFX_LOAD_READY, material_blob(4, 0));
+  fake_put(t.source, 9, SPFX_LOAD_PENDING, (blob){0});
+  spfx_id found[4] = {0};
+  CHECK_INT(ast_list_needs(t.assets, ID(1), SPFX_BLOB_SCRIPT, found, 4), 0); // Nothing has arrived.
+  ast_update(t.assets, true);
+  CHECK_INT(ast_list_needs(t.assets, ID(1), SPFX_BLOB_SCRIPT, found, 4), 2);
+  CHECK(found[0].value + found[1].value == 5 && found[0].value != found[1].value && !found[2].value);
+  CHECK_INT(ast_list_needs(t.assets, ID(2), SPFX_BLOB_SCRIPT, found, 4), 2); // Itself included.
+  CHECK_INT(ast_list_needs(t.assets, ID(1), SPFX_BLOB_MATERIAL, found, 4), 1);
+  CHECK_INT(ast_list_needs(t.assets, ID(1), SPFX_BLOB_MESH, found, 4), 0);
+  CHECK_INT(ast_list_needs(t.assets, ID(1), SPFX_BLOB_NONE, found, 4), 0);
+  CHECK_INT(ast_list_needs(t.assets, ID(0), SPFX_BLOB_SCRIPT, found, 4), 0);
+  spfx_id one[2] = {{0}, {77}};
+  CHECK_INT(ast_list_needs(t.assets, ID(1), SPFX_BLOB_SCRIPT, one, 1), 2);
+  CHECK(one[0].value && one[1].value == 77);
+  CHECK_INT(ast_list_needs(t.assets, ID(1), SPFX_BLOB_SCRIPT, NULL, 0), 2);
+  end(&t);
 }
