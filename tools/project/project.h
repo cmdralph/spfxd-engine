@@ -92,6 +92,7 @@ typedef struct prj_file {
   bool stranger_said;          // Someone wanted it although it isn't ours, and was told so.
   bool conflicted;             // The text on disk holds values that the next save overwrites.
   bool unborn;                 // Its document was made here and never written: it goes if the document does.
+  struct prj_checked *checked; // What the last check learned of it (check.c). NULL if nothing.
   prj_news news;
   uint32_t sweep; // The last sync that covered it.
 } prj_file;
@@ -267,6 +268,12 @@ bool prj_write_identity(spfx_project *project, const prj_file *file, const void 
 // Every "@id..." and "#id..." that is a whole string inside TOML text.
 void prj_each_reference(const char *text, size_t size,
                         void (*fn)(void *user, const spfx_ref *ref, const char *hint), void *user);
+
+// ---- Check (check.c) ----
+
+// Forgets what the last checks learned of a file, or of all, so that the next one reads them again.
+void prj_check_forget(spfx_project *project, prj_file *file);
+void prj_check_forget_all(spfx_project *project);
 
 // ---- Damaged files (damage.c) ----
 

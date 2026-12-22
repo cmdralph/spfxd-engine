@@ -92,6 +92,7 @@ static prj_file *new_file(spfx_project *project, const char *path) {
 }
 
 void prj_file_free(spfx_project *project, prj_file *file) {
+  prj_check_forget(project, file);
   bas_free(project->allocator, file->path, strlen(file->path) + 1);
   BAS_DELETE(project->allocator, file);
 }
@@ -719,7 +720,10 @@ static void tell_open(spfx_project *project, prj_file *file, prj_news news) {
 static void tell(spfx_project *project, prj_file *file) {
   prj_news news = file->news;
   file->news = PRJ_NO_NEWS;
-  if (news == PRJ_NO_NEWS || file->problem != PRJ_FINE) return;
+  if (news == PRJ_NO_NEWS) return;
+  // Also a file whose stamps are as before may hold something else.
+  prj_check_forget(project, file);
+  if (file->problem != PRJ_FINE) return;
   if (news != PRJ_NAMED) file->stranger_said = false;
   if (news == PRJ_WENT) {
     file->faulty = (tls_sha256){0};
