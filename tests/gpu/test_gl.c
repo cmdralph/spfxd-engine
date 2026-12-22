@@ -518,6 +518,35 @@ TEST(gl_takes_the_context_back_inside_a_frame) {
   CHECK_INT(h.count, 0);
 }
 
+static void(APIENTRY *real_tex_image)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum,
+                                      const void *);
+
+// A negative size makes the driver refuse, as it would without memory.
+static void APIENTRY refuse_tex_image(GLenum target, GLint level, GLint internal, GLsizei width,
+                                      GLsizei height, GLint border, GLenum format, GLenum type,
+                                      const void *pixels) {
+  (void)width;
+  real_tex_image(target, level, internal, -1, height, border, format, type, pixels);
+}
+
+TEST(gl_reports_a_write_that_gets_no_memory) {
+  heard h;
+  gfx_device *gfx = open_gl(&h);
+  if (!gfx) return;
+  gfx_texture texture = gfx_texture_create(
+      gfx, &(gfx_texture_desc){.width = 2, .height = 2, .format = GFX_RGBA8, .name = "lights"});
+  static const uint8_t pixels[16] = {0};
+  real_tex_image = watched.gl->api.TexImage2D;
+  watched.gl->api.TexImage2D = refuse_tex_image;
+  CHECK(!gfx_texture_write(gfx, texture, &(gfx_region){.discard = true}, pixels, sizeof(pixels)));
+  watched.gl->api.TexImage2D = real_tex_image;
+  CHECK_INT(h.count, 1);
+  CHECK_STR(h.code, "gfx.write-failed");
+  CHECK(gfx_texture_write(gfx, texture, &(gfx_region){.discard = true}, pixels, sizeof(pixels)));
+  CHECK_INT(h.count, 1);
+  gfx_destroy(gfx);
+}
+
 TEST(gl_refuses_a_window_without_opengl) {
   heard h;
   gfx_device *gfx = open_gl(&h);
