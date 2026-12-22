@@ -1,7 +1,8 @@
 // The private side of an open project: which files it has, what they are called and what is known of them.
 //
-// scan.c finds files, identity.c says what they are, outside.c takes in what other programs did, save.c and
-// manifest.c write. Everything here belongs to the thread that opened the project.
+// scan.c finds files, identity.c says what they are, damage.c which can't be read, outside.c takes in what
+// other programs did, save.c and manifest.c write. Everything here belongs to the thread that opened the
+// project.
 #ifndef PRJ_PROJECT_H
 #define PRJ_PROJECT_H
 
@@ -70,6 +71,9 @@ typedef struct prj_file {
   bool known;
   tls_sha256 hash;    // Of the text the open document is based on; zero if there was no file.
   tls_sha256 refused; // Of the last text on disk that could not be taken in, so it is reported once.
+  tls_sha256 faulty;  // Of the text on disk if it can't be read, which was then reported. Else zero.
+  bool suspect;       // The last look at it found mistakes that may not have been reported yet.
+  bool stranger_said; // Someone wanted it although it isn't ours, and was told so.
   bool conflicted;    // The text on disk holds values that the next save overwrites.
   prj_news news;
   uint32_t sweep; // The last sync that covered it.
@@ -86,11 +90,18 @@ typedef struct prj_attachment {
   void (*closing)(spfx_project *project, void *data);
 } prj_attachment;
 
+// While the text of one file is read, its mistakes come out as at most one message (damage.c).
+typedef struct prj_reading {
+  bool on, known, only_errors, failed;
+} prj_reading;
+
 struct spfx_project {
   spfx_allocator allocator;
   spfx_diag_sink outer_diag;
   spfx_diag_sink diag; // Counts errors and passes everything on.
   size_t errors;
+  prj_reading reading;
+  bool scanned; // The files there were at the start are known.
   tls_os os;
   char *root, *user_dir; // user_dir is NULL if there is none.
   bool read_only;
@@ -153,7 +164,7 @@ void prj_event(spfx_project *project, spfx_project_event_type type, spfx_id asse
 
 // Loads an asset's document into the store unless it is there: for images, models and sounds the one of its
 // sidecar, which need not exist yet. False, with a diagnostic, if there is none or it can't be read. One that
-// is damaged loads, and its state says so.
+// is damaged loads, and its state says so, unless not even its type can be read.
 bool prj_load(spfx_project *project, spfx_id asset);
 // The current text of a file's document, unsaved edits included: from the store, else from disk. Free with
 // tls_os_data_free and the project's allocator. NOT_FOUND also if the store must not write it.
@@ -188,8 +199,9 @@ void prj_report_problem(spfx_project *project, const prj_file *file);
 // ---- Identity (identity.c) ----
 
 typedef struct prj_identity {
-  const char *type; // NULL: the text is no project file.
+  const char *type; // NULL: the text is no project file, or a damaged one that doesn't show its type.
   spfx_id id;       // Zero if none is written.
+  bool damaged;     // It is one of ours and has a mistake. Type and ID may be known all the same.
 } prj_identity;
 
 // Paths no project file lies at: hidden ones, exports and our own temporary files.
@@ -198,7 +210,8 @@ bool prj_is_sidecar(const char *path);
 prj_home prj_home_of(const char *path);
 const char *prj_type_of(const char *path); // From the ending. "file" if nothing better is known.
 const char *prj_keep_type(spfx_project *project, const char *type);
-// Reads type and ID from the text of a document, script or sidecar.
+// Reads type and ID from the text of a document, script or sidecar. Mistakes further down in a document whose
+// beginning is fine are not looked for.
 prj_identity prj_identify(spfx_project *project, const char *path, const void *text, size_t size);
 // The ID of a file that has none written.
 spfx_id prj_derived_id(const spfx_project *project, const char *path);
@@ -214,6 +227,24 @@ bool prj_write_identity(spfx_project *project, const prj_file *file, const void 
 // Every "@id..." and "#id..." that is a whole string inside TOML text.
 void prj_each_reference(const char *text, size_t size,
                         void (*fn)(void *user, const spfx_ref *ref, const char *hint), void *user);
+
+// ---- Damaged files (damage.c) ----
+
+// Whether the text on disk can't be read. That has been reported.
+bool prj_damaged(const prj_file *file);
+// Whether something can be made of the file: it isn't damaged, or its last good version is open.
+bool prj_usable(const spfx_project *project, const prj_file *file);
+// Looks through the text on disk. True if it is damaged, which is reported once for each content.
+bool prj_examine(spfx_project *project, prj_file *file, const void *text, size_t size);
+// Whether it is a TOML file without our "spfx" line. Those are another program's and nobody looks into them.
+bool prj_stranger(const prj_file *file);
+// For when one is used as an asset all the same. Says so once until the file changes.
+void prj_report_stranger(spfx_project *project, prj_file *file);
+// Between these the project's sink lets only the first error through, and nothing if this text was reported
+// before. end returns whether there was an error, and notes it on the file.
+void prj_reading_begin(spfx_project *project, const prj_file *file, const tls_sha256 *hash, bool only_errors);
+bool prj_reading_end(spfx_project *project, prj_file *file, const tls_sha256 *hash);
+bool prj_reading_passes(prj_reading *reading, spfx_severity severity);
 
 // ---- Outside changes (outside.c) ----
 

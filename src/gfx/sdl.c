@@ -97,6 +97,10 @@ static bool format_supported(const sdl_ctx *ctx, SDL_GPUTextureFormat format,
   return SDL_GPUTextureSupportsFormat(ctx->device, format, SDL_GPU_TEXTURETYPE_2D, usage);
 }
 
+static SDL_GPUSampleCount sample_count(uint32_t samples) {
+  return samples > 1 ? SDL_GPU_SAMPLECOUNT_4 : SDL_GPU_SAMPLECOUNT_1; // caps.samples is never anything else.
+}
+
 static SDL_GPUVertexElementFormat vertex_format(gfx_vertex_format format) {
   switch (format) {
   case GFX_FLOAT2: return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
@@ -224,6 +228,7 @@ static void *texture_create(void *context, const gfx_texture_desc *desc) {
   SDL_GPUTextureUsageFlags usage =
       desc->format == GFX_DEPTH ? SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET : SDL_GPU_TEXTUREUSAGE_SAMPLER;
   if (desc->target && desc->format != GFX_DEPTH) usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+  if (desc->samples > 1) usage &= ~SDL_GPU_TEXTUREUSAGE_SAMPLER; // Never read, only resolved.
   SDL_GPUTextureFormat format = texture_format(ctx, desc->format);
   if (!format_supported(ctx, format, usage)) {
     SDL_SetError("This graphics device doesn't support the format%s", desc->target ? " as a target" : "");
@@ -241,6 +246,7 @@ static void *texture_create(void *context, const gfx_texture_desc *desc) {
                        .height = desc->height,
                        .layer_count_or_depth = BAS_MAX(desc->layers, 1),
                        .num_levels = 1,
+                       .sample_count = sample_count(desc->samples),
                        .props = properties,
                    });
   bool ok = capture_end(&capture, gpu != NULL);
@@ -435,6 +441,14 @@ static void *pipeline_create(void *context, const gfx_pipeline_desc *desc, void 
                       .alpha_blend_op = SDL_GPU_BLENDOP_ADD,
                       .enable_blend = desc->blend},
   };
+  if (desc->alpha_to_coverage)
+    color.blend_state = (SDL_GPUColorTargetBlendState){.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+                                                       .dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ZERO,
+                                                       .color_blend_op = SDL_GPU_BLENDOP_ADD,
+                                                       .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO,
+                                                       .dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO,
+                                                       .alpha_blend_op = SDL_GPU_BLENDOP_ADD,
+                                                       .enable_blend = true};
   SDL_PropertiesID properties =
       name_properties(ctx, SDL_PROP_GPU_GRAPHICSPIPELINE_CREATE_NAME_STRING, desc->name);
   SDL_GPUGraphicsPipelineCreateInfo info = {
@@ -448,6 +462,8 @@ static void *pipeline_create(void *context, const gfx_pipeline_desc *desc, void 
       .rasterizer_state = {.cull_mode = cull_mode(desc->cull),
                            .front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE,
                            .enable_depth_clip = true},
+      .multisample_state = {.sample_count = sample_count(desc->samples),
+                            .enable_alpha_to_coverage = desc->alpha_to_coverage},
       .depth_stencil_state = {.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL,
                               .enable_depth_test = desc->depth != GFX_DEPTH_OFF,
                               .enable_depth_write = desc->depth == GFX_DEPTH_TEST_WRITE},
@@ -504,10 +520,28 @@ static void *window_attach(void *context, SDL_Window *handle, bool vsync) {
 static void window_detach(void *context, void *object) {
   sdl_ctx *ctx = context;
   sdl_window *window = object;
-  // A command buffer that shows an image of this window must be gone before SDL frees what it points to.
-  if (ctx->commands && window->acquired_frame == ctx->frame) gfx_sdl_split_frame(ctx);
+  // Its command buffer points into what SDL frees here. The frame isn't submitted yet, so the window is shown
+  // nothing of it.
+  gfx_sdl_show(ctx, window);
   SDL_ReleaseWindowFromGPUDevice(ctx->device, window->window);
+  if (window->image) texture_destroy(ctx, window->image);
   BAS_DELETE(ctx->allocator, window);
+}
+
+// Makes the window's own image match the screen's.
+static bool fit_window_image(sdl_ctx *ctx, sdl_window *window, gfx_format format) {
+  if (window->image && window->image_width == window->width && window->image_height == window->height &&
+      window->image->format == format)
+    return true;
+  if (window->image) texture_destroy(ctx, window->image);
+  window->image = texture_create(ctx, &(gfx_texture_desc){.width = window->width,
+                                                          .height = window->height,
+                                                          .format = format,
+                                                          .target = true,
+                                                          .name = "window"});
+  window->image_width = window->width;
+  window->image_height = window->height;
+  return window->image != NULL;
 }
 
 static bool window_acquire(void *context, void *object, bool may_wait, gfx_window_image *out) {
@@ -529,30 +563,34 @@ static bool window_acquire(void *context, void *object, bool may_wait, gfx_windo
     window->mode = mode;
   }
 
-  SDL_GPUTexture *texture = NULL;
-  Uint32 image_width = 0, image_height = 0;
-  bool ok = may_wait ? SDL_WaitAndAcquireGPUSwapchainTexture(ctx->commands, window->window, &texture,
-                                                             &image_width, &image_height)
-                     : SDL_AcquireGPUSwapchainTexture(ctx->commands, window->window, &texture, &image_width,
-                                                      &image_height);
-  if (!ok) return false;
-  if (!texture) { // Not ready, which is no error.
-    SDL_ClearError();
+  SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(ctx->device);
+  if (!commands) return false;
+  SDL_GPUTexture *screen = NULL;
+  Uint32 width_now = 0, height_now = 0;
+  bool ok =
+      may_wait
+          ? SDL_WaitAndAcquireGPUSwapchainTexture(commands, window->window, &screen, &width_now, &height_now)
+          : SDL_AcquireGPUSwapchainTexture(commands, window->window, &screen, &width_now, &height_now);
+  if (!ok || !screen) {
+    SDL_CancelGPUCommandBuffer(commands);
+    if (ok) SDL_ClearError(); // Not ready, which is no error.
     return false;
   }
-  window->acquired_frame = ctx->frame;
   SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(ctx->device, window->window);
-  if (format != SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM && format != SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
-    return SDL_SetError("The window has a pixel format the engine doesn't know (%d)", (int)format);
-  window->image = (sdl_texture){
-      .gpu = texture,
-      .format = format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM ? GFX_BGRA8 : GFX_RGBA8,
-      .target = true,
-  };
-  *out = (gfx_window_image){.texture = &window->image,
-                            .width = image_width,
-                            .height = image_height,
-                            .format = window->image.format};
+  bool bgra = format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
+  if (!bgra && format != SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
+    ok = SDL_SetError("The window has a pixel format the engine doesn't know (%d)", (int)format);
+  window->width = width_now;
+  window->height = height_now;
+  if (!ok || !width_now || !height_now || !fit_window_image(ctx, window, bgra ? GFX_BGRA8 : GFX_RGBA8)) {
+    SDL_SubmitGPUCommandBuffer(commands); // An acquired image can only be given back.
+    return false;
+  }
+  window->showing = commands;
+  window->screen = screen;
+  BAS_PUSH(ctx->allocator, &ctx->showing, window);
+  *out = (gfx_window_image){
+      .texture = window->image, .width = width_now, .height = height_now, .format = window->image->format};
   return true;
 }
 
@@ -695,6 +733,7 @@ static void destroy(void *context) {
     if (ctx->staging) SDL_ReleaseGPUTransferBuffer(ctx->device, ctx->staging);
     SDL_DestroyGPUDevice(ctx->device);
   }
+  BAS_ARRAY_FREE(ctx->allocator, &ctx->showing);
   SDL_QuitSubSystem(SDL_INIT_VIDEO);
   BAS_DELETE(ctx->allocator, ctx);
 }
@@ -734,6 +773,18 @@ static const gfx_ops ops_table = {
     .wait_idle = gfx_sdl_wait_idle,
 };
 
+// 4 where every format that may have several samples can have them.
+static uint32_t find_samples(const sdl_ctx *ctx) {
+  const gfx_format formats[] = {GFX_RGBA8, GFX_DEPTH, GFX_RGBA16F};
+  for (int i = 0; i < BAS_COUNT(formats); ++i) {
+    if (formats[i] == GFX_RGBA16F && !ctx->caps.hdr_target) continue;
+    if (!SDL_GPUTextureSupportsSampleCount(ctx->device, texture_format(ctx, formats[i]),
+                                           SDL_GPU_SAMPLECOUNT_4))
+      return 1;
+  }
+  return 4;
+}
+
 static bool set_up(sdl_ctx *ctx, bool hardware_only) {
   ctx->device = create_device(ctx->debug, hardware_only);
   if (!ctx->device || !SDL_SetGPUAllowedFramesInFlight(ctx->device, GFX_FRAMES_IN_FLIGHT)) return false;
@@ -742,6 +793,7 @@ static bool set_up(sdl_ctx *ctx, bool hardware_only) {
   bool full = format_supported(ctx, SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
                                SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
   ctx->depth_format = full ? SDL_GPU_TEXTUREFORMAT_D32_FLOAT : SDL_GPU_TEXTUREFORMAT_D24_UNORM;
+  ctx->caps.samples = find_samples(ctx);
   ctx->staging = gfx_sdl_transfer_buffer(ctx, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, STAGING_BYTES);
   return ctx->staging && create_samplers(ctx) && create_dummies(ctx);
 }

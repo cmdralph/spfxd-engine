@@ -1,0 +1,74 @@
+spfx = "sheet 1"
+id = "5s9vfeb62khg"
+
+[variable.000000000v01] # score
+name = "score"
+value = 0
+
+[variable.000000000v02] # goal
+name = "goal"
+value = 7
+
+[variable.000000000v03] # reach
+name = "reach"
+value = 0.75
+show = false
+
+[row.1111111111r1] # Collects the coin nearest to this.
+once = false
+
+[variable.000000000v04]
+parent = "1111111111r1"
+name = "coin"
+type = "entity"
+
+[do.222222222a01]
+parent = "1111111111r1"
+op = "set"
+target = "coin"
+value = "nearest('coin', self.position)"
+
+[row.1111111111r2]
+parent = "1111111111r1"
+
+[if.222222222c01]
+parent = "1111111111r2"
+op = "test"
+value = "coin and vector.magnitude(coin.position - self.position) < reach"
+
+[do.222222222a02]
+parent = "1111111111r2"
+op = "add"
+target = "score"
+value = 1
+
+[do.222222222a03]
+parent = "1111111111r2"
+op = "destroy"
+target = "coin"
+
+[row.1111111111r3]
+once = true
+
+[if.222222222c02]
+parent = "1111111111r3"
+op = "compare"
+left = "score"
+is = ">="
+right = "goal"
+
+[do.222222222a04]
+parent = "1111111111r3"
+op = "log"
+text = "You found all {goal} coins!"
+
+[do.222222222a05]
+parent = "1111111111r3"
+op = "wait"
+seconds = 2
+
+[do.222222222a06]
+parent = "1111111111r3"
+op = "set"
+target = "self.sprite.color"
+value = "color.yellow"

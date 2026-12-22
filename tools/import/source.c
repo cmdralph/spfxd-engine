@@ -17,6 +17,7 @@ struct cok_asset {
   bool busy;                  // A worker has it.
   bool queued;                // A document waiting for the next update.
   bool awaited;               // Someone was told PENDING.
+  bool told;                  // That no importer takes the file, since it last changed.
   BAS_ARRAY(spfx_id) asked;   // IDs of it and its parts that someone wants.
   BAS_ARRAY(spfx_id) touched; // Files that changed while it was busy.
 };
@@ -77,8 +78,7 @@ static bool still_found(const spfx_project *project, const cok_asset *asset) {
   const cok_result *result = latest(asset);
   for (int i = 0; result && i < result->dependencies.count; i++) {
     const cok_dependency *dependency = &result->dependencies.items[i];
-    if (dependency->kind == COK_ASK_FIND &&
-        cok_find(project, dependency->text).value != dependency->id.value)
+    if (dependency->kind == COK_ASK_FIND && cok_find(project, dependency->text).value != dependency->id.value)
       return false;
   }
   return true;
@@ -135,7 +135,7 @@ static void receive(spfx_project *project, cok_result *result, void *user) {
 
 static void start(cok_state *cook, cok_asset *asset) {
   const prj_file *file = prj_file_of(cook->project, asset->id);
-  asset->stale = false;
+  asset->stale = asset->told = false;
   asset->busy = true;
   if (file && cok_exists(cook->project, file) &&
       cok_start(cook->project, file, &(spfx_cook_target){0}, receive, asset))
@@ -178,7 +178,8 @@ void cok_touch(cok_state *cook, spfx_id id) {
       continue;
     }
     bool known = false;
-    for (int k = 0; k < asset->touched.count && !known; k++) known = asset->touched.items[k].value == id.value;
+    for (int k = 0; k < asset->touched.count && !known; k++)
+      known = asset->touched.items[k].value == id.value;
     if (!known) BAS_PUSH(cook->project->allocator, &asset->touched, id);
   }
 }
@@ -209,8 +210,10 @@ static void remember_asked(cok_state *cook, cok_asset *asset, spfx_id id) {
   BAS_PUSH(cook->project->allocator, &asset->asked, id);
 }
 
-static spfx_load_state no_importer(cok_state *cook, cok_asset *asset, const prj_file *file) {
-  if (asset->stale)
+static spfx_load_state no_importer(cok_state *cook, cok_asset *asset, prj_file *file) {
+  if (prj_stranger(file))
+    prj_report_stranger(cook->project, file);
+  else if ((asset->stale || !asset->told) && prj_usable(cook->project, file)) // Else its damage has been said.
     bas_report(cook->project->diag,
                (spfx_diag){.severity = SPFX_ERROR,
                            .code = "cook.no-importer",
@@ -218,7 +221,8 @@ static spfx_load_state no_importer(cok_state *cook, cok_asset *asset, const prj_
                            .path = file->path,
                            .asset = file->id},
                "The engine can't use this kind of file.");
-  asset->stale = false; // Said once.
+  asset->stale = false;
+  asset->told = true;
   return SPFX_LOAD_FAILED;
 }
 
@@ -228,7 +232,7 @@ static spfx_load_state source_get(void *user, spfx_id id, const void **blob, siz
   if (!id.value) return SPFX_LOAD_UNKNOWN;
   prj_flush_changes(project);
   spfx_id owner = cok_owner_of(project, id);
-  const prj_file *file = owner.value ? prj_file_of(project, owner) : NULL;
+  prj_file *file = owner.value ? prj_file_of(project, owner) : NULL;
   cok_asset *asset = asset_for(cook, owner.value ? owner : id);
   remember_asked(cook, asset, id);
   if (!file || !cok_exists(project, file)) {

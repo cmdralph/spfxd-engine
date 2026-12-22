@@ -93,7 +93,10 @@ enum {                           // spfx_ui_box.flags
   SPFX_UI_SAFE_AREA = 1u << 7,   // Pads by the surface's safe insets.
   SPFX_UI_FOCUS_SCOPE = 1u << 8, // Directional and Tab focus stay inside.
   SPFX_UI_AUTOFOCUS = 1u << 9,   // Focused when it first appears.
-  SPFX_UI_WRAP = 1u << 10,       // Wraps text; the default is one line with an ellipsis.
+  // Wraps text; the default is one line with an ellipsis. A ROW with children starts new lines instead of
+  // shrinking them; with `align` START, the text on a line shares one baseline. A box without text, such as a
+  // slider or an icon button, is then centred on the height of the line's capital letters.
+  SPFX_UI_WRAP = 1u << 10,
   SPFX_UI_MONOSPACE = 1u << 11,
   SPFX_UI_TABULAR = 1u << 12,       // Digits of equal width, so a changing number does not jitter.
   SPFX_UI_SHOW_CONTROLS = 1u << 13, // Draws direction-override characters visibly (file names).
@@ -189,7 +192,8 @@ typedef struct spfx_ui_box {
   uint8_t anchor;       // spfx_ui_anchor, inside a STACK parent.
   uint8_t role;         // spfx_ui_role
   uint8_t icon;         // spfx_ui_icon, drawn before the text in its colour.
-  uint8_t cursor;       // spfx_ui_cursor while the pointer is over it; 0: the widget's own.
+  uint8_t cursor;       // spfx_ui_cursor while the pointer is over it; 0: the widget's own. Also shown over a
+                        // PASSTHROUGH box, where nothing else is under the pointer.
   spfx_vec2 offset;     // Points, from the anchor.
   float text_size;      // Points; 0: from the style.
   float fade;           // 0 opaque to 1 invisible, with all inside. At 1 it takes no input.
@@ -243,6 +247,8 @@ SPFX_API void spfx_ui_destroy(spfx_ui *ui);
 
 typedef void (*spfx_ui_build_fn)(spfx_ui *ui, void *user);
 
+typedef struct spfx_ui_prefs spfx_ui_prefs; // Below, with the themes.
+
 typedef struct spfx_ui_surface_desc {
   float width, height; // Pixels.
   float scale;         // Pixels per point; 0 means 1.
@@ -250,6 +256,8 @@ typedef struct spfx_ui_surface_desc {
   bool on_demand;      // false: build every update. true: only on input, invalidate and animation.
   spfx_ui_build_fn build;
   void *user;
+  const spfx_ui_theme *theme; // Copied. NULL: the context's.
+  const spfx_ui_prefs *prefs; // Copied. NULL: the context's.
 } spfx_ui_surface_desc;
 
 // Adds a surface. Its root is a STACK the size of the surface. Zero, with a diagnostic, if `build` is NULL.

@@ -76,6 +76,7 @@ typedef struct txt_shaper {
 
 typedef struct txt_metrics {
   float ascent, descent, gap; // Pixels, none negative.
+  float capitals;             // Height of capital letters.
 } txt_metrics;
 
 // ---- Layouts (layout.c, shape.c, lines.c, caret.c) ----

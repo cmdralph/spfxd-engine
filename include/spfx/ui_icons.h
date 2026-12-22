@@ -45,13 +45,13 @@
   X(PROBLEM,       "triangle with an exclamation mark") \
   X(INFO,          "circle with an i") \
   X(HISTORY,       "clock: what changed this") \
-  X(EMPTY,         "dashed square: a thing with no looks") \
+  X(EMPTY,         "small ring: a thing with no looks") \
   X(IMAGE,         "picture: sprites and image files") \
   X(MESH,          "cube") \
   X(LIGHT,         "sun") \
   X(CAMERA,        "camera") \
   X(ENVIRONMENT,   "horizon") \
-  X(GROUP,         "stacked squares") \
+  X(GROUP,         "stacked layers") \
   X(SCENE,         "frame with a ground line") \
   X(SCRIPT,        "angle brackets") \
   X(SHEET,         "table rows") \

@@ -42,7 +42,8 @@ float4 fragment_main(Varyings v) : SV_Target {
   float4 base = spfx_sample_image(v.texel, v.bounds, v.page_flags.x, sharp) * v.color;
   float3 normal = spfx_face_viewer(normalize(v.normal), v.world);
 #ifdef SPFX_CUTOUT
-  if (base.a < spfx_material.surface.z) discard;
+  float coverage = spfx_cutout(base.a, spfx_material.surface.z);
+  if (coverage <= 0.0) discard;
   base.a = 1.0;
 #endif
   float3 rgb = base.rgb;
@@ -58,5 +59,9 @@ float4 fragment_main(Varyings v) : SV_Target {
       rgb = spfx_light_surface(s, v.clip.xy);
     }
   }
+#ifdef SPFX_CUTOUT
+  return spfx_output_cutout(rgb, coverage);
+#else
   return spfx_output(rgb, base.a);
+#endif
 }

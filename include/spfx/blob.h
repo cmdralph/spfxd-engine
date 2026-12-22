@@ -69,7 +69,9 @@ typedef enum spfx_load_state {
 // Where blobs come from: a project in development, a pack after export. Both give identical bytes.
 typedef struct spfx_asset_source {
   void *user;
-  // On READY, blob and size are set and stay valid until the next call to get or changed.
+  // On READY, blob and size are set and stay valid until the next call to get or changed. A source that
+  // answers FAILED has reported why, naming the file: nothing else says it. UNKNOWN is reported by the
+  // engine.
   spfx_load_state (*get)(void *user, spfx_id asset, const void **blob, size_t *size);
   // The asset at a project path, or "@id" which survives renames; zero if none.
   spfx_id (*find)(void *user, const char *path);

@@ -44,7 +44,7 @@ typedef struct gfx_draw_state {
   bool wide_indices;
   gfx_bound_texture textures[2][SPFX_SHADER_MAX_TEXTURES]; // [stage][slot]
   uint32_t dirty;                                          // GFX_DIRTY_*
-  uint32_t texture_dirty[2]; // One bit per slot, only below the shader's texture_count.
+  uint32_t texture_dirty[2]; // One bit per slot, only for slots the shader reads.
 } gfx_draw_state;
 
 typedef struct gfx_window_image {
@@ -92,7 +92,8 @@ typedef struct gfx_ops {
   bool (*frame_end)(void *ctx);
   // The viewport and scissor of the whole target always follow at once. Later ones lie inside the target and
   // are never empty.
-  void (*pass_begin)(void *ctx, const gfx_pass_desc *desc, void *color, void *depth);
+  // `resolve` is NULL unless the colour target has several samples.
+  void (*pass_begin)(void *ctx, const gfx_pass_desc *desc, void *color, void *depth, void *resolve);
   void (*pass_end)(void *ctx);
   void (*viewport)(void *ctx, int32_t x, int32_t y, uint32_t width, uint32_t height);
   void (*scissor)(void *ctx, int32_t x, int32_t y, uint32_t width, uint32_t height);

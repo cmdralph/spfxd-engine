@@ -1,5 +1,7 @@
 // Two windows drawn by one device while they are resized, minimised, detached and closed. They stay outside
 // the screen and never take the keyboard.
+#include "gfx/gfx_internal.h"
+#include "gfx/sdl_gpu.h"
 #include "gpu_backends.h"
 #include "test.h"
 
@@ -121,6 +123,71 @@ static void check_two_windows(gfx_device *gfx) {
   CHECK(!gfx_lost(gfx));
 }
 
+// What the window's image holds, read through the backend: gfx.c doesn't read window images back. The frame
+// is open and outside a pass, and ends here.
+static void check_image_colour(gpu_test *g, gfx_texture image, uint32_t width, uint32_t height,
+                               const uint8_t expected[3]) {
+  gfx_device *gfx = g->gfx;
+  const gfx_texture_record *record = gfx_record_find(gfx, GFX_KIND_TEXTURE, image.id);
+  bool bgra = record->desc.format == GFX_BGRA8;
+  void *ticket = gfx->ops->readback_request(gfx->ctx, record->base.object, width, height);
+  CHECK(ticket);
+  CHECK(gfx_frame_end(gfx));
+  gfx_wait_idle(gfx);
+  const uint8_t *pixels = ticket ? gfx->ops->readback_poll(gfx->ctx, ticket) : NULL;
+  CHECK(pixels);
+  if (pixels) {
+    CHECK_INT(pixels[bgra ? 2 : 0], expected[0]);
+    CHECK_INT(pixels[1], expected[1]);
+    CHECK_INT(pixels[bgra ? 0 : 2], expected[2]);
+  }
+  if (ticket) gfx->ops->readback_release(gfx->ctx, ticket);
+}
+
+// One window goes away after it was drawn into, while the image of another is acquired and not yet drawn
+// into. The other must be shown with what is drawn afterwards, so nothing of the frame may be handed to the
+// screen at the detach.
+static void check_detach_between_acquire_and_draw(gpu_test *g) {
+  gfx_device *gfx = g->gfx;
+  SDL_Window *windows[2] = {open_window(gfx, "leaves", 64, 48, 0), open_window(gfx, "stays", 80, 40, 0)};
+  if (!windows[0] || !windows[1]) return;
+  for (int i = 0; i < 2; i++) CHECK(gfx_window_attach(gfx, windows[i], false));
+  draw_until_shown(gfx, windows, 2, __LINE__);
+
+  gfx_texture image[2] = {{0}, {0}};
+  uint32_t width = 0, height = 0;
+  for (int attempt = 0; attempt < 60 && !(image[0].id && image[1].id); attempt++) {
+    if (attempt) CHECK(gfx_frame_end(gfx));
+    SDL_PumpEvents();
+    CHECK(gfx_frame_begin(gfx));
+    for (int i = 0; i < 2; i++) image[i] = gfx_window_acquire(gfx, windows[i], &width, &height);
+  }
+  CHECK(image[0].id && image[1].id);
+  // The window that leaves has been drawn into, so the open frame still refers to what detaching frees.
+  if (image[0].id) {
+    gfx_pass_begin(gfx, &(gfx_pass_desc){.color = image[0], .name = "before detach"});
+    gfx_pass_end(gfx);
+  }
+  // Only SDL's backend records a frame into something that can be handed over early.
+  const sdl_ctx *sdl = gfx_get_caps(gfx)->backend == GFX_SDL ? gfx->ctx : NULL;
+  const void *recording = sdl ? sdl->commands : NULL;
+  gfx_window_detach(gfx, windows[0]);
+  SDL_DestroyWindow(windows[0]);
+  if (sdl) CHECK(sdl->commands == recording);
+  if (image[1].id) {
+    gfx_pass_begin(gfx,
+                   &(gfx_pass_desc){.color = image[1], .clear_color = {0, 1, 0, 1}, .name = "after detach"});
+    gfx_pass_end(gfx);
+    check_image_colour(g, image[1], width, height, (const uint8_t[3]){0, 255, 0});
+  } else {
+    CHECK(gfx_frame_end(gfx));
+  }
+  draw_until_shown(gfx, &windows[1], 1, __LINE__);
+  gfx_window_detach(gfx, windows[1]);
+  SDL_DestroyWindow(windows[1]);
+  CHECK(!gfx_lost(gfx));
+}
+
 // Whether a hidden window has images depends on the system. Asking must be fine everywhere.
 static void check_hidden_window(gfx_device *gfx) {
   SDL_Window *window = open_window(gfx, "hidden", 64, 48, SDL_WINDOW_HIDDEN);
@@ -134,6 +201,10 @@ static void check_hidden_window(gfx_device *gfx) {
 
 TEST(two_windows_come_and_go) {
   for (gpu_test g = {0}; gpu_next(&g);) check_two_windows(g.gfx);
+}
+
+TEST(detaching_leaves_the_other_windows_to_their_frame) {
+  for (gpu_test g = {0}; gpu_next(&g);) check_detach_between_acquire_and_draw(&g);
 }
 
 TEST(a_hidden_window_is_no_error) {

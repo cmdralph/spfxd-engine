@@ -14,6 +14,14 @@ static void hear(void *user, const spfx_diag *d) {
 
 static bool read_common(void *user, const char *path, spfx_str *text) {
   (void)user;
+  if (strcmp(path, "shaders/shader.slang") == 0) {
+    *text = SPFX_STR("module shader; public float half_of(float c) { return c * 0.5; }\n");
+    return true;
+  }
+  if (strcmp(path, "shaders/broken.slang") == 0) {
+    *text = SPFX_STR("module broken; public float f() { return nothing; }\n");
+    return true;
+  }
   if (strcmp(path, "shaders/common.slang") != 0) return false;
   *text = SPFX_STR("module common; public float3 tint(float3 c) { return c * 0.5; }\n");
   return true;
@@ -67,6 +75,48 @@ TEST(slang_compiles_and_names_what_it_read) {
   CHECK(strstr(h.text, "shaders/main.slang:1:8 Cannot open file") == h.text);
   CHECK(!compile(slang, "float4 other() : SV_Target { return 1; }\n", NULL, "fs", &r, &h));
   CHECK(strstr(h.text, "No function found matching entry point name 'fs'.") != NULL);
+  shd_slang_close(slang);
+}
+
+// Slang numbers these like its own repeats of an earlier message, so the number must not decide.
+TEST(slang_tells_of_calls_that_fit_nothing) {
+  heard h = {0};
+  shd_slang *slang = shd_slang_open((spfx_allocator){0}, (spfx_diag_sink){hear, &h});
+  CHECK(slang != NULL);
+  if (!slang) return;
+  shd_slang_result r;
+  static const char *const calls[] = {
+      "float twice(float a, int b) { return a * b; }\n"
+      "[shader(\"fragment\")] float4 fs() : SV_Target {\n  return twice(1.0);\n}\n",
+      "Sampler2D image;\n"
+      "[shader(\"fragment\")] float4 fs() : SV_Target {\n  return image.Sample();\n}\n",
+      "\n[shader(\"fragment\")] float4 fs() : SV_Target {\n  return float4(1, 2, 3, 4, 5, 6);\n}\n",
+      "\n[shader(\"fragment\")] float4 fs() : SV_Target {\n  return float4(normalize(float2(1, 0), 1.0), 0, "
+      "1);\n}\n"};
+  for (int i = 0; i < BAS_COUNT(calls); i++) {
+    CHECK(!compile(slang, calls[i], NULL, "fs", &r, &h));
+    if (!strstr(h.text, "shaders/main.slang:3:"))
+      test_fail(__FILE__, __LINE__, "call %d isn't told at its line: %s", i, h.text);
+  }
+  // A broken import is still told once, where its mistake is.
+  CHECK(!compile(slang, "import broken;\n[shader(\"fragment\")] float4 fs() : SV_Target { return f(); }\n",
+                 NULL, "fs", &r, &h));
+  CHECK_STR(h.text, "shaders/broken.slang:1:42 Undefined identifier 'nothing'.");
+  shd_slang_close(slang);
+}
+
+// The shader itself is loaded as a module too, under a name that no file of the project can have.
+TEST(slang_imports_a_file_called_shader) {
+  heard h = {0};
+  shd_slang *slang = shd_slang_open((spfx_allocator){0}, (spfx_diag_sink){hear, &h});
+  CHECK(slang != NULL);
+  if (!slang) return;
+  shd_slang_result r;
+  CHECK(compile(slang,
+                "import shader;\n[shader(\"fragment\")] float4 fs() : SV_Target { return half_of(1); }\n",
+                NULL, "fs", &r, &h));
+  CHECK_STR(h.text, "");
+  shd_slang_result_free(slang, &r);
   shd_slang_close(slang);
 }
 

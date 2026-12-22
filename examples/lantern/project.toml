@@ -1,0 +1,20 @@
+spfx = "project 1"
+id = "6k1w3n8r5t2q"
+name = "Lantern Hollow"
+engine = "0.1"
+start_scene = "@4d0s5p8q3t1b scenes/dusk.scene.toml"
+window.size = [1280, 720]
+world.pixels_per_unit = 128.0
+export.macos.bundle_id = "com.example.lanternhollow"
+
+[action.2h6j9k3m7n1p] # move_left
+name = "move_left"
+keys = ["key:a", "key:left", "pad:dpad_left", "pad:left_x-"]
+
+[action.3q8r2s5t9v4w] # move_right
+name = "move_right"
+keys = ["key:d", "key:right", "pad:dpad_right", "pad:left_x+"]
+
+[action.4x1y6z0a3b8c] # jump
+name = "jump"
+keys = ["key:space", "key:w", "key:up", "pad:south"]

@@ -38,8 +38,12 @@ Three ideas carry the design:
   everything else. Writes are also allowed outside a frame (loading) and are then submitted at once.
 - A **pass** has at most one colour and one depth attachment, each cleared, kept or discarded. Passes do not
   nest. Bindings start empty in every pass. Sampling a texture the pass renders into is refused.
-- A **pipeline** is shader + vertex layout + target formats + depth mode + cull + blend. It is an explicit
-  object; gfx has no hidden cache. `gfx.c` drops redundant binds.
+- **Several samples per pixel** give smooth edges. `caps.samples` is 4, or 1 on a card that can't do that for
+  `RGBA8`, `RGBA16F` and `DEPTH`. `RGBA8_SRGB` never has several, because OpenGL drivers disagree about averaging it. Targets and pipelines name their number, and the pass names the one-sample texture that
+  receives the average when it ends (`resolve`). The samples themselves can only be drawn into. A pipeline can let
+  the output's alpha choose the share of samples it covers (`alpha_to_coverage`); 0 is stored as their alpha.
+- A **pipeline** is shader + vertex layout + target formats and samples + depth mode + cull + blend. It is an
+  explicit object; gfx has no hidden cache. `gfx.c` drops redundant binds.
 - **Draw** is `gfx_draw(first_index, index_count, instance_count)`, indexed triangles only. There is no base
   vertex and no base instance: the offset in the bound vertex slice does that job on every backend.
 - **Uniforms** are 4 slots of at most 4096 bytes, each visible to both stages, kept until set again.
@@ -88,11 +92,13 @@ culling. Sprites are never culled.
 - **The 2D canvas stores and blends sRGB values** (`RGBA8` target): 2D layers and UI composite the way art
   tools and every 2D engine do. The shader lights in linear, encodes, then premultiplies.
 - **The 3D scene stores and blends linear values** (`RGBA16F`; `RGBA8_SRGB` where float targets are missing,
-  with the same shaders). It is composited over the canvas as `(encode(tonemap(rgb)), a)` with premultiplied
-  blending. Opaque and cut-out pixels are exact. A blended edge over an empty background comes out a little
-  brighter than in the canvas' own space.
-- Tonemapping is off by default, so bright values clip and nothing shifts. Other curves are a camera or
-  environment setting.
+  with the same shaders), premultiplied, and in alpha **how much of what lies behind shows**: 1 where the scene is
+  empty, 0 where it is opaque. It is composited over the canvas as `(encode(rgb / a) * a, a)`, with `a` one minus
+  that, so an edge steps evenly between the thing and its background and gets no rim. Opaque pixels are exact.
+  A blended pipeline for the scene therefore multiplies the stored alpha by one minus its own and adds nothing.
+- Scene colours are clipped to 0..1 in the shader, **before** the samples are averaged. A sample far brighter than
+  white would outweigh the others and leave the edge stepped. Tonemapping is off by default, so bright values clip
+  and nothing shifts. Other curves will be a camera or environment setting and belong in the same place.
 - **Guarantee, tested**: an unlit, untinted sprite drawn at 1:1 reads back byte for byte, for all 256 values
   of every channel.
 
@@ -121,7 +127,8 @@ Rules, each enforced by the cooker with a plain-English error at the author's li
 Engine resources have reserved names with fixed slots (`spfx_frame`, `spfx_pass`, `spfx_material`,
 `spfx_params`; `spfx_albedo`, `spfx_normal`, `spfx_lights`, `spfx_shadows`; vertex `spfx_bones`). A
 material's own images take slots 4 and up in declaration order. In engine and UI shaders, other resources take
-the lowest free slots in declaration order.
+the lowest free slots in declaration order. Slots go by name, so two resources of one stage that share a name,
+from two modules or namespaces, are refused.
 
 After Slang emits SPIR-V, the cooker finds each resource by name and **patches the set and binding words** to
 SDL's layout (vertex textures set 0, vertex uniforms set 1, fragment textures set 2, fragment uniforms set 3).
@@ -188,13 +195,17 @@ materials. Slots may be filled by several jobs; an unfilled slot draws nothing.
    light texture.
 2. Sort and batch; write instances to the stream.
 3. **Shadow pass** (when a light casts shadows).
-4. **Scene pass** (only if there is 3D content): `RGBA16F` + depth, cleared transparent. Opaque meshes, cutout
-   meshes and world sprites, then blended items back to front.
+4. **Scene pass** (only if there is 3D content): `RGBA16F` + depth with 4 samples per pixel, cleared transparent and
+   averaged into a one-sample texture. Opaque meshes, cutout meshes and world sprites, then blended items back
+   to front. Alpha chooses the samples of cutout surfaces, with an edge sharpened to one pixel, so their outlines
+   are as smooth as those of meshes. With one sample everything looks the same but has hard edges
+   (`rnd_desc.single_sample`, or a card without samples or without `RGBA16F` targets).
 5. **Canvas pass** into the target: clear to the background (or fill the view's rectangle if the target is
    already in use), layers below 0, the composited scene, layers 0 and up, debug shapes.
 
 A 2D game never allocates the scene or depth targets. The UI draws afterwards in its own pass, keeping the
-canvas. Scene targets come from a pool keyed by size and format and are freed after 60 unused frames.
+canvas. Scene targets come from a pool keyed by size and format and are freed after 60 unused frames. With 4
+samples they take 56 bytes per pixel, 116 MB at 1920 x 1080 and 464 MB at 3840 x 2160; with one, 12.
 
 ### Sprites
 
@@ -231,7 +242,8 @@ ties by tree order, tested against depth without writing. There is no order-inde
 - Up to 4 directional lights ("suns") in the frame block, up to 256 point and spot lights per view, 32 per
   cluster. Extra lights are dropped, counted and reported once.
 - 3D surfaces: Lambert and GGX. A light of energy 1 facing a white surface gives white. Falloff is
-  `(1 − (d/range)²)²`, zero at `range`. Ambient is one colour.
+  `(1 − x)² / (1 + 10x)` with `x = (d/range)²`: 1 at the light, about half at a quarter of the range, a sixth at
+  half of it, and zero without an edge at `range`. Layers and surfaces share it. Ambient is one colour.
 - 2D layers: `ambient_2d` (default white, so art looks as drawn until you darken it) plus point and spot
   lights by XY distance. **Suns do not light layers.** A normal map makes the direction matter, using the
   light's height above the sprite. A spot pointing along Z acts as a point light on layers.
@@ -272,7 +284,13 @@ one-pixel quads on top of everything. A view can leave them out. They work in an
 ## 7. Performance
 
 Budgets (plan.md): 60 fps on a fanless M5 MacBook Air at 1080p with 50,000 moving lit sprites, or 5,000
-visible meshes with shadows. The figures below are estimates until measured.
+visible meshes with shadows. `./dev bench sprites` and `./dev bench meshes` measure both, still without shadows. The
+figures below are estimates until measured.
+
+- 4 samples per pixel, measured on an M5 at 1920 x 1080 and 3840 x 2160 while other builds ran: on Metal they add 0.4
+  and 0.5 ms to a frame with 500 meshes of 1,000 triangles, on OpenGL 2.9 and 4.9 ms, because its driver stores all
+  samples before it averages them. With 5,000 such meshes, most of whose triangles are smaller than a pixel, they add
+  about 3 ms on Metal and 3.5 and 6 ms on OpenGL.
 
 - 50,000 sprites are 2.8 MB of instance data a frame. Interpolation, filling and sorting are split over jobs.
   CPU cost should be a few milliseconds.
@@ -304,6 +322,9 @@ visible meshes with shadows. The figures below are estimates until measured.
 - Window images are acquired per frame and sized then; a resize needs no event and no rebuild. Scene targets
   follow the view's size. A minimised or zero-sized window is skipped; the app must then pace itself. The
   first window attached with vsync sets the pace and others never add a wait.
+- When a scene's targets can't be made, the views of that size go without the 3D world, and the renderer tries
+  again about every 60 frames. A destroyed material that is still in use is reported once, and again only after
+  another material is destroyed.
 - A window image cannot be read back or sampled. A screenshot renders that frame into a target and shows it.
 - Pointer events and view functions use the same unit, pixels, including on high-density displays.
 
@@ -365,7 +386,9 @@ or reset a GPU; nothing can prevent that short of not running it.
 
 **SDL GPU.** Vulkan and Metal only, shader formats SPIR-V and MSL. Per-frame data uses SDL's resource cycling:
 cycle on the first write of a frame, never overwrite a range already referenced; render targets are never
-cycled, which would multiply their memory. Vertex and index data live in separate buffers. Uniforms are pushed to both stages. Metal compiles MSL source at load, entry `main0`.
+cycled, which would multiply their memory. A window's image is an engine-owned texture, copied to the swapchain
+image at frame end. The swapchain image is held by a command buffer of its own, so a window can be detached in
+the middle of a frame without handing the other windows' images over early. Vertex and index data live in separate buffers. Uniforms are pushed to both stages. Metal compiles MSL source at load, entry `main0`.
 
 **OpenGL.** gfx creates a hidden window for the context, so it works headless and before the first window;
 all windows use the same attributes and share the context. Functions are loaded with `SDL_GL_GetProcAddress`
@@ -389,8 +412,8 @@ glue, context-lost events, and `glGetBufferSubData` for readback.
 | `gfx.c` with a recording backend | handle death, each refused call, redundant binds, stream growth, statistics, no allocation in a steady frame |
 | Container reader | a valid file; truncation at every length; each field out of range; fuzz target with corpus |
 | Cooker | every engine shader cooks to all four targets; reflected uniform offsets equal C `offsetof`, vertex inputs equal the renderer's attribute tables; each forbidden construct and an outside `#include` are refused with file and line |
-| Conventions, on every backend | asymmetric picture, front and back faces, depth overlap, render to texture then sample, scissor, sub-viewport, asymmetric matrix, slice offsets, integer attributes, texel fetch of floats in both stages, uniforms across passes, readback row order |
-| Colour | all 256 values per channel through sprite → canvas; linear light addition; scene composite |
+| Conventions, on every backend | asymmetric picture, front and back faces, depth overlap, render to texture then sample, scissor, sub-viewport, asymmetric matrix, slice offsets, integer attributes, texel fetch of floats in both stages, uniforms across passes, readback row order, shares of samples at edges, their average in linear light, kept depth, alpha choosing samples |
+| Colour | all 256 values per channel through sprite → canvas; linear light addition; scene composite; smooth edges over the background, over layers and next to dazzling light |
 | Renderer pure functions | camera project and ray round trips, depth values, sort stability, batch merging, clusters against brute force |
 | Renderer images | each feature of the render list, several views and worlds on one target, resize |
 | Budgets | draw count, uploaded bytes, `pipelines_created` = 0 and no engine allocation in steady frames |

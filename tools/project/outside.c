@@ -1,7 +1,10 @@
 // What other programs do to the project's files, and what this one does to its documents: both end up here
 // and are passed on to whoever built something from them.
+#include "document/model.h"
 #include "import/cook.h"
 #include "project/project.h"
+
+#include <stdio.h>
 
 void prj_outside_start(spfx_project *project) {
   tls_os_status status = tls_watch_create(project->allocator, project->root, &project->watch);
@@ -67,13 +70,15 @@ static bool same_hash(const tls_sha256 *a, const tls_sha256 *b) {
   return !memcmp(a, b, sizeof(*a));
 }
 
-static prj_take damaged(spfx_project *project, prj_file *file, const tls_sha256 *hash, const char *why) {
+// For text that has no mistake of its own but doesn't fit the open document.
+static prj_take refuse(spfx_project *project, prj_file *file, const tls_sha256 *hash, const char *why) {
   file->refused = *hash;
   bas_report(project->diag,
              (spfx_diag){.severity = SPFX_ERROR,
                          .code = "project.damaged-outside",
-                         .hint = "Repair the file or undo the other program's change. Until then the last "
-                                 "good version is used and it can't be saved.",
+                         .hint =
+                             "Undo the other program's change. Until then the last good version is used and "
+                             "it can't be saved.",
                          .path = file->path,
                          .asset = file->id},
              "Another program changed this file, and now %s.", why);
@@ -81,25 +86,45 @@ static prj_take damaged(spfx_project *project, prj_file *file, const tls_sha256 
   return PRJ_TAKE_DAMAGED;
 }
 
+// A document that was damaged or of a newer format when it was opened can only become the mended text step by
+// step if its first line stays the same.
+static bool can_follow(const spfx_store *store, spfx_id doc) {
+  if (spfx_store_state(store, doc) != SPFX_DOC_DAMAGED && spfx_store_state(store, doc) != SPFX_DOC_NEWER)
+    return true;
+  char now[80] = "", wanted[80];
+  spfx_doc_get_string(store, (spfx_at){.doc = doc}, "spfx", now, sizeof(now));
+  snprintf(wanted, sizeof(wanted), "%s %d", spfx_store_type(store, doc), DOC_FORMAT);
+  return !strcmp(now, wanted);
+}
+
 prj_take prj_take_in(spfx_project *project, prj_file *file, const void *text, size_t size) {
   spfx_store *store = project->store;
   tls_sha256 hash = tls_sha256_of(text, size);
   if (same_hash(&hash, &file->hash)) {
     file->refused = (tls_sha256){0};
-    if (spfx_store_state(store, file->id) != SPFX_DOC_MISSING) return PRJ_TAKE_SAME;
+    spfx_doc_state state = spfx_store_state(store, file->id);
+    if (state == SPFX_DOC_OK) file->faulty = (tls_sha256){0};
+    if (state != SPFX_DOC_MISSING) return PRJ_TAKE_SAME;
+  }
+  if (prj_examine(project, file, text, size)) {
+    file->refused = hash;
+    return PRJ_TAKE_DAMAGED;
   }
   if (same_hash(&hash, &file->refused)) return PRJ_TAKE_DAMAGED;
   if (spfx_doc_step_open(store)) return PRJ_TAKE_LATER;
   char path[TLS_PATH_BUFFER];
   prj_identity found = prj_identify(project, prj_text_path(file, path), text, size);
-  if (!found.type) return damaged(project, file, &hash, "it is no project file");
+  if (!found.type) return refuse(project, file, &hash, "it is no project file");
   if (strcmp(found.type, spfx_store_type(store, file->id)) != 0) {
     if (spfx_store_dirty(store, file->id) || !spfx_store_removed(store, file->id))
-      return damaged(project, file, &hash, "it is another kind of document");
+      return refuse(project, file, &hash, "it is another kind of document");
     file->known = false; // It is loaded anew when someone needs it.
+  } else if (!can_follow(store, file->id) && spfx_store_removed(store, file->id)) {
+    file->known = false;
+    file->refused = (tls_sha256){0};
   } else {
     int conflicts = spfx_store_reload(store, file->id, text, size);
-    if (conflicts < 0) return damaged(project, file, &hash, "it can't be read");
+    if (conflicts < 0) return refuse(project, file, &hash, "it can't be read");
     file->hash = hash;
     file->refused = (tls_sha256){0};
     if (conflicts) {

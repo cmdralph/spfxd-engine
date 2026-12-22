@@ -276,6 +276,7 @@ static void add_fresh(sync *s, const sight *now, bool quiet) {
     if (!identify(s, file, &found)) {
       file->problem = PRJ_UNREADABLE;
     } else {
+      file->suspect = found.damaged;
       if (file->home == PRJ_HOME_DOCUMENT && found.type) file->type = found.type;
       file->id = found.id.value ? found.id : prj_derived_id(project, file->path);
       if (!found.id.value && !strcmp(file->path, PRJ_FILE)) file->id = project->id;
@@ -323,14 +324,17 @@ static void compare(sync *s, prj_file *file, const sight *now) {
     add_fresh(s, now, false);
     return;
   }
+  bool document = file->home == PRJ_HOME_DOCUMENT, typed = strcmp(file->type, "file") != 0;
+  // What was a document stays one, even if nothing in it says so any more.
+  file->suspect = found.damaged || (document && typed && !found.type);
   if (found.id.value) {
     file->id_written = true;
     file->id_wanted = false;
-  } else if (file->id_written) {
+  } else if (file->id_written && !file->suspect) {
     file->id_written = false;
     file->id_wanted = true;
   }
-  if (file->home == PRJ_HOME_DOCUMENT && found.type) file->type = found.type;
+  if (document && found.type && !(typed && file->suspect)) file->type = found.type;
   if (old.main.there != file->main.there) s->changed = true;
   if (old.main.there && !file->main.there)
     file->news = PRJ_WENT;
@@ -408,6 +412,7 @@ static void move_file(spfx_project *project, prj_file *gone, prj_file *file) {
   file->known = gone->known;
   file->hash = gone->hash;
   file->refused = gone->refused;
+  file->faulty = gone->faulty;
   file->conflicted = gone->conflicted;
   file->news = PRJ_TOUCHED;
   char path[TLS_PATH_BUFFER];
@@ -494,7 +499,8 @@ void prj_report_problem(spfx_project *project, const prj_file *file) {
     }
     diag.code = "project.same-name";
     diag.hint = "Rename one of them: on macOS and Windows they would be one file.";
-    bas_report(project->diag, diag, "This file's name differs from \"%s\" only in letter case, so it isn't used.",
+    bas_report(project->diag, diag,
+               "This file's name differs from \"%s\" only in letter case, so it isn't used.",
                other ? other->path : "another file");
     return;
   case PRJ_LINK:
@@ -519,33 +525,56 @@ void prj_report_problem(spfx_project *project, const prj_file *file) {
 
 // ---- Telling everyone ----
 
+// Looks at the text of a file that isn't open, and says what is wrong with it.
+static void look_through(spfx_project *project, prj_file *file) {
+  char path[TLS_PATH_BUFFER];
+  tls_os_data text;
+  tls_os_status status = project->os.read_file(project->os.user, project->root, prj_text_path(file, path),
+                                               PRJ_MAX_TEXT, project->allocator, &text);
+  if (status == TLS_OS_OK)
+    prj_examine(project, file, text.bytes, text.size);
+  else if (status == TLS_OS_NOT_FOUND)
+    file->faulty = (tls_sha256){0};
+  else if (status == TLS_OS_BUSY)
+    tls_path_set_add(&project->hints, file->path);
+  tls_os_data_free(project->allocator, &text);
+}
+
+static void tell_open(spfx_project *project, prj_file *file, prj_news news) {
+  char path[TLS_PATH_BUFFER];
+  tls_os_data text;
+  tls_os_status status = project->os.read_file(project->os.user, project->root, prj_text_path(file, path),
+                                               PRJ_MAX_TEXT, project->allocator, &text);
+  if (status == TLS_OS_OK) {
+    prj_take taken = prj_take_in(project, file, text.bytes, text.size);
+    if (taken == PRJ_TAKE_LATER) tls_path_set_add(&project->hints, file->path);
+    if (taken == PRJ_TAKE_SAME && news == PRJ_TOUCHED && file->home == PRJ_HOME_SIDECAR)
+      prj_event(project, SPFX_PROJECT_RELOADED, file->id);
+  } else if (status == TLS_OS_NOT_FOUND) {
+    file->faulty = (tls_sha256){0};
+    if (memcmp(&file->hash, &(tls_sha256){0}, sizeof(file->hash)) != 0) prj_take_removal(project, file);
+  } else {
+    tls_path_set_add(&project->hints, file->path);
+  }
+  tls_os_data_free(project->allocator, &text);
+}
+
 static void tell(spfx_project *project, prj_file *file) {
   prj_news news = file->news;
   file->news = PRJ_NO_NEWS;
   if (news == PRJ_NO_NEWS || file->problem != PRJ_FINE) return;
+  if (news != PRJ_NAMED) file->stranger_said = false;
   if (news == PRJ_WENT) {
+    file->faulty = (tls_sha256){0};
     prj_take_removal(project, file);
     prj_event(project, SPFX_PROJECT_REMOVED, file->id);
-  } else if (news == PRJ_FRESH) {
-    if (!prj_file_missing(file)) prj_event(project, SPFX_PROJECT_RELOADED, file->id);
-  } else if (spfx_store_state(project->store, file->id) != SPFX_DOC_NONE) {
-    char path[TLS_PATH_BUFFER];
-    tls_os_data text;
-    tls_os_status status = project->os.read_file(project->os.user, project->root, prj_text_path(file, path),
-                                                 PRJ_MAX_TEXT, project->allocator, &text);
-    if (status == TLS_OS_OK) {
-      prj_take taken = prj_take_in(project, file, text.bytes, text.size);
-      if (taken == PRJ_TAKE_LATER) tls_path_set_add(&project->hints, file->path);
-      if (taken == PRJ_TAKE_SAME && news == PRJ_TOUCHED && file->home == PRJ_HOME_SIDECAR)
-        prj_event(project, SPFX_PROJECT_RELOADED, file->id);
-    } else if (status == TLS_OS_NOT_FOUND) {
-      if (memcmp(&file->hash, &(tls_sha256){0}, sizeof(file->hash)) != 0) prj_take_removal(project, file);
-    } else {
-      tls_path_set_add(&project->hints, file->path);
-    }
-    tls_os_data_free(project->allocator, &text);
-  } else if (news == PRJ_TOUCHED) {
-    prj_event(project, SPFX_PROJECT_RELOADED, file->id);
+  } else if (news != PRJ_FRESH && spfx_store_state(project->store, file->id) != SPFX_DOC_NONE) {
+    tell_open(project, file, news);
+  } else {
+    // Reading every scene to its end would make opening a large project slow.
+    if (project->scanned || file->suspect) look_through(project, file);
+    if (news != PRJ_NAMED && !prj_file_missing(file) && !prj_damaged(file))
+      prj_event(project, SPFX_PROJECT_RELOADED, file->id);
   }
   bas_map_set(&project->touched, file->id.value, 1);
 }

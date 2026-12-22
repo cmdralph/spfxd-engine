@@ -1,4 +1,4 @@
-// What renderer.c, draw.c and pipelines.c share. Nothing else includes it.
+// What renderer.c, draw.c, pipelines.c and gather.c share. Nothing else includes it.
 #ifndef RND_INTERNAL_H
 #define RND_INTERNAL_H
 
@@ -24,6 +24,8 @@ typedef struct rnd_material_slot {
 } rnd_material_slot;
 
 typedef struct rnd_scene_target {
+  gfx_texture
+      samples; // What is drawn into and then averaged into `color` or `overlay`. Zero with one sample.
   gfx_texture color, depth;
   gfx_texture overlay; // The grid's. Made when first needed.
   uint32_t width, height;
@@ -63,6 +65,7 @@ struct rnd_renderer {
   spfx_allocator allocator;
   spfx_diag_sink diag;
   gfx_format scene_format;
+  uint32_t samples; // Per pixel of the scene.
 
   gfx_shader sprite_shader, sprite_cutout_shader, mesh_shader, mesh_cutout_shader, composite_shader,
       grid_shader;
