@@ -134,8 +134,8 @@ typedef struct staged {
   bool own; // To be released after the copy is recorded.
 } staged;
 
-// Copies data to memory the GPU can read, padded with zeros. Call it before opening a copy pass, because while
-// loading it may wait for the GPU.
+// Copies data to memory the GPU can read, padded with zeros. Call it before opening a copy pass, because
+// while loading it may wait for the GPU.
 static bool stage(sdl_ctx *ctx, const void *data, size_t bytes, uint32_t padded, staged *out) {
   if (!ctx->commands && ctx->staged_bytes > LOADING_MAX && !gfx_sdl_idle(ctx)) return false;
   *out = (staged){.own = padded > STAGING_SMALL || ctx->staged_bytes > STAGING_SHARED_MAX};
@@ -515,9 +515,10 @@ static bool window_acquire(void *context, void *object, bool may_wait, gfx_windo
   sdl_window *window = object;
   SDL_ClearError(); // So that a reason left behind means a real failure.
   if (!ctx->commands) return false;
-  // Metal has no images for a window without pixels, but SDL would hand out an empty one.
+  // Metal has no images for a window without pixels, but SDL would hand out an empty one. A hidden window is
+  // fine: it can have its first picture ready before it is shown.
   int width = 0, height = 0;
-  if (SDL_GetWindowFlags(window->window) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) return false;
+  if (SDL_GetWindowFlags(window->window) & SDL_WINDOW_MINIMIZED) return false;
   if (!SDL_GetWindowSizeInPixels(window->window, &width, &height) || width < 1 || height < 1) return false;
 
   // Only the window that paces the frame waits for the screen. The others show images as they come.
