@@ -20,3 +20,16 @@ TEST(a_function_name_is_taken_once_across_files) {
   CHECK_HAS(p.message, "one.toml line 2");
   bas_arena_free(&arena);
 }
+
+// A parameter is never left out, so it has no default that its range would have to hold.
+TEST(a_parameter_may_have_a_range_without_zero) {
+  bas_arena arena = new_arena();
+  problems p = {0};
+  gen_outputs outputs;
+  CHECK(generate_text(&arena, "one.toml",
+                      "schema = 1\n[function.shake]\nc = \"spfx_shake\"\nparams = [{ name = \"strength\", "
+                      "type = \"f32\", range = [0.1, 1] }]\n",
+                      &outputs, &p));
+  CHECK_INT(p.count, 0);
+  bas_arena_free(&arena);
+}

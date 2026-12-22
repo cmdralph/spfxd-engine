@@ -194,11 +194,13 @@ static const char *unfit(gen_kind kind, double value) {
     if (kind == GEN_U32 && (value < 0 || value > UINT32_MAX)) return "does not fit a u32";
   } else if (kind != GEN_F64 && fabs(value) > (double)FLT_MAX) {
     return "does not fit an f32";
+  } else if (kind != GEN_F64 && value != 0 && (float)value == 0) {
+    return "is too small for an f32";
   }
   return NULL;
 }
 
-static void check_numbers(checker *c, const gen_schema *s, const gen_field *f) {
+static void check_numbers(checker *c, const gen_schema *s, const gen_field *f, name_of of) {
   if ((f->has_range || f->has_step) && !is_number(f->kind)) {
     gen_error(c->g, "schema.range", s->path, f->range_pos, "Remove range and step.",
               "Only numbers, vectors, colours and rectangles have a range.");
@@ -220,7 +222,13 @@ static void check_numbers(checker *c, const gen_schema *s, const gen_field *f) {
   if (f->has_step && (unfit(f->kind, f->step) || !(f->step > 0)))
     gen_error(c->g, "schema.range", s->path, f->range_pos, NULL, "step must be a positive %s.",
               f->kind == GEN_I32 || f->kind == GEN_U32 ? "whole number" : "number");
-  if (!is_number(f->kind)) return;
+  // A parameter is always given, so it has no default to check.
+  if (!is_number(f->kind) || of == NAME_PARAM) return;
+  if (f->count && !f->has_default && f->has_range && (f->min > 0 || f->max < 0)) {
+    gen_error(c->g, "schema.range", s->path, f->range_pos, "Widen the range to include 0, or remove range.",
+              "The elements of an array start at zero, so its range must include zero.");
+    return;
+  }
 
   bool scalar = parts_of(f->kind) == 1;
   gen_pos pos = f->has_default ? f->default_pos : f->range_pos;
@@ -323,7 +331,7 @@ static void check_fields(checker *c, const gen_schema *s, gen_item *item, int fi
   }
   for (int i = first; i < item->field_count; i++) {
     check_was(c, &set, s, &item->fields[i].was);
-    check_numbers(c, s, &item->fields[i]);
+    check_numbers(c, s, &item->fields[i], of);
     check_says(c, s, &item->fields[i]);
   }
   set_free(&set);
