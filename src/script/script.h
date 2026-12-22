@@ -67,6 +67,9 @@ typedef struct scr_base {
   bool disabled, started;
 } scr_base;
 
+// The registry's limit less the fields of scr_base.
+#define SCR_MAX_FIELDS (SPFX_SCRIPT_MAX_FIELDS - 3)
+
 // A checked payload.
 typedef struct scr_blob {
   spfx_script_info info;
@@ -91,6 +94,19 @@ spfx_script_line scr_blob_line(const scr_blob *blob, uint32_t index);
 // The bytes a field of this kind takes in the component; 0 for a kind scripts cannot declare.
 uint32_t scr_field_size(const spfx_script_field *field);
 uint32_t scr_field_align(const spfx_script_field *field);
+
+// ---- declare.c: the component type of a script ----
+
+#define SCR_TYPE_NAME_SIZE 20 // "script:" and an id
+
+void scr_type_name(spfx_id script, char out[SCR_TYPE_NAME_SIZE]);
+
+// Describes the component type of a payload. Memory comes from the arena, except strings, which stay in the
+// payload.
+spfx_type_info scr_describe_type(bas_arena *arena, const spfx_registry *registry, const scr_blob *blob);
+
+// Declares that type. Zero, with a diagnostic from the registry, on failure.
+spfx_type scr_declare_type(const scr_blob *blob, spfx_registry *registry);
 
 // ---- heap.c: the VM's allocator ----
 // Pools Luau's two page sizes (16 KiB - 24, 32 KiB - 24), enforces the limit and keeps totals.

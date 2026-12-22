@@ -176,10 +176,10 @@ static bool check_field(const blob_reader *r, const scr_blob *blob, const spfx_s
 }
 
 static bool check_fields(const blob_reader *r, const scr_blob *blob) {
-  if (blob->field_count > SPFX_SCRIPT_MAX_FIELDS)
-    return refuse(r, "it has %u fields, more than the %u allowed", blob->field_count, SPFX_SCRIPT_MAX_FIELDS);
+  if (blob->field_count > SCR_MAX_FIELDS)
+    return refuse(r, "it has %u fields, more than the %u allowed", blob->field_count, SCR_MAX_FIELDS);
   size_t size = sizeof(scr_base);
-  uint32_t names[SPFX_SCRIPT_MAX_FIELDS];
+  uint32_t names[SCR_MAX_FIELDS];
   for (uint32_t i = 0; i < blob->field_count; i++) {
     spfx_script_field field = scr_blob_field(blob, i);
     if (!check_field(r, blob, &field, i)) return false;
