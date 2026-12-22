@@ -388,3 +388,8 @@ bool reg_same_binding(const spfx_type_info *a, const spfx_type_info *b) {
   }
   return true;
 }
+
+bool reg_same_function(const spfx_function_info *a, const spfx_function_info *b) {
+  return a->call == b->call && a->result == b->result && a->size == b->size &&
+         same_fields(a->params, a->param_count, b->params, b->param_count);
+}

@@ -13,7 +13,8 @@ struct spfx_registry {
   spfx_world *worlds;
   uint32_t epoch;
   uint8_t last_serial;
-  bool engine_ready; // From here on the engine's own types are fixed.
+  int engine_functions; // The first this many of `functions` are the engine's.
+  bool engine_ready;    // From here on the engine's own types are fixed.
 };
 
 // ---- Names ----
@@ -127,7 +128,8 @@ static bool check_id(const spfx_registry *r, const reg_batch *b, uint32_t i) {
     return (id && id < REG_FIRST_PROJECT) ||
            reg_fail(r->diag, NULL, "The engine type \"%s\" needs an id.", info->name);
   if ((id && id < REG_FIRST_PROJECT) || (old && old->id < REG_FIRST_PROJECT)) {
-    if (old && (!id || id == old->id) && reg_same_text(old->name, info->name) && reg_same_layout(old, info))
+    if (old && (!id || id == old->id) && reg_same_text(old->name, info->name) && reg_same_layout(old, info) &&
+        reg_same_binding(old, info))
       return true;
     return reg_fail(r->diag, "Choose another name.",
                     "\"%s\" can't be registered: its name or id belongs to the engine.", info->name);
@@ -205,6 +207,20 @@ static bool batch_check_events(const spfx_registry *r, reg_batch *b) {
     }
   }
   batch_match_events(r, b);
+  return true;
+}
+
+static bool batch_check_functions(const spfx_registry *r, const reg_batch *b) {
+  for (uint32_t i = 0; i < b->function_count; i++) {
+    const spfx_function_info *info = &b->functions[i]->info;
+    for (int k = 0; k < r->engine_functions; k++) {
+      const spfx_function_info *own = &r->functions.items[k]->info;
+      if (reg_same_text(own->name, info->name) && !reg_same_function(own, info))
+        return reg_fail(r->diag, "Choose another name.",
+                        "The function \"%s\" can't be registered: its name belongs to the engine.",
+                        info->name);
+    }
+  }
   return true;
 }
 
@@ -296,7 +312,8 @@ static void commit_functions(spfx_registry *r, reg_batch *b) {
 static bool add_schema(spfx_registry *r, const spfx_schema *schema, spfx_type *first) {
   reg_batch b = {0};
   bas_arena_init(&b.arena, r->allocator, 0);
-  bool ok = batch_make(r, schema, &b) && batch_place(r, &b) && batch_check_events(r, &b);
+  bool ok = batch_make(r, schema, &b) && batch_place(r, &b) && batch_check_events(r, &b) &&
+            batch_check_functions(r, &b);
   if (ok && b.changes)
     for (const spfx_world *w = r->worlds; ok && w; w = w->next_in_registry)
       if (w->phase != WLD_IDLE)
@@ -392,6 +409,7 @@ spfx_registry *spfx_registry_create(spfx_allocator allocator, spfx_diag_sink dia
     (void)ok;
   }
   r->engine_ready = true;
+  r->engine_functions = r->functions.count;
   return r;
 }
 

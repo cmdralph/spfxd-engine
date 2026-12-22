@@ -273,7 +273,9 @@ test regenerates them and compares. A project build runs `spfx_schemagen` over i
 A **registry** holds type descriptions and is shared by worlds (the editor's edit and play worlds).
 `spfx_registry_add` registers a schema as a unit (C modules); `spfx_registry_declare` registers one type and
 computes its layout (tags, scripts). Everything is copied, so code may be unloaded. Project ids may differ
-between two builds of a module: entries are matched by name and re-keyed.
+between two builds of a module: types and events are matched by name and re-keyed, and subscriptions and
+queued events move with their event. An event whose id is taken by one of another name ends, with its
+subscriptions. A schema cannot replace an engine type, event or function with something else.
 
 **Script types.** Fields a script declares become a component type, one per script file, so one entity can
 carry many scripts. Kinds come from the values: number is `f64`, boolean, vector is `vec3`, string (128 bytes

@@ -41,5 +41,6 @@ bool reg_same_layout(const spfx_type_info *a, const spfx_type_info *b);
 bool reg_same_binding(const spfx_type_info *a, const spfx_type_info *b);
 // Whether a handler of one can read the other. The ids may differ.
 bool reg_same_payload(const spfx_event_info *a, const spfx_event_info *b);
+bool reg_same_function(const spfx_function_info *a, const spfx_function_info *b);
 
 #endif

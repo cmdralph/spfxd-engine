@@ -125,6 +125,56 @@ TEST(a_changed_copy_of_a_registered_type_can_be_declared) {
   core_close(&c);
 }
 
+// ---- The engine's own entries ----
+
+static void do_nothing(spfx_world *w, const void *args, void *result) {
+  (void)w, (void)args, (void)result;
+}
+
+static const spfx_function_info *function_named(const spfx_registry *r, const char *name) {
+  const spfx_function_info *f;
+  for (uint32_t i = 0; (f = spfx_registry_function(r, i)) != NULL; i++)
+    if (!strcmp(f->name, name)) return f;
+  return NULL;
+}
+
+TEST(a_project_schema_cannot_replace_an_engine_function) {
+  core c;
+  core_open(&c);
+  spfx_registry *r = spfx_world_registry(c.w);
+  const spfx_function_info *move = function_named(r, "move");
+  CHECK(move != NULL);
+  if (!move) return;
+  spfx_function_info same = *move, mine = {.name = "move", .call = do_nothing};
+  CHECK(spfx_registry_add(r, &(spfx_schema){.functions = &same, .function_count = 1}));
+  move = function_named(r, "move");
+  CHECK(!spfx_registry_add(r, &(spfx_schema){.functions = &mine, .function_count = 1}));
+  CHECK(core_told(&c, "world.bad-type"));
+  CHECK(function_named(r, "move") == move);
+  CHECK(move->param_count > 0 && move->call != do_nothing);
+  core_close(&c);
+}
+
+TEST(a_project_schema_cannot_change_an_engine_default) {
+  core c;
+  core_open(&c);
+  spfx_registry *r = spfx_world_registry(c.w);
+  spfx_type_info sprite = *spfx_registry_type(r, spfx_registry_find(r, "sprite"));
+  CHECK(spfx_registry_add(r, &(spfx_schema){.types = &sprite, .type_count = 1}));
+  sprite = *spfx_registry_type(r, spfx_registry_find(r, "sprite"));
+  unsigned char zero[SPFX_MAX_COMPONENT_SIZE] = {0};
+  CHECK(sprite.defaults != NULL);
+  sprite.defaults = zero;
+  bool changed = spfx_registry_add(r, &(spfx_schema){.types = &sprite, .type_count = 1});
+  if (changed) { // An enum without a zero choice would be refused for another reason.
+    CHECK(!"the engine's defaults were replaced");
+    return;
+  }
+  CHECK(core_told(&c, "world.bad-type"));
+  CHECK(strstr(c.message, "belongs to the engine") != NULL);
+  core_close(&c);
+}
+
 // ---- Prefabs loaded before a registration ----
 
 static spfx_type declare_one(spfx_registry *r, const char *name, const char *const *type_was,
