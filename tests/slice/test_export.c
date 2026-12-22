@@ -68,6 +68,7 @@ TEST(the_c_program_says_when_the_scene_cannot_load) {
   snprintf(wanted, sizeof(wanted), "--capture=%s", picture);
   const char *args[] = {program, s.root, wanted, NULL};
   CHECK_INT(run(args, s.user, printed, sizeof(printed)), 1);
+  CHECK(strstr(printed, "scenes/dusk.scene.toml") != NULL);
 }
 
 // The command line program, built beside this test. Returns its exit code.
@@ -84,6 +85,7 @@ TEST(the_command_line_checks_and_packs_the_sample_as_it_is) {
   if (!slice_copy(&s, "command-line")) return;
   static char printed[16384];
   CHECK_INT(spfx(&s, printed, sizeof(printed), "check", NULL), 0);
+  CHECK(strstr(printed, "sprite.colour") != NULL); // The signpost's mistake is there to be found.
   char pack[1200];
   snprintf(pack, sizeof(pack), "%s/game.spfxpack", s.folder);
   CHECK_INT(spfx(&s, printed, sizeof(printed), "pack", pack), 0);

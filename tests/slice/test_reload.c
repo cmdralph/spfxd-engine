@@ -1,8 +1,8 @@
 // Saving a script while the game runs, well or badly, and starting with a broken one.
 #include "support.h"
 
-#include <spfx/sprite.h>
 #include <SDL3/SDL_timer.h>
+#include <spfx/sprite.h>
 
 #define IDLE_FRAME "self.sprite.frame = math.floor(time.now * 2) % 2"
 
@@ -11,9 +11,10 @@ static uint32_t fox_frame(game *g) {
   return sprite ? sprite->frame : UINT32_MAX;
 }
 
-// Runs the game as the loop would, in real time, until the condition or for at most `limit` ms. Returns how
-// long that took.
-static uint64_t run_until_frame(game *g, uint32_t frame, uint64_t limit) {
+// Runs the game as the loop would, in real time, until the condition or for at most `limit` ms. How fast a
+// change arrives is measured by bench/reload.c, alone on the machine: a test must not depend on how busy it
+// is.
+static void run_until_frame(game *g, uint32_t frame, uint64_t limit) {
   uint64_t start = SDL_GetTicksNS(), last = start;
   while (fox_frame(g) != frame && SDL_GetTicksNS() - start < limit * 1000000u) {
     SDL_Delay(1);
@@ -21,7 +22,6 @@ static uint64_t run_until_frame(game *g, uint32_t frame, uint64_t limit) {
     spfx_app_update(g->app, (double)(now - last) * 1e-9);
     last = now;
   }
-  return (SDL_GetTicksNS() - start) / 1000000u;
 }
 
 // The watcher needs a moment before it reports what happens to a folder.
@@ -38,11 +38,11 @@ TEST(a_saved_script_changes_the_running_game_without_losing_its_state) {
   game_put_fox(&g, -3, 0);
   game_set_fox(&g, "coins", 2);
   settle(&g);
+  spfx_entity fox = game_find(&g, "Fox");
   if (!slice_edit(&g.files, "scripts/fox.luau", IDLE_FRAME, "self.sprite.frame = 5")) return;
-  uint64_t took = run_until_frame(&g, 5, 5000);
+  run_until_frame(&g, 5, 5000);
   CHECK_INT(fox_frame(&g), 5);
-  CHECK(took < 100);
-  if (took >= 100) fprintf(stderr, "the change showed after %d ms\n", (int)took);
+  CHECK(game_find(&g, "Fox").id == fox.id); // The scene did not start over.
   CHECK_INT(game_fox(&g, "coins"), 2);
   CHECK_NEAR(game_position(&g, "Fox").x, -3, 0.001);
   slice_expect_only_the_sign(&g.files);
@@ -56,7 +56,7 @@ TEST(a_broken_save_is_one_message_and_the_old_code_keeps_running) {
   int before = slice_count(&g.files, SPFX_ERROR);
   // Line 3 of the new text is where it stops making sense.
   if (!slice_edit(&g.files, "scripts/fox.luau", "--!strict\n", "--!strict\nlocal =\n")) return;
-  (void)run_until_frame(&g, UINT32_MAX - 1, 600);
+  run_until_frame(&g, UINT32_MAX - 1, 600);
   CHECK_INT(slice_count(&g.files, SPFX_ERROR) - before, 1);
   const heard *h = NULL;
   for (int i = 0; i < g.files.count && i < MOST_HEARD; i++)
@@ -79,7 +79,7 @@ TEST(a_broken_save_is_one_message_and_the_old_code_keeps_running) {
       !slice_edit(&g.files, "scripts/fox.luau", IDLE_FRAME, "self.sprite.frame = 5"))
     return;
   game_ticks(&g, 60);
-  (void)run_until_frame(&g, 5, 5000);
+  run_until_frame(&g, 5, 5000);
   CHECK_INT(fox_frame(&g), 5);
   game_close(&g);
 }
