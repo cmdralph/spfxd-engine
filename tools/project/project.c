@@ -244,7 +244,7 @@ spfx_project *prj_open_on(const spfx_project_desc *desc, const tls_os *os) {
     prj_sync(project, (const char *const[]){""}, 1);
     prj_index_free(a, &project->index); // From here on the project itself knows better.
     project->scanned = true;
-    project->events.count = 0; // Whoever opens a project expects its files.
+    project->events_first = project->events.count = 0; // Whoever opens a project expects its files.
     ok = prj_load(project, project->id);
   }
   if (ok) return project;
