@@ -278,6 +278,44 @@ TEST(the_asset_kinds_of_a_prefab_outlive_a_change_of_layout) {
   core_close(&c);
 }
 
+TEST(different_mistakes_without_a_line_are_each_told) {
+  core c;
+  core_open(&c);
+  spfx_entity a = spfx_spawn(c.w, &(spfx_spawn_desc){.name = "Coin"});
+  spfx_entity b = spfx_spawn(c.w, &(spfx_spawn_desc){.name = "Gem"});
+  spfx_despawn_at(c.w, a, NULL, 0);
+  spfx_despawn_at(c.w, b, NULL, 0);
+  spfx_world_position(c.w, a);
+  CHECK(core_told(&c, "world.dead-entity"));
+  spfx_world_position(c.w, b);
+  CHECK(core_told(&c, "world.dead-entity"));
+  CHECK_INT(spfx_despawned_on(c.w, b, count_only, NULL).id, 0);
+  CHECK(core_told(&c, "world.dead-entity"));
+  spfx_world_position(c.w, b); // The same again is still told once.
+  CHECK_INT(c.told, 0);
+
+  blow sent = {0};
+  spfx_send(c.w, 200, &sent);
+  CHECK(core_told(&c, "world.unknown-event"));
+  spfx_send(c.w, 201, &sent);
+  CHECK(core_told(&c, "world.unknown-event"));
+  core_close(&c);
+}
+
+TEST(a_spawn_with_a_bad_value_names_its_line) {
+  core c;
+  core_open(&c);
+  const spfx_spawn_desc bad = {.position = {NAN, 0, 0}};
+  spfx_spawn_at(c.w, &bad, "game.c", 10);
+  CHECK(core_told(&c, "world.non-finite"));
+  CHECK_STR(c.path, "game.c");
+  CHECK_INT(c.line, 10);
+  spfx_spawn_at(c.w, &bad, "game.c", 11);
+  CHECK(core_told(&c, "world.non-finite"));
+  CHECK_INT(c.line, 11);
+  core_close(&c);
+}
+
 // ---- Mistakes that release builds step over ----
 
 #ifdef NDEBUG

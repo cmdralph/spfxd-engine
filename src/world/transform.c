@@ -359,7 +359,8 @@ static bool refuse(const spfx_world *w, uint32_t slot, spfx_vec3 value, const ch
   return true;
 }
 
-void wld_transform_spawn(spfx_world *w, uint32_t slot, const spfx_spawn_desc *desc) {
+void wld_transform_spawn(spfx_world *w, uint32_t slot, const spfx_spawn_desc *desc, const char *file,
+                         int line) {
   wld_record *rec = wld_record_at(w, slot);
   wld_pose *p = wld_pose_at(w, slot);
   spfx_transform local = {.scale = {1, 1, 1}};
@@ -374,12 +375,14 @@ void wld_transform_spawn(spfx_world *w, uint32_t slot, const spfx_spawn_desc *de
   if (!finite3(local.rotation)) local.rotation = SPFX_VEC3(0, 0, 0);
   if (!finite3(local.scale)) local.scale = SPFX_VEC3(1, 1, 1);
 
-  *p = (wld_pose){.local = local, .world = identity, .render = identity};
+  wld_site(w, &file, &line);
+  *p = (wld_pose){
+      .local = local, .world = identity, .render = identity, .wrote_path = file, .wrote_line = line};
   rec->flags &= ~(uint32_t)(WLD_DIRTY | WLD_MOVED | WLD_SNAP | WLD_FRAME_EDIT);
   if (in_tick(w)) snap(w, slot);
   wld_transform_mark(w, slot);
   if (bad)
-    wld_report(w, "world.non-finite", wld_handle_at(w, slot), NULL, 0, NOT_FINITE_HINT,
+    wld_report(w, "world.non-finite", wld_handle_at(w, slot), file, line, NOT_FINITE_HINT,
                "A spawn description held a value that isn't a finite number, so the default was used.");
 }
 

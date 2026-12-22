@@ -145,9 +145,11 @@ wld_site_label wld_entity_text(const spfx_world *w, uint32_t slot) {
 
 // ---- Reports ----
 
-// True the first time. Which problems were told is kept as hashes only, and up to a limit.
-static bool first_time(wld_diag *d, const char *code, const char *path, int line) {
+// True the first time. Which problems were told is kept as hashes only, and up to a limit. Without a line to
+// tell two mistakes apart, what the message is about does.
+static bool first_time(wld_diag *d, const char *code, const char *path, int line, const char *message) {
   uint64_t key = bas_hash_str(bas_str(path));
+  if (!path || line <= 0) key = bas_hash(message, strlen(message), key);
   key = bas_hash(&line, sizeof(line), key);
   key = bas_hash(code, strlen(code), key);
   if (!key) key = 1;
@@ -167,11 +169,7 @@ static bool first_time(wld_diag *d, const char *code, const char *path, int line
 }
 
 static void deliver(const spfx_world *w, const char *code, spfx_entity entity, const char *path, int line,
-                    const char *hint, const char *format, va_list args) SPFX_PRINTF(7, 0);
-static void deliver(const spfx_world *w, const char *code, spfx_entity entity, const char *path, int line,
-                    const char *hint, const char *format, va_list args) {
-  char message[1024];
-  vsnprintf(message, sizeof(message), format, args);
+                    const char *hint, const char *message) {
   spfx_diag diag = {.severity = SPFX_ERROR,
                     .code = code,
                     .hint = hint,
@@ -186,21 +184,24 @@ static void deliver(const spfx_world *w, const char *code, spfx_entity entity, c
 
 void wld_report(const spfx_world *w, const char *code, spfx_entity entity, const char *file, int line,
                 const char *hint, const char *format, ...) {
-  wld_site(w, &file, &line);
-  if (!first_time(w->diag, code, file, line)) return;
+  char message[1024];
   va_list args;
   va_start(args, format);
-  deliver(w, code, entity, file, line, hint, format, args);
+  vsnprintf(message, sizeof(message), format, args);
   va_end(args);
+  wld_site(w, &file, &line);
+  if (first_time(w->diag, code, file, line, message)) deliver(w, code, entity, file, line, hint, message);
 }
 
 void wld_report_always(const spfx_world *w, const char *code, spfx_entity entity, const char *file, int line,
                        const char *hint, const char *format, ...) {
-  wld_site(w, &file, &line);
+  char message[1024];
   va_list args;
   va_start(args, format);
-  deliver(w, code, entity, file, line, hint, format, args);
+  vsnprintf(message, sizeof(message), format, args);
   va_end(args);
+  wld_site(w, &file, &line);
+  deliver(w, code, entity, file, line, hint, message);
 }
 
 // ---- The dead ----

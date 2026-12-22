@@ -230,7 +230,7 @@ spfx_entity spfx_spawn_at(spfx_world *w, const spfx_spawn_desc *desc, const char
   wld_link(w, slot, parent, WLD_NONE);
   if (name_ok(w, e, desc->name, file, line)) r->name = name_acquire(w, bas_str(desc->name));
   give_stable_id(w, slot, desc->stable_id, file, line);
-  wld_transform_spawn(w, slot, desc);
+  wld_transform_spawn(w, slot, desc, file, line);
   for (int i = 0; i < SPFX_SPAWN_TAGS && desc->tags[i]; i++)
     spfx_add_at(w, e, desc->tags[i], NULL, file, line);
   return e;

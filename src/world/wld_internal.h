@@ -174,7 +174,8 @@ void wld_reclaim(spfx_world *w); // Frees dying slots not marked WLD_AWAIT, then
 
 void wld_diag_create(spfx_world *w, spfx_diag_sink sink);
 void wld_diag_destroy(spfx_world *w);
-// Delivers each (code, file, line) once. The current author, if there is one, replaces file and line. Only
+// Delivers each (code, file, line) once, or each (code, message) where no line is known. The current author,
+// if there is one, replaces file and line. Only
 // for the world's own thread. The sink may call back into the world.
 void wld_report(const spfx_world *w, const char *code, spfx_entity entity, const char *file, int line,
                 const char *hint, const char *format, ...) SPFX_PRINTF(7, 8);
@@ -245,7 +246,8 @@ void wld_pools_destroy(spfx_world *w);
 
 // ---- transform.c ----
 
-void wld_transform_spawn(spfx_world *w, uint32_t slot, const spfx_spawn_desc *desc);
+void wld_transform_spawn(spfx_world *w, uint32_t slot, const spfx_spawn_desc *desc, const char *file,
+                         int line);
 void wld_transform_mark(spfx_world *w, uint32_t slot);
 void wld_transforms_update(spfx_world *w); // Dirty subtrees, parents first, without recursion.
 void wld_transforms_tick_begin(spfx_world *w);

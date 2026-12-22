@@ -115,7 +115,8 @@ are given.
 Despawning a dead handle is silent, because two bullets hitting one enemy is normal.
 
 Reports are diagnostics, never asserts: a beginner's bug must not end the editor's Play session. Each
-(code, file, line) is delivered once. In development builds the world remembers recent despawns:
+(code, file, line) is delivered once; where no line is known, as in release builds and for calls that take
+none, it is each (code, message). In development builds the world remembers recent despawns:
 
 > coins.c:31 wrote to the sprite of "Coin", which coins.c:36 despawned. Check spfx_alive first.
 
