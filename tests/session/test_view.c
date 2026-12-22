@@ -708,7 +708,7 @@ TEST(what_shows_nothing_has_a_marker) {
   CHECK_STR(only_selected(&r), "Sun");
   rig_play(&r);
   CHECK(ses_play_start(r.ses));
-  for (int i = 0; i < 2000 && ses_play_state(r.ses) != SES_PLAYING; i++) rig_frames(&r, 1);
+  rig_playing(&r);
   CHECK_INT(ses_view_markers(r.ses, m, 8), 0);
   rig_end(&r);
 }

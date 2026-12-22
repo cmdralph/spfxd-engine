@@ -97,6 +97,26 @@ static bool can_follow(const spfx_store *store, spfx_id doc) {
   return !strcmp(now, wanted);
 }
 
+// Takes the text into the open document, with the ID it has here. Negative if it can't be read.
+static int reload(spfx_project *project, const prj_file *file, const void *text, size_t size) {
+  if (!prj_is_copy(file)) return spfx_store_reload(project->store, file->id, text, size);
+  tls_os_data own = {bas_alloc(project->allocator, size + 1), size};
+  if (size) memcpy(own.bytes, text, size);
+  own.bytes[size] = 0;
+  int conflicts = -1;
+  if (prj_own_text(project, file, &own))
+    conflicts = spfx_store_reload(project->store, file->id, own.bytes, own.size);
+  tls_os_data_free(project->allocator, &own);
+  return conflicts;
+}
+
+bool prj_drop_document(spfx_project *project, prj_file *file) {
+  if (!spfx_store_removed(project->store, file->id)) return false;
+  file->known = false;
+  prj_link_dropped(project, file->id);
+  return true;
+}
+
 prj_take prj_take_in(spfx_project *project, prj_file *file, const void *text, size_t size) {
   spfx_store *store = project->store;
   tls_sha256 hash = tls_sha256_of(text, size);
@@ -116,14 +136,13 @@ prj_take prj_take_in(spfx_project *project, prj_file *file, const void *text, si
   prj_identity found = prj_identify(project, prj_text_path(file, path), text, size);
   if (!found.type) return refuse(project, file, &hash, "it is no project file");
   if (strcmp(found.type, spfx_store_type(store, file->id)) != 0) {
-    if (spfx_store_dirty(store, file->id) || !spfx_store_removed(store, file->id))
+    // It is loaded anew when someone needs it.
+    if (spfx_store_dirty(store, file->id) || !prj_drop_document(project, file))
       return refuse(project, file, &hash, "it is another kind of document");
-    file->known = false; // It is loaded anew when someone needs it.
-  } else if (!can_follow(store, file->id) && spfx_store_removed(store, file->id)) {
-    file->known = false;
+  } else if (!can_follow(store, file->id) && prj_drop_document(project, file)) {
     file->refused = (tls_sha256){0};
   } else {
-    int conflicts = spfx_store_reload(store, file->id, text, size);
+    int conflicts = reload(project, file, text, size);
     if (conflicts < 0) return refuse(project, file, &hash, "it can't be read");
     file->hash = hash;
     file->refused = (tls_sha256){0};
@@ -140,10 +159,7 @@ prj_take prj_take_in(spfx_project *project, prj_file *file, const void *text, si
 void prj_take_removal(spfx_project *project, prj_file *file) {
   if (spfx_store_state(project->store, file->id) == SPFX_DOC_NONE) return;
   file->hash = file->refused = (tls_sha256){0};
-  if (spfx_store_removed(project->store, file->id)) {
-    file->known = false;
-    return;
-  }
+  if (prj_drop_document(project, file)) return;
   bool gone = prj_file_missing(file);
   bas_report(project->diag,
              (spfx_diag){.severity = SPFX_WARNING,
@@ -189,7 +205,10 @@ void prj_flush_changes(spfx_project *project) {
     prj_attachment attachment = project->attachments.items[i];
     if (attachment.changed) attachment.changed(project, attachment.data);
   }
-  if (files_changed) cok_files_changed(project->cook);
+  if (files_changed) {
+    cok_files_changed(project->cook);
+    prj_index_write(project);
+  }
   for (uint32_t i = 0; i < touched.capacity; i++)
     if (touched.keys[i]) cok_touch(project->cook, (spfx_id){touched.keys[i]});
   bas_map_free(&touched);

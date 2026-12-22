@@ -1,41 +1,25 @@
 // glTF and GLB files become mesh, material and texture payloads. cgltf reads the container, but it trusts
 // more of the file's numbers than it may, so everything it will read through is checked here first.
-#include "import/import.h"
+#include "import/model.h"
+#include "import/image.h"
 
-#include <cgltf.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 // Far above any real model, and low enough that no sum or product of them wraps.
-#define MOST_OFFSET     (1u << 30)
-#define MOST_COUNT      (1u << 26)
-#define MOST_STRIDE     (1u << 16)
-#define MOST_BUFFERS    1024u
-#define MOST_PRIMITIVES 16384u     // In the file, and again in one baked mesh.
-#define MOST_READ       (1u << 26) // Index values in the file, all primitives together.
-#define MOST_DEPTH      256
-#define MOST_NAME       40 // Of a part, leaving room for its folder and a number to tell twins apart.
-#define PART_SIZE       64
-#define PATH_SIZE       1024
+#define MOST_OFFSET  (1u << 30)
+#define MOST_COUNT   (1u << 26)
+#define MOST_STRIDE  (1u << 16)
+#define MOST_BUFFERS 1024u
+#define MOST_READ    (1u << 26) // Index values in the file, all primitives together.
+#define MOST_DEPTH   256
+#define MOST_NAME    40 // Of a part, leaving room for its folder and a number to tell twins apart.
+#define PATH_SIZE    1024
 
-typedef struct model {
-  const imp_model_io *io;
-  const char *path;
-  spfx_id asset;
-  float scale;
-  bas_arena arena;
-  cgltf_options options;
-  cgltf_data *data;
-  spfx_id *image_ids, *material_ids;
-  bas_map names, twins; // Part names taken, and the next number for a name that repeats.
-  char subject[96];     // What is being cooked, such as mesh "Body"; empty for the file as a whole.
-  bool warned_shapes;
-} model;
-
-static void report(const model *m, spfx_severity severity, const char *code, const char *hint,
+static void report(const imp_model *m, spfx_severity severity, const char *code, const char *hint,
                    const char *format, va_list args) SPFX_PRINTF(5, 0);
-static void report(const model *m, spfx_severity severity, const char *code, const char *hint,
+static void report(const imp_model *m, spfx_severity severity, const char *code, const char *hint,
                    const char *format, va_list args) {
   char problem[512];
   vsnprintf(problem, sizeof(problem), format, args);
@@ -46,9 +30,7 @@ static void report(const model *m, spfx_severity severity, const char *code, con
     bas_report(m->io->diag, diag, "%s %s.", m->path, problem);
 }
 
-static bool fail(const model *m, const char *code, const char *hint, const char *format, ...)
-    SPFX_PRINTF(4, 5);
-static bool fail(const model *m, const char *code, const char *hint, const char *format, ...) {
+bool imp_model_fail(const imp_model *m, const char *code, const char *hint, const char *format, ...) {
   va_list args;
   va_start(args, format);
   report(m, SPFX_ERROR, code, hint, format, args);
@@ -56,22 +38,29 @@ static bool fail(const model *m, const char *code, const char *hint, const char 
   return false;
 }
 
-static void warn(const model *m, const char *code, const char *hint, const char *format, ...)
-    SPFX_PRINTF(4, 5);
-static void warn(const model *m, const char *code, const char *hint, const char *format, ...) {
+void imp_model_warn(const imp_model *m, const char *code, const char *hint, const char *format, ...) {
   va_list args;
   va_start(args, format);
   report(m, SPFX_WARNING, code, hint, format, args);
   va_end(args);
 }
 
-static bool damaged(const model *m, const char *what) {
-  return fail(m, "import.model-damaged", "Export it again.", "is damaged: %s", what);
+bool imp_model_damaged(const imp_model *m, const char *what) {
+  return imp_model_fail(m, "import.model-damaged", "Export it again.", "is damaged: %s", what);
 }
 
-static bool too_large(const model *m, const char *what) {
-  return fail(m, "import.model-too-large", "Split it into smaller models or simplify it.", "has too %s",
-              what);
+bool imp_model_too_large(const imp_model *m, const char *what) {
+  return imp_model_fail(m, "import.model-too-large", "Split it into smaller models or simplify it.",
+                        "has too %s", what);
+}
+
+bool imp_model_reserve(imp_model *m, uint64_t bytes) {
+  if (bytes > IMP_MODEL_MAX_MEMORY - m->memory) {
+    m->subject[0] = 0;
+    return imp_model_too_large(m, "many or too large pictures and shapes");
+  }
+  m->memory += bytes;
+  return true;
 }
 
 // ---- Files ----
@@ -101,16 +90,16 @@ static bool inside_project(const char *joined, char out[PATH_SIZE]) {
   return length > 0;
 }
 
-static bool outside(const model *m, const char *uri) {
-  return fail(m, "import.model-outside", "Keep its files in the project, next to it.",
-              "names a file outside the project: \"%.200s\"", uri);
+static bool outside(const imp_model *m, const char *uri) {
+  return imp_model_fail(m, "import.model-outside", "Keep its files in the project, next to it.",
+                        "names a file outside the project: \"%.200s\"", uri);
 }
 
 static cgltf_result read_file(const struct cgltf_memory_options *memory,
                               const struct cgltf_file_options *file, const char *path, cgltf_size *size,
                               void **data) {
   (void)memory;
-  const model *m = file->user_data;
+  const imp_model *m = file->user_data;
   char clean[PATH_SIZE];
   if (!inside_project(path, clean)) {
     outside(m, path);
@@ -119,12 +108,13 @@ static cgltf_result read_file(const struct cgltf_memory_options *memory,
   size_t length = 0;
   const void *bytes = m->io->read(m->io->user, clean, &length);
   if (!bytes) {
-    fail(m, "import.model-missing-file", "Copy it next to the model.", "needs \"%s\", which is not there",
-         clean);
+    imp_model_fail(m, "import.model-missing-file", "Copy it next to the model.",
+                   "needs \"%s\", which is not there", clean);
     return cgltf_result_file_not_found;
   }
   if (length < *size) {
-    fail(m, "import.model-damaged", "Export it again.", "needs more bytes than \"%s\" holds", clean);
+    imp_model_fail(m, "import.model-damaged", "Export it again.", "needs more bytes than \"%s\" holds",
+                   clean);
     return cgltf_result_data_too_short;
   }
   *data = (void *)(uintptr_t)bytes; // cgltf only reads it.
@@ -142,7 +132,7 @@ static void release_file(const struct cgltf_memory_options *memory, const struct
 
 // ---- Checking ----
 
-static bool check_lists(const model *m) {
+static bool check_lists(const imp_model *m) {
   const cgltf_data *d = m->data;
   static const char *const KNOWN[] = {"KHR_mesh_quantization", "KHR_materials_unlit",
                                       "KHR_materials_emissive_strength"};
@@ -150,33 +140,33 @@ static bool check_lists(const model *m) {
     bool known = false;
     for (int k = 0; k < BAS_COUNT(KNOWN); k++) known |= !strcmp(d->extensions_required[i], KNOWN[k]);
     if (!known)
-      return fail(m, "import.model-unsupported", "Export it without that option.",
-                  "needs %.100s, which this engine cannot read", d->extensions_required[i]);
+      return imp_model_fail(m, "import.model-unsupported", "Export it without that option.",
+                            "needs %.100s, which this engine cannot read", d->extensions_required[i]);
   }
-  if (d->buffers_count > MOST_BUFFERS) return too_large(m, "many buffers");
-  if (d->nodes_count > IMP_MODEL_MAX_NODES) return too_large(m, "many objects");
-  if (d->meshes_count > IMP_MODEL_MAX_MESHES) return too_large(m, "many meshes");
-  if (d->materials_count > IMP_MODEL_MAX_MATERIALS) return too_large(m, "many materials");
-  if (d->images_count > IMP_MODEL_MAX_IMAGES) return too_large(m, "many pictures");
+  if (d->buffers_count > MOST_BUFFERS) return imp_model_too_large(m, "many buffers");
+  if (d->nodes_count > IMP_MODEL_MAX_NODES) return imp_model_too_large(m, "many objects");
+  if (d->meshes_count > IMP_MODEL_MAX_MESHES) return imp_model_too_large(m, "many meshes");
+  if (d->materials_count > IMP_MODEL_MAX_MATERIALS) return imp_model_too_large(m, "many materials");
+  if (d->images_count > IMP_MODEL_MAX_IMAGES) return imp_model_too_large(m, "many pictures");
   for (size_t i = 0; i < d->buffers_count; i++) {
     const char *uri = d->buffers[i].uri;
-    if (d->buffers[i].size > MOST_OFFSET) return too_large(m, "much data");
+    if (d->buffers[i].size > MOST_OFFSET) return imp_model_too_large(m, "much data");
     if (uri && strncmp(uri, "data:", 5) && (uri[0] == '/' || strstr(uri, "://"))) return outside(m, uri);
   }
   return true;
 }
 
-static bool check_views(const model *m) {
+static bool check_views(const imp_model *m) {
   const cgltf_data *d = m->data;
   for (size_t i = 0; i < d->buffers_count; i++)
     if (!d->buffers[i].data || (uintptr_t)d->buffers[i].data % 4)
-      return damaged(m, "part of its data is missing or misaligned");
+      return imp_model_damaged(m, "part of its data is missing or misaligned");
   for (size_t i = 0; i < d->buffer_views_count; i++) {
     const cgltf_buffer_view *v = &d->buffer_views[i];
-    if (v->has_meshopt_compression) return damaged(m, "it holds compressed data");
+    if (v->has_meshopt_compression) return imp_model_damaged(m, "it holds compressed data");
     if (!v->buffer || v->offset > MOST_OFFSET || v->size > MOST_OFFSET || v->stride > MOST_STRIDE ||
         v->offset + v->size > v->buffer->size)
-      return damaged(m, "a block of data lies outside its buffer");
+      return imp_model_damaged(m, "a block of data lies outside its buffer");
   }
   return true;
 }
@@ -189,61 +179,63 @@ static bool fits(const cgltf_buffer_view *view, size_t offset, size_t stride, si
          (view->offset + offset) % component == 0 && stride % component == 0;
 }
 
-static bool check_accessors(const model *m) {
+static bool check_accessors(const imp_model *m) {
   for (size_t i = 0; i < m->data->accessors_count; i++) {
     const cgltf_accessor *a = &m->data->accessors[i];
     size_t component = cgltf_component_size(a->component_type);
     size_t element = cgltf_calc_size(a->type, a->component_type);
     if (!a->count || a->count > MOST_COUNT || a->offset > MOST_OFFSET || a->stride > MOST_STRIDE ||
         !component || !element)
-      return damaged(m, "a list of values has an impossible size");
+      return imp_model_damaged(m, "a list of values has an impossible size");
     if (a->buffer_view && !fits(a->buffer_view, a->offset, a->stride, a->count, element, component))
-      return damaged(m, "a list of values lies outside its data");
+      return imp_model_damaged(m, "a list of values lies outside its data");
     if (!a->is_sparse) continue;
     const cgltf_accessor_sparse *s = &a->sparse;
     size_t index = cgltf_component_size(s->indices_component_type);
     if (!s->count || s->count > a->count ||
         !fits(s->indices_buffer_view, s->indices_byte_offset, index, s->count, index, index) ||
         !fits(s->values_buffer_view, s->values_byte_offset, element, s->count, element, component))
-      return damaged(m, "a list of changed values lies outside its data");
+      return imp_model_damaged(m, "a list of changed values lies outside its data");
   }
   return true;
 }
 
 // Bounds the work of cgltf_validate and of baking, both of which a small file could otherwise make endless.
-static bool check_work(const model *m) {
+static bool check_work(const imp_model *m) {
   size_t primitives = 0;
   uint64_t indices = 0;
   for (size_t i = 0; i < m->data->meshes_count; i++) {
     const cgltf_mesh *mesh = &m->data->meshes[i];
     primitives += mesh->primitives_count;
-    if (primitives > MOST_PRIMITIVES) return too_large(m, "many pieces");
+    if (primitives > IMP_MODEL_MAX_PRIMITIVES) return imp_model_too_large(m, "many pieces");
     for (size_t p = 0; p < mesh->primitives_count; p++) {
       const cgltf_accessor *a = mesh->primitives[p].indices;
       if (a) indices += a->count;
-      if (indices > MOST_READ) return too_large(m, "many triangles");
+      if (indices > MOST_READ) return imp_model_too_large(m, "many triangles");
     }
   }
   for (size_t i = 0; i < m->data->nodes_count; i++) {
     int depth = 0;
     for (const cgltf_node *n = m->data->nodes[i].parent; n; n = n->parent)
-      if (++depth > MOST_DEPTH) return damaged(m, "its objects are nested too deeply or in a circle");
+      if (++depth > MOST_DEPTH)
+        return imp_model_damaged(m, "its objects are nested too deeply or in a circle");
   }
   return true;
 }
 
-static bool open_file(model *m, spfx_bytes file) {
-  if (file.len > IMP_MODEL_MAX_FILE) return too_large(m, "much data");
+static bool open_file(imp_model *m, spfx_bytes file) {
+  if (file.len > IMP_MODEL_MAX_FILE) return imp_model_too_large(m, "much data");
   m->options.file = (struct cgltf_file_options){read_file, release_file, m};
   cgltf_result result = cgltf_parse(&m->options, file.ptr, file.len, &m->data);
   if (result != cgltf_result_success)
-    return fail(m, "import.model-damaged", "Export it again as glTF 2.0 (.glb).",
-                "is not a glTF 2.0 file, or it is damaged");
+    return imp_model_fail(m, "import.model-damaged", "Export it again as glTF 2.0 (.glb).",
+                          "is not a glTF 2.0 file, or it is damaged");
   if (!check_lists(m)) return false;
   if (cgltf_load_buffers(&m->options, m->data, m->path) != cgltf_result_success)
-    return damaged(m, "its data cannot be read");
+    return imp_model_damaged(m, "its data cannot be read");
   if (!check_views(m) || !check_accessors(m) || !check_work(m)) return false;
-  if (cgltf_validate(m->data) != cgltf_result_success) return damaged(m, "its contents do not agree");
+  if (cgltf_validate(m->data) != cgltf_result_success)
+    return imp_model_damaged(m, "its contents do not agree");
   return true;
 }
 
@@ -251,8 +243,8 @@ static bool open_file(model *m, spfx_bytes file) {
 
 // "mesh/Body" from the file's own name for a thing, so it stays the same when other things change. Repeated
 // names get ".2", ".3" in the order of the file. Also remembers the thing for messages.
-static void part_name(model *m, const char *folder, const char *kind, const char *raw, size_t index,
-                      char out[PART_SIZE]) {
+void imp_model_part_name(imp_model *m, const char *folder, const char *kind, const char *raw, size_t index,
+                         char out[IMP_MODEL_PART_SIZE]) {
   char name[MOST_NAME + 1];
   size_t length = 0;
   if (raw && raw[0]) {
@@ -268,11 +260,11 @@ static void part_name(model *m, const char *folder, const char *kind, const char
   }
   name[length] = 0;
   if (!length) snprintf(name, sizeof(name), "%s%zu", kind, index);
-  snprintf(out, PART_SIZE, "%s/%s", folder, name);
+  snprintf(out, IMP_MODEL_PART_SIZE, "%s/%s", folder, name);
   uint64_t base = bas_hash_str(bas_str(out)) | 1, next = 2;
   bas_map_get(&m->twins, base, &next);
   while (bas_map_get(&m->names, bas_hash_str(bas_str(out)) | 1, NULL))
-    snprintf(out, PART_SIZE, "%s/%s.%u", folder, name, (unsigned)next++);
+    snprintf(out, IMP_MODEL_PART_SIZE, "%s/%s.%u", folder, name, (unsigned)next++);
   bas_map_set(&m->twins, base, next);
   bas_map_set(&m->names, bas_hash_str(bas_str(out)) | 1, 1);
   snprintf(m->subject, sizeof(m->subject), "%s \"%s\"", kind, strchr(out, '/') + 1);
@@ -290,7 +282,7 @@ static uint32_t sampler_flags(const cgltf_sampler *s) {
 
 // Sampling comes from the first texture that shows each picture. A picture used only for numbers, such as a
 // bump map, is not a colour.
-static void picture_flags(model *m, uint32_t *flags) {
+static void picture_flags(imp_model *m, uint32_t *flags) {
   const cgltf_data *d = m->data;
   uint8_t *seen = bas_arena_alloc_zero(&m->arena, d->images_count + 1);
   uint8_t *use = bas_arena_alloc_zero(&m->arena, d->images_count + 1); // 1: colour, 2: numbers.
@@ -315,7 +307,7 @@ static void picture_flags(model *m, uint32_t *flags) {
 }
 
 // A picture kept in another file is the project's own image asset, with its own import settings.
-static bool linked_picture(model *m, const char *uri, spfx_id *out) {
+static bool linked_picture(imp_model *m, const char *uri, spfx_id *out) {
   if (uri[0] == '/' || strstr(uri, "://")) return outside(m, uri);
   const char *slash = strrchr(m->path, '/');
   int folder = slash ? (int)(slash - m->path) + 1 : 0;
@@ -326,54 +318,91 @@ static bool linked_picture(model *m, const char *uri, spfx_id *out) {
     return outside(m, uri);
   *out = m->io->find(m->io->user, clean);
   if (!out->value)
-    return fail(m, "import.model-missing-file", "Copy the picture into the project.",
-                "needs the picture \"%s\", which is not in the project", clean);
+    return imp_model_fail(m, "import.model-missing-file", "Copy the picture into the project.",
+                          "needs the picture \"%s\", which is not in the project", clean);
   return true;
 }
 
-static bool emit_picture(model *m, size_t index, spfx_bytes bytes, uint32_t flags) {
-  char part[PART_SIZE];
-  part_name(m, "image", "image", m->data->images[index].name, index, part);
+// Finds the bytes of a picture that is stored in the model, or the asset of one that isn't.
+static bool find_picture(imp_model *m, size_t index, spfx_bytes *out) {
+  const cgltf_image *image = &m->data->images[index];
+  snprintf(m->subject, sizeof(m->subject), "picture %zu", index);
+  *out = (spfx_bytes){0};
+  if (image->buffer_view) {
+    const cgltf_buffer_view *v = image->buffer_view;
+    *out = (spfx_bytes){(const uint8_t *)v->buffer->data + v->offset, v->size};
+    return true;
+  }
+  if (!image->uri) return imp_model_damaged(m, "it has no data");
+  if (strncmp(image->uri, "data:", 5)) return linked_picture(m, image->uri, &m->image_ids[index]);
+  const char *comma = strchr(image->uri, ',');
+  if (!comma || comma - image->uri < 7 || strncmp(comma - 7, ";base64", 7))
+    return imp_model_damaged(m, "it is not stored as base64");
+  size_t length = strlen(comma + 1);
+  while (length && comma[length] == '=') length--;
+  size_t size = length / 4 * 3 + (length % 4 ? length % 4 - 1 : 0);
+  void *bytes = NULL;
+  if (!size || cgltf_load_buffer_base64(&m->options, size, comma + 1, &bytes) != cgltf_result_success)
+    return imp_model_damaged(m, "its data cannot be read");
+  void *copy = bas_arena_alloc(&m->arena, size);
+  memcpy(copy, bytes, size);
+  free(bytes); // cgltf allocates from the C heap.
+  *out = (spfx_bytes){copy, size};
+  return true;
+}
+
+typedef struct picture {
+  spfx_bytes bytes; // None: it is an asset of its own.
+  uint32_t flags;
+  size_t same; // The first picture with the same bytes and flags, which may be itself.
+} picture;
+
+// Finds every picture and adds what they need to the model's memory, which their first bytes tell.
+static bool plan_pictures(imp_model *m, picture *pictures) {
+  size_t count = m->data->images_count;
+  uint32_t *flags = BAS_ARENA_ARRAY(&m->arena, uint32_t, count + 1);
+  picture_flags(m, flags);
+  for (size_t i = 0; i < count; i++) {
+    picture *p = &pictures[i];
+    *p = (picture){.flags = flags[i], .same = i};
+    if (!find_picture(m, i, &p->bytes)) return false;
+    if (!p->bytes.ptr) continue;
+    for (size_t k = 0; k < i && p->same == i; k++)
+      if (pictures[k].bytes.ptr == p->bytes.ptr && pictures[k].bytes.len == p->bytes.len &&
+          pictures[k].flags == p->flags)
+        p->same = k;
+    if (p->same != i) continue;
+    imp_image_info info;
+    if (!imp_image_info_read(p->bytes, m->path, m->io->diag, &info)) return false;
+    if (!imp_model_reserve(m, (uint64_t)info.width * info.height * 4)) return false;
+  }
+  return true;
+}
+
+static bool cook_picture(imp_model *m, size_t index, const picture *p) {
+  char part[IMP_MODEL_PART_SIZE];
+  // Also for one that is left out, so that the others keep their names.
+  imp_model_part_name(m, "image", "image", m->data->images[index].name, index, part);
+  if (p->same != index) {
+    m->image_ids[index] = m->image_ids[p->same];
+    return true;
+  }
   spfx_bytes payload;
   spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
-  if (!imp_texture_cook(bytes, m->path, flags, heap, m->io->diag, &payload)) return false;
+  if (!imp_texture_cook(p->bytes, m->path, p->flags, heap, m->io->diag, &payload)) return false;
   bool sent = m->io->emit(m->io->user, part, SPFX_BLOB_TEXTURE, SPFX_TEXTURE_LAYOUT, payload);
   bas_free(heap, (void *)(uintptr_t)payload.ptr, payload.len);
   m->image_ids[index] = imp_part_id(m->asset, part);
   return sent;
 }
 
-static bool cook_picture(model *m, size_t index, uint32_t flags) {
-  const cgltf_image *image = &m->data->images[index];
-  snprintf(m->subject, sizeof(m->subject), "picture %zu", index);
-  if (image->buffer_view) {
-    const cgltf_buffer_view *v = image->buffer_view;
-    const uint8_t *at = (const uint8_t *)v->buffer->data + v->offset;
-    return emit_picture(m, index, (spfx_bytes){at, v->size}, flags);
-  }
-  if (!image->uri) return damaged(m, "it has no data");
-  if (strncmp(image->uri, "data:", 5)) return linked_picture(m, image->uri, &m->image_ids[index]);
-  const char *comma = strchr(image->uri, ',');
-  if (!comma || comma - image->uri < 7 || strncmp(comma - 7, ";base64", 7))
-    return damaged(m, "it is not stored as base64");
-  size_t length = strlen(comma + 1);
-  while (length && comma[length] == '=') length--;
-  size_t size = length / 4 * 3 + (length % 4 ? length % 4 - 1 : 0);
-  void *bytes = NULL;
-  if (!size || cgltf_load_buffer_base64(&m->options, size, comma + 1, &bytes) != cgltf_result_success)
-    return damaged(m, "its data cannot be read");
-  bool good = emit_picture(m, index, (spfx_bytes){bytes, size}, flags);
-  free(bytes); // cgltf allocates from the C heap.
-  return good;
-}
-
-static bool cook_pictures(model *m) {
+static bool cook_pictures(imp_model *m) {
   size_t count = m->data->images_count;
   m->image_ids = BAS_ARENA_ARRAY(&m->arena, spfx_id, count + 1);
-  uint32_t *flags = BAS_ARENA_ARRAY(&m->arena, uint32_t, count + 1);
-  picture_flags(m, flags);
+  picture *pictures = BAS_ARENA_ARRAY(&m->arena, picture, count + 1);
+  if (!plan_pictures(m, pictures)) return false;
   for (size_t i = 0; i < count; i++)
-    if (!cook_picture(m, i, flags[i])) return false;
+    if (pictures[i].bytes.ptr && !cook_picture(m, i, &pictures[i])) return false;
   return true;
 }
 
@@ -391,7 +420,7 @@ static float fraction(float value, float otherwise, bool *limited) {
   return value > 1 ? 1 : value < 0 ? 0 : otherwise;
 }
 
-static spfx_material_payload material_of(const model *m, const cgltf_material *in, bool *limited) {
+static spfx_material_payload material_of(const imp_model *m, const cgltf_material *in, bool *limited) {
   spfx_material_payload out = {
       .color = {1, 1, 1, 1}, .emissive = {0, 0, 0, 1}, .roughness = 1, .metallic = 1};
   const cgltf_texture *base = NULL;
@@ -418,17 +447,17 @@ static spfx_material_payload material_of(const model *m, const cgltf_material *i
   return out;
 }
 
-static bool cook_materials(model *m) {
+static bool cook_materials(imp_model *m) {
   size_t count = m->data->materials_count;
   m->material_ids = BAS_ARENA_ARRAY(&m->arena, spfx_id, count + 1); // The last one stays zero: none.
   for (size_t i = 0; i < count; i++) {
-    char part[PART_SIZE];
-    part_name(m, "material", "material", m->data->materials[i].name, i, part);
+    char part[IMP_MODEL_PART_SIZE];
+    imp_model_part_name(m, "material", "material", m->data->materials[i].name, i, part);
     bool limited = false;
     spfx_material_payload payload = material_of(m, &m->data->materials[i], &limited);
     if (limited)
-      warn(m, "import.model-material-range", "Correct the material and export again.",
-           "has values outside what is possible, which were brought into range");
+      imp_model_warn(m, "import.model-material-range", "Correct the material and export again.",
+                     "has values outside what is possible, which were brought into range");
     if (payload.image.value) m->io->needs(m->io->user, payload.image);
     if (!m->io->emit(m->io->user, part, SPFX_BLOB_MATERIAL, SPFX_MATERIAL_LAYOUT,
                      (spfx_bytes){&payload, sizeof(payload)}))
@@ -438,319 +467,16 @@ static bool cook_materials(model *m) {
   return true;
 }
 
-// ---- Meshes ----
-
-// What one primitive adds to a baked mesh.
-typedef struct piece {
-  const cgltf_accessor *position, *normal, *uv, *indices;
-  size_t material, triangles, vertices; // material == materials_count: none.
-} piece;
-
-typedef struct baking {
-  spfx_mesh_part parts[SPFX_MESH_MAX_PARTS];
-  uint32_t *cursor; // [material] The next free index of its part.
-  uint32_t *slot;   // [material] Its part + 1, or zero.
-  uint32_t part_count, pieces;
-  uint64_t vertices, indices;
-  uint8_t *vertex_at, *index_at;
-  uint32_t next_vertex;
-  bool wide;
-  float min[3], max[3];
-} baking;
-
-// Where one object puts its mesh: the matrix, and the one that turns normals with it.
-typedef struct placement {
-  float m[16], normal[9];
-  bool mirrored;
-} placement;
-
-static void cross(const float *a, const float *b, float *out) {
-  out[0] = a[1] * b[2] - a[2] * b[1];
-  out[1] = a[2] * b[0] - a[0] * b[2];
-  out[2] = a[0] * b[1] - a[1] * b[0];
-}
-
-static placement place(const cgltf_node *node) {
-  placement p = {.m = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}};
-  // A skinned mesh is placed by its skeleton, which is not read: it keeps the pose it was made in.
-  if (!node->skin) cgltf_node_transform_world(node, p.m);
-  cross(p.m + 4, p.m + 8, p.normal);
-  cross(p.m + 8, p.m, p.normal + 3);
-  cross(p.m, p.m + 4, p.normal + 6);
-  p.mirrored = p.m[0] * p.normal[0] + p.m[1] * p.normal[1] + p.m[2] * p.normal[2] < 0;
-  if (p.mirrored)
-    for (int i = 0; i < 9; i++) p.normal[i] = -p.normal[i];
-  return p;
-}
-
-// Fills `out` for a primitive that has triangles. 0: nothing to draw; -1: refused.
-static int piece_of(model *m, const cgltf_primitive *prim, piece *out) {
-  *out = (piece){.indices = prim->indices, .material = m->data->materials_count};
-  if (prim->type != cgltf_primitive_type_triangles && prim->type != cgltf_primitive_type_triangle_strip &&
-      prim->type != cgltf_primitive_type_triangle_fan) {
-    if (!m->warned_shapes)
-      warn(m, "import.model-lines", "Turn them into triangles if they should show.",
-           "holds points or lines, which are left out");
-    m->warned_shapes = true;
-    return 0;
-  }
-  int uv_set = 0;
-  if (prim->material) {
-    out->material = (size_t)(prim->material - m->data->materials);
-    uv_set = prim->material->pbr_metallic_roughness.base_color_texture.texcoord;
-  }
-  out->position = cgltf_find_accessor(prim, cgltf_attribute_type_position, 0);
-  out->normal = cgltf_find_accessor(prim, cgltf_attribute_type_normal, 0);
-  out->uv = cgltf_find_accessor(prim, cgltf_attribute_type_texcoord, uv_set);
-  if (!out->position || out->position->type != cgltf_type_vec3 ||
-      (out->normal && out->normal->type != cgltf_type_vec3) ||
-      (out->uv && out->uv->type != cgltf_type_vec2) || (out->indices && out->indices->is_sparse)) {
-    damaged(m, "its points or triangles are stored in an impossible way");
-    return -1;
-  }
-  size_t corners = out->indices ? out->indices->count : out->position->count;
-  bool list = prim->type == cgltf_primitive_type_triangles;
-  out->triangles = list ? corners / 3 : corners >= 3 ? corners - 2 : 0;
-  // Without normals every triangle is flat, so it needs corners of its own.
-  out->vertices = out->normal ? out->position->count : out->triangles * 3;
-  return out->triangles ? 1 : 0;
-}
-
-static bool count_piece(model *m, baking *b, const piece *p) {
-  if (++b->pieces > MOST_PRIMITIVES) return too_large(m, "many pieces");
-  b->vertices += p->vertices;
-  b->indices += (uint64_t)p->triangles * 3;
-  if (b->vertices > IMP_MODEL_MAX_VERTICES || b->indices > IMP_MODEL_MAX_INDICES)
-    return too_large(m, "many triangles");
-  if (!b->slot[p->material]) {
-    if (b->part_count == SPFX_MESH_MAX_PARTS) return too_large(m, "many materials in one mesh");
-    b->parts[b->part_count] = (spfx_mesh_part){.material = m->material_ids[p->material]};
-    b->slot[p->material] = ++b->part_count;
-  }
-  b->parts[b->slot[p->material] - 1].index_count += (uint32_t)(p->triangles * 3);
-  return true;
-}
-
-// The three corners of triangle t, as numbers of the primitive's points.
-static bool corners_of(const cgltf_primitive *prim, const piece *p, size_t t, bool mirrored, size_t out[3]) {
-  if (prim->type == cgltf_primitive_type_triangle_strip) {
-    out[0] = t, out[1] = t + 1 + t % 2, out[2] = t + 2 - t % 2;
-  } else if (prim->type == cgltf_primitive_type_triangle_fan) {
-    out[0] = t + 1, out[1] = t + 2, out[2] = 0;
-  } else {
-    out[0] = t * 3, out[1] = t * 3 + 1, out[2] = t * 3 + 2;
-  }
-  for (int i = 0; i < 3; i++) {
-    if (p->indices) out[i] = cgltf_accessor_read_index(p->indices, out[i]);
-    if (out[i] >= p->position->count) return false;
-  }
-  if (mirrored) { // Keeps the front face in front.
-    size_t swap = out[1];
-    out[1] = out[2], out[2] = swap;
-  }
-  return true;
-}
-
-static bool vertex_of(const model *m, const placement *at, const piece *p, size_t index,
-                      spfx_mesh_vertex *out, float normal[3]) {
-  float v[3] = {0}, n[3] = {0, 1, 0}, uv[2] = {0};
-  *out = (spfx_mesh_vertex){0};
-  if (!cgltf_accessor_read_float(p->position, index, v, 3) ||
-      (p->normal && !cgltf_accessor_read_float(p->normal, index, n, 3)) ||
-      (p->uv && !cgltf_accessor_read_float(p->uv, index, uv, 2)))
-    return false;
-  for (int i = 0; i < 3; i++) {
-    out->position[i] =
-        (at->m[i] * v[0] + at->m[4 + i] * v[1] + at->m[8 + i] * v[2] + at->m[12 + i]) * m->scale;
-    normal[i] = at->normal[i] * n[0] + at->normal[3 + i] * n[1] + at->normal[6 + i] * n[2];
-    if (!isfinite(out->position[i])) return false;
-  }
-  out->uv[0] = uv[0], out->uv[1] = uv[1];
-  return isfinite(uv[0]) && isfinite(uv[1]);
-}
-
-static bool bad_point(const model *m) {
-  return fail(m, "import.model-point", "Look for objects scaled to infinity and export again.",
-              "has a point that is not a number");
-}
-
-static void put_vertex(baking *b, uint32_t index, spfx_mesh_vertex *v, const float normal[3]) {
-  float length = sqrtf(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
-  bool usable = length > 1e-20f && isfinite(length);
-  for (int i = 0; i < 3; i++)
-    v->normal[i] = usable ? (int8_t)lroundf(normal[i] / length * 127) : i == 1 ? 127 : 0;
-  memcpy(b->vertex_at + (size_t)index * sizeof(*v), v, sizeof(*v));
-  for (int i = 0; i < 3; i++) {
-    b->min[i] = fminf(b->min[i], v->position[i]);
-    b->max[i] = fmaxf(b->max[i], v->position[i]);
-  }
-}
-
-static void put_index(baking *b, uint32_t at, uint32_t value) {
-  uint16_t narrow = (uint16_t)value;
-  if (b->wide)
-    memcpy(b->index_at + (size_t)at * 4, &value, 4);
-  else
-    memcpy(b->index_at + (size_t)at * 2, &narrow, 2);
-}
-
-static bool write_piece(model *m, baking *b, const placement *at, const cgltf_primitive *prim,
-                        const piece *p) {
-  uint32_t first = b->next_vertex, *cursor = &b->cursor[p->material];
-  b->next_vertex += (uint32_t)p->vertices;
-  spfx_mesh_vertex v;
-  float normal[3];
-  for (size_t i = 0; p->normal && i < p->position->count; i++) {
-    if (!vertex_of(m, at, p, i, &v, normal)) return bad_point(m);
-    put_vertex(b, first + (uint32_t)i, &v, normal);
-  }
-  for (size_t t = 0; t < p->triangles; t++) {
-    size_t corner[3];
-    if (!corners_of(prim, p, t, at->mirrored, corner))
-      return damaged(m, "a triangle uses a point that does not exist");
-    if (p->normal) {
-      for (int i = 0; i < 3; i++) put_index(b, (*cursor)++, first + (uint32_t)corner[i]);
-      continue;
-    }
-    spfx_mesh_vertex flat[3];
-    for (int i = 0; i < 3; i++)
-      if (!vertex_of(m, at, p, corner[i], &flat[i], normal)) return bad_point(m);
-    float u[3], w[3];
-    for (int i = 0; i < 3; i++) {
-      u[i] = flat[1].position[i] - flat[0].position[i];
-      w[i] = flat[2].position[i] - flat[0].position[i];
-    }
-    cross(u, w, normal);
-    for (int i = 0; i < 3; i++) {
-      uint32_t index = first + (uint32_t)(t * 3) + (uint32_t)i;
-      put_vertex(b, index, &flat[i], normal);
-      put_index(b, (*cursor)++, index);
-    }
-  }
-  return true;
-}
-
-// Visits every drawable primitive of the objects, counting them and then writing them.
-static bool bake_pass(model *m, baking *b, const cgltf_node *const *nodes, size_t count, bool write) {
-  size_t visited = 0;
-  for (size_t n = 0; n < count; n++) {
-    const cgltf_mesh *mesh = nodes[n]->mesh;
-    placement at = write ? place(nodes[n]) : (placement){0};
-    // Bounds the walk even over meshes that draw nothing.
-    visited += mesh->primitives_count + 1;
-    if (visited > (size_t)MOST_PRIMITIVES + IMP_MODEL_MAX_NODES) return too_large(m, "many pieces");
-    for (size_t i = 0; i < mesh->primitives_count; i++) {
-      piece p;
-      int drawn = piece_of(m, &mesh->primitives[i], &p);
-      if (drawn < 0) return false;
-      if (!drawn) continue;
-      if (write ? !write_piece(m, b, &at, &mesh->primitives[i], &p) : !count_piece(m, b, &p)) return false;
-    }
-  }
-  return true;
-}
-
-// Writes the payload of the objects' meshes as they stand in the model, one part per material. *drawn is
-// false, and nothing is sent, if they hold no triangles.
-static bool bake(model *m, const char *part, const cgltf_node *const *nodes, size_t count, bool *drawn) {
-  size_t materials = m->data->materials_count + 1;
-  bas_arena_mark mark = bas_arena_save(&m->arena);
-  baking b = {.cursor = BAS_ARENA_ARRAY(&m->arena, uint32_t, materials),
-              .slot = BAS_ARENA_ARRAY(&m->arena, uint32_t, materials),
-              .min = {INFINITY, INFINITY, INFINITY},
-              .max = {-INFINITY, -INFINITY, -INFINITY}};
-  bool good = bake_pass(m, &b, nodes, count, false);
-  *drawn = good && b.part_count;
-  if (!*drawn) {
-    bas_arena_restore(&m->arena, mark);
-    return good;
-  }
-  b.wide = b.vertices > 65536;
-  spfx_mesh_payload head = {.vertex_count = (uint32_t)b.vertices,
-                            .index_count = (uint32_t)b.indices,
-                            .part_count = b.part_count,
-                            .parts_offset = sizeof(head)};
-  head.vertices_offset = head.parts_offset + b.part_count * (uint32_t)sizeof(spfx_mesh_part);
-  head.indices_offset = head.vertices_offset + head.vertex_count * (uint32_t)sizeof(spfx_mesh_vertex);
-  size_t size = head.indices_offset + (size_t)head.index_count * (b.wide ? 4 : 2);
-  spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
-  uint8_t *payload = bas_alloc_zero(heap, size);
-  b.vertex_at = payload + head.vertices_offset;
-  b.index_at = payload + head.indices_offset;
-  uint32_t next = 0;
-  for (uint32_t i = 0; i < b.part_count; i++) {
-    b.parts[i].first_index = next;
-    next += b.parts[i].index_count;
-  }
-  for (size_t i = 0; i < materials; i++)
-    if (b.slot[i]) b.cursor[i] = b.parts[b.slot[i] - 1].first_index;
-  good = bake_pass(m, &b, nodes, count, true);
-  if (good) {
-    memcpy(head.min, b.min, sizeof(head.min));
-    memcpy(head.max, b.max, sizeof(head.max));
-    memcpy(payload, &head, sizeof(head));
-    memcpy(payload + head.parts_offset, b.parts, b.part_count * sizeof(spfx_mesh_part));
-    for (uint32_t i = 0; i < b.part_count; i++)
-      if (b.parts[i].material.value) m->io->needs(m->io->user, b.parts[i].material);
-    good = m->io->emit(m->io->user, part, SPFX_BLOB_MESH, SPFX_MESH_LAYOUT, (spfx_bytes){payload, size});
-  }
-  bas_free(heap, payload, size);
-  bas_arena_restore(&m->arena, mark);
-  return good;
-}
-
-// The objects of the file's scene that show a mesh, in file order.
-static size_t shown_nodes(model *m, const cgltf_node **out) {
-  const cgltf_data *d = m->data;
-  const cgltf_scene *scene = d->scene ? d->scene : d->scenes_count ? &d->scenes[0] : NULL;
-  uint8_t *root = bas_arena_alloc_zero(&m->arena, d->nodes_count + 1);
-  for (size_t i = 0; scene && i < scene->nodes_count; i++) root[scene->nodes[i] - d->nodes] = 1;
-  size_t count = 0;
-  for (size_t i = 0; i < d->nodes_count; i++) {
-    const cgltf_node *top = &d->nodes[i];
-    while (top->parent) top = top->parent;
-    if (d->nodes[i].mesh && (!scene || root[top - d->nodes])) out[count++] = &d->nodes[i];
-  }
-  return count;
-}
-
-static bool cook_meshes(model *m) {
-  const cgltf_data *d = m->data;
-  const cgltf_node **shown = BAS_ARENA_ARRAY(&m->arena, const cgltf_node *, d->nodes_count + 1);
-  const cgltf_node **grouped = BAS_ARENA_ARRAY(&m->arena, const cgltf_node *, d->nodes_count + 1);
-  size_t *start = BAS_ARENA_ARRAY(&m->arena, size_t, d->meshes_count + 2);
-  size_t count = shown_nodes(m, shown);
-  for (size_t i = 0; i < count; i++) start[shown[i]->mesh - d->meshes + 2]++;
-  for (size_t i = 2; i < d->meshes_count + 2; i++) start[i] += start[i - 1];
-  for (size_t i = 0; i < count; i++) grouped[start[shown[i]->mesh - d->meshes + 1]++] = shown[i];
-
-  bool any = false, drawn = false;
-  for (size_t i = 0; i < d->meshes_count; i++) {
-    size_t objects = start[i + 1] - start[i];
-    if (!objects) continue;
-    const char *name = d->meshes[i].name ? d->meshes[i].name : grouped[start[i]]->name;
-    char part[PART_SIZE];
-    part_name(m, "mesh", "mesh", name, i, part);
-    if (!bake(m, part, grouped + start[i], objects, &drawn)) return false;
-    if (!drawn)
-      warn(m, "import.model-no-triangles", "Remove it, or give it faces.",
-           "has no triangles, so it is left out");
-    any |= drawn;
-  }
-  m->subject[0] = 0;
-  if (!any)
-    return fail(m, "import.model-empty", "Export a model that holds at least one mesh.",
-                "has nothing to draw");
-  return bake(m, NULL, shown, count, &drawn);
-}
+// ---- The whole file ----
 
 bool imp_model_cook(spfx_bytes file, const char *path, spfx_id asset, float scale, const imp_model_io *io) {
-  model m = {.io = io, .path = path, .asset = asset, .scale = scale};
+  imp_model m = {.io = io, .path = path, .asset = asset, .scale = scale};
   spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
   bas_arena_init(&m.arena, heap, 0);
   bas_map_init(&m.names, heap);
   bas_map_init(&m.twins, heap);
-  bool good = open_file(&m, file) && cook_pictures(&m) && cook_materials(&m) && cook_meshes(&m);
+  bool good = open_file(&m, file) && imp_model_plan_meshes(&m) && cook_pictures(&m) && cook_materials(&m) &&
+              imp_model_cook_meshes(&m);
   cgltf_free(m.data);
   bas_map_free(&m.names);
   bas_map_free(&m.twins);
@@ -808,4 +534,4 @@ static bool cook_model(spfx_import *io, void *user) {
 }
 
 const spfx_importer imp_model_importer = {
-    .name = "model", .version = 1, .extensions = "glb,gltf", .cook = cook_model};
+    .name = "model", .version = 2, .extensions = "glb,gltf", .cook = cook_model};

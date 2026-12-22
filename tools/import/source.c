@@ -18,6 +18,7 @@ struct cok_asset {
   bool queued;                // A document waiting for the next update.
   bool awaited;               // Someone was told PENDING.
   bool told;                  // That no importer takes the file, since it last changed.
+  bool ownerless;             // The ID is no file's, and nobody has said yet whose part it is.
   BAS_ARRAY(spfx_id) asked;   // IDs of it and its parts that someone wants.
   BAS_ARRAY(spfx_id) touched; // Files that changed while it was busy.
 };
@@ -116,6 +117,8 @@ static void take(cok_state *cook, cok_asset *asset, cok_result *result) {
   prj_event(cook->project, SPFX_PROJECT_COOKED, asset->id);
 }
 
+static void search_on(cok_state *cook);
+
 static void receive(spfx_project *project, cok_result *result, void *user) {
   cok_state *cook = project->cook;
   cok_asset *asset = user;
@@ -131,6 +134,7 @@ static void receive(spfx_project *project, cok_result *result, void *user) {
     again = made_from(project, asset, asset->touched.items[i]);
   asset->touched.count = 0;
   if (again) outdated(cook, asset);
+  search_on(cook);
 }
 
 static void start(cok_state *cook, cok_asset *asset) {
@@ -189,6 +193,7 @@ void cok_files_changed(cok_state *cook) {
     cok_asset *asset = cook->assets.items[i];
     if (!asset->busy && !still_found(cook->project, asset)) outdated(cook, asset);
   }
+  search_on(cook); // A new file may be the one.
 }
 
 // ---- The source ----
@@ -210,10 +215,64 @@ static void remember_asked(cok_state *cook, cok_asset *asset, spfx_id id) {
   BAS_PUSH(cook->project->allocator, &asset->asked, id);
 }
 
+// ---- Whose part is it? ----
+
+// Pictures, sounds and fonts are one thing each. Any other file may be made of parts.
+static bool may_have_parts(const spfx_project *project, const prj_file *file) {
+  return file->home == PRJ_HOME_SIDECAR && strcmp(file->type, "image") && strcmp(file->type, "sound") &&
+         strcmp(file->type, "font") && cok_exists(project, file) && cok_importer_for(project, file);
+}
+
+// Has every file cooked that may have parts, since only its cook says which. True if one isn't done.
+static bool cook_all_with_parts(cok_state *cook) {
+  spfx_project *project = cook->project;
+  bool waiting = false;
+  for (int i = 0; i < project->files.count; i++) {
+    const prj_file *file = project->files.items[i];
+    if (!may_have_parts(project, file)) continue;
+    cok_asset *asset = asset_for(cook, file->id);
+    if (asset->stale) request(cook, asset);
+    waiting |= asset->busy;
+  }
+  return waiting;
+}
+
+// Goes on after a cook has ended or files have changed, as long as someone wants an ID that is nobody's.
+static void search_on(cok_state *cook) {
+  bool wanted = false;
+  for (int i = 0; i < cook->assets.count; i++) {
+    cok_asset *asset = cook->assets.items[i];
+    if (!asset->ownerless) continue;
+    asset->ownerless = !cok_owner_of(cook->project, asset->id).value;
+    if (!asset->ownerless) announce_all(cook, asset);
+    wanted |= asset->ownerless;
+  }
+  if (!wanted && !cook->searching) return;
+  bool searched = cook->searching;
+  cook->searching = wanted && cook_all_with_parts(cook);
+  if (!searched || cook->searching) return;
+  // It is nobody's. Whoever was told to wait has to ask once more.
+  for (int i = 0; i < cook->assets.count; i++) {
+    cok_asset *asset = cook->assets.items[i];
+    if (!asset->ownerless || !asset->awaited) continue;
+    asset->awaited = false;
+    announce_all(cook, asset);
+  }
+}
+
+// For an ID that is no file's and no known part's.
+static spfx_load_state search(cok_state *cook, cok_asset *asset) {
+  asset->ownerless = true;
+  asset->stale = false;
+  if (!cook->searching) cook->searching = cook_all_with_parts(cook);
+  asset->awaited = cook->searching;
+  return cook->searching ? SPFX_LOAD_PENDING : SPFX_LOAD_UNKNOWN;
+}
+
 static spfx_load_state no_importer(cok_state *cook, cok_asset *asset, prj_file *file) {
   if (prj_stranger(file))
     prj_report_stranger(cook->project, file);
-  else if ((asset->stale || !asset->told) && prj_usable(cook->project, file)) // Else its damage has been said.
+  else if ((asset->stale || !asset->told) && prj_usable(cook->project, file)) // Damage has been said.
     bas_report(cook->project->diag,
                (spfx_diag){.severity = SPFX_ERROR,
                            .code = "cook.no-importer",
@@ -235,6 +294,7 @@ static spfx_load_state source_get(void *user, spfx_id id, const void **blob, siz
   prj_file *file = owner.value ? prj_file_of(project, owner) : NULL;
   cok_asset *asset = asset_for(cook, owner.value ? owner : id);
   remember_asked(cook, asset, id);
+  if (!owner.value) return search(cook, asset);
   if (!file || !cok_exists(project, file)) {
     // Remembered all the same, so a file that turns up later is cooked and announced.
     if (!asset->busy && !asset->queued) asset->stale = false;

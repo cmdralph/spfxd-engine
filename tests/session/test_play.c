@@ -1,6 +1,7 @@
 // Playing: a copy of the scene, its trails, and values changed while it runs.
 #include "support.h"
 
+#include <SDL3/SDL.h>
 #include <spfx/transform.h>
 #include <stdlib.h>
 
@@ -33,8 +34,7 @@ static void start(rig *r, const char *name) {
 static void play(rig *r) {
   CHECK(ses_play_start(r->ses));
   CHECK(ses_play_state(r->ses) != SES_EDITING);
-  for (int i = 0; i < 2000 && ses_play_state(r->ses) == SES_STARTING; i++) rig_frames(r, 1);
-  CHECK_INT(ses_play_state(r->ses), SES_PLAYING);
+  rig_playing(r);
 }
 
 static float running_x(rig *r, const char *name) {
@@ -286,7 +286,8 @@ TEST(trails_show_this_play_and_the_last) {
   CHECK_INT(ses_view_trail(r.ses, 0, now, SES_TRAIL_POINTS), 0); // It never moved.
   select_only(&r, FOX);
   ses_play_stop(r.ses);
-  CHECK_INT(ses_view_trail(r.ses, 0, now, SES_TRAIL_POINTS), count); // It stays, seen through the editor's camera.
+  CHECK_INT(ses_view_trail(r.ses, 0, now, SES_TRAIL_POINTS),
+            count); // It stays, seen through the editor's camera.
   spfx_vec2 origin = {0};
   CHECK(ses_view_to_pixel(r.ses, SPFX_VEC3(0, 0, 0), &origin));
   CHECK_NEAR(now[0].x, origin.x, 10);
@@ -353,7 +354,10 @@ TEST(pictures_go_on_while_the_game_runs_and_rest_otherwise) {
   CHECK_NEAR(ses_view_zoom(r.ses), 2, 0.02);
   CHECK(ses_play_start(r.ses));
   spfx_app_redraw(r.app);
-  for (int i = 0; i < 2000 && ses_play_state(r.ses) != SES_PLAYING; i++) frames_of(&r, &e, 1);
+  for (Uint64 end = SDL_GetTicks() + 20000; ses_play_state(r.ses) != SES_PLAYING && SDL_GetTicks() < end;) {
+    frames_of(&r, &e, 1);
+    SDL_Delay(1);
+  }
   CHECK_INT(ses_play_state(r.ses), SES_PLAYING);
   CHECK_INT(frames_of(&r, &e, 50), 50);
   ses_play_stop(r.ses);
