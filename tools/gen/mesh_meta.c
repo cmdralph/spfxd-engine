@@ -3,7 +3,7 @@
 #include "gen/engine_meta.h"
 
 static const spfx_field_meta gen_fields_mesh[] = {
-  {.label = "Model", .doc = "The model to draw.", .says = "Looks like {}", .sheet = "{entity} model"},
+  {.label = "Shape", .doc = "The model to draw.", .says = "Looks like {}", .sheet = "{entity} model"},
   {.doc = "Replaces the model's own materials; empty slots keep them.",
    .says = "Uses these materials instead of its own: {}"},
   {.doc = "Multiplied with the materials.", .says = "Is tinted {}", .sheet = "{entity} color"},
