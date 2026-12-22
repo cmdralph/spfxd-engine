@@ -77,6 +77,7 @@ typedef struct wld_page {
   spfx_entity *entities;
   uint8_t *skip;       // WLD_ROW_*
   unsigned char *data; // rows * pool size; NULL for tags.
+  uint32_t *revived;   // The world's stamp when a removed row was last given back.
   uint32_t rows;
 } wld_page;
 
@@ -106,8 +107,11 @@ struct spfx_world {
   uint8_t serial;
   wld_phase phase;
   uint64_t tick;
-  uint32_t flush_count; // Never zero. Stale cursors notice a flush.
-  uint32_t born;        // Entities spawned since the last flush.
+  uint32_t flush_count; // Never zero. Tells whether an entity was spawned since the last flush.
+  // Rises at every flush and whenever a removed row comes back, and `flushed` is its value at the last flush.
+  // A loop keeps the value it started at: older rows are its own, and it is stale after a flush.
+  uint32_t stamp, flushed;
+  uint32_t born; // Entities spawned since the last flush.
   float alpha;
   bool render_ready; // transform.c: the drawn matrices match this frame.
   bas_slots slots;   // Entities, the dying included.
@@ -236,7 +240,8 @@ static inline uint32_t wld_row_of(const wld_pool *pool, uint32_t slot) {
 // Appends a row without setting its data. The entity must not have one.
 uint32_t wld_row_add(spfx_world *w, wld_pool *pool, uint32_t slot);
 void wld_row_remove(spfx_world *w, wld_pool *pool, uint32_t row);
-wld_pool *wld_pool_of(spfx_world *w, spfx_type type); // Makes it on first use.
+void wld_row_revived(spfx_world *w, wld_pool *pool, uint32_t row); // Loops under way pass over it.
+wld_pool *wld_pool_of(spfx_world *w, spfx_type type);              // Makes it on first use.
 bool wld_types_have(const wld_types *types, spfx_type type);
 static inline spfx_type wld_types_at(const wld_types *types, uint32_t i) {
   return i < 6 ? types->few[i] : types->more[i - 6];

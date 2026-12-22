@@ -21,7 +21,8 @@ static void reserve_rows(spfx_world *w, wld_pool *pool, uint32_t rows) {
     wld_page page = {.rows = n,
                      .entities = BAS_NEW_ARRAY(w->allocator, spfx_entity, n),
                      .skip = BAS_NEW_ARRAY(w->allocator, uint8_t, n),
-                     .data = bas_alloc_zero(w->allocator, (size_t)n * pool->size)};
+                     .data = bas_alloc_zero(w->allocator, (size_t)n * pool->size),
+                     .revived = BAS_NEW_ARRAY(w->allocator, uint32_t, n)};
     BAS_PUSH(w->allocator, &pool->pages, page);
   }
 }
@@ -54,6 +55,13 @@ uint32_t wld_row_add(spfx_world *w, wld_pool *pool, uint32_t slot) {
   pool->used++;
   pool->live++;
   return row;
+}
+
+void wld_row_revived(spfx_world *w, wld_pool *pool, uint32_t row) {
+  uint32_t at;
+  wld_page *page = &pool->pages.items[wld_page_of(row, &at)];
+  if (!++w->stamp) w->stamp = 1;
+  page->revived[at] = w->stamp;
 }
 
 static void push_hole(spfx_world *w, wld_pool *pool, uint32_t row) {
@@ -173,6 +181,7 @@ void wld_pools_destroy(spfx_world *w) {
       wld_page *page = &pool->pages.items[i];
       BAS_FREE_ARRAY(w->allocator, page->entities, page->rows);
       BAS_FREE_ARRAY(w->allocator, page->skip, page->rows);
+      BAS_FREE_ARRAY(w->allocator, page->revived, page->rows);
       bas_free(w->allocator, page->data, (size_t)page->rows * pool->size);
     }
     for (uint32_t i = 0; i < pool->sparse_pages; i++) BAS_FREE_ARRAY(w->allocator, pool->sparse[i], WLD_PAGE);
@@ -202,12 +211,14 @@ static bool next_entity(const spfx_world *w, spfx_row *row) {
   return false;
 }
 
-static bool next_row(const wld_pool *pool, spfx_row *row) {
+static bool next_row(const spfx_world *w, const wld_pool *pool, spfx_row *row) {
   uint8_t skipped = row->include_off ? WLD_ROW_REMOVED : WLD_ROW_REMOVED | WLD_ROW_OFF;
   while (row->at_ < row->end_) {
     uint32_t at;
     const wld_page *page = &pool->pages.items[wld_page_of(row->at_++, &at)];
-    if (page->skip[at] & skipped) continue;
+    uint32_t after = page->revived[at] - row->flush_; // Wraps far past `since` for an earlier one.
+    uint32_t since = w->stamp - row->flush_;
+    if (page->skip[at] & skipped || (after && after <= since)) continue;
     row->entity = page->entities[at];
     row->data = pool->size ? page->data + (size_t)at * pool->size : NULL;
     return true;
@@ -218,12 +229,12 @@ static bool next_row(const wld_pool *pool, spfx_row *row) {
 bool spfx_next(const spfx_world *w, spfx_type type, spfx_row *row) {
   const wld_pool *pool = type < SPFX_MAX_TYPES ? w->pools[type] : NULL;
   if (!row->flush_) {
-    row->flush_ = w->flush_count;
+    row->flush_ = w->stamp;
     row->end_ = type == SPFX_TYPE_TRANSFORM ? w->born : pool ? pool->used : 0;
   }
-  bool same_flush = row->flush_ == w->flush_count;
+  bool same_flush = w->stamp - row->flush_ <= w->stamp - w->flushed;
   BAS_ASSERT(same_flush, "A tick or a frame ended inside a loop over entities.");
-  if (same_flush && (type == SPFX_TYPE_TRANSFORM ? next_entity(w, row) : next_row(pool, row))) return true;
+  if (same_flush && (type == SPFX_TYPE_TRANSFORM ? next_entity(w, row) : next_row(w, pool, row))) return true;
   row->entity = (spfx_entity){0};
   row->data = NULL;
   return false;

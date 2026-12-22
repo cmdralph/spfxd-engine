@@ -278,6 +278,32 @@ TEST(the_asset_kinds_of_a_prefab_outlive_a_change_of_layout) {
   core_close(&c);
 }
 
+// ---- Loops, pages and reports ----
+
+TEST(a_loop_does_not_visit_rows_that_come_back_during_it) {
+  core c;
+  core_open(&c);
+  spfx_type burning = spfx_tag(c.w, "burning");
+  spfx_entity row_of[4];
+  for (int i = 0; i < 4; i++) row_of[i] = spfx_spawn(c.w, &(spfx_spawn_desc){.tags = {burning}});
+  spfx_world_tick_begin(c.w);
+  for (int i = 1; i < 4; i++) spfx_remove(c.w, row_of[i], burning);
+  int visited = 0;
+  for (spfx_row row = {0}; spfx_next(c.w, burning, &row); visited++)
+    for (int i = 0; i < 3; i++)
+      if (row_of[i].id == row.entity.id) spfx_add(c.w, row_of[i + 1], burning, NULL);
+  CHECK_INT(visited, 1);
+  CHECK_INT(spfx_count(c.w, burning), 2);
+  visited = 0;
+  for (spfx_row row = {0}; spfx_next(c.w, burning, &row);) visited++;
+  CHECK_INT(visited, 2); // A loop that starts afterwards sees it.
+  spfx_world_tick_end(c.w);
+  visited = 0;
+  for (spfx_row row = {0}; spfx_next(c.w, burning, &row);) visited++;
+  CHECK_INT(visited, 2);
+  core_close(&c);
+}
+
 TEST(different_mistakes_without_a_line_are_each_told) {
   core c;
   core_open(&c);

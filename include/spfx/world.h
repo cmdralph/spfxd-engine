@@ -219,8 +219,8 @@ typedef struct spfx_row {
   uint32_t at_, end_, flush_;
 } spfx_row;
 
-// The next entity with the type. Entities that gain it during the loop are not visited; entities that lose
-// it or are despawned are skipped.
+// The next entity with the type. Entities that gain it during the loop, or get it back, are not visited;
+// entities that lose it or are despawned are skipped.
 SPFX_API bool spfx_next(const spfx_world *world, spfx_type type, spfx_row *row);
 
 // How many living entities have the type, switched off or not.

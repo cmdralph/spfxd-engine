@@ -8,7 +8,7 @@ spfx_world *spfx_world_create(const spfx_world_desc *desc) {
   spfx_allocator a = bas_allocator_or_default(desc->allocator);
   spfx_world *w = BAS_NEW(a, spfx_world);
   w->allocator = a;
-  w->flush_count = 1;
+  w->flush_count = w->stamp = w->flushed = 1;
   bas_slots_init(&w->slots, a);
   bas_map_init(&w->stable, a);
   bas_map_init(&w->instances, a);
@@ -59,7 +59,9 @@ spfx_registry *spfx_world_registry(const spfx_world *w) {
 }
 
 static void next_flush(spfx_world *w) {
-  if (!++w->flush_count) w->flush_count = 1; // Zero marks a loop that has not started.
+  if (!++w->flush_count) w->flush_count = 1;
+  if (!++w->stamp) w->stamp = 1; // Zero marks a loop that has not started.
+  w->flushed = w->stamp;
   w->born = 0;
 }
 

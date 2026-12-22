@@ -74,7 +74,7 @@ Spawning, despawning, adding and removing are allowed at any time, including ins
 | despawn | not alive at once; loops skip it; handlers can still read it; freed at the flush |
 | remove | absent at once; the row is skipped; freed at the flush |
 | spawn, add | usable at once; a loop already running does not visit the new row |
-| remove, then add the same type | the same row, reset to defaults plus the new value |
+| remove, then add the same type | the same row, reset to defaults plus the new value; a loop already running passes over it |
 | spawn after despawn | a new slot; slots are reused only after a flush |
 | ending a tick or frame inside a loop | programming error: asserts in development, ends the loop in release |
 | destroying the world in a handler, or a registry before its worlds | programming error: asserts in development, is reported and ignored in release |
