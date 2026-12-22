@@ -136,7 +136,8 @@ struct spfx_import {
   int asked;
   BAS_ARRAY(spfx_id) needs; // Of the blob emitted next.
   bool failed;
-  tls_sha256 source_key; // Names the list of questions.
+  tls_sha256 source_hash;
+  tls_sha256 source_key;                 // Names the list of questions.
   tls_os_data new_questions, new_result; // For the cache.
   cok_result *result;
 
@@ -164,7 +165,10 @@ const spfx_importer *cok_importer_for(const spfx_project *project, const prj_fil
 void cok_report_notes(spfx_project *project, const cok_result *result);
 // Remembers which asset cooks the parts that a result refers to.
 void cok_learn_parts(spfx_project *project, const cok_result *result);
-// The asset that cooks an ID: itself, or the one it is a part of.
+// The same for one reference, as "@id:part" with or without a hint. Any other text is ignored.
+void cok_learn_reference(spfx_project *project, const char *text);
+// The asset that cooks an ID: itself, or the one it is a part of. Zero if it is no file's and nobody has said
+// yet whose part it is.
 spfx_id cok_owner_of(const spfx_project *project, spfx_id id);
 // Delivers finished cooks until *running, which their done functions count down, is zero.
 void cok_wait(spfx_project *project, const int *running);
@@ -192,6 +196,7 @@ struct cok_state {
   BAS_ARRAY(spfx_id) changed;    // To be named by the source, from changed_first on.
   bas_map in_changed;
   int changed_first;
+  bool searching; // For the file whose part someone wants: some that may have parts aren't cooked yet.
 };
 
 cok_state *cok_create(spfx_project *project);
