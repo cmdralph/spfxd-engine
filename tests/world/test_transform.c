@@ -656,8 +656,6 @@ TEST(reparenting_a_moving_entity_does_not_slide_it) {
   spfx_world_destroy(w);
 }
 
-// ---- Entities that are gone ----
-
 TEST(transforms_of_dead_entities_are_reported_or_silent) {
   seen s = {0};
   spfx_world *w = make(&s);
