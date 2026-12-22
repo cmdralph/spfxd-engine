@@ -303,7 +303,7 @@ static const char *const entity_head =
     "    read alive: boolean\n"
     "    -- Switched off, it isn't drawn and its scripts don't run.\n"
     "    active: boolean\n"
-    "    parent: Entity?\n"
+    "    read parent: Entity?\n"
     "    -- Where it is, relative to its parent. In m.\n"
     "    position: vector\n"
     "    x: number\n"

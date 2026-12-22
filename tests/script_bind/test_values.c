@@ -195,6 +195,7 @@ TEST(value_refused) {
                {"e.nothing = 1", "script.unknown-field"},
                {"e:nothing()", "script.unknown-method"},
                {"e.alive = false", "script.read-only"},
+               {"e.parent = nil", "script.read-only"},
                {"e.gadget = nil", "script.read-only"},
                {"e.x = 'a'", "script.wrong-type"},
                {"e.name = 5", "script.wrong-type"},

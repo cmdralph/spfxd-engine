@@ -42,6 +42,7 @@ TEST(mistakes_are_named_in_plain_words) {
       {"self.sprite.color = 5", "This has to be a color, but it's a number.", ""},
       {"self.entity.positoin = vector.zero", "An entity has no \"positoin\".", "Did you mean `position`?"},
       {"self.entity.alive = true", "\"alive\" can only be read.", ""},
+      {"self.entity.parent = nil", "\"parent\" can only be read.", ""},
       {"self.entity.position.x = 1", "\"x\" can only be read.", "A vector can't be changed in place."},
       {"self.entity.sprite.flip_x = true", "`self.entity.sprite` can be nothing (nil).",
        "Check it first: `if self.entity.sprite then`."},

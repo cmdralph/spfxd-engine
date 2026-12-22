@@ -76,6 +76,7 @@ Found in the interface:
 
 Found in the script runtime:
 
+* A script can read an entity's parent but not change it, so nothing can be picked up and carried yet.
 * A script's `frame` may call an engine function that changes the world if that function returns a value, because
   reflection doesn't mark such functions. None of the engine's own is affected.
 * Messages of the world name a script by its ID, which reads badly.

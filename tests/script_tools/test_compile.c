@@ -63,7 +63,7 @@ TEST(the_same_source_gives_the_same_bytes) {
   tls_sha256 hash = tls_sha256_of(first.ptr, first.len);
   char text[17];
   for (int i = 0; i < 8; i++) SDL_snprintf(text + i * 2, 3, "%02x", hash.bytes[i]);
-  CHECK_STR(text, "1e9268fd9acb2c0f");
+  CHECK_STR(text, "dc84cc058341bc8f");
   spfx_script_free(a->env, first);
   spfx_script_free(b->env, second);
   fixture_close(a);

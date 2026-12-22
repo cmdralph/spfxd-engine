@@ -69,7 +69,7 @@ function Walker.tick(self: Self, dt: number)
     end
     if self.target.alive then
         self.target:teleport(self.home + vector.create(0, 1, 0))
-        self.target.parent = nil
+        self.target.angle = 0
     end
 
     local near = nearest("player", self.entity:world_position(), self.reach)
