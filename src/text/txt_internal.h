@@ -125,6 +125,7 @@ typedef struct txt_placed_glyph {
   uint32_t glyph;
   float x, y; // Of its origin. y is a whole number.
   uint16_t style;
+  uint32_t entry; // Where the atlas had it last, index + 1. Only a hint: the entry's key decides.
 } txt_placed_glyph;
 
 // Everything that decides how a text looks, apart from its bytes. Compared as memory, so it starts cleared.

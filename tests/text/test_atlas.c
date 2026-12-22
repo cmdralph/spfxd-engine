@@ -247,3 +247,89 @@ TEST(pictures_come_back_after_the_atlas_starts_over) {
   CHECK_INT(draw_size(&f, 20).uw, letter.uw);
   fixture_close(&f);
 }
+
+// ---- Letters remember their place ----
+
+// Draws a text the way a frame does and checks each letter against a copy of the text that remembers nothing:
+// the same positions and the same pictures, wherever they lie.
+static void check_like_new(fixture *f, fixture *fresh, const char *text, float px, float x) {
+  static txt_glyph now[64], plain[64];
+  int count = txt_layout_glyphs(f->txt, lay_out(f, text, px, 0, 0), x, 0, now, 64);
+  int expected = txt_layout_glyphs(fresh->txt, lay_out(fresh, text, px, 0, 0), x, 0, plain, 64);
+  CHECK_INT(count, expected);
+  txt_atlas a = atlas_of(f), b = atlas_of(fresh);
+  for (int i = 0; i < count && i < expected; i++) {
+    const txt_glyph *g = &now[i], *p = &plain[i];
+    CHECK(g->x == p->x && g->y == p->y && g->w == p->w && g->h == p->h);
+    CHECK(g->uw == p->uw && g->vh == p->vh);
+    for (int row = 0; row < g->vh && g->uw == p->uw && g->vh == p->vh; row++)
+      if (memcmp(a.pixels + (g->v + row) * a.width + g->u, b.pixels + (p->v + row) * b.width + p->u, g->uw)) {
+        test_fail(__FILE__, __LINE__, "letter %d of \"%s\" at %g px has another picture", i, text,
+                  (double)px);
+        return;
+      }
+  }
+}
+
+// `fresh` is opened anew for each comparison, so it never remembers anything.
+static void compare(fixture *f, const char *text, float px, float x) {
+  fixture fresh = {0};
+  fixture_open(&fresh, false);
+  check_like_new(f, &fresh, text, px, x);
+  fixture_close(&fresh);
+}
+
+TEST(remembered_letters_survive_an_atlas_that_starts_over_within_a_frame) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  // Letters that need most of the atlas, twice over in different sizes, so it starts over between two others.
+  char large[512];
+  int length = 0;
+  for (uint32_t c = 0xC0; c < 0xC0 + 60; c++) length += bas_utf8_encode(c, large + length);
+  static txt_glyph many[128];
+  int restarts = 0;
+  for (int frame = 0; frame < 6; frame++) {
+    txt_frame(f.txt);
+    compare(&f, "Ready, steady", 20, 0);
+    uint32_t epoch = atlas_of(&f).epoch;
+    txt_layout_desc d = {.text = {large, (size_t)length}, .px = 230 + (float)frame};
+    CHECK(txt_layout_glyphs(f.txt, txt_layout_get(f.txt, &d), 0, 0, many, 128) > 0);
+    restarts += atlas_of(&f).epoch != epoch;
+    // Something else takes the first places of the new atlas, where the old text had its own.
+    compare(&f, "ydaetS", 21, 0);
+    compare(&f, "Ready, steady", 20, 0);
+  }
+  CHECK(restarts > 0);
+  CHECK_INT(f.reports, 0);
+  fixture_close(&f);
+}
+
+TEST(remembered_letters_follow_size_scale_and_phase) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  for (int round = 0; round < 2; round++) {
+    for (int phase = 0; phase < 4; phase++) compare(&f, "Phase", 20, 0.25f * (float)phase);
+    compare(&f, "Phase", 40, 0); // Another scale factor of the display.
+    compare(&f, "Phase", 20, 0);
+    compare(&f, "Phase", 2.0f * TXT_GLYPH_MAX_PX, 0); // Made smaller than shown.
+    compare(&f, "Phase", TXT_GLYPH_MAX_PX, 0);
+  }
+  fixture_close(&f);
+}
+
+TEST(a_block_used_again_for_another_text_remembers_nothing_of_the_first) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  const txt_layout *first = lay_out(&f, "abcdefgh", 20, 0, 0);
+  compare(&f, "abcdefgh", 20, 0);
+  bool reused = false;
+  for (int frame = 0; frame < 2000 && !reused; frame++) {
+    txt_frame(f.txt);
+    char text[16];
+    snprintf(text, sizeof(text), "hgfe%04d", frame);
+    reused = lay_out(&f, text, 20, 0, 0) == first;
+    compare(&f, text, 20, 0);
+  }
+  CHECK(reused);
+  fixture_close(&f);
+}
