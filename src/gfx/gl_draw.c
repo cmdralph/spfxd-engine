@@ -71,15 +71,16 @@ void *gfx_gl_stream_map(void *ctx, void *stream) {
   return memory;
 }
 
-void gfx_gl_stream_flush(void *ctx, void *stream, uint32_t from, uint32_t to) {
+uint32_t gfx_gl_stream_flush(void *ctx, void *stream, uint32_t from, uint32_t to) {
   gl_device *gl = ctx;
   gl_buffer *b = stream;
-  if (!gfx_gl_enter(gl)) return;
+  if (!gfx_gl_enter(gl)) return 0;
   gl->api.BindBuffer(GL_COPY_WRITE_BUFFER, b->name);
   if (to > from) gl->api.FlushMappedBufferRange(GL_COPY_WRITE_BUFFER, from, to - from);
   // False means the content was lost, as after a change of display mode. The next frame writes it anew.
   gl->api.UnmapBuffer(GL_COPY_WRITE_BUFFER);
   gfx_gl_check(gl, "closing a stream");
+  return to - from;
 }
 
 // Makes room for `size` bytes in this frame's uniform data. False if there is no buffer at all.

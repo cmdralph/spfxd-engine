@@ -390,7 +390,18 @@ or reset a GPU; nothing can prevent that short of not running it.
 cycle on the first write of a frame, never overwrite a range already referenced; render targets are never
 cycled, which would multiply their memory. A window's image is an engine-owned texture, copied to the swapchain
 image at frame end. The swapchain image is held by a command buffer of its own, so a window can be detached in
-the middle of a frame without handing the other windows' images over early. Vertex and index data live in separate buffers. Uniforms are pushed to both stages. Metal compiles MSL source at load, entry `main0`.
+the middle of a frame without handing the other windows' images over early.
+
+Metal's driver keeps a second memory pool, about 30 MB, for as long as frames copy anything to the graphics card,
+be it a hundred bytes. So on Metal a stream compares up to 64 KB with what the last frame streamed and copies
+nothing if they are equal; the gaps between two pieces hold zeros, so that equal frames are equal bytes. Larger
+frames are never compared, which keeps moving scenes free of the cost. A frame that differs copies everything it
+streamed so far into fresh memory, because the frame before may still be drawing. `uploaded_bytes` counts what was
+really copied. Streams start at 64 KB for vertices and 16 KB for indices and grow. The upload memory of
+`gfx_*_write` is made by the first write, from 256 KB, doubles up to 4 MB while loading and is given back after 60
+frames without a write.
+
+Vertex and index data live in separate buffers. Uniforms are pushed to both stages. Metal compiles MSL source at load, entry `main0`.
 
 **OpenGL.** gfx creates a hidden window for the context, so it works headless and before the first window;
 all windows use the same attributes and share the context. Functions are loaded with `SDL_GL_GetProcAddress`

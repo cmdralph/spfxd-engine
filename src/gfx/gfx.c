@@ -10,7 +10,7 @@
 #define STREAM_MAX_BYTES (512u << 20)
 #define REPORTED_MAX     4096u // Forgetting old mistakes now and then beats growing for ever.
 
-static const uint32_t stream_first_bytes[2] = {1u << 20, 256u << 10};
+static const uint32_t stream_first_bytes[2] = {64u << 10, 16u << 10}; // They grow to what a game needs.
 
 // ---- Messages ----
 
@@ -210,8 +210,7 @@ gfx_texture gfx_window_acquire(gfx_device *gfx, SDL_Window *window, uint32_t *wi
 
 static void stream_flush(gfx_device *gfx, gfx_stream_state *s) {
   if (!s->mapped) return;
-  gfx->ops->stream_flush(gfx->ctx, s->object, s->flushed, s->used);
-  gfx->counting.uploaded_bytes += s->used - s->flushed;
+  gfx->counting.uploaded_bytes += gfx->ops->stream_flush(gfx->ctx, s->object, s->flushed, s->used);
   s->flushed = s->used;
   s->mapped = NULL;
 }
@@ -292,6 +291,8 @@ void *gfx_stream(gfx_device *gfx, bool index, uint32_t bytes, gfx_slice *out) {
     record->index = index;
     record->stream = true;
   }
+  // Whatever an earlier frame left between two pieces would make equal frames look different.
+  if (offset > s->used) memset(s->mapped + s->used, 0, offset - s->used);
   s->used = offset + bytes;
   *out = (gfx_slice){{s->handle}, offset};
   return s->mapped + offset;

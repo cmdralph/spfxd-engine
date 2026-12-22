@@ -717,6 +717,27 @@ TEST(stream_slices_are_aligned_and_flushed_before_passes) {
   recording_close(&k.r);
 }
 
+TEST(stream_gaps_hold_zeros) {
+  kit k;
+  kit_open(&k);
+  gfx_slice slice;
+  gfx_frame_begin(k.gfx);
+  uint8_t *memory = gfx_stream(k.gfx, false, 64, &slice);
+  CHECK(memory != NULL);
+  memset(memory, 255, 64);
+  gfx_frame_end(k.gfx);
+  // What earlier frames left between the pieces must not make equal frames look different.
+  gfx_frame_begin(k.gfx);
+  uint8_t *first = gfx_stream(k.gfx, false, 5, &slice);
+  uint8_t *second = gfx_stream(k.gfx, false, 5, &slice);
+  CHECK(first == memory && second == memory + 16);
+  for (int i = 5; i < 16; i++) CHECK_INT(memory[i], 0);
+  CHECK_INT(memory[4], 255);
+  CHECK_INT(memory[16], 255);
+  gfx_frame_end(k.gfx);
+  recording_close(&k.r);
+}
+
 TEST(stream_grows_while_a_frame_is_open) {
   kit k;
   kit_open(&k);
