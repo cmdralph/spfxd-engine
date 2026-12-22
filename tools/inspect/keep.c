@@ -33,6 +33,58 @@ static bool object_of(void *user, spfx_entity handle, spfx_id *out) {
   return true;
 }
 
+// Adds the reference by which a document names an asset, as a person would find it written there:
+// "@<file>:<part> <path>". NULL, or why there is none.
+static const char *add_reference(spfx_inspector *inspector, spfx_id id, doc_text *out) {
+  spfx_project *project = inspector->project;
+  spfx_ref ref = {.asset = spfx_project_file_of(project, id)};
+  spfx_asset_info info;
+  if (!spfx_project_asset(project, ref.asset, &info) || info.missing)
+    return "It points at a file that isn't in the project.";
+  if (ref.asset.value != id.value) {
+    size_t count = spfx_project_parts(project, ref.asset, NULL, 0);
+    spfx_asset_part *parts = bas_alloc(inspector->allocator, count * sizeof(*parts));
+    size_t listed = spfx_project_parts(project, ref.asset, parts, count);
+    for (size_t i = 0; i < listed && i < count; i++)
+      if (parts[i].id.value == id.value) snprintf(ref.part, sizeof(ref.part), "%s", parts[i].name);
+    bas_free(inspector->allocator, parts, count * sizeof(*parts));
+    if (!ref.part[0]) return "It points at a part that its file doesn't have.";
+  }
+  size_t size = spfx_ref_format(&ref, info.path, NULL, 0) + 1;
+  char *text = bas_alloc(inspector->allocator, size);
+  spfx_ref_format(&ref, info.path, text, size);
+  doc_value_add_string(out, bas_str(text));
+  bas_free(inspector->allocator, text, size);
+  return NULL;
+}
+
+static spfx_id id_at(const spfx_field_info *field, const unsigned char *value, uint32_t i) {
+  spfx_id id;
+  memcpy(&id, value + (size_t)i * field->size, sizeof(id));
+  return id;
+}
+
+static const char *asset_text(spfx_inspector *inspector, const spfx_field_info *field,
+                              const unsigned char *value, doc_text *out) {
+  bool list = field->count > 1;
+  uint32_t count = list ? field->count : 1;
+  while (list && count && !id_at(field, value, count - 1).value)
+    count--; // Files leave out empty ones at the end.
+  if (list) doc_text_add(out, SPFX_STR("["));
+  for (uint32_t i = 0; i < count; i++) {
+    spfx_id id = id_at(field, value, i);
+    if (i) doc_text_add(out, SPFX_STR(", "));
+    const char *why = NULL;
+    if (id.value)
+      why = add_reference(inspector, id, out);
+    else
+      doc_text_add(out, SPFX_STR("\"\""));
+    if (why) return why;
+  }
+  if (list) doc_text_add(out, SPFX_STR("]"));
+  return NULL;
+}
+
 // The text the scene takes for a change: references by the scene's own IDs. NULL, or why it can't be kept.
 static const char *scene_text(spfx_inspector *inspector, const ins_change *change, spfx_id scene,
                               doc_text *out) {
@@ -46,19 +98,10 @@ static const char *scene_text(spfx_inspector *inspector, const ins_change *chang
   char why[INS_WHY_SIZE];
   if (!ins_value_read(field, bas_str(change->now), &resolve, value, why))
     return "It points at something made while the game was running.";
-  if (field->kind == SPFX_KIND_ASSET) {
-    for (uint32_t i = 0; i < (field->count ? field->count : 1); i++) {
-      spfx_id id;
-      memcpy(&id, value + (size_t)i * field->size, sizeof(id));
-      spfx_asset_info info;
-      if (id.value && (!spfx_project_asset(inspector->project, id, &info) || info.missing))
-        return "It points at a file that isn't in the project.";
-    }
-  }
+  if (field->kind == SPFX_KIND_ASSET) return asset_text(inspector, field, value, out);
   lookup in = {inspector, scene};
   ins_value_write(field, value, object_of, &in, out);
-  if (field->kind == SPFX_KIND_ENTITY && strstr(out->ptr, "\"live:"))
-    return "It points at something that isn't in this scene.";
+  if (strstr(out->ptr, "\"live:")) return "It points at something that isn't in this scene.";
   return NULL;
 }
 
@@ -89,28 +132,24 @@ const char *ins_cannot_keep(spfx_inspector *inspector, const ins_change *change)
   return why;
 }
 
-// Sets one field. A single reference gets the hint that lets a person read the file.
+// Sets one field. A reference to another object gets its name, so that a person can read the file.
 static void set_value(spfx_inspector *inspector, const ins_change *change, const written_value *value) {
   spfx_store *store = spfx_project_store(inspector->project);
   const spfx_field_info *field = &change->info;
   spfx_ref ref;
   char name[128] = "";
-  bool single = (field->kind == SPFX_KIND_ENTITY || field->kind == SPFX_KIND_ASSET) && field->count <= 1;
   doc_text plain = {.allocator = inspector->allocator};
-  bool text_read = single && doc_value_string((spfx_str){value->text.ptr, value->text.len}, &plain);
-  // An empty text means nothing is referred to, and has no hint.
-  if (text_read && plain.len && spfx_ref_parse(plain.ptr, &ref)) {
-    spfx_asset_info info;
-    if (ref.depth)
-      spfx_doc_get_string(store, (spfx_at){value->at.doc, ref.object[0]}, "name", name, sizeof(name));
-    else if (spfx_project_asset(inspector->project, ref.asset, &info))
-      snprintf(name, sizeof(name), "%s", info.path);
-    spfx_doc_set_ref(store, value->at, value->key, &ref, name);
-    doc_text_free(&plain);
+  bool text_read = field->kind == SPFX_KIND_ENTITY && field->count <= 1 &&
+                   doc_value_string((spfx_str){value->text.ptr, value->text.len}, &plain);
+  // An empty text means nothing is referred to, and has no name.
+  bool named = text_read && plain.len && spfx_ref_parse(plain.ptr, &ref);
+  doc_text_free(&plain);
+  if (!named) {
+    spfx_doc_set(store, value->at, value->key, value->text.ptr);
     return;
   }
-  doc_text_free(&plain);
-  spfx_doc_set(store, value->at, value->key, value->text.ptr);
+  spfx_doc_get_string(store, (spfx_at){value->at.doc, ref.object[0]}, "name", name, sizeof(name));
+  spfx_doc_set_ref(store, value->at, value->key, &ref, name);
 }
 
 bool spfx_tune_keep(spfx_inspector *inspector, size_t index) {
