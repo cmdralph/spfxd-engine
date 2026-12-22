@@ -173,6 +173,7 @@ static bool is_about(const ses_known *p, const char *key) {
     return true;
   // The others quote a key. An edit may be about all of a component, and so may the sentence.
   size_t size = strlen(key);
+  if (!size) return false; // A comment changed, and no sentence is about that.
   for (const char *at = p->what; (at = strchr(at, '"')); at++) {
     const char *word = at + 1;
     if (!strncmp(word, key, size) && (word[size] == '"' || word[size] == '.')) return true;

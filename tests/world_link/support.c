@@ -11,6 +11,7 @@ static void collect(void *user, const spfx_diag *diag) {
   size_t used = strlen(r->codes);
   snprintf(r->codes + used, sizeof(r->codes) - used, "%s ", diag->code);
   snprintf(r->message, sizeof(r->message), "%s", diag->message);
+  snprintf(r->hint, sizeof(r->hint), "%s", diag->hint ? diag->hint : "");
   used = strlen(r->all);
   snprintf(r->all + used, sizeof(r->all) - used, "%s\n", diag->message);
 }
@@ -66,6 +67,18 @@ static void write_script(const fixture *f, const char *path, const char *id) {
   fixture_write(f, path, text, strlen(text));
 }
 
+bool fixture_reopen(fixture *f) {
+  char user[600];
+  snprintf(user, sizeof(user), "%s-user", f->root);
+  f->project = spfx_project_open(
+      &(spfx_project_desc){.root = f->root, .diag = {collect, &f->reports}, .user_dir = user, .workers = 0});
+  if (!f->project) return false;
+  imp_set_script_declarer(f->project, fixture_declare, &f->scripts);
+  f->store = spfx_project_store(f->project);
+  f->scene = spfx_project_find(f->project, "scenes/main.scene.toml");
+  return f->scene.value == spfx_id_parse(SCENE_ID).value;
+}
+
 bool fixture_start(fixture *f, const char *name, const char *objects) {
   *f = (fixture){0};
   const char *out = SDL_getenv("SPFX_TEST_OUTPUT");
@@ -84,15 +97,7 @@ bool fixture_start(fixture *f, const char *name, const char *objects) {
   fixture_write(f, "scenes/main.scene.toml", text, strlen(text));
   write_script(f, "scripts/player.luau", SCRIPT_ID);
   write_script(f, "scripts/coin.luau", OTHER_ID);
-  char user[600];
-  snprintf(user, sizeof(user), "%s-user", f->root);
-  f->project = spfx_project_open(
-      &(spfx_project_desc){.root = f->root, .diag = {collect, &f->reports}, .user_dir = user, .workers = 0});
-  if (!f->project) return false;
-  imp_set_script_declarer(f->project, fixture_declare, &f->scripts);
-  f->store = spfx_project_store(f->project);
-  f->scene = spfx_project_find(f->project, "scenes/main.scene.toml");
-  return f->scene.value == spfx_id_parse(SCENE_ID).value;
+  return fixture_reopen(f);
 }
 
 bool fixture_cook(fixture *f, spfx_id asset, blob *out) {
