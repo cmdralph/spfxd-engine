@@ -1,0 +1,216 @@
+// What is in the scene: a copy of the session's outline that is made anew when it changed, and the tree that
+// shows it. Pointing at a row lights the thing up in the scene, and the other way round.
+#include "look/parts.h"
+
+#include <ctype.h>
+
+#define MADE_BY_GAME (1ull << 63) // Not in the scene's file, so it has no lasting ID.
+
+uint64_t look_node_id(ses_item item) {
+  return item.id.value ? item.id.value : item.entity.id ? item.entity.id | MADE_BY_GAME : 0;
+}
+
+const look_node *look_node_of(const look *l, uint64_t id) {
+  size_t lo = 0, hi = l->node_count ? l->node_count - 1 : 0;
+  while (id && lo < hi) {
+    size_t mid = lo + (hi - lo) / 2;
+    uint64_t at = l->by_id[mid].id;
+    if (at == id) return &l->nodes[l->by_id[mid].index];
+    if (at < id)
+      lo = mid + 1;
+    else
+      hi = mid;
+  }
+  return NULL;
+}
+
+// ---- Reading ----
+
+static bool matches(const char *name, const char *filter) {
+  for (; *name; name++) {
+    size_t i = 0;
+    while (filter[i] && tolower((unsigned char)name[i]) == tolower((unsigned char)filter[i])) i++;
+    if (!filter[i]) return true;
+  }
+  return !filter[0];
+}
+
+static void add_children(look *l, uint32_t parent) {
+  ses_item item = l->nodes[parent].row.item;
+  size_t count = ses_children(l->ses, item, NULL, 0);
+  l->nodes[parent].first = (uint32_t)l->node_count;
+  l->nodes[parent].count = 0;
+  if (!count) return;
+  ses_row *rows = look_grow(NULL, count, sizeof(*rows));
+  size_t got = ses_children(l->ses, item, rows, count);
+  if (got < count) count = got;
+  if (l->node_count + count > l->node_room) {
+    l->node_room = (l->node_count + count) * 2;
+    l->nodes = look_grow(l->nodes, l->node_room, sizeof(*l->nodes));
+  }
+  for (size_t i = 0; i < count; i++) {
+    const char *name = rows[i].name && rows[i].name[0] ? rows[i].name : look_kind_word(l, rows[i].kind);
+    size_t length = strlen(name) + 1;
+    if (l->names_used + length > l->names_room) {
+      l->names_room = (l->names_used + length) * 2;
+      l->names = look_grow(l->names, l->names_room, 1);
+    }
+    memcpy(l->names + l->names_used, name, length);
+    l->nodes[l->node_count++] = (look_node){
+        .id = look_node_id(rows[i].item), .parent = parent, .name_at = l->names_used, .row = rows[i]};
+    l->names_used += length;
+  }
+  l->nodes[parent].count = (uint32_t)count;
+  free(rows);
+}
+
+static int by_number(const void *a, const void *b) {
+  uint64_t x = ((const look_place *)a)->id, y = ((const look_place *)b)->id;
+  return (x > y) - (x < y);
+}
+
+static void sort_nodes(look *l) {
+  l->by_id = look_grow(l->by_id, l->node_room, sizeof(*l->by_id));
+  for (size_t i = 1; i < l->node_count; i++) l->by_id[i - 1] = (look_place){l->nodes[i].id, (uint32_t)i};
+  qsort(l->by_id, l->node_count - 1, sizeof(*l->by_id), by_number);
+}
+
+void look_outline_read(look *l) {
+  uint64_t version = ses_outline_version(l->ses) * 2 + 1;
+  if (l->nodes_version != version) {
+    bool first = !l->node_count;
+    if (!l->node_room) {
+      l->node_room = 64;
+      l->nodes = look_grow(NULL, l->node_room, sizeof(*l->nodes));
+    }
+    l->nodes[0] = (look_node){0};
+    l->node_count = 1;
+    l->names_used = 0;
+    for (uint32_t i = 0; i < l->node_count; i++)
+      if (!i || l->nodes[i].row.has_children) add_children(l, i);
+    for (size_t i = 1; i < l->node_count; i++) l->nodes[i].row.name = l->names + l->nodes[i].name_at;
+    sort_nodes(l);
+    l->nodes_version = version;
+    if (first) // The first level is what a person made to keep things together, so it starts open.
+      for (uint32_t i = 0; i < l->nodes[0].count; i++)
+        spfx_ui_tree_set_open(l->tree, l->nodes[1 + i].id, true);
+  }
+  // Children always come after their parents, so one walk from the end finds what leads to a match.
+  for (size_t i = 0; i < l->node_count; i++)
+    l->nodes[i].visible = i && matches(l->nodes[i].row.name, l->filter);
+  for (size_t i = l->node_count; i-- > 1;)
+    if (l->nodes[i].visible) l->nodes[l->nodes[i].parent].visible = true;
+
+  uint64_t now = l->chosen_count == 1 ? look_node_id(l->chosen) : 0;
+  if (now && now != l->revealed) spfx_ui_tree_reveal(l->tree, now);
+  l->revealed = now;
+}
+
+// ---- The tree ----
+
+static const look_node *node_at(const look *l, uint64_t id) {
+  return id ? look_node_of(l, id) : l->nodes;
+}
+
+static int64_t child_count(void *user, uint64_t node) {
+  const look *l = user;
+  const look_node *n = node_at(l, node);
+  int64_t count = 0;
+  for (uint32_t i = 0; n && i < n->count; i++) count += l->nodes[n->first + i].visible;
+  return count;
+}
+
+static uint64_t child(void *user, uint64_t node, int64_t index) {
+  const look *l = user;
+  const look_node *n = node_at(l, node);
+  for (uint32_t i = 0; n && i < n->count; i++)
+    if (l->nodes[n->first + i].visible && index-- == 0) return l->nodes[n->first + i].id;
+  return 0;
+}
+
+static uint64_t parent(void *user, uint64_t node) {
+  const look *l = user;
+  const look_node *n = look_node_of(l, node);
+  return n ? l->nodes[n->parent].id : 0;
+}
+
+static const char *name_of(void *user, uint64_t node) {
+  const look_node *n = look_node_of(user, node);
+  return n ? n->row.name : "";
+}
+
+static bool selected(void *user, uint64_t node) {
+  const look_node *n = look_node_of(user, node);
+  return n && ses_selected(((look *)user)->ses, n->row.item);
+}
+
+static void choose(void *user, const uint64_t *nodes, int64_t count, spfx_ui_select_mode mode) {
+  look *l = user;
+  if (mode == SPFX_UI_SELECT_SET && !count) ses_select_none(l->ses);
+  for (int64_t i = 0; i < count; i++) {
+    const look_node *n = look_node_of(l, nodes[i]);
+    if (!n) continue;
+    if (mode == SPFX_UI_SELECT_REMOVE) {
+      if (ses_selected(l->ses, n->row.item)) ses_select_item(l->ses, n->row.item, SES_SELECT_TOGGLE);
+    } else {
+      ses_select_item(l->ses, n->row.item,
+                      mode == SPFX_UI_SELECT_SET && !i ? SES_SELECT_ONLY : SES_SELECT_ADD);
+    }
+  }
+}
+
+static void draw_lit(spfx_ui_draw *draw, spfx_rect r, void *user) {
+  const float *corner = user;
+  spfx_color wash = spfx_ui_draw_color(draw, SPFX_UI_C_HOVER);
+  spfx_ui_draw_rect(draw, r, wash, *corner, 0, wash);
+}
+
+void look_outline(look *l, const spfx_ui_box *box) {
+  spfx_ui_tree_model model = {.user = l,
+                              .version = l->nodes_version ^ (look_hash(l->filter) << 1),
+                              .child_count = child_count,
+                              .child = child,
+                              .parent = parent,
+                              .name = name_of,
+                              .selected = selected,
+                              .select = choose};
+  if (l->filter[0]) // What a match lies in has to be open to show it.
+    for (size_t i = 1; i < l->node_count; i++)
+      if (l->nodes[i].visible && l->nodes[i].count) spfx_ui_tree_set_open(l->tree, l->nodes[i].id, true);
+  uint64_t lit = look_node_id(ses_hovered(l->ses));
+  float *corner = look_keep(l, sizeof(*corner));
+  *corner = spfx_ui_points(l->ui, SPFX_UI_N_RADIUS_S);
+  ses_item under = {0};
+  spfx_ui_tree_begin(l->ui, "Outline", l->tree, &model, box);
+  spfx_ui_tree_row row;
+  while (spfx_ui_tree_next(l->ui, &row)) {
+    const look_node *n = look_node_of(l, row.node);
+    if (!n) continue;
+    bool made = !n->row.item.id.value; // By the running game.
+    if (spfx_ui_get_signal(l->ui, row.id).hovered) under = n->row.item;
+    spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "kind",
+                                       .icon = (uint8_t)look_kind_icon(n->row.kind),
+                                       .style = SPFX_UI_STYLE_MUTED,
+                                       .width = LOOK_TOKEN(MARK),
+                                       .role = SPFX_UI_ROLE_HIDDEN});
+    look_gap(l, 4);
+    spfx_ui_label(l->ui, n->row.name,
+                  &(spfx_ui_box){.id = "name",
+                                 .width = SPFX_UI_GROW,
+                                 .style = made || !n->row.active ? SPFX_UI_STYLE_MUTED : 0,
+                                 .draw = lit == n->id && !row.selected ? draw_lit : NULL,
+                                 .draw_user = corner});
+    if (n->row.problems)
+      spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "problem",
+                                         .icon = SPFX_UI_ICON_PROBLEM,
+                                         .label = "Has a problem",
+                                         .style = l->classes[LOOK_ALARM],
+                                         .width = LOOK_TOKEN(ROW_H)});
+  }
+  spfx_ui_tree_result result = spfx_ui_tree_end(l->ui);
+  const look_node *opened = look_node_of(l, result.activated);
+  if (opened) look_ask(l, LOOK_DO_FRAME, 0);
+  uint64_t now = look_node_id(under);
+  if (now || l->lit_by_list) ses_set_hovered(l->ses, under);
+  l->lit_by_list = now != 0;
+}

@@ -1,0 +1,335 @@
+// Pages: beside the scene stands a page that says in sentences what the selected thing is and does. A word on
+// a quiet fill can be changed (docs/design/pages.md).
+#include "look/parts.h"
+
+#include <ctype.h>
+
+#define PAGE_SHARE 0.44f
+#define TEXT_W     620.0f
+#define EDGE       40.0f
+#define COLUMN_W   210.0f // Of the index, at least.
+
+// ---- Sentences ----
+
+static void word(look *l, const char *from, size_t length, bool glued) {
+  spfx_ui_label(l->ui, look_text(l, "%.*s", (int)length, from),
+                &(spfx_ui_box){.id = "word", .role = SPFX_UI_ROLE_HIDDEN, .flags = glued ? SPFX_UI_GLUE : 0});
+}
+
+static void words(look *l, const char *from, const char *to) {
+  while (from < to) {
+    while (from < to && *from == ' ') from++;
+    const char *end = from;
+    while (end < to && *end != ' ') end++;
+    if (end > from) word(l, from, (size_t)(end - from), ispunct((unsigned char)*from) != 0);
+    from = end;
+  }
+}
+
+static void sentence_begin(look *l, const char *id, const char *label) {
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = id,
+                                      .label = label,
+                                      .role = SPFX_UI_ROLE_GROUP,
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_START,
+                                      .gap = SPFX_UI_PT(5),
+                                      .width = SPFX_UI_GROW,
+                                      .flags = SPFX_UI_WRAP});
+}
+
+// What a tried value was, and both ways out, behind the sentence it belongs to: the eye is there already.
+static void tried(look *l, const look_prop *p) {
+  if (!p->tuned || l->held == p->id) return;
+  const look_tried *c = &l->tried[p->change];
+  word(l, "It", 2, false);
+  word(l, "was", 3, false);
+  spfx_ui_label(l->ui, look_text(l, "%s.", c->before), &(spfx_ui_box){.id = "before"});
+  if (spfx_ui_button(l->ui, "Keep",
+                     &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK,
+                                    .tip = c->cannot_keep ? c->cannot_keep : "Write it into the scene",
+                                    .flags = c->cannot_keep ? SPFX_UI_DISABLED : 0}))
+    look_ask(l, LOOK_DO_KEEP, p->change);
+  if (spfx_ui_button(l->ui, "Discard", &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))
+    look_ask(l, LOOK_DO_DISCARD, p->change);
+}
+
+// `says` holds {} where the value goes.
+static void sentence(look *l, const look_prop *p, const char *says) {
+  const char *hole = strstr(says, "{}");
+  if (!hole) hole = says + strlen(says);
+  sentence_begin(l, p->p.key, p->p.label);
+  words(l, says, hole);
+  look_value(l, p, LOOK_IN_SENTENCE);
+  if (*hole) words(l, hole + 2, hole + strlen(hole));
+  word(l, ".", 1, true);
+  tried(l, p);
+  spfx_ui_end(l->ui);
+}
+
+static const char *says_of(const look_prop *p) {
+  static const struct {
+    const char *key, *says;
+  } own[] = {{"transform.position", "Stands at {}"},
+             {"transform.rotation", "Is turned by {}"},
+             {"transform.scale", "Is {} times its own size"}};
+  for (size_t i = 0; i < LOOK_COUNT(own); i++)
+    if (!strcmp(p->p.key, own[i].key)) return own[i].says;
+  return p->p.says;
+}
+
+static void line(look *l, const look_prop *p) {
+  const char *says = says_of(p);
+  if (says) {
+    sentence(l, p, says);
+    return;
+  }
+  sentence_begin(l, p->p.key, p->p.label);
+  spfx_ui_label(
+      l->ui, p->p.label,
+      &(spfx_ui_box){
+          .id = "label", .width = LOOK_TOKEN(LABEL_W), .style = SPFX_UI_STYLE_MUTED, .tip = p->p.doc});
+  look_value(l, p, LOOK_IN_SENTENCE);
+  tried(l, p);
+  spfx_ui_end(l->ui);
+}
+
+// ---- The page ----
+
+static void heading(look *l, const char *text) {
+  spfx_ui_label(
+      l->ui, text,
+      &(spfx_ui_box){.id = "heading", .role = SPFX_UI_ROLE_HEADING, .style = l->classes[LOOK_STRONG]});
+}
+
+static void part_begin(look *l, const char *id, uint64_t key) {
+  spfx_ui_begin(l->ui,
+                &(spfx_ui_box){.id = id, .key = key, .width = SPFX_UI_GROW, .gap = LOOK_TOKEN(SPACE_S)});
+}
+
+static const char *what_it_is(look *l) {
+  if (!l->chosen_count)
+    return look_text(l, "A scene of %s with %zu things in it.", ses_project_name(l->ses), l->node_count - 1);
+  if (l->chosen_count > 1) return "What they share. A change reaches all of them.";
+  const char *kind = look_kind_word(l, l->chosen_row.kind), *text = NULL;
+  for (size_t i = 0; i < l->section_count; i++)
+    if (l->sections[i].script)
+      text = text ? look_text(l, "%s and %s", text, l->sections[i].name)
+                  : look_text(l, "%s with the script %s", kind, l->sections[i].name);
+  return look_text(l, "%s.", text ? text : kind);
+}
+
+static bool about_page(const look *l, const ses_problem *p) {
+  if (p->severity == SPFX_NOTE) return false;
+  return !l->chosen_count || (p->item.id.value && p->item.id.value == l->chosen.id.value);
+}
+
+static void troubles(look *l) {
+  for (size_t i = 0; i < l->problem_count; i++) {
+    if (!about_page(l, &l->problems[i])) continue;
+    spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "trouble",
+                                        .key = l->problems[i].key,
+                                        .style = l->classes[LOOK_TROUBLE],
+                                        .width = SPFX_UI_GROW,
+                                        .pad_x = LOOK_TOKEN(SPACE_M),
+                                        .pad_y = LOOK_TOKEN(SPACE_M)});
+    look_problem(l, i, !l->chosen_count);
+    spfx_ui_end(l->ui);
+  }
+}
+
+static void section(look *l, const look_section *s) {
+  size_t shown = 0;
+  for (size_t p = s->first; p < s->first + s->count; p++) shown += look_shown(l, s, &l->props[p]);
+  if (!shown) return;
+  part_begin(l, "section", s->type);
+  bool place = !strncmp(l->props[s->first].p.key, "transform.", 10);
+  heading(l, place ? "Where it is" : s->script ? look_text(l, "What %s does", s->name) : s->name);
+  for (size_t p = s->first; p < s->first + s->count; p++)
+    if (look_shown(l, s, &l->props[p])) line(l, &l->props[p]);
+  spfx_ui_end(l->ui);
+}
+
+static void page(look *l) {
+  uint64_t about = look_node_id(l->chosen) + l->chosen_count + 1; // Another thing's page starts at its top.
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "page",
+                                      .key = about,
+                                      .label = l->title,
+                                      .style = l->classes[LOOK_SIDE],
+                                      .width = SPFX_UI_PT(l->side[LOOK_PAGES][1]),
+                                      .height = SPFX_UI_GROW,
+                                      .pad_x = SPFX_UI_PT(EDGE),
+                                      .pad_y = SPFX_UI_PT(EDGE - 8),
+                                      .flags = SPFX_UI_SCROLL_Y});
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "text",
+                                      .width = {.kind = SPFX_UI_SIZE_GROW, .value = 1, .max = TEXT_W},
+                                      .gap = LOOK_TOKEN(SPACE_XL)});
+  part_begin(l, "top", 0);
+  spfx_ui_label(l->ui, l->title,
+                &(spfx_ui_box){.id = "name",
+                               .role = SPFX_UI_ROLE_HEADING,
+                               .style = l->classes[LOOK_NAME],
+                               .width = SPFX_UI_GROW,
+                               .flags = SPFX_UI_WRAP});
+  spfx_ui_label(
+      l->ui, what_it_is(l),
+      &(spfx_ui_box){
+          .id = "what", .style = SPFX_UI_STYLE_MUTED, .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP});
+  spfx_ui_end(l->ui);
+  troubles(l);
+  if (!l->chosen_count)
+    spfx_ui_label(l->ui, "Choose something in the scene, or in the list below it, to read about it here.",
+                  &(spfx_ui_box){.id = "how", .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP});
+  for (size_t i = 0; i < l->section_count; i++) section(l, &l->sections[i]);
+  if (l->prop_count) {
+    if (spfx_ui_button(l->ui, l->all_open ? "Hide everything else" : "Everything else",
+                       &(spfx_ui_box){.id = "all", .style = SPFX_UI_STYLE_LINK}))
+      l->all_open = !l->all_open;
+    if (l->all_open) look_form(l, false);
+  }
+  spfx_ui_end(l->ui);
+  spfx_ui_end(l->ui);
+}
+
+// ---- Under the scene ----
+
+static void controls(look *l) {
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "controls",
+                                      .label = "Tools",
+                                      .style = l->classes[LOOK_SIDE],
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .gap = LOOK_TOKEN(SPACE_S),
+                                      .pad_x = LOOK_TOKEN(SPACE_L),
+                                      .width = SPFX_UI_GROW,
+                                      .height = LOOK_TOKEN(BAR_H)});
+  look_transport(l, true, true);
+  if (l->tried_count) {
+    look_gap(l, 8);
+    spfx_ui_label(l->ui,
+                  l->tried_count == 1 ? "1 value is only tried."
+                                      : look_text(l, "%zu values are only tried.", l->tried_count),
+                  &(spfx_ui_box){.id = "tried", .style = SPFX_UI_STYLE_CHANGED});
+    if (spfx_ui_button(l->ui, "Keep all", &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))
+      look_ask(l, LOOK_DO_KEEP_ALL, 0);
+    if (spfx_ui_button(l->ui, "Discard all", &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))
+      look_ask(l, LOOK_DO_DISCARD_ALL, 0);
+  }
+  look_space(l);
+  if (l->trouble_count &&
+      spfx_ui_button(l->ui,
+                     l->trouble_count == 1 ? "1 problem" : look_text(l, "%zu problems", l->trouble_count),
+                     &(spfx_ui_box){.id = "problems",
+                                    .tip = "Show the next problem  F8",
+                                    .icon = SPFX_UI_ICON_PROBLEM,
+                                    .style = SPFX_UI_STYLE_QUIET}))
+    look_ask(l, LOOK_DO_PROBLEM, 0);
+  look_history(l);
+  look_zoom(l);
+  spfx_ui_end(l->ui);
+}
+
+typedef struct entry {
+  const look_node *node;
+  int depth;
+} entry;
+
+static void collect(const look *l, const look_node *n, int depth, entry *out, size_t *count) {
+  for (uint32_t i = 0; i < n->count; i++) {
+    const look_node *child = &l->nodes[n->first + i];
+    out[(*count)++] = (entry){child, depth};
+    collect(l, child, depth + 1, out, count);
+  }
+}
+
+static bool index_entry(look *l, const entry *e, uint64_t lit) {
+  const ses_row *row = &e->node->row;
+  bool chosen = ses_selected(l->ses, row->item);
+  look_class style = chosen ? LOOK_ROW_CHOSEN : lit == e->node->id ? LOOK_ROW_HOVERED : LOOK_ROW;
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "thing",
+                                      .key = e->node->id,
+                                      .label = row->name,
+                                      .role = SPFX_UI_ROLE_LIST_ITEM,
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .gap = LOOK_TOKEN(SPACE_S),
+                                      .pad_x = LOOK_TOKEN(SPACE_S),
+                                      .style = l->classes[style],
+                                      .width = SPFX_UI_GROW,
+                                      .height = SPFX_UI_GROW,
+                                      .flags = SPFX_UI_CLICKABLE | SPFX_UI_FOCUSABLE});
+  if (e->depth) look_gap(l, 16.0f * (float)e->depth);
+  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "kind",
+                                     .icon = (uint8_t)look_kind_icon(row->kind),
+                                     .style = SPFX_UI_STYLE_MUTED,
+                                     .role = SPFX_UI_ROLE_HIDDEN});
+  spfx_ui_label(
+      l->ui, row->name,
+      &(spfx_ui_box){.id = "name", .width = SPFX_UI_GROW, .style = row->active ? 0 : SPFX_UI_STYLE_MUTED});
+  if (row->problems)
+    spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "problem",
+                                       .icon = SPFX_UI_ICON_PROBLEM,
+                                       .label = "Has a problem",
+                                       .style = l->classes[LOOK_ALARM]});
+  spfx_ui_end(l->ui);
+  spfx_ui_signal s = spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui));
+  if (s.activated) {
+    l->wanted = row->item;
+    look_ask(l, LOOK_DO_CHOOSE, 0);
+  }
+  return s.hovered;
+}
+
+static void things(look *l, float width) {
+  entry *all = look_keep(l, l->node_count * sizeof(*all));
+  size_t count = 0;
+  collect(l, l->nodes, 0, all, &count);
+  size_t columns = (size_t)fmaxf(1, floorf((width - 32) / COLUMN_W)), rows = (count + columns - 1) / columns;
+  uint64_t lit = look_node_id(ses_hovered(l->ses));
+  ses_item under = {0};
+  int64_t row;
+  spfx_ui_list_begin(l->ui, "Everything in the scene",
+                     &(spfx_ui_list_desc){.count = (int64_t)rows,
+                                          .box = {.style = l->classes[LOOK_SIDE],
+                                                  .width = SPFX_UI_GROW,
+                                                  .height = SPFX_UI_PT(l->side[LOOK_PAGES][0]),
+                                                  .pad_x = LOOK_TOKEN(SPACE_L),
+                                                  .pad_y = LOOK_TOKEN(SPACE_S)}});
+  while (spfx_ui_list_next(l->ui, &row)) {
+    spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "row",
+                                        .layout = SPFX_UI_ROW,
+                                        .gap = LOOK_TOKEN(SPACE_S),
+                                        .width = SPFX_UI_GROW,
+                                        .height = SPFX_UI_GROW});
+    for (size_t c = 0; c < columns; c++) { // Read down, then across, as an index is.
+      size_t at = (size_t)row + c * rows;
+      if (at >= count)
+        spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "none", .width = SPFX_UI_GROW, .role = SPFX_UI_ROLE_HIDDEN});
+      else if (index_entry(l, &all[at], lit))
+        under = all[at].node->row.item;
+    }
+    spfx_ui_end(l->ui);
+  }
+  spfx_ui_list_end(l->ui);
+  uint64_t now = look_node_id(under);
+  if (now || l->lit_by_list) ses_set_hovered(l->ses, under);
+  l->lit_by_list = now != 0;
+}
+
+void look_pages(look *l) {
+  spfx_window_info window = spfx_get_window(l->app);
+  float wide = (float)window.width / l->zoom, *side = l->side[LOOK_PAGES];
+  if (side[1] <= 0) side[1] = floorf(fminf(wide * PAGE_SHARE, TEXT_W + 2 * EDGE));
+  if (side[0] <= 0) side[0] = 200;
+  spfx_ui_begin(
+      l->ui,
+      &(spfx_ui_box){.id = "pages", .layout = SPFX_UI_ROW, .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "left", .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
+  look_scene(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
+  controls(l);
+  spfx_ui_splitter(l->ui, "Height of the index", SPFX_UI_END, &side[0], 90, 420);
+  things(l, wide - side[1]);
+  spfx_ui_end(l->ui);
+  spfx_ui_splitter(l->ui, "Width of the page", SPFX_UI_END, &side[1], 380, TEXT_W + 2 * EDGE);
+  page(l);
+  spfx_ui_end(l->ui);
+}

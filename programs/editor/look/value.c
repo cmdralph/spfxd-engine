@@ -1,0 +1,232 @@
+// The control for one value: numbers, vectors, switches, choices, files, text. Dragging and typing reach the
+// session at once and become one step when they end.
+#include "look/parts.h"
+
+#include <stdint.h>
+
+// ---- Telling the session ----
+
+static void tell(look *l, const look_prop *p, uint32_t phases, const void *value) {
+  if (phases & SPFX_UI_EDIT_BEGAN) {
+    l->held = p->id;
+    l->holding = false;
+  }
+  if (phases & SPFX_UI_EDIT_CHANGED) {
+    ses_property_set(l->ses, &p->p, value, SES_EDIT_LIVE);
+    l->holding = true;
+  }
+  if (!(phases & (SPFX_UI_EDIT_COMMITTED | SPFX_UI_EDIT_CANCELLED))) return;
+  // An edit that changed nothing leaves nothing behind, not even a value that now counts as set.
+  if (l->holding)
+    ses_property_set(l->ses, &p->p, value, phases & SPFX_UI_EDIT_CANCELLED ? SES_EDIT_CANCEL : SES_EDIT_DONE);
+  l->holding = false;
+  l->held = 0;
+}
+
+// ---- Numbers ----
+
+static int parts_of(const spfx_field_info *info) {
+  switch (info->kind) {
+  case SPFX_KIND_VEC2: return 2;
+  case SPFX_KIND_VEC3: return 3;
+  case SPFX_KIND_RECT: return 4;
+  default: return 1;
+  }
+}
+
+static double number_at(const spfx_field_info *info, const unsigned char *value, int part) {
+  union {
+    int32_t i;
+    uint32_t u;
+    float f;
+    double d;
+  } v = {0};
+  switch (info->kind) {
+  case SPFX_KIND_I32: memcpy(&v.i, value, sizeof(v.i)); return v.i;
+  case SPFX_KIND_U32: memcpy(&v.u, value, sizeof(v.u)); return v.u;
+  case SPFX_KIND_F64: memcpy(&v.d, value, sizeof(v.d)); return v.d;
+  default: memcpy(&v.f, value + (size_t)part * sizeof(float), sizeof(v.f)); return (double)v.f;
+  }
+}
+
+static double between(double v, double lo, double hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+static void put_number(const spfx_field_info *info, unsigned char *value, int part, double number) {
+  switch (info->kind) {
+  case SPFX_KIND_I32: {
+    int32_t v = (int32_t)lround(between(number, INT32_MIN, INT32_MAX));
+    memcpy(value, &v, sizeof(v));
+    break;
+  }
+  case SPFX_KIND_U32: {
+    uint32_t v = (uint32_t)llround(between(number, 0, UINT32_MAX));
+    memcpy(value, &v, sizeof(v));
+    break;
+  }
+  case SPFX_KIND_F64: memcpy(value, &number, sizeof(number)); break;
+  default: {
+    float v = (float)number;
+    memcpy(value + (size_t)part * sizeof(float), &v, sizeof(v));
+    break;
+  }
+  }
+}
+
+static uint16_t class_of(const look *l, const look_prop *p, look_shape shape) {
+  if (shape == LOOK_IN_CELL) return l->classes[p->tuned ? LOOK_CELL_CHANGED : LOOK_CELL];
+  if (shape == LOOK_IN_SENTENCE) return l->classes[p->tuned ? LOOK_WORD_CHANGED : LOOK_WORD];
+  return SPFX_UI_STYLE_DEFAULT;
+}
+
+static spfx_ui_size width_of(look_shape shape) {
+  if (shape != LOOK_IN_SENTENCE) return SPFX_UI_GROW;
+  return (spfx_ui_size){.kind = SPFX_UI_SIZE_FIT, .min = 8}; // As wide as its digits.
+}
+
+static void numbers(look *l, const look_prop *p, look_shape shape) {
+  const spfx_field_info *info = p->p.info;
+  static const char *const axes[] = {"X", "Y", "Z"}, *const sides[] = {"X", "Y", "W", "H"};
+  unsigned char value[16] = {0};
+  memcpy(value, p->value, info->size);
+  int parts = parts_of(info);
+  bool whole = info->kind == SPFX_KIND_I32 || info->kind == SPFX_KIND_U32;
+  for (int part = 0; part < parts; part++) {
+    const char *axis = parts == 1 ? NULL : info->kind == SPFX_KIND_RECT ? sides[part] : axes[part];
+    double number = number_at(info, value, part);
+    uint32_t phases = spfx_ui_number(
+        l->ui, axis ? axis : p->p.label, &number,
+        &(spfx_ui_number_desc){.box = {.label = axis ? look_text(l, "%s %s", p->p.label, axis) : p->p.label,
+                                       .style = class_of(l, p, shape),
+                                       .width = width_of(shape),
+                                       .flags = p->mixed ? SPFX_UI_MIXED : 0},
+                               .min = p->p.min,
+                               .max = p->p.max,
+                               .step = p->p.step > 0 ? p->p.step
+                                       : whole       ? 1
+                                                     : 0,
+                               .prefix = axis,
+                               // Three units in a row say no more than none.
+                               .unit = parts > 1 ? NULL : p->p.unit});
+    if (!phases) continue;
+    put_number(info, value, part, number);
+    tell(l, p, phases, value);
+  }
+}
+
+// ---- Switches and choices ----
+
+static void yes_or_no(look *l, const look_prop *p) {
+  bool on = *(const unsigned char *)p->value != 0;
+  if (!spfx_ui_checkbox(
+          l->ui, "", &on,
+          &(spfx_ui_box){.id = p->p.key, .label = p->p.label, .flags = p->mixed ? SPFX_UI_MIXED : 0}))
+    return;
+  unsigned char value = on;
+  ses_property_set(l->ses, &p->p, &value, SES_EDIT_DONE);
+}
+
+static void choice(look *l, const look_prop *p, look_shape shape) {
+  const spfx_field_info *info = p->p.info;
+  uint32_t value = 0;
+  size_t size = info->size < sizeof(value) ? info->size : sizeof(value);
+  memcpy(&value, p->value, size); // Little-endian, as everything the engine runs on.
+  int index = -1;
+  for (uint32_t i = 0; i < info->value_count; i++)
+    if (info->values[i].value == value) index = (int)i;
+  if (!spfx_ui_combo(l->ui, p->p.label, &index, p->p.choices, (int)info->value_count,
+                     &(spfx_ui_box){.style = class_of(l, p, shape),
+                                    .width = width_of(shape),
+                                    .flags = p->mixed ? SPFX_UI_MIXED : 0}) ||
+      index < 0)
+    return;
+  value = info->values[index].value;
+  ses_property_set(l->ses, &p->p, &value, SES_EDIT_DONE);
+}
+
+// ---- Files ----
+
+static const char *file_name(const char *path) {
+  const char *slash = strrchr(path, '/');
+  return slash ? slash + 1 : path;
+}
+
+static void file_of(look *l, const look_prop *p, look_shape shape) {
+  spfx_id now;
+  memcpy(&now, p->value, sizeof(now));
+  size_t count = ses_files(l->ses, NULL, 0), fits = 1;
+  spfx_asset_info *files = look_grow(NULL, count + 1, sizeof(*files));
+  const char **names = look_grow(NULL, count + 1, sizeof(*names));
+  size_t got = ses_files(l->ses, files + 1, count);
+  if (got < count) count = got;
+  names[0] = "None";
+  files[0] = (spfx_asset_info){0};
+  int index = 0;
+  for (size_t i = 1; i <= count; i++) {
+    if (files[i].missing || strcmp(files[i].type, p->p.info->asset) != 0) continue;
+    if (files[i].id.value == now.value) index = (int)fits;
+    files[fits] = files[i];
+    names[fits++] = look_text(l, "%s", file_name(files[i].path));
+  }
+  if (now.value && !index) index = -1; // It names a file that is gone.
+  spfx_texture picture = ses_picture(l->ses, now);
+  if (picture.id)
+    spfx_ui_image(l->ui, "", picture, (spfx_rect){0},
+                  &(spfx_ui_box){.width = LOOK_TOKEN(MARK), .height = LOOK_TOKEN(MARK)});
+  if (spfx_ui_combo(l->ui, p->p.label, &index, names, (int)fits,
+                    &(spfx_ui_box){.style = class_of(l, p, shape),
+                                   .width = width_of(shape),
+                                   .flags = p->mixed ? SPFX_UI_MIXED : 0}) &&
+      index >= 0)
+    ses_property_set(l->ses, &p->p, &files[index].id, SES_EDIT_DONE);
+  free(names);
+  free(files);
+}
+
+// ---- The rest ----
+
+static void words(look *l, const look_prop *p, look_shape shape) {
+  size_t size = p->p.info->size;
+  char *text = look_keep(l, size);
+  memcpy(text, p->value, size);
+  text[size - 1] = 0;
+  uint32_t phases = spfx_ui_field(l->ui, p->p.label, text, size,
+                                  &(spfx_ui_field_desc){.box = {.style = class_of(l, p, shape),
+                                                                .width = SPFX_UI_GROW,
+                                                                .flags = p->mixed ? SPFX_UI_MIXED : 0}});
+  if (phases) tell(l, p, phases, text);
+}
+
+void look_plain_value(look *l, const char *text, const spfx_ui_box *box) {
+  spfx_ui_box b = box ? *box : (spfx_ui_box){.width = SPFX_UI_GROW};
+  if (!b.style) b.style = SPFX_UI_STYLE_MUTED;
+  if (b.pad_x.kind == SPFX_UI_SIZE_FIT) b.pad_x = LOOK_TOKEN(SPACE_S);
+  spfx_ui_label(l->ui, text, &b);
+}
+
+static void other_thing(look *l, const look_prop *p) {
+  spfx_entity entity;
+  memcpy(&entity, p->value, sizeof(entity));
+  ses_row row;
+  bool known = entity.id && ses_row_of(l->ses, (ses_item){.entity = entity}, &row);
+  look_plain_value(l, known ? row.name : "nothing", NULL);
+}
+
+void look_value(look *l, const look_prop *p, look_shape shape) {
+  if (!p->value) return;
+  if (p->p.info->count > 1) { // Lists can't be changed here yet, so they don't look as if they could.
+    look_plain_value(l, look_formatted(l, &p->p, p->value), NULL);
+    return;
+  }
+  switch (p->p.info->kind) {
+  case SPFX_KIND_BOOL: yes_or_no(l, p); break;
+  case SPFX_KIND_ENUM: choice(l, p, shape); break;
+  case SPFX_KIND_COLOR: look_color(l, p, shape); break;
+  case SPFX_KIND_ASSET: file_of(l, p, shape); break;
+  case SPFX_KIND_STRING: words(l, p, shape); break;
+  case SPFX_KIND_ENTITY: other_thing(l, p); break;
+  case SPFX_KIND_NONE: break;
+  default: numbers(l, p, shape); break;
+  }
+}
