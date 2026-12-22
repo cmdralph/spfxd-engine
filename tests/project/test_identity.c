@@ -86,8 +86,9 @@ TEST(identity_repeated_ids_are_reported) {
   f.said[0] = 0;
   CHECK(spfx_project_check(f.project) >= 1);
   CHECK(said(&f, "project.repeated-id"));
-  CHECK_INT(spfx_project_assets(f.project, NULL, 0), 2);
-  // Once the copy has an ID of its own, both are assets.
+  // The copy is an asset of its own, under an ID that the next save writes.
+  CHECK_INT(spfx_project_assets(f.project, NULL, 0), 3);
+  // Another program may be faster.
   put(&f, "scenes/copy.scene.toml", "spfx = \"scene 1\"\nid = \"3f5kznwj47ta\"\nspeed = 9\n");
   look_again(&f);
   CHECK_INT(spfx_project_check(f.project), 0);
@@ -123,10 +124,11 @@ static void count_reference(void *user, const spfx_ref *ref, const char *hint) {
 
 TEST(identity_references_in_text) {
   char found[512] = "";
-  static const char text[] = "a = \"@7e6szaeavsnt art/hero.png\" # \"@7e6szaeavsnt no\"\n"
-                             "b = ['#25b9ee0zbgj0 Player', \"plain @7e6szaeavsnt\", \"\"]\n"
-                             "c = \"\"\"@7e6szaeavsnt block\"\"\"\n"
-                             "d = \"a \\\" quote\"\ne = \"@2f5kznwj47ta#25b9ee0zbgj0\"\nf = \"never ends @7e6\n";
+  static const char text[] =
+      "a = \"@7e6szaeavsnt art/hero.png\" # \"@7e6szaeavsnt no\"\n"
+      "b = ['#25b9ee0zbgj0 Player', \"plain @7e6szaeavsnt\", \"\"]\n"
+      "c = \"\"\"@7e6szaeavsnt block\"\"\"\n"
+      "d = \"a \\\" quote\"\ne = \"@2f5kznwj47ta#25b9ee0zbgj0\"\nf = \"never ends @7e6\n";
   prj_each_reference(text, strlen(text), count_reference, found);
   CHECK_STR(found, "@0:art/hero.png;#1:Player;@1:;");
 }

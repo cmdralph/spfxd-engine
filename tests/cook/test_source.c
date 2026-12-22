@@ -81,7 +81,7 @@ TEST(source_parts) {
   cook_open(&f);
   spfx_id car = id_of("7e6szaeavsnt");
   spfx_id wheel = spfx_id_derive_name(car, "mesh/Wheel"), gone = spfx_id_derive_name(car, "gone");
-  CHECK_INT(state_of(&f, wheel), SPFX_LOAD_UNKNOWN); // Nobody has said yet whose part that is.
+  CHECK_INT(state_of(&f, wheel), SPFX_LOAD_PENDING); // Nobody has said yet whose part that is.
   CHECK_STR(cooked(&f, "scenes/one.scene.toml"), "");
   CHECK_STR(cooked_id(&f, wheel), "wheel");
   CHECK_STR(cooked_id(&f, gone), "[unknown]");
@@ -386,5 +386,65 @@ TEST(source_cook_all) {
   CHECK_INT(good, 3);
   CHECK_INT(bad, 1);
   CHECK(said(&f, "cook.failed"));
+  fixture_end(&f);
+}
+
+// ---- Parts nobody has named yet ----
+
+static spfx_id part_of(const char *asset, const char *part) {
+  return spfx_id_derive_name(id_of(asset), part);
+}
+
+TEST(source_a_part_waits_for_the_file_that_has_it) {
+  fixture f;
+  fixture_new(&f, "whose");
+  put(&f, "a.txt", "say one\n");
+  put(&f, "b.txt", "say wheel\npart mesh/Wheel\nsay car\n");
+  put(&f, "b.txt.meta.toml", "spfx = \"asset 1\"\nid = \"7e6szaeavsnt\"\n");
+  cook_open(&f);
+  spfx_id wheel = part_of("7e6szaeavsnt", "mesh/Wheel"), none = part_of("7e6szaeavsnt", "mesh/None");
+  CHECK_INT(state_of(&f, wheel), SPFX_LOAD_PENDING);
+  CHECK_INT(state_of(&f, none), SPFX_LOAD_PENDING);
+  CHECK(named(&f, wheel));
+  CHECK_STR(cooked_id(&f, wheel), "wheel");
+  CHECK_STR(cooked_id(&f, none), "[unknown]");
+  CHECK_INT(state_of(&f, none), SPFX_LOAD_UNKNOWN); // And it stays so.
+  CHECK_STR(f.said, "");
+  // A file that comes later may have it.
+  settle(&f);
+  put(&f, "c.txt", "say none\npart mesh/None\nsay late\n");
+  put(&f, "c.txt.meta.toml", "spfx = \"asset 1\"\nid = \"3f5kznwj47ta\"\n");
+  spfx_id late = part_of("3f5kznwj47ta", "mesh/None");
+  CHECK_INT(state_of(&f, late), SPFX_LOAD_UNKNOWN);
+  look_again(&f);
+  CHECK(named(&f, late));
+  CHECK_STR(cooked_id(&f, late), "none");
+  fixture_end(&f);
+}
+
+TEST(source_a_part_of_a_file_that_fails_is_no_missing_asset) {
+  fixture f;
+  fixture_new(&f, "whose_fails");
+  put(&f, "b.txt", "say wheel\npart mesh/Wheel\nfail\n");
+  put(&f, "b.txt.meta.toml", "spfx = \"asset 1\"\nid = \"7e6szaeavsnt\"\n");
+  put(&f, "scenes/one.scene.toml",
+      "spfx = \"scene 1\"\nid = \"" SCENE_ID "\"\nuses = [\"@7e6szaeavsnt:mesh/Wheel b.txt\"]\n");
+  cook_open(&f);
+  spfx_id wheel = part_of("7e6szaeavsnt", "mesh/Wheel"), none = part_of("7e6szaeavsnt", "mesh/None");
+  CHECK_STR(cooked(&f, "scenes/one.scene.toml"), ""); // The scene says whose part it is.
+  CHECK_STR(cooked_id(&f, wheel), "[failed]");
+  char said_once[sizeof(f.said)];
+  memcpy(said_once, f.said, sizeof(said_once));
+  CHECK(said_once[0] != 0);
+  // Of an ID alone nobody can say that it belongs to the file that fails, and nobody waits for ever.
+  CHECK_STR(cooked_id(&f, none), "[unknown]");
+  settle(&f);
+  CHECK_INT(state_of(&f, wheel), SPFX_LOAD_FAILED);
+  CHECK_STR(f.said, said_once);
+  put(&f, "b.txt", "say wheel\npart mesh/Wheel\nsay none\npart mesh/None\nsay car\n");
+  look_again(&f);
+  CHECK(named(&f, none));
+  CHECK_STR(cooked_id(&f, none), "none");
+  CHECK_STR(cooked_id(&f, wheel), "wheel");
   fixture_end(&f);
 }

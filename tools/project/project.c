@@ -224,7 +224,9 @@ spfx_project *prj_open_on(const spfx_project_desc *desc, const tls_os *os) {
     project->listener = spfx_store_listen(project->store, prj_edit_listener, project);
     // Watching starts first, so nothing that happens during the scan is missed.
     if (desc->watch) prj_outside_start(project);
+    prj_index_load(project);
     prj_sync(project, (const char *const[]){""}, 1);
+    prj_index_free(a, &project->index); // From here on the project itself knows better.
     project->scanned = true;
     project->events.count = 0; // Whoever opens a project expects its files.
     ok = prj_load(project, project->id);
@@ -242,6 +244,7 @@ spfx_project *prj_open(const spfx_project_desc *desc) {
 void spfx_project_close(spfx_project *project) {
   if (!project) return;
   spfx_allocator a = project->allocator;
+  if (project->scanned) prj_index_write(project);
   if (project->cook) cok_stop(project->cook);
   plt_jobs_destroy(project->jobs);
   for (int i = project->attachments.count - 1; i >= 0; i--) {
@@ -389,7 +392,7 @@ bool prj_load(spfx_project *project, spfx_id asset) {
   if (spfx_store_state(project->store, asset) != SPFX_DOC_NONE) return true;
   char path[TLS_PATH_BUFFER];
   prj_text_path(file, path);
-  if (file->home == PRJ_HOME_SIDECAR && !file->sidecar.there) {
+  if (file->home == PRJ_HOME_SIDECAR && !file->sidecar.there && !prj_left_sidecar(file)) {
     char id[SPFX_ID_TEXT_SIZE], text[64];
     spfx_id_format(asset, id);
     snprintf(text, sizeof(text), "spfx = \"asset 1\"\nid = \"%s\"\n", id);
@@ -398,8 +401,8 @@ bool prj_load(spfx_project *project, spfx_id asset) {
     return file->known;
   }
   tls_os_data text;
-  tls_os_status status =
-      project->os.read_file(project->os.user, project->root, path, PRJ_MAX_TEXT, project->allocator, &text);
+  tls_sha256 hash;
+  tls_os_status status = prj_read_repaired(project, file, &text, &hash);
   if (status != TLS_OS_OK) {
     bas_report(
         project->diag,
@@ -410,7 +413,7 @@ bool prj_load(spfx_project *project, spfx_id asset) {
   bool ok = load_text(project, file, path, &text);
   if (ok) {
     file->known = true;
-    file->hash = tls_sha256_of(text.bytes, text.size);
+    file->hash = hash;
   }
   tls_os_data_free(project->allocator, &text);
   return ok;

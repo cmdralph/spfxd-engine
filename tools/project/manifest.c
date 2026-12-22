@@ -94,20 +94,20 @@ void prj_manifest_free(spfx_allocator a, prj_manifest *manifest) {
 // ---- The lock ----
 
 // Two copies of one project have the same ID, and the folder's own number tells them apart.
-static bool manifest_name(spfx_project *project, char *out, size_t size) {
+bool prj_user_file(spfx_project *project, const char *folder, const char *ending, char out[PRJ_USER_NAME]) {
   tls_os_info info;
   if (!project->user_dir || project->os.info(project->os.user, project->root, "", &info) != TLS_OS_OK)
     return false;
   char id[SPFX_ID_TEXT_SIZE];
   spfx_id_format(project->id, id);
-  SDL_snprintf(out, size, "saves/%s-%016llx.save", id, (unsigned long long)info.file);
+  SDL_snprintf(out, PRJ_USER_NAME, "%s/%s-%016llx%s", folder, id, (unsigned long long)info.file, ending);
   return true;
 }
 
 bool prj_save_pending(spfx_project *project) {
-  char name[64];
+  char name[PRJ_USER_NAME];
   tls_os_info info;
-  return manifest_name(project, name, sizeof(name)) &&
+  return prj_user_file(project, "saves", ".save", name) &&
          project->os.info(project->os.user, project->user_dir, name, &info) == TLS_OS_OK;
 }
 
@@ -115,9 +115,11 @@ static bool lock_failed(spfx_project *project, tls_os_status status) {
   bool busy = status == TLS_OS_BUSY;
   spfx_diag diag = {.severity = SPFX_ERROR,
                     .code = busy ? "save.busy" : "save.user-folder",
-                    .hint = busy ? "Try again in a moment." : "Set SPFX_USER_DIR to a folder you may write to."};
+                    .hint =
+                        busy ? "Try again in a moment." : "Set SPFX_USER_DIR to a folder you may write to."};
   if (busy)
-    bas_report(project->diag, diag, "Another program is saving this project right now, so nothing was saved.");
+    bas_report(project->diag, diag,
+               "Another program is saving this project right now, so nothing was saved.");
   else
     bas_report(project->diag, diag,
                "Nothing was saved, because the folder for the engine's own data can't be used: %s.",
@@ -127,7 +129,7 @@ static bool lock_failed(spfx_project *project, tls_os_status status) {
 
 bool prj_save_lock_take(spfx_project *project, prj_save_lock *lock) {
   *lock = (prj_save_lock){0};
-  if (!manifest_name(project, lock->name, sizeof(lock->name))) return lock_failed(project, TLS_OS_NOT_FOUND);
+  if (!prj_user_file(project, "saves", ".save", lock->name)) return lock_failed(project, TLS_OS_NOT_FOUND);
   const tls_os *os = &project->os;
   tls_os_status status = os->make_folders(os->user, project->user_dir, "saves");
   if (status != TLS_OS_OK) return lock_failed(project, status);
@@ -207,8 +209,8 @@ bool prj_backup(spfx_project *project, const char *path, const void *text, size_
   diag.severity = SPFX_ERROR;
   diag.code = "save.backup-failed";
   bas_report(project->diag, diag,
-             "The other version of this file can't be copied to \"%s\", so nothing was overwritten: %s.", target,
-             tls_os_explain(status));
+             "The other version of this file can't be copied to \"%s\", so nothing was overwritten: %s.",
+             target, tls_os_explain(status));
   return false;
 }
 
