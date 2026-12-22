@@ -17,8 +17,9 @@ Updated with every commit that finishes something. Newest facts replace older on
 | Schema generator: headers, reflection and descriptions from `schema/*.toml` | done, tested on macOS |
 | World: components, entities, tree, transforms, events, cooked scenes | done, tested on macOS; speed not yet measured on a quiet machine |
 | Engine shaders cooked to SPIR-V, Metal, GLSL and ESSL, built into the library | done, tested on macOS |
+| Assets: images, meshes, materials, scenes and scripts by ID, hot replacement, pack reader | done, tested on macOS |
 | Project files, graphics backends, text, UI, scripts | being built |
-| Assets, renderer logic | being built; the renderer's part without a GPU is done and tested |
+| Renderer | being built; the part without a GPU is done and tested |
 | Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; three directions drafted, not yet in the engine |
 | App loop, sheets, commands, tuning, editor, player, sample project, export | next; interfaces fixed |
 
