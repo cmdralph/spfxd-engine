@@ -257,6 +257,34 @@ TEST(capture_on_the_command_line_saves_a_picture) {
   }
 }
 
+static uint64_t drawn_at_first, drawn_at_last;
+
+static void note_drawn(play *p) {
+  if (p->ticks == 1) drawn_at_first = p->app->pictures;
+  drawn_at_last = p->app->pictures;
+}
+
+TEST(capture_draws_nothing_that_nobody_sees) {
+  graphics_test g = {0};
+  if (!graphics_next(&g)) return;
+  char file[1024], capture[1100];
+  const char *folder = getenv("SPFX_TEST_OUTPUT");
+  snprintf(file, sizeof(file), "%s/app-unseen.bmp", folder && folder[0] ? folder : ".");
+  snprintf(capture, sizeof(capture), "--capture=%s", file);
+  play p;
+  spfx_app_desc desc = play_prepare(&p);
+  desc.headless = false;
+  p.hooks.tick = note_drawn;
+  char *argv[] = {(char *)(uintptr_t)"game", (char *)(uintptr_t)"--scene=scenes/sample.scene", capture,
+                  (char *)(uintptr_t)"--ticks=30"};
+  CHECK_INT(spfx_run(4, argv, &desc), 0);
+  p.app = NULL;
+  CHECK_INT(p.ticks, 30);
+  CHECK(p.frames >= 30); // The program itself notices nothing.
+  CHECK_INT(drawn_at_last - drawn_at_first, 0);
+  play_close(&p);
+}
+
 TEST(no_picture_is_saved_of_a_scene_that_could_not_be_loaded) {
   graphics_test g = {0};
   if (!graphics_next(&g)) return;

@@ -148,8 +148,14 @@ void desk_close(desk *d) {
   ses_close(d->ses);
 }
 
+// Computers without a graphics card take 30 ms to draw the window once, and a test needs hundreds of updates.
+static void update(desk *d, double seconds) {
+  d->app->unwatched = d->updates++ % 10 != 0;
+  spfx_app_update(d->app, seconds);
+}
+
 void desk_frames(desk *d, int count) {
-  for (int i = 0; i < count; i++) spfx_app_update(d->app, 1.0 / 60);
+  for (int i = 0; i < count; i++) update(d, 1.0 / 60);
 }
 
 // By the clock: how many updates it takes until the scripts are ready depends on the machine.
@@ -351,7 +357,7 @@ int desk_picture(desk *d, const char *name) {
   snprintf(file, sizeof(file), "%s/editor/%s.bmp", output(), name);
   shot s = {.file = file};
   spfx_app_capture(d->app, take, &s);
-  for (int i = 0; i < 1000 && !s.done; i++) spfx_app_update(d->app, 0);
+  for (int i = 0; i < 1000 && !s.done; i++) update(d, 0);
   CHECK(s.done);
   return s.colors;
 }
@@ -373,7 +379,7 @@ static void take_copy(void *user, const uint8_t *rgba, int width, int height) {
 static copy look_at(desk *d) {
   copy c = {0};
   spfx_app_capture(d->app, take_copy, &c);
-  for (int i = 0; i < 1000 && !c.done; i++) spfx_app_update(d->app, 0);
+  for (int i = 0; i < 1000 && !c.done; i++) update(d, 0);
   CHECK(c.rgba != NULL);
   return c;
 }
@@ -465,4 +471,72 @@ bool desk_shows(desk *d, const char *text) {
 
 void desk_dump(desk *d) {
   spfx_ui_dump(d->look->ui, d->look->screen, write_out, stderr);
+}
+
+// ---- What the stories have in common ----
+
+const char *const desk_way_names[LOOK_WAYS] = {"canvas", "bench", "pages"};
+
+const char *desk_jump(look_way way) {
+  static const char *const paths[LOOK_WAYS] = {JUMP "/value/Jump height", JUMP "/now/Jump height",
+                                               JUMP "/Jump height"};
+  return paths[way];
+}
+
+static const char *chosen(desk *d) {
+  static char name[64];
+  ses_item item;
+  ses_row row;
+  if (ses_selection(d->ses, &item, 1) != 1 || !ses_row_of(d->ses, item, &row)) return "";
+  snprintf(name, sizeof(name), "%s", row.name);
+  return name;
+}
+
+void desk_choose_fox(desk *d) {
+  spfx_vec2 fox = desk_place(d, -6, 0.8f);
+  desk_click(d, fox.x, fox.y);
+  CHECK_STR(chosen(d), "Fox");
+  desk_frames(d, 20);
+}
+
+void desk_type_number(desk *d, const char *path, const char *text) {
+  if (!desk_press(d, path)) return;
+  desk_key(d, SPFX_UI_MOD_PRIMARY, 'a');
+  desk_type(d, text);
+  desk_key(d, 0, SPFX_UI_KEY_ENTER);
+  desk_frames(d, 4);
+}
+
+void desk_play(desk *d) {
+  desk_key(d, SPFX_UI_MOD_PRIMARY, 'r');
+  desk_until(d, SES_PLAYING);
+  desk_frames(d, 10);
+}
+
+void desk_stop(desk *d) {
+  desk_key(d, SPFX_UI_MOD_PRIMARY, 'r');
+  desk_frames(d, 10);
+  CHECK_INT(ses_play_state(d->ses), SES_EDITING);
+}
+
+static void hold(desk *d, spfx_key key, int frames) {
+  desk_hold(d, key, true);
+  desk_frames(d, frames);
+  desk_hold(d, key, false);
+}
+
+// Runs to the right and jumps, long enough to land again.
+void desk_run_and_jump(desk *d) {
+  desk_hold(d, SPFX_KEY_RIGHT, true);
+  desk_frames(d, 12);
+  hold(d, SPFX_KEY_SPACE, 40);
+  desk_frames(d, 40);
+  desk_hold(d, SPFX_KEY_RIGHT, false);
+  desk_frames(d, 20);
+}
+
+void desk_check_picture(desk *d, const char *what) {
+  char name[64];
+  snprintf(name, sizeof(name), "%s-%s", desk_way_names[look_get_way(d->look)], what);
+  CHECK(desk_picture(d, name) > 500);
 }

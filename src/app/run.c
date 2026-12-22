@@ -122,7 +122,9 @@ static int run_capture(spfx_app *app, const options *o) {
     app_update(app, 0, false);
     SDL_Delay(1);
   }
+  app->unwatched = true;
   for (int i = 0; i < o->ticks && !app->quit; i++) app_update(app, 1.0 / app->settings.tick_rate, false);
+  app->unwatched = false;
   app->paused = app->show_latest = true;
   // Pictures are asked for when they're first drawn, so some arrive only now.
   start = SDL_GetTicks();

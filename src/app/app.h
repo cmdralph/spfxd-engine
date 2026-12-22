@@ -334,8 +334,9 @@ struct spfx_app {
   bool arriving;       // Something in the last picture was still loading.
   _Atomic bool redraw; // spfx_app_redraw, from any thread.
   uint64_t pictures;   // Drawn so far.
-  double unseen;       // Seconds since the last frame.
-  bool load_all;       // Take in everything that has arrived, however long that takes.
+  bool unwatched; // Nobody sees the pictures, so only captured ones are drawn. All else goes on as usual.
+  double unseen;  // Seconds since the last frame.
+  bool load_all;  // Take in everything that has arrived, however long that takes.
 };
 
 // One update. `measured`: the time since the last one, instead of `seconds`.

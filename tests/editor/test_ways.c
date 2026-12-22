@@ -3,8 +3,6 @@
 
 #include "session/internal.h"
 
-#define JUMP "script.fox.jump_height"
-
 // Tries another jump height while the game runs, then stops it.
 static void try_jump(desk *d, float height) {
   desk_key(d, SPFX_UI_MOD_PRIMARY, 'r');

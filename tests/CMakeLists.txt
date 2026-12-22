@@ -27,13 +27,13 @@ foreach(folder IN LISTS folders)
     target_sources(test_session PRIVATE ${session})
     target_include_directories(test_session PRIVATE "${PROJECT_SOURCE_DIR}/programs/editor/session")
   endif()
-  if(name MATCHES "^((slice|scene)_)?editor$") # The same for its screen.
+  if(name MATCHES "^((slice|scene|pictures)_)?editor$") # The same for its screen.
     spfx_sources(session "${PROJECT_SOURCE_DIR}/programs/editor/session")
     spfx_sources(look "${PROJECT_SOURCE_DIR}/programs/editor/look")
     target_sources(test_${name} PRIVATE ${session} ${look})
     target_include_directories(test_${name} PRIVATE "${PROJECT_SOURCE_DIR}/programs/editor")
   endif()
-  if(name MATCHES "^(slice|scene)_editor$") # Use the editor with the same hands and eyes as its own test.
+  if(name MATCHES "^(slice|scene|pictures)_editor$") # Use the editor with the same hands and eyes as its own test.
     target_sources(test_${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/editor/support.c")
   endif()
   file(GLOB shaders CONFIGURE_DEPENDS "${folder}/*.slang")

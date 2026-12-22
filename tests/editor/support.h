@@ -16,6 +16,7 @@ typedef struct desk {
   spfx_vec2 pointer;
   uint8_t mods;
   int scale, width, height;
+  int updates; // Since it was opened. Only every tenth is drawn, and what a test looks at.
   bool uncooked;
   spfx_graphics graphics;
 } desk;
@@ -70,5 +71,17 @@ void desk_select(desk *d, const char *name);
 // Whether any box has this text or value.
 bool desk_shows(desk *d, const char *text);
 void desk_dump(desk *d); // Every box, to stderr.
+
+// What the stories have in common. The sample's scene must be open.
+#define JUMP "script.fox.jump_height"
+extern const char *const desk_way_names[LOOK_WAYS];
+const char *desk_jump(look_way way);                                // The path of the control for JUMP.
+void desk_choose_fox(desk *d);                                      // By clicking on it.
+void desk_type_number(desk *d, const char *path, const char *text); // Into a field, and Enter.
+void desk_play(desk *d);
+void desk_stop(desk *d);
+void desk_run_and_jump(desk *d); // To the right, long enough to land again.
+// Saves what is on the screen as <arrangement>-<what> and fails the test if hardly anything is on it.
+void desk_check_picture(desk *d, const char *what);
 
 #endif
