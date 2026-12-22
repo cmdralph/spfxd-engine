@@ -181,6 +181,10 @@ stale step never blocks the history. Redo mirrors it, and a new step discards re
 document with it. Changes read from disk are never on the undo stack: Ctrl+Z must not revert a `git pull`.
 History is capped at 64 MiB, and long values are stored as their changed middle only.
 
+**Making a document is part of the open step.** Cancel and undo take the new document away, redo brings it
+back with the same ID. Undo never deletes a file: once the document was saved, or if it no longer reads as it
+was made, the step is stale. So is a redo whose path another document has taken meanwhile.
+
 ## 6. Diffs, merges, conflicts
 
 Moving the player and raising the jump:
@@ -318,6 +322,10 @@ letter case are refused.
 
 Save writes **every unsaved document**, as one unit:
 
+A new document is only made (`scene.new`) where the save will take it: the two ask the same question
+(nothing there, letter case aside, also no folder another unsaved document needs; no hidden or export folder;
+names short enough). A left-behind settings file is only removed if no file has taken its name meanwhile.
+
 1. A file whose hash differs from what was read is taken in first (below). If it no longer parses, stop and
    say where. If that produced conflicts, copy the disk version to `.spfx/backup/`.
 2. Write each text to `<name>.spfx-tmp` beside its target and sync it. A read-only target stops the save
@@ -436,7 +444,10 @@ overrides when the entity came from a prefab.
   another project. Paste gives new IDs, remaps references among the copies, matches unknown assets by hint
   and reports the rest.
 * **Check** reports damaged files, missing references, repeated IDs, orphaned overrides and cycles, each
-  with the file, object, line and a fix. Export refuses while it finds errors.
+  with the file, object, line and a fix, and warns about settings of the project and its input actions that nothing reads. Export
+  refuses while it finds errors. A named command doesn't repeat what was said since the one before it, such as while the project was opened. What a
+  check read and parsed of a file is kept until the file or its unsaved document changes, so a second check
+  costs one walk of the folder.
 * **Upgrade** lists what changes, copies those files to `.spfx/backup/<date>/`, converts in memory and
   saves them as one unit. Damaged and newer files are skipped and listed. Until then an older project opens
   read-only. Each format step is a function with a fixture kept forever.

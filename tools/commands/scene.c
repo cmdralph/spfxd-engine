@@ -1,6 +1,7 @@
 // Scenes made from nothing: the one a new project starts with, and scene.new.
 #include "commands/cmd.h"
 #include "os/os.h"
+#include "project/project.h"
 
 #define SCENE_SUFFIX ".scene.toml"
 
@@ -46,7 +47,7 @@ static bool taken(spfx_call *call, const char *path) {
   spfx_store_documents(call->store, documents, count);
   for (size_t i = 0; i < count; i++) {
     const char *other = spfx_store_path(call->store, documents[i]);
-    if (other && strcmp(other, path) == 0) return true;
+    if (other && tls_path_compare_folded(other, path) == 0) return true;
   }
   return false;
 }
@@ -66,6 +67,16 @@ static bool run_scene_new(spfx_call *call) {
   if (taken(call, normal))
     return spfx_call_fail(call, bas_arena_printf(&call->arena, "There is already a file %s.", normal),
                           "Give the scene another name.");
+  spfx_project *project = spfx_call_project(call);
+  if (project) {
+    // Asked now what the save will ask, so that no scene is made that would stop every save.
+    prj_adopt_documents(project, false);
+    const char *fault = prj_new_path_fault(project, normal, (spfx_id){0});
+    if (fault)
+      return spfx_call_fail(call,
+                            bas_arena_printf(&call->arena, "The scene %s can't be made: %s.", normal, fault),
+                            "Give it another path.");
+  }
   spfx_id scene = spfx_store_new(call->store, "scene", normal);
   if (!scene.value || !cmd_fill_scene(call->store, scene, false)) return false;
   spfx_call_print(call, bas_arena_printf(&call->arena, "Made the scene %s.", normal));

@@ -1,5 +1,7 @@
 // The registry, and everything between a command line and a command's run function.
 #include "commands/cmd.h"
+#include "os/os.h"
+#include "project/project.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -187,8 +189,7 @@ static const char *project_path(spfx_call *call, const char *text) {
   return path;
 }
 
-// The asset a path or "@id" names, loaded if it is a document. Zero if there is none.
-static spfx_id find_asset(spfx_call *call, const char *text) {
+spfx_id cmd_find_asset(spfx_call *call, const char *text) {
   spfx_project *project = call->context->project;
   spfx_ref ref;
   if (*text == '@') {
@@ -200,7 +201,13 @@ static spfx_id find_asset(spfx_call *call, const char *text) {
     return ref.asset;
   }
   const char *path = project_path(call, text);
-  if (project) return spfx_project_find(project, path);
+  if (project) {
+    spfx_id found = spfx_project_find(project, path);
+    if (found.value) return found;
+  }
+  // A document made but not saved yet is no file.
+  char normal[TLS_PATH_MAX + 1];
+  if (!tls_path_normalise(bas_str(path), normal)) path = normal;
   size_t count = spfx_store_documents(call->store, NULL, 0);
   spfx_id *documents = BAS_ARENA_ARRAY(&call->arena, spfx_id, count);
   spfx_store_documents(call->store, documents, count);
@@ -242,7 +249,7 @@ static bool resolve(spfx_call *call) {
     spfx_param_type type = command->params[i].type;
     const char *text = call->text[i];
     if (!text || (type != SPFX_PARAM_DOC && type != SPFX_PARAM_ASSET)) continue;
-    call->id[i] = find_asset(call, text);
+    call->id[i] = cmd_find_asset(call, text);
     if (!call->id[i].value) {
       return cmd_fail(call->store, "command.no-file",
                       "Paths start at the project's folder, such as scenes/level1.scene.toml.",
@@ -297,11 +304,19 @@ static bool run_call(spfx_call *call, int argc, const char *const *argv) {
   if (command->enabled && !command->enabled(call)) {
     return cmd_fail(call->store, "command.disabled", NULL, "%s has nothing to do right now.", command->title);
   }
-  if (!edits) return command->run(call);
-  if (!spfx_doc_begin(call->store, command->title)) return false;
-  if (command->run(call)) return spfx_doc_commit(call->store);
-  spfx_doc_cancel(call->store);
-  return false;
+  if (project) project->in_command++;
+  bool done = false;
+  if (!edits) {
+    done = command->run(call);
+  } else if (spfx_doc_begin(call->store, command->title)) {
+    done = command->run(call);
+    if (done)
+      done = spfx_doc_commit(call->store);
+    else
+      spfx_doc_cancel(call->store);
+  }
+  if (project) prj_command_over(project);
+  return done;
 }
 
 bool cmd_run(spfx_commands *commands, const spfx_command_context *context, spfx_store *store, int argc,

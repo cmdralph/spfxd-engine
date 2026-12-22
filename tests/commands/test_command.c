@@ -1,6 +1,10 @@
 // The document commands: what each one does, how arguments are found, and that a refusal changes nothing.
 #include "rig.h"
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 TEST(command_set_writes_values_as_people_type_them) {
   rig r;
   rig_start(&r, "set-values");
@@ -287,4 +291,126 @@ TEST(command_runs_on_a_bare_store) {
   CHECK_INT(strlen(s.printed), 26);
   spfx_commands_destroy(commands);
   spfx_store_destroy(store);
+}
+
+// Selected entities from several parents each go first among their own neighbours.
+TEST(command_entity_move_first_keeps_each_parents_order) {
+  rig r;
+  rig_start(&r, "move-first");
+  static const char *const made[] = {"A", "B"};
+  for (int i = 0; i < 2; i++) {
+    char line[200];
+    snprintf(line, sizeof(line), "entity.add scenes/level1.scene.toml %s", made[i]);
+    CHECK(run(&r, line));
+    for (int k = 1; k <= 3; k++) {
+      snprintf(line, sizeof(line), "entity.add scenes/level1.scene.toml %s%d parent=%s", made[i], k, made[i]);
+      CHECK(run(&r, line));
+    }
+  }
+  spfx_id selection[] = {at(&r, "A/A2").object, at(&r, "B/B2").object, at(&r, "A/A3").object,
+                         at(&r, "B/B3").object};
+  r.context.focus = r.scene;
+  r.context.selection = selection;
+  r.context.selection_count = 4;
+  CHECK(run(&r, "entity.move first=true"));
+  static const char *const order[2][3] = {{"A/A2", "A/A3", "A/A1"}, {"B/B2", "B/B3", "B/B1"}};
+  for (int i = 0; i < 2; i++) {
+    spfx_id children[3];
+    CHECK_INT(spfx_doc_children(r.store, at(&r, made[i]), children, 3), 3);
+    for (int k = 0; k < 3; k++) CHECK_INT(children[k].value, at(&r, order[i][k]).object.value);
+  }
+  rig_stop(&r);
+}
+
+TEST(command_set_refuses_an_unknown_project_setting) {
+  rig r;
+  rig_start(&r, "unknown-setting");
+  CHECK(!run(&r, "set project.toml . start_scen scenes/level1.scene.toml"));
+  CHECK(strstr(r.seen.text, "start_scen") != NULL);
+  CHECK(run(&r, "set project.toml . export.always \"[]\""));
+  CHECK(run(&r, "set project.toml . window.size \"[640, 480]\""));
+  // Input actions are settings too.
+  CHECK(!run(&r, "set project.toml jump kyes \"[]\""));
+  CHECK(strstr(r.seen.text, "kyes") != NULL);
+  CHECK(run(&r, "set project.toml jump keys \"[]\""));
+  CHECK(run(&r, "set project.toml jump name leap"));
+  rig_stop(&r);
+}
+
+// One that is in the file already is kept and can be changed, and check points it out.
+TEST(command_check_warns_about_an_unknown_project_setting) {
+  rig r;
+  rig_start(&r, "unknown-setting-check");
+  spfx_commands_destroy(r.commands);
+  spfx_project_close(r.project);
+  char full[1200];
+  snprintf(full, sizeof(full), "%s/project.toml", r.root);
+  char *text = read_text(full), changed[4096];
+  snprintf(changed, sizeof(changed),
+           "start_scen = \"x\"\n%s\n[action.1a000000000a]\nname = \"run\"\nkyes = []\n",
+           strchr(text, '\n') + 1);
+  char whole[4200];
+  snprintf(whole, sizeof(whole), "%.*s%s", (int)(strchr(text, '\n') + 1 - text), text, changed);
+  write_text(full, whole);
+  SDL_free(text);
+  r.project = open_project(r.root, &r.seen);
+  r.store = spfx_project_store(r.project);
+  r.commands = spfx_commands_create((spfx_allocator){0});
+  r.context.project = r.project;
+  CHECK(run(&r, "check"));
+  CHECK(strstr(r.seen.codes, "project.unknown-setting") != NULL);
+  CHECK(strstr(r.seen.text, "start_scen") != NULL);
+  CHECK(strstr(r.seen.text, "kyes") != NULL);
+  CHECK(run(&r, "set project.toml . start_scen 5"));
+  rig_stop(&r);
+}
+
+TEST(command_set_of_a_name_says_the_old_name) {
+  rig r;
+  rig_start(&r, "set-name");
+  CHECK(run(&r, "set scenes/level1.scene.toml Statue name Monument"));
+  CHECK_STR(r.seen.printed, "Set name of Statue to Monument.\n");
+  rig_stop(&r);
+}
+
+static int times(const char *text, const char *words) {
+  int count = 0;
+  for (const char *at = text; (at = strstr(at, words)) != NULL; at += strlen(words)) count++;
+  return count;
+}
+
+// Opening the project said it; the check counts it and doesn't say it again.
+TEST(command_check_says_each_problem_once) {
+  rig r;
+  rig_start(&r, "check-once");
+  spfx_commands_destroy(r.commands);
+  spfx_project_close(r.project);
+  char from[1200], to[1200];
+  snprintf(from, sizeof(from), "%s/scenes/level1.scene.toml", r.root);
+  snprintf(to, sizeof(to), "%s/scenes/level1 copy.scene.toml", r.root);
+  CHECK(SDL_CopyFile(from, to));
+#ifndef _WIN32
+  snprintf(to, sizeof(to), "%s/linked.toml", r.root);
+  CHECK_INT(symlink("project.toml", to), 0);
+#endif
+  seen_clear(&r.seen);
+  r.project = open_project(r.root, &r.seen);
+  r.commands = spfx_commands_create((spfx_allocator){0});
+  r.context.project = r.project;
+  CHECK(!spfx_command_run(r.commands, &r.context, "check"));
+  CHECK_INT(times(r.seen.codes, "project.repeated-id"), 1);
+#ifndef _WIN32
+  CHECK_INT(times(r.seen.codes, "project.link"), 1);
+#endif
+  CHECK(strstr(r.seen.text, "The project has 1 problem.") != NULL);
+  // Once per command, not once for as long as the project is open: asking again lists them again.
+  for (int i = 0; i < 2; i++) {
+    seen_clear(&r.seen);
+    CHECK(!spfx_command_run(r.commands, &r.context, "check"));
+    CHECK_INT(times(r.seen.codes, "project.repeated-id"), 1);
+#ifndef _WIN32
+    CHECK_INT(times(r.seen.codes, "project.link"), 1);
+#endif
+  }
+  rig_stop(&r);
 }

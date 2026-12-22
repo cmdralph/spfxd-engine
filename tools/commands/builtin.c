@@ -65,11 +65,22 @@ static bool check_component(spfx_call *call, spfx_at at, const char *component) 
               "There is no component called \"%s\".", component);
 }
 
-// Refuses a new field of an entity that nothing would read, which is nearly always a typing mistake. What a
-// file already holds can be changed whatever it is called, and so can a script's own values and overrides.
+// Refuses a new field of an entity, or a new setting of the project or of an input action, that nothing would
+// read, which is nearly always a typing mistake. What a file already holds can be changed whatever it is
+// called, and so can a script's own values and overrides.
 static bool check_key(spfx_call *call, spfx_at at, const char *key) {
   const char *kind = at.object.value ? spfx_doc_kind(call->store, at) : NULL;
-  if (!call->store->context.schema || !kind || strcmp(kind, "entity") != 0) return true;
+  if (!call->store->context.schema) return true;
+  bool action = kind && strcmp(kind, "action") == 0;
+  if ((!at.object.value || action) && strcmp(spfx_store_type(call->store, at.doc), "project") == 0) {
+    spfx_doc_field_rule rule;
+    if (spfx_doc_get(call->store, at, key) ||
+        doc_rule(call->store->context.schema, "project", action ? "action" : "", key, &rule))
+      return true;
+    return fail(call, "Check how it is spelled.", "%s has no setting called \"%s\".",
+                action ? "An input action" : "The project", key);
+  }
+  if (!kind || strcmp(kind, "entity") != 0) return true;
   if (spfx_doc_get(call->store, at, key) || known_key(call, at, key)) return true;
   if (strncmp(key, "inside.", 7) == 0 || strncmp(key, "script.", 7) == 0) return true;
   const char *dot = strrchr(key, '.');
@@ -99,14 +110,13 @@ static const char *quoted(spfx_call *call, const char *text) {
 
 // The reference to the file at a path, or to a part of it written "path:part". NULL if there is no file.
 static const char *reference_to(spfx_call *call, const char *text) {
-  spfx_project *project = spfx_call_project(call);
-  if (!project) return NULL;
-  spfx_ref ref = {.asset = spfx_project_find(project, text)};
+  if (!spfx_call_project(call) || *text == '@') return NULL;
+  spfx_ref ref = {.asset = cmd_find_asset(call, text)};
   const char *path = text;
   const char *colon = strrchr(text, ':');
   if (!ref.asset.value && colon && strlen(colon + 1) < sizeof(ref.part)) {
     path = bas_arena_strdup(&call->arena, (spfx_str){text, (size_t)(colon - text)});
-    ref.asset = spfx_project_find(project, path);
+    ref.asset = cmd_find_asset(call, path);
     snprintf(ref.part, sizeof(ref.part), "%s", colon + 1);
   }
   if (!ref.asset.value) return NULL;
@@ -159,8 +169,9 @@ static bool run_set(spfx_call *call) {
   for (int i = 0; i < count; i++) {
     if (!check_key(call, at[i], key)) return false;
     const char *text = value_text(call, at[i], key, value);
+    const char *before = label(call, at[i]); // The name may be what is set.
     if (!text || !spfx_doc_set(call->store, at[i], key, text)) return false;
-    say(call, "Set %s of %s to %s.", key, label(call, at[i]), value);
+    say(call, "Set %s of %s to %s.", key, before, value);
   }
   return true;
 }
@@ -230,9 +241,11 @@ static bool run_entity_move(spfx_call *call) {
     return fail(call, "Name a child of the new parent, or leave parent out.", "%s is not below %s.",
                 label(call, after), label(call, parent));
   }
-  spfx_id previous = has_after ? after.object : first ? SPFX_DOC_FIRST : (spfx_id){0};
+  spfx_id previous = has_after ? after.object : (spfx_id){0};
   spfx_at *at;
   int count = targets(call, &at);
+  // Put first, each goes first among its own neighbours, behind those of them moved before it.
+  spfx_id *moved_below = BAS_ARENA_ARRAY(&call->arena, spfx_id, count);
   for (int i = 0; i < count; i++) {
     if (!check_entity(call, at[i])) return false;
     if (has_after && at[i].object.value == after.object.value)
@@ -242,8 +255,15 @@ static bool run_entity_move(spfx_call *call) {
       below = spfx_doc_parent(call->store, after);
     else if (!has_parent && first)
       below = spfx_doc_parent(call->store, at[i]);
+    if (first) previous = SPFX_DOC_FIRST;
+    for (int k = i - 1; first && k >= 0; k--) {
+      if (moved_below[k].value != below.value) continue;
+      previous = at[k].object;
+      break;
+    }
+    moved_below[i] = below;
     if (!spfx_doc_move(call->store, at[i], below, previous)) return false;
-    if (has_after || first) previous = at[i].object;
+    if (has_after) previous = at[i].object;
     say(call, "Moved %s.", label(call, at[i]));
   }
   return true;

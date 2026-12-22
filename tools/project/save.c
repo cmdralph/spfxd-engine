@@ -5,7 +5,10 @@
 
 #include <SDL3/SDL.h>
 
-enum { ATTEMPTS = 4 }; // Of a save that finds other programs' changes on the way.
+enum {
+  ATTEMPTS = 4,     // Of a save that finds other programs' changes on the way.
+  NAME_BYTES = 255, // One name in a path, on every system.
+};
 
 typedef struct save_item {
   prj_file *file;
@@ -40,32 +43,104 @@ static bool refuse_new(spfx_project *project, bool report, const char *path, spf
     bas_report(project->diag,
                (spfx_diag){.severity = SPFX_ERROR,
                            .code = "save.new-path",
-                           .hint = "Give it another path.",
+                           .hint = "Undo making it, or move what is at that path.",
                            .path = path,
                            .asset = id},
                "The new document \"%s\" can't be saved: %s.", path ? path : "", why);
   return false;
 }
 
+// A file, or a document that will be one, whose path is this one or differs only in letter case.
+static bool path_holds(const spfx_project *project, const char *path, spfx_id doc) {
+  for (int i = 0; i < project->files.count; i++) {
+    const prj_file *file = project->files.items[i];
+    if (tls_path_compare_folded(file->path, path) != 0) continue;
+    if (!prj_file_missing(file)) return true;
+    if (file->id.value != doc.value && spfx_store_state(project->store, file->id) != SPFX_DOC_NONE)
+      return true;
+  }
+  return false;
+}
+
+// Whether one of those lies inside a folder of this name, letter case aside. The folder of a document that
+// isn't saved yet is not on disk to be found.
+static bool path_holds_below(const spfx_project *project, const char *path, spfx_id doc) {
+  int depth = 0;
+  for (const char *c = path; *c; c++) depth += *c == '/';
+  for (int i = 0; i < project->files.count; i++) {
+    const prj_file *file = project->files.items[i];
+    const char *slash = strchr(file->path, '/');
+    for (int k = 0; slash && k < depth; k++) slash = strchr(slash + 1, '/');
+    char folder[TLS_PATH_MAX + 1];
+    if (!slash || (size_t)(slash - file->path) >= sizeof(folder)) continue;
+    memcpy(folder, file->path, (size_t)(slash - file->path));
+    folder[slash - file->path] = 0;
+    if (tls_path_compare_folded(folder, path) != 0) continue;
+    if (!prj_file_missing(file)) return true;
+    if (file->id.value != doc.value && spfx_store_state(project->store, file->id) != SPFX_DOC_NONE)
+      return true;
+  }
+  return false;
+}
+
+const char *prj_new_path_fault(const spfx_project *project, const char *path, spfx_id doc) {
+  static const char hidden[] = "a document's name must end in .toml and not be hidden";
+  if (prj_home_of(path) == PRJ_HOME_SIDECAR || prj_is_sidecar(path) || prj_ignored(path)) return hidden;
+  tls_os_info info;
+  char part[TLS_PATH_MAX + 1];
+  for (size_t end = 0, start = 0;; end++) {
+    if (path[end] && path[end] != '/') continue;
+    // The save writes the file beside itself first, under a longer name.
+    if (end - start > NAME_BYTES - (sizeof(TLS_TEMP_SUFFIX) - 1)) return "its name is too long";
+    if (!path[end]) break;
+    memcpy(part, path, end);
+    part[end] = 0;
+    if (!start && !tls_path_compare_folded(part, "export")) return hidden;
+    tls_os_status status = project->os.info(project->os.user, project->root, part, &info);
+    if (status == TLS_OS_LINK || (status == TLS_OS_OK && info.kind != TLS_KIND_FOLDER) ||
+        path_holds(project, part, doc))
+      return "a part of its path is not a folder";
+    start = end + 1;
+  }
+  if (path_holds(project, path, doc) || path_holds_below(project, path, doc) ||
+      project->os.info(project->os.user, project->root, path, &info) != TLS_OS_NOT_FOUND)
+    return "there is already something at that path";
+  return NULL;
+}
+
 static bool adopt(spfx_project *project, spfx_id doc, bool report) {
   const char *path = spfx_store_path(project->store, doc), *type = spfx_store_type(project->store, doc);
   char normal[TLS_PATH_MAX + 1];
   const char *why = path ? tls_path_normalise(bas_str(path), normal) : "it has none";
+  if (!why) why = prj_new_path_fault(project, normal, doc);
   if (why) return refuse_new(project, report, path, doc, why);
-  prj_home home = prj_home_of(normal);
-  if (home == PRJ_HOME_SIDECAR || prj_is_sidecar(normal) || prj_ignored(normal))
-    return refuse_new(project, report, path, doc, "a document's name must end in .toml and not be hidden");
-  const prj_file *there = prj_file_at(project, normal);
-  tls_os_info info;
-  if ((there && !prj_file_missing(there)) ||
-      project->os.info(project->os.user, project->root, normal, &info) != TLS_OS_NOT_FOUND)
-    return refuse_new(project, report, path, doc, "there is already something at that path");
-  prj_file *file = prj_file_add(project, normal, type, home, doc);
+  prj_file *file = prj_file_add(project, normal, type, prj_home_of(normal), doc);
   file->known = true;
+  file->unborn = true;
   return true;
 }
 
+// Making a document can be undone. Then nothing of it was ever on disk, and nothing is left to remember.
+static void drop_unborn(spfx_project *project) {
+  for (int i = project->files.count; i-- > 0;) {
+    prj_file *file = project->files.items[i];
+    if (file->main.there || file->sidecar.there) file->unborn = false;
+    if (!file->unborn || spfx_store_state(project->store, file->id) != SPFX_DOC_NONE) continue;
+    spfx_id id = file->id;
+    if (prj_file_of(project, id) == file) bas_map_remove(&project->by_id, id.value);
+    prj_file_free(project, file);
+    project->files.count--;
+    memmove(&project->files.items[i], &project->files.items[i + 1],
+            sizeof(file) * (size_t)(project->files.count - i));
+    project->revision++;
+    project->files_changed = true;
+    prj_event(project, SPFX_PROJECT_REMOVED, id);
+    prj_link_dropped(project, id);
+  }
+}
+
 bool prj_adopt_documents(spfx_project *project, bool report) {
+  drop_unborn(project);
   spfx_allocator a = project->allocator;
   size_t count = spfx_store_documents(project->store, NULL, 0);
   spfx_id *docs = BAS_NEW_ARRAY(a, spfx_id, count + 1);
@@ -402,6 +477,7 @@ static void settle_item(spfx_project *project, const save_item *item) {
     file->refused = (tls_sha256){0};
     file->conflicted = false;
   }
+  file->unborn = false;
   if (item->write_id || file->home == PRJ_HOME_SIDECAR) {
     file->id_written = true;
     file->id_wanted = false;
@@ -434,9 +510,21 @@ static outcome attempt(save *s, const prj_save_lock *lock) {
   return result;
 }
 
+// Whether a settings file has come to belong to a file that is there, which the project may not know yet.
+static bool taken_over(spfx_project *project, const char *path) {
+  size_t suffix = sizeof(PRJ_SIDECAR_SUFFIX) - 1;
+  if (!prj_is_sidecar(path)) return false;
+  char base[TLS_PATH_BUFFER];
+  SDL_snprintf(base, sizeof(base), "%.*s", (int)(strlen(path) - suffix), path);
+  tls_os_info info;
+  return prj_owned_sidecar(project, path) ||
+         project->os.info(project->os.user, project->root, base, &info) != TLS_OS_NOT_FOUND;
+}
+
 static void remove_strays(spfx_project *project) {
   for (int i = 0; i < project->strays.count; i++)
-    project->os.remove_path(project->os.user, project->root, project->strays.items[i]);
+    if (!taken_over(project, project->strays.items[i]))
+      project->os.remove_path(project->os.user, project->root, project->strays.items[i]);
   project->strays.count = 0;
   bas_arena_reset(&project->stray_names);
 }

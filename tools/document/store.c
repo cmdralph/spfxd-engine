@@ -45,7 +45,7 @@ spfx_store *spfx_store_create(const spfx_store_desc *desc) {
   return store;
 }
 
-static void file_free(spfx_store *store, doc_file *file) {
+void doc_file_free(spfx_store *store, doc_file *file) {
   doc_tree_free(file->tree);
   if (file->saved) bas_free(store->allocator, file->saved, file->saved_size + 1);
   BAS_DELETE(store->allocator, file);
@@ -54,7 +54,7 @@ static void file_free(spfx_store *store, doc_file *file) {
 void spfx_store_destroy(spfx_store *store) {
   if (!store) return;
   spfx_allocator a = store->allocator;
-  for (int i = 0; i < store->files.count; i++) file_free(store, store->files.items[i]);
+  for (int i = 0; i < store->files.count; i++) doc_file_free(store, store->files.items[i]);
   for (int i = 0; i < store->steps.count; i++) doc_step_free(store, &store->steps.items[i]);
   doc_step_free(store, &store->open);
   BAS_ARRAY_FREE(a, &store->files);
@@ -134,7 +134,7 @@ void doc_file_set_saved(spfx_store *store, doc_file *file, const void *text, siz
   copy[size] = 0;
   if (file->saved) bas_free(store->allocator, file->saved, file->saved_size + 1);
   file->saved = copy, file->saved_size = size;
-  file->revision++;
+  file->revision = ++store->revisions;
 }
 
 bool doc_file_dirty(const spfx_store *store, doc_file *file) {
@@ -147,6 +147,27 @@ bool doc_file_dirty(const spfx_store *store, doc_file *file) {
   file->checked_revision = file->revision;
   doc_text_free(&text);
   return file->dirty;
+}
+
+void doc_file_attach(spfx_store *store, doc_file *file) {
+  uint64_t id = file->tree->id.value;
+  BAS_PUSH(store->allocator, &store->files, file);
+  int at = store->files.count - 1;
+  for (; at > 0 && store->files.items[at - 1]->tree->id.value > id; at--)
+    store->files.items[at] = store->files.items[at - 1];
+  store->files.items[at] = file;
+  bas_map_set(&store->files_by_id, id, (uint64_t)(uintptr_t)file);
+}
+
+void doc_file_detach(spfx_store *store, doc_file *file) {
+  bas_map_remove(&store->files_by_id, file->tree->id.value);
+  for (int i = 0; i < store->files.count; i++) {
+    if (store->files.items[i] != file) continue;
+    store->files.count--;
+    memmove(&store->files.items[i], &store->files.items[i + 1],
+            sizeof(file) * (size_t)(store->files.count - i));
+    break;
+  }
 }
 
 static spfx_id open_tree(spfx_store *store, doc_tree *tree, const void *text, size_t size) {
@@ -163,14 +184,9 @@ static spfx_id open_tree(spfx_store *store, doc_tree *tree, const void *text, si
   }
   doc_file *file = BAS_NEW(store->allocator, doc_file);
   file->tree = tree;
-  file->revision = 1;
+  file->revision = ++store->revisions;
   if (text) doc_file_set_saved(store, file, text, size);
-  BAS_PUSH(store->allocator, &store->files, file);
-  int at = store->files.count - 1;
-  for (; at > 0 && store->files.items[at - 1]->tree->id.value > id.value; at--)
-    store->files.items[at] = store->files.items[at - 1];
-  store->files.items[at] = file;
-  bas_map_set(&store->files_by_id, id.value, (uint64_t)(uintptr_t)file);
+  doc_file_attach(store, file);
   return id;
 }
 
@@ -199,12 +215,20 @@ spfx_id spfx_store_new(spfx_store *store, const char *type, const char *path) {
   quiet.quiet = true;
   doc_tree *tree = doc_parse(&quiet, path, id, text, strlen(text));
   bas_arena_free(&scratch);
-  if (tree && type && tree->state == SPFX_DOC_OK && strcmp(tree->type, type) == 0)
-    return open_tree(store, tree, NULL, 0);
+  if (tree && type && tree->state == SPFX_DOC_OK && strcmp(tree->type, type) == 0) {
+    spfx_id made = open_tree(store, tree, NULL, 0);
+    if (made.value && store->depth) doc_step_born(store, made);
+    return made;
+  }
   doc_tree_free(tree);
   doc_store_report(store, SPFX_ERROR, "document.unknown-type", (spfx_at){0}, NULL,
                    "\"%s\" can't be a new document of the type \"%s\".", path ? path : "", type ? type : "");
   return (spfx_id){0};
+}
+
+uint64_t doc_store_revision(const spfx_store *store, spfx_id doc) {
+  const doc_file *file = doc_file_find(store, doc);
+  return file ? file->revision : 0;
 }
 
 spfx_doc_state spfx_store_state(const spfx_store *store, spfx_id doc) {
@@ -271,15 +295,8 @@ bool spfx_store_removed(spfx_store *store, spfx_id doc) {
     file->tree->state = SPFX_DOC_MISSING;
     return false;
   }
-  bas_map_remove(&store->files_by_id, doc.value);
-  for (int i = 0; i < store->files.count; i++) {
-    if (store->files.items[i] != file) continue;
-    store->files.count--;
-    memmove(&store->files.items[i], &store->files.items[i + 1],
-            sizeof(file) * (size_t)(store->files.count - i));
-    break;
-  }
-  file_free(store, file);
+  doc_file_detach(store, file);
+  doc_file_free(store, file);
   store->serial++;
   return true;
 }
@@ -331,7 +348,7 @@ bool doc_store_enter(spfx_store *store) {
 
 static void made_edit(spfx_store *store, doc_file *file, doc_change *change, spfx_doc_origin origin,
                       doc_changes *made) {
-  file->revision++;
+  file->revision = ++store->revisions;
   doc_store_notify(store, &change->edit, origin);
   if (origin == SPFX_DOC_ORIGIN_EDIT) {
     doc_step_record(store, change);

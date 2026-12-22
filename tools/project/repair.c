@@ -197,7 +197,8 @@ static spfx_id unused_id(const spfx_project *project, const prj_file *file) {
   }
 }
 
-void prj_report_copy(spfx_project *project, const prj_file *file, spfx_severity severity) {
+void prj_report_copy(spfx_project *project, prj_file *file, spfx_severity severity) {
+  file->copy_said = true;
   const prj_file *other = prj_file_of(project, file->copy_of);
   char id[SPFX_ID_TEXT_SIZE];
   spfx_id_format(file->copy_of, id);
@@ -308,6 +309,21 @@ tls_os_status prj_read_repaired(spfx_project *project, const prj_file *file, tls
   return TLS_OS_FAILED;
 }
 
+bool prj_owned_sidecar(const spfx_project *project, const char *sidecar) {
+  size_t len = strlen(sidecar) - (sizeof(PRJ_SIDECAR_SUFFIX) - 1);
+  char base[TLS_PATH_BUFFER];
+  if (len >= sizeof(base)) return false;
+  memcpy(base, sidecar, len);
+  base[len] = 0;
+  for (int i = 0; i < project->files.count; i++) {
+    const prj_file *file = project->files.items[i];
+    if (file->home == PRJ_HOME_SIDECAR && !prj_file_missing(file) &&
+        !tls_path_compare_folded(file->path, base))
+      return true;
+  }
+  return false;
+}
+
 void prj_hold_repairs(spfx_project *project) {
   size_t suffix = sizeof(PRJ_SIDECAR_SUFFIX) - 1;
   int kept = 0;
@@ -325,8 +341,9 @@ void prj_hold_repairs(spfx_project *project) {
     // A save writes what is open. Only the open document has the right ID and the settings.
     if (!prj_load(project, file->id) || !left) continue;
     char path[TLS_PATH_BUFFER];
-    // Where names that differ in letter case are one file, removing the old one would remove the new.
-    if (tls_path_compare_folded(left, prj_text_path(file, path)) != 0)
+    // Where names that differ in letter case are one file, removing the old one would remove the new. And a
+    // new file under the old name has taken the settings file over.
+    if (tls_path_compare_folded(left, prj_text_path(file, path)) != 0 && !prj_owned_sidecar(project, left))
       BAS_PUSH(project->allocator, &project->strays, left);
   }
 }
