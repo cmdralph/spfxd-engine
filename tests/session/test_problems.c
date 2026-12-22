@@ -303,7 +303,7 @@ TEST(moving_or_renaming_a_thing_keeps_what_is_wrong_with_it) {
   rig_start_with(&r, "stays",
                  "\n[entity." FOX "]\nname = \"Fox\"\n" MISSING_IMAGE
                  "sprite.wobble = 3\nlight.energy = -4.0\n"
-                 "\n[entity." OAK "]\nname = \"Oak\"\n");
+                 "\n[entity." OAK "]\nname = \"Oak\"\ntransform.position = [5.0, 0.0, 0.0]\n");
   ses_problem missing = {0}, now = {0};
   CHECK_INT(problems_with(&r, "isn't in the project", &missing), 1);
   spfx_vec3 before = local_of(&r, FOX);

@@ -288,6 +288,7 @@ void ses_problems_locate(ses_session *ses);  // Finds the field of what only nam
 void ses_problems_place(ses_session *ses);   // A scene was opened: finds the things its problems are about.
 void ses_problems_refresh(ses_session *ses); // Files came or went, so other ones may be the fix.
 void ses_problems_free(ses_session *ses);
+void ses_choices_free(ses_session *ses);
 int ses_problems_of(const ses_session *ses, ses_item item);
 
 // ---- The session ----
@@ -295,6 +296,19 @@ int ses_problems_of(const ses_session *ses, ses_item item);
 typedef struct ses_named { // An entity's lasting ID and the object it comes from.
   uint64_t stable, object;
 } ses_named;
+
+#define SES_KEPT_LISTS 4 // As many asset fields as one panel is likely to show.
+
+typedef struct ses_kept_list { // What ses_choices once named and sorted, in one block, the names behind.
+  uint64_t of;                 // A hash of everything it was made of.
+  ses_choice *items;           // NULL: none. Each `name` points into the block.
+  size_t count, bytes;
+} ses_kept_list;
+
+typedef struct ses_kept_lists {
+  ses_kept_list at[SES_KEPT_LISTS];
+  size_t next, made; // The one to give up next, and how often one has been made.
+} ses_kept_lists;
 
 struct ses_session {
   spfx_allocator allocator;
@@ -342,6 +356,7 @@ struct ses_session {
   ses_spot spots[6 * SES_MOST_SPOTS], band[12 * SES_MOST_SPOTS + 1];
   ses_game game;
   SES_LIST(ses_known) problems;
+  ses_kept_lists choices;
 };
 
 // Finishes a change that is still being dragged or typed. Everything that changes documents, scenes or the

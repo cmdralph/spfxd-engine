@@ -2,6 +2,7 @@
 //
 // A component holds one ID, whether it means a file or something inside one. People and documents name the
 // file, and the part of it where that matters.
+#include "base/base.h"
 #include "internal.h"
 
 #include <stdlib.h>
@@ -340,6 +341,60 @@ static void name_entries(listing *l) {
   qsort(entries, count, sizeof(*entries), by_name);
 }
 
+// ---- Keeping ----
+
+// Naming and sorting thousands of files takes milliseconds, and the list is asked for in every frame that
+// shows it. It follows from what has been gathered and from nothing else, so that is what is compared: a kept
+// list can't be out of date.
+static uint64_t made_of(const listing *l) {
+  uint64_t hash = bas_hash_u64(l->entries.count);
+  for (size_t i = 0; i < l->entries.count; i++) {
+    const entry *e = &l->entries.items[i];
+    uint64_t fixed[2] = {e->choice.id.value, (uint64_t)e->choice.missing << 1 | e->after};
+    hash = bas_hash(fixed, sizeof(fixed), hash);
+    hash = bas_hash(e->path, strlen(e->path) + 1, hash);
+    hash = bas_hash(e->part, strlen(e->part) + 1, hash);
+  }
+  return hash;
+}
+
+static void give_up(ses_session *ses, ses_kept_list *kept) {
+  ses_release(ses->allocator, kept->items, kept->bytes);
+  *kept = (ses_kept_list){0};
+}
+
+void ses_choices_free(ses_session *ses) {
+  for (size_t i = 0; i < SES_KEPT_LISTS; i++) give_up(ses, &ses->choices.at[i]);
+}
+
+// The named and sorted list of what has been gathered. NULL if there is nothing in it.
+static const ses_kept_list *named_list(listing *l) {
+  if (!l->entries.count) return NULL;
+  ses_session *ses = l->ses;
+  uint64_t of = made_of(l);
+  for (size_t i = 0; i < SES_KEPT_LISTS; i++) {
+    const ses_kept_list *kept = &ses->choices.at[i];
+    if (kept->items && kept->of == of && kept->count == l->entries.count) return kept;
+  }
+
+  name_entries(l);
+  size_t count = l->entries.count, bytes = count * sizeof(ses_choice);
+  for (size_t i = 0; i < count; i++) bytes += strlen(l->entries.items[i].choice.name) + 1;
+  ses_kept_list *kept = &ses->choices.at[ses->choices.next];
+  ses->choices.next = (ses->choices.next + 1) % SES_KEPT_LISTS;
+  ses->choices.made++;
+  give_up(ses, kept);
+  *kept = (ses_kept_list){of, ses_make(ses->allocator, bytes), count, bytes};
+  char *to = (char *)(kept->items + count);
+  for (size_t i = 0; i < count; i++) {
+    const ses_choice *from = &l->entries.items[i].choice;
+    size_t size = strlen(from->name) + 1;
+    kept->items[i] = (ses_choice){from->id, memcpy(to, from->name, size), from->missing};
+    to += size;
+  }
+  return kept;
+}
+
 // ---- Asking ----
 
 // Whether a file is still being read. Asking for it is the only way to be told.
@@ -376,7 +431,11 @@ size_t ses_choices(ses_session *ses, const spfx_property *p, ses_choice *out, si
   }
   for (size_t i = 0; i < now_count; i++)
     if (!is_listed(&l, now[i])) add_odd(&l, p, want.inside, now[i]);
-  name_entries(&l);
-  for (size_t i = 0; i < l.entries.count && i < max; i++) out[i] = l.entries.items[i].choice;
+  const ses_kept_list *kept = named_list(&l);
+  // Names last until the next frame, though the kept list may be given up before that.
+  for (size_t i = 0; kept && i < kept->count && i < max; i++) {
+    out[i] = kept->items[i];
+    out[i].name = ses_text(ses->frame, "%s", kept->items[i].name);
+  }
   return l.entries.count;
 }

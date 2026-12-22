@@ -351,6 +351,51 @@ TEST(pictures_inside_models_are_named_and_come_after_the_files) {
   rig_end(&r);
 }
 
+TEST(a_list_is_made_again_only_when_something_in_it_changes) {
+  rig r;
+  start_sample(&r, "choice-kept");
+  spfx_property mesh, image;
+  select_only(&r, WELL);
+  CHECK(property_of(&r, "mesh.mesh", &mesh));
+  CHECK_STR(all_listed(&r, &mesh), "arch.glb|knight.glb|well.glb|");
+  size_t made = r.ses->choices.made;
+  rig_frames(&r, 2);
+  CHECK_STR(listed(&r, &mesh), "arch.glb|knight.glb|well.glb|");
+  CHECK_INT(r.ses->choices.made, made);
+  // Names last until the next frame, whatever else is asked for until then.
+  ses_choice first[3];
+  CHECK_INT(ses_choices(r.ses, &mesh, first, 3), 3);
+  spfx_field_info info = *mesh.info;
+  image = mesh;
+  image.info = &info;
+  static const char *const kinds[] = {"image", "material", "script", "scene", "audio"};
+  for (size_t i = 0; i < 5; i++) {
+    info.asset = kinds[i];
+    listed(&r, &image);
+  }
+  CHECK_STR(first[0].name, "arch.glb");
+  CHECK_STR(first[2].name, "well.glb");
+  // A file that comes, and one that goes.
+  info.asset = "image";
+  // The value is a shape, which is no picture but is listed as the value now.
+  CHECK_STR(all_listed(&r, &image), "stone.png|arch.glb, stone|well.glb, stone|well.glb, well|");
+  char from[1024], to[1024];
+  snprintf(from, sizeof(from), "%s/art/stone.png", r.root);
+  snprintf(to, sizeof(to), "%s/art/moss.png", r.root);
+  rig_close(&r);
+  CHECK(SDL_CopyFile(from, to));
+  rig_open(&r);
+  rig_ready(&r);
+  select_only(&r, WELL);
+  CHECK(property_of(&r, "mesh.mesh", &mesh));
+  info = *mesh.info; // The old one named things of the project that was closed.
+  info.asset = "image";
+  image = mesh;
+  image.info = &info;
+  CHECK_STR(all_listed(&r, &image), "moss.png|stone.png|arch.glb, stone|well.glb, stone|well.glb, well|");
+  rig_end(&r);
+}
+
 TEST(a_model_chosen_while_playing_can_be_kept) {
   rig r;
   start_sample(&r, "choice-play");

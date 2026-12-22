@@ -134,6 +134,7 @@ void ses_close(ses_session *ses) {
   ses_trails_free(ses, &ses->game.runs[0]);
   ses_trails_free(ses, &ses->game.runs[1]);
   ses_problems_free(ses);
+  ses_choices_free(ses);
   SES_FREE(a, &ses->names);
   SES_FREE(a, &ses->returned);
   SES_FREE(a, &ses->selection);
