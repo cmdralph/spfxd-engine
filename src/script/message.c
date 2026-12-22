@@ -119,8 +119,14 @@ const char *scr_translate(const char *luau, char *out, size_t size, const char *
     return "script.loop";
   }
   if (!strcmp(luau, "attempt to modify a readonly table")) {
-    snprintf(out, size, "This table can't be changed: it belongs to the engine.");
+    snprintf(out, size, "This table is locked: it can't be changed.");
     return "script.read-only";
+  }
+  if (!strcmp(luau, "table overflow") || !strcmp(luau, "resulting string too large") ||
+      !strcmp(luau, "string length overflow")) {
+    snprintf(out, size, "This %s would be too large.", luau[0] == 't' ? "table" : "text");
+    *hint = "Check the number you gave.";
+    return "script.memory";
   }
   if (matches(luau, "stack overflow*", p) || !strcmp(luau, "C stack overflow")) {
     snprintf(out, size, "A function kept calling itself and never stopped.");
