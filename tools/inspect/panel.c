@@ -12,7 +12,7 @@ typedef struct app_panel {
 
 static void close_panel(spfx_inspector *inspector) {
   app_panel *screen = inspector->screen;
-  app_ui_overlay(screen->app, NULL, NULL);
+  app_ui_overlay(screen->app, NULL, NULL, NULL);
   BAS_DELETE(inspector->allocator, screen);
 }
 
@@ -26,8 +26,7 @@ static app_panel *open_panel(spfx_app *app, spfx_inspector *inspector) {
   spfx_ui *ui = spfx_app_ui(app);
   if (!ui) return screen;
   // It lies on a game, so it is dark whatever the system says, and from the start so that nothing flashes.
-  spfx_ui_set_prefs(ui, &(spfx_ui_prefs){.dark = true});
-  app_ui_overlay(app, ins_panel_build, &screen->panel);
+  app_ui_overlay(app, ins_panel_build, &screen->panel, &(spfx_ui_prefs){.dark = true});
   return screen;
 }
 

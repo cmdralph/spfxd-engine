@@ -123,7 +123,10 @@ static void *op_texture_create(void *ctx, const gfx_texture_desc *desc) {
   if (fails(r, "texture_create")) return NULL;
   rec_object *o = object_new(r, "texture", 0, 0);
   write_log(r, "texture_create #%d %ux%ux%u format %d%s\n", o->id, desc->width, desc->height, desc->layers,
-            (int)desc->format, desc->target ? " target" : "");
+            (int)desc->format,
+            desc->samples > 1 ? " target of samples"
+            : desc->target    ? " target"
+                              : "");
   return o;
 }
 
@@ -217,10 +220,12 @@ static bool op_frame_end(void *ctx) {
   return !r->lost;
 }
 
-static void op_pass_begin(void *ctx, const gfx_pass_desc *desc, void *color, void *depth) {
+static void op_pass_begin(void *ctx, const gfx_pass_desc *desc, void *color, void *depth, void *resolve) {
   recording *r = ctx;
   PROMISE(r->in_frame && !r->in_pass && (color || depth) && desc->name);
-  write_log(r, "pass_begin color #%d depth #%d\n", id_of(color), id_of(depth));
+  write_log(r, "pass_begin color #%d depth #%d", id_of(color), id_of(depth));
+  if (resolve) write_log(r, " resolve #%d", id_of(resolve));
+  write_log(r, "\n");
   r->in_pass = true;
   r->width = r->height = 0;
 }
@@ -364,6 +369,7 @@ void recording_init(recording *r) {
                             .max_texture_size = 4096,
                             .max_texture_layers = 256,
                             .hdr_target = true,
+                            .samples = 4,
                             .device_name = "recording"}};
 }
 

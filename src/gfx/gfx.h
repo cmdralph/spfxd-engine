@@ -72,6 +72,7 @@ typedef struct gfx_caps {
   uint32_t max_texture_size;        // At least 2048.
   uint32_t max_texture_layers;      // At least 256.
   bool hdr_target;                  // False only on ES and WebGL without float colour buffers.
+  uint32_t samples;                 // Of a multisampled target: 4, or 1 on cards that can't do it.
   bool software;                    // The processor draws: slow, and blended colours are less exact.
   char device_name[128];
 } gfx_caps;
@@ -123,6 +124,10 @@ typedef struct gfx_texture_desc {
   uint32_t layers; // 0 is a plain 2D texture, 1 or more a 2D array.
   gfx_format format;
   bool target; // Can be rendered into. Only without layers, and never RGBA32F.
+  // Per pixel. 0 is 1; caps.samples gives smooth edges. More than 1 is for targets in RGBA8, RGBA16F and
+  // DEPTH, which can then only be drawn into: see gfx_pass_desc.resolve. Not RGBA8_SRGB, because some OpenGL
+  // drivers average its encoded values instead of the light.
+  uint32_t samples;
   const char *name;
 } gfx_texture_desc;
 
@@ -180,7 +185,11 @@ typedef struct gfx_pipeline_desc {
   gfx_format depth_format;                  // NONE: the pass has no depth.
   gfx_depth depth;
   gfx_cull cull;
-  bool blend; // Premultiplied alpha: ONE, ONE_MINUS_SRC_ALPHA. An output alpha of 0 adds.
+  bool blend;       // Premultiplied alpha: ONE, ONE_MINUS_SRC_ALPHA. An output alpha of 0 adds.
+  uint32_t samples; // Those of the targets. 0 is 1.
+  // The output's alpha says how much of the pixel is covered, and that share of its samples is drawn. Their
+  // alpha becomes 0, whatever the output says. Needs samples and a colour target, and excludes blend.
+  bool alpha_to_coverage;
   const char *name;
 } gfx_pipeline_desc;
 
@@ -240,6 +249,9 @@ typedef enum gfx_load { GFX_LOAD_CLEAR = 0, GFX_LOAD_KEEP, GFX_LOAD_DISCARD } gf
 typedef struct gfx_pass_desc {
   gfx_texture color; // Zero: depth only.
   gfx_texture depth; // Zero: none.
+  // Receives the average of each pixel's samples when the pass ends. Needed exactly when `color` has several,
+  // whose own content is then lost, so it can't be loaded with GFX_LOAD_KEEP. Same size and format.
+  gfx_texture resolve;
   gfx_load color_load, depth_load;
   float clear_color[4]; // What a shader would output: linear for sRGB and float targets.
   float clear_depth;    // 0 is the far plane.

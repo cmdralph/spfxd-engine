@@ -267,10 +267,10 @@ float spfx_ui_draw_text(spfx_ui_draw *draw, spfx_vec2 position, const char *utf8
                         spfx_color color) {
   const spfx_ui *ui = draw->ui;
   if (!utf8 || !(size > 0)) return 0;
-  float points = size * (ui->prefs.text_scale > 0 ? ui->prefs.text_scale : 1);
+  float points = size * (ui->scheme->prefs.text_scale > 0 ? ui->scheme->prefs.text_scale : 1);
   points = BAS_MIN(BAS_MAX(points, 1.0f), 1000.0f);
   const txt_layout *layout = txt_layout_get(ui->text, &(txt_layout_desc){.text = bas_str(utf8),
-                                                                         .font = {ui->theme.font},
+                                                                         .font = {ui->scheme->theme.font},
                                                                          .px = points * draw->surface->scale,
                                                                          .points = points});
   ui_draw_layout(draw, layout, position, color);
@@ -603,14 +603,12 @@ void ui_record(spfx_ui *ui, ui_surface *surface) {
     finish_node(&draw, open[depth].node);
   }
 
-  int mode = (ui->prefs.dark ? SPFX_UI_DARK : SPFX_UI_LIGHT) +
-             (ui->prefs.high_contrast ? SPFX_UI_LIGHT_CONTRAST - SPFX_UI_LIGHT : 0);
   surface->list = (ui_draw_list){.quads = surface->quads.items,
                                  .quad_count = (uint32_t)surface->quads.count,
                                  .cmds = surface->cmds.items,
                                  .cmd_count = (uint32_t)surface->cmds.count,
                                  .width = (int)surface->desc.width,
                                  .height = (int)surface->desc.height,
-                                 .text_weight = ui->theme.text_weight[mode]};
+                                 .text_weight = ui->scheme->theme.text_weight[ui->scheme->mode]};
   surface->list.hash = hash_list(&surface->list);
 }

@@ -155,6 +155,6 @@ void ui_pan_step(const spfx_ui *ui, ui_surface *surface) {
   spfx_vec2 went = pan(surface, (double)speed->x * gone, (double)speed->y * gone);
   float slower = (float)exp(-gone * GLIDE_DRAG);
   *speed = (spfx_vec2){went.x == 0 ? 0 : speed->x * slower, went.y == 0 ? 0 : speed->y * slower};
-  if (ui->prefs.reduced_motion || hypot((double)speed->x, (double)speed->y) < GLIDE_STOP)
+  if (ui->scheme->prefs.reduced_motion || hypot((double)speed->x, (double)speed->y) < GLIDE_STOP)
     surface->gliding = false;
 }

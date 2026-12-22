@@ -410,7 +410,7 @@ static void set_pass(view *v, const spfx_mat4 *view_proj, int32_t x, int32_t y, 
   rnd_gpu_pass pass = {.viewport = {(float)x + (float)v->x - (float)v->clip_x,
                                     (float)y + (float)v->y - (float)v->clip_y, (float)v->width,
                                     (float)v->height},
-                       .mode = {on, on, 0, 0}};
+                       .mode = {on, on, !canvas && v->r->samples > 1 ? 1.0f : 0.0f, 0}};
   spfx_mat4 cropped = *view_proj;
   crop(v, &cropped);
   memcpy(pass.view_proj, cropped.m, sizeof(pass.view_proj));
@@ -478,11 +478,21 @@ static void draw_meshes(view *v) {
   }
 }
 
+// Begins a pass whose picture ends up in `into`, transparent where nothing is drawn (shaders/spfx.slang).
+static void begin_scene(view *v, const rnd_scene_target *scene, gfx_texture into, gfx_pass_desc *pass) {
+  pass->clear_color[3] = 1;
+  pass->color = into;
+  if (scene->samples.id) {
+    pass->color = scene->samples;
+    pass->resolve = into;
+  }
+  gfx_pass_begin(v->gfx, pass);
+}
+
 // The 3D world in linear light, as large as the visible part of the view.
 static void draw_scene(view *v, const rnd_scene_target *scene, bool keep_depth) {
-  gfx_pass_begin(
-      v->gfx, &(gfx_pass_desc){
-                  .color = scene->color, .depth = scene->depth, .keep_depth = keep_depth, .name = "scene"});
+  gfx_pass_desc pass = {.depth = scene->depth, .keep_depth = keep_depth, .name = "scene"};
+  begin_scene(v, scene, scene->color, &pass);
   gfx_set_uniforms(v->gfx, SPFX_SLOT_FRAME, &v->frame, sizeof(v->frame));
   set_pass(v, &v->matrices.view_proj, 0, 0, false);
   draw_meshes(v);
@@ -509,9 +519,8 @@ static void draw_grid(view *v, gfx_pipeline pipeline) {
 // The ground's grid where the scene doesn't hide it. It has a target of its own, because lines blended into
 // the scene's linear light would look stronger over things than over the background.
 static void draw_overlay(view *v, gfx_texture overlay, const rnd_scene_target *scene) {
-  gfx_pass_begin(
-      v->gfx,
-      &(gfx_pass_desc){.color = overlay, .depth = scene->depth, .depth_load = GFX_LOAD_KEEP, .name = "grid"});
+  gfx_pass_desc pass = {.depth = scene->depth, .depth_load = GFX_LOAD_KEEP, .name = "grid"};
+  begin_scene(v, scene, overlay, &pass);
   set_cover_pass(v, 0, 0, false);
   draw_grid(v, v->r->scene_grid);
   gfx_pass_end(v->gfx);

@@ -192,6 +192,40 @@ TEST(a_new_pipeline_dirties_what_depends_on_it) {
   recording_close(&k.r);
 }
 
+// The gap's slot was never handed to the backend, so it has to stay dirty for the pipeline that reads it.
+TEST(a_texture_behind_a_gap_stays_for_the_next_pipeline) {
+  kit k;
+  kit_open(&k);
+  gfx_shader_desc gap = {.vertex = {.code = "v", .bytes = 2},
+                         .fragment = {.code = "f", .bytes = 2, .texture_count = 3},
+                         .name = "gap"};
+  gap.fragment.texture_kinds[0] = gap.fragment.texture_kinds[2] = SPFX_SHADER_TEXTURE_2D;
+  gfx_shader_desc two = {.vertex = {.code = "v", .bytes = 2},
+                         .fragment = {.code = "f", .bytes = 2, .texture_count = 2},
+                         .name = "two"};
+  two.fragment.texture_kinds[0] = two.fragment.texture_kinds[1] = SPFX_SHADER_TEXTURE_2D;
+  gfx_pipeline_desc gap_desc = pipeline_desc(gfx_shader_create(k.gfx, &gap));
+  gfx_pipeline_desc two_desc = pipeline_desc(gfx_shader_create(k.gfx, &two));
+  gfx_pipeline first = gfx_pipeline_create(k.gfx, &gap_desc);
+  gfx_pipeline second = gfx_pipeline_create(k.gfx, &two_desc);
+  gfx_frame_begin(k.gfx);
+  begin_pass(&k);
+  bind_all(&k);
+  gfx_set_pipeline(k.gfx, first);
+  gfx_set_texture(k.gfx, GFX_FRAGMENT, 1, k.image, (gfx_sampler){0});
+  recording_clear(&k.r);
+  gfx_draw(k.gfx, 0, 6, 1);
+  CHECK(!strstr(k.r.log, " f1="));
+  recording_clear(&k.r);
+  gfx_set_pipeline(k.gfx, second);
+  gfx_draw(k.gfx, 0, 6, 1);
+  CHECK(strstr(k.r.log, " f1=#6"));
+  CHECK_INT(k.r.diag_count, 0);
+  gfx_pass_end(k.gfx);
+  gfx_frame_end(k.gfx);
+  recording_close(&k.r);
+}
+
 TEST(dead_handles_are_reported_once_by_name) {
   kit k;
   kit_open(&k);
@@ -845,7 +879,7 @@ TEST(windows) {
     CHECK(!gfx_window_acquire(gfx, w[0], &width, &height).id);
     gfx_frame_end(gfx);
   }
-  EXPECT_DIAG(&r, "gfx.window-failed", "made to fail");
+  EXPECT_DIAG(&r, "gfx.window-image", "made to fail");
   gfx_window_detach(gfx, w[0]);
   gfx_window_detach(gfx, w[0]); // Harmless.
   gfx_frame_begin(gfx);
@@ -855,6 +889,15 @@ TEST(windows) {
   r.fail = "window_attach";
   CHECK(!gfx_window_attach(gfx, w[1], false));
   EXPECT_DIAG(&r, "gfx.window-failed", "made to fail");
+  // A failure to attach must not hide a later failure of the same window's image.
+  r.fail = NULL;
+  r.minimised = false;
+  CHECK(gfx_window_attach(gfx, w[1], false));
+  r.fail = "window_acquire";
+  gfx_frame_begin(gfx);
+  CHECK(!gfx_window_acquire(gfx, w[1], &width, &height).id);
+  EXPECT_DIAG(&r, "gfx.window-image", "made to fail");
+  gfx_frame_end(gfx);
   recording_close(&r);
 }
 

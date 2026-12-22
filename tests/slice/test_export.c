@@ -39,6 +39,51 @@ static void lantern_path(char *out, size_t size) {
   snprintf(out, size, "%slantern", SDL_GetBasePath());
 }
 
+TEST(the_c_program_says_when_the_scene_cannot_load) {
+  static slice s;
+  if (!slice_copy(&s, "no-scene") ||
+      !slice_edit(&s, "scenes/dusk.scene.toml", "spfx = \"scene 1\"", "spfx = \"scene"))
+    return;
+  static char printed[16384];
+  char program[1200], picture[1200], wanted[1300];
+  lantern_path(program, sizeof(program));
+  snprintf(picture, sizeof(picture), "%s/nothing.bmp", s.folder);
+  snprintf(wanted, sizeof(wanted), "--capture=%s", picture);
+  const char *args[] = {program, s.root, wanted, NULL};
+  CHECK_INT(run(args, s.user, printed, sizeof(printed)), 1);
+  CHECK(strstr(printed, "scenes/dusk.scene.toml") != NULL);
+}
+
+// The command line program, built beside this test. Returns its exit code.
+static int spfx(slice *s, char *printed, size_t size, const char *command, const char *argument) {
+  char program[1200], project[1300];
+  snprintf(program, sizeof(program), "%sspfx", SDL_GetBasePath());
+  snprintf(project, sizeof(project), "--project=%s", s->root);
+  const char *args[] = {program, project, command, argument, NULL};
+  return run(args, s->user, printed, size);
+}
+
+TEST(the_command_line_checks_and_packs_the_sample_as_it_is) {
+  static slice s;
+  if (!slice_copy(&s, "command-line")) return;
+  static char printed[16384];
+  CHECK_INT(spfx(&s, printed, sizeof(printed), "check", NULL), 0);
+  CHECK(strstr(printed, "sprite.colour") != NULL); // The signpost's mistake is there to be found.
+  char pack[1200];
+  snprintf(pack, sizeof(pack), "%s/game.spfxpack", s.folder);
+  CHECK_INT(spfx(&s, printed, sizeof(printed), "pack", pack), 0);
+  SDL_PathInfo info;
+  CHECK(SDL_GetPathInfo(pack, &info));
+
+  // A name the sheet does not have is found, and the file is named.
+  if (!slice_edit(&s, "sheets/gate.sheet.toml", "fox.coins >= coins_needed", "fox.coins >= coins_neded"))
+    return;
+  CHECK_INT(spfx(&s, printed, sizeof(printed), "check", NULL), 1);
+  CHECK(strstr(printed, "sheets/gate.sheet.toml") != NULL);
+  CHECK(strstr(printed, "coins_neded") != NULL);
+}
+
+#ifdef __APPLE__ // A Mac app can only be started on a Mac. The commands' tests export on every system.
 // Runs `program [project] --capture=... --ticks=30` and returns the picture's bytes; NULL if it failed.
 static void *captured(slice *s, const char *program, const char *project, const char *name, size_t *size) {
   static char printed[16384];
@@ -56,49 +101,6 @@ static void *captured(slice *s, const char *program, const char *project, const 
   return bytes;
 }
 
-TEST(the_c_program_says_when_the_scene_cannot_load) {
-  static slice s;
-  if (!slice_copy(&s, "no-scene") ||
-      !slice_edit(&s, "scenes/dusk.scene.toml", "spfx = \"scene 1\"", "spfx = \"scene"))
-    return;
-  static char printed[16384];
-  char program[1200], picture[1200], wanted[1300];
-  lantern_path(program, sizeof(program));
-  snprintf(picture, sizeof(picture), "%s/nothing.bmp", s.folder);
-  snprintf(wanted, sizeof(wanted), "--capture=%s", picture);
-  const char *args[] = {program, s.root, wanted, NULL};
-  CHECK_INT(run(args, s.user, printed, sizeof(printed)), 1);
-}
-
-// The command line program, built beside this test. Returns its exit code.
-static int spfx(slice *s, char *printed, size_t size, const char *command, const char *argument) {
-  char program[1200], project[1300];
-  snprintf(program, sizeof(program), "%sspfx", SDL_GetBasePath());
-  snprintf(project, sizeof(project), "--project=%s", s->root);
-  const char *args[] = {program, project, command, argument, NULL};
-  return run(args, s->user, printed, size);
-}
-
-TEST(the_command_line_checks_and_packs_the_sample_as_it_is) {
-  static slice s;
-  if (!slice_copy(&s, "command-line")) return;
-  static char printed[16384];
-  CHECK_INT(spfx(&s, printed, sizeof(printed), "check", NULL), 0);
-  char pack[1200];
-  snprintf(pack, sizeof(pack), "%s/game.spfxpack", s.folder);
-  CHECK_INT(spfx(&s, printed, sizeof(printed), "pack", pack), 0);
-  SDL_PathInfo info;
-  CHECK(SDL_GetPathInfo(pack, &info));
-
-  // A name the sheet does not have is found, and the file is named.
-  if (!slice_edit(&s, "sheets/gate.sheet.toml", "fox.coins >= coins_needed", "fox.coins >= coins_neded"))
-    return;
-  CHECK_INT(spfx(&s, printed, sizeof(printed), "check", NULL), 1);
-  CHECK(strstr(printed, "sheets/gate.sheet.toml") != NULL);
-  CHECK(strstr(printed, "coins_neded") != NULL);
-}
-
-#ifdef __APPLE__ // A Mac app can only be started on a Mac. The commands' tests export on every system.
 TEST(the_exported_app_is_signed_and_draws_what_the_c_program_draws) {
   static slice s;
   if (!slice_copy(&s, "export") || !slice_open(&s, false)) return;

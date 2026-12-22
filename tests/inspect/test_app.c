@@ -1,5 +1,6 @@
 // The tuning panel over a running game: a project opened from disk, run by the app and drawn on every
 // graphics API of this machine. SPFX_GPU_TESTS chooses them as in tests/gpu_backends.h.
+#include "app/app.h"
 #include "gpu_backends.h"
 #include "support.h"
 
@@ -156,17 +157,28 @@ static void gather(void *user, const char *bytes, size_t length) {
   }
 }
 
+static spfx_ui_surface panel_surface(const game *g) {
+  return g->app->ui.tool.surface;
+}
+
+// The game's own UI and the panel over it.
 static const char *dump(game *g) {
   size_t used = 0;
   dumped[0] = 0;
   spfx_ui_dump(spfx_app_ui(g->app), g->screen, gather, &used);
+  if (panel_surface(g).id) spfx_ui_dump(spfx_app_ui(g->app), panel_surface(g), gather, &used);
   return dumped;
+}
+
+static spfx_rect panel_rect(const game *g) {
+  spfx_ui *ui = spfx_app_ui(g->app);
+  return spfx_ui_rect_of(ui, spfx_ui_find(ui, panel_surface(g), "tuning"));
 }
 
 static void act(game *g, const char *path, spfx_ui_action action, const char *value) {
   spfx_ui *ui = spfx_app_ui(g->app);
-  spfx_ui_id id = spfx_ui_find(ui, g->screen, path);
-  if (!id.id || !spfx_ui_perform(ui, g->screen, id, action, value))
+  spfx_ui_id id = spfx_ui_find(ui, panel_surface(g), path);
+  if (!id.id || !spfx_ui_perform(ui, panel_surface(g), id, action, value))
     test_fail(__FILE__, __LINE__, "\"%s\" can't do that\n%s", path, dump(g));
   step(g, 3);
 }
@@ -224,12 +236,12 @@ static void over_a_game(spfx_graphics graphics, const char *api) {
 
   press_f1(&g);
   CHECK(strstr(dump(&g), "Score 12") != NULL);
-  spfx_rect panel = spfx_ui_rect_of(spfx_app_ui(g.app), spfx_ui_find(spfx_app_ui(g.app), g.screen, "tuning"));
+  spfx_rect panel = panel_rect(&g);
   CHECK_NEAR(panel.x + panel.w, WIDTH - 16, 0.01);
   act(&g, "tuning/body/script.fox.speed/Speed", SPFX_UI_ACT_SET_VALUE, "9");
   CHECK_NEAR(speed(&g), 9, 0);
   look(&g, api, "tuned");
-  panel = spfx_ui_rect_of(spfx_app_ui(g.app), spfx_ui_find(spfx_app_ui(g.app), g.screen, "tuning"));
+  panel = panel_rect(&g);
   CHECK(changed(closed, g.picture, panel) > 0.9);
   CHECK_NEAR(changed(closed, g.picture, (spfx_rect){0, 0, 200, HEIGHT}), 0, 0); // The game is as it was.
 

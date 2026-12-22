@@ -459,6 +459,16 @@ static bool assign(bas_arena *arena, const shd_sources *sources, shd_unit *units
   for (int i = 0; i < count; i++) {
     shd_resource *items = resources_of(&units[i], use, &n);
     for (int k = 0; k < n; k++) {
+      // Within one stage, two of a name are two resources, from two modules or namespaces. Between stages and
+      // variants the name is what makes them one.
+      for (int m = 0; m < k; m++) {
+        if (strcmp(items[m].name, items[k].name) != 0) continue;
+        shd_refuse(sources, items[k].name,
+                   "Rename one of them, also when they come from different modules or namespaces.",
+                   "Two %s of one stage are both called \"%s\".",
+                   use == USE_UNIFORM ? "constant buffers" : "images", items[k].name);
+        return false;
+      }
       int j = 0;
       while (j < unique && strcmp(named[j]->name, items[k].name) != 0) j++;
       if (j == unique) named[unique++] = &items[k];

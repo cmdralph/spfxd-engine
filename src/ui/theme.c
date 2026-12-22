@@ -63,16 +63,16 @@ static spfx_color readable(spfx_color c, const spfx_color *on, int count, float 
 }
 
 // Whatever a person picked in the system has to work as text, as a line and as a fill.
-static void apply_accent(spfx_ui *ui, spfx_color accent) {
-  spfx_color *c = ui->colors;
+static void apply_accent(ui_scheme *scheme, spfx_color accent) {
+  spfx_color *c = scheme->colors;
   const spfx_color white = {1, 1, 1, 1}, black = {0, 0, 0, 1};
   const spfx_color surfaces[] = {c[SPFX_UI_C_SURFACE_0], c[SPFX_UI_C_SURFACE_1], c[SPFX_UI_C_SURFACE_2],
                                  c[SPFX_UI_C_SURFACE_POPUP]};
-  float text = ui->prefs.high_contrast ? 7.0f : 4.5f;
-  spfx_color line = readable(accent, surfaces, BAS_COUNT(surfaces), ui->prefs.dark ? 1.0f : 0.0f, text);
+  float text = scheme->prefs.high_contrast ? 7.0f : 4.5f;
+  spfx_color line = readable(accent, surfaces, BAS_COUNT(surfaces), scheme->prefs.dark ? 1.0f : 0.0f, text);
   c[SPFX_UI_C_ACCENT] = line;
   c[SPFX_UI_C_SELECTION] = (spfx_color){line.r, line.g, line.b, c[SPFX_UI_C_SELECTION].a};
-  if (!ui->prefs.high_contrast)
+  if (!scheme->prefs.high_contrast)
     c[SPFX_UI_C_FOCUS_RING] = line; // There the theme's is stronger than any accent.
   // A middling accent gets a little darker so that its text can be white, as on the system's own buttons.
   // That would turn a light one, such as yellow, brown, so there the text is black.
@@ -84,33 +84,72 @@ static void apply_accent(spfx_ui *ui, spfx_color accent) {
 
 // ---- What is in force ----
 
-static void resolve_colors(spfx_ui *ui) {
-  int mode = (ui->prefs.dark ? SPFX_UI_DARK : SPFX_UI_LIGHT) +
-             (ui->prefs.high_contrast ? SPFX_UI_LIGHT_CONTRAST - SPFX_UI_LIGHT : 0);
-  memcpy(ui->colors, ui->theme.color[mode], sizeof(ui->colors));
-  if (ui->prefs.accent.a > 0) apply_accent(ui, ui->prefs.accent);
+static void resolve_colors(ui_scheme *scheme) {
+  const spfx_ui_prefs *prefs = &scheme->prefs;
+  scheme->mode = prefs->high_contrast ? (prefs->dark ? SPFX_UI_DARK_CONTRAST : SPFX_UI_LIGHT_CONTRAST)
+                                      : (prefs->dark ? SPFX_UI_DARK : SPFX_UI_LIGHT);
+  memcpy(scheme->colors, scheme->theme.color[scheme->mode], sizeof(scheme->colors));
+  if (prefs->accent.a > 0) apply_accent(scheme, prefs->accent);
+}
+
+static spfx_ui_prefs checked(const spfx_ui_prefs *prefs) {
+  spfx_ui_prefs out = *prefs;
+  if (out.density >= SPFX_UI_DENSITY_COUNT) out.density = SPFX_UI_COMFORTABLE;
+  return out;
+}
+
+// Takes from the context what the surface has none of its own of.
+static void scheme_complete(const spfx_ui *ui, ui_surface *s) {
+  if (!s->own_theme && !s->own_prefs) return;
+  if (!s->own_theme) s->scheme->theme = ui->usual.theme;
+  if (!s->own_prefs) s->scheme->prefs = ui->usual.prefs;
+  resolve_colors(s->scheme);
+}
+
+static void usual_changed(spfx_ui *ui) {
+  resolve_colors(&ui->usual);
+  for (uint32_t i = 0; i < UI_MAX_SURFACES; i++)
+    if (ui->surfaces[i]) scheme_complete(ui, ui->surfaces[i]);
+  ui_changed(ui);
 }
 
 void spfx_ui_set_theme(spfx_ui *ui, const spfx_ui_theme *theme) {
-  ui->theme = *theme;
-  resolve_colors(ui);
-  ui_changed(ui);
+  ui->usual.theme = *theme;
+  usual_changed(ui);
 }
 
 void spfx_ui_set_prefs(spfx_ui *ui, const spfx_ui_prefs *prefs) {
-  ui->prefs = *prefs;
-  if (ui->prefs.density >= SPFX_UI_DENSITY_COUNT) ui->prefs.density = SPFX_UI_COMFORTABLE;
-  resolve_colors(ui);
-  ui_changed(ui);
+  ui->usual.prefs = checked(prefs);
+  usual_changed(ui);
+}
+
+void ui_scheme_set(spfx_ui *ui, ui_surface *surface, const spfx_ui_theme *theme, const spfx_ui_prefs *prefs) {
+  surface->own_theme = theme != NULL;
+  surface->own_prefs = prefs != NULL;
+  if ((theme || prefs) && !surface->scheme) surface->scheme = BAS_NEW(ui->allocator, ui_scheme);
+  if (theme) surface->scheme->theme = *theme;
+  if (prefs) surface->scheme->prefs = checked(prefs);
+  scheme_complete(ui, surface);
+  if (ui->building == surface) ui_scheme_use(ui, surface);
+}
+
+const ui_scheme *ui_scheme_of(const spfx_ui *ui, const ui_surface *surface) {
+  return surface && (surface->own_theme || surface->own_prefs) ? surface->scheme : &ui->usual;
+}
+
+const ui_scheme *ui_scheme_use(spfx_ui *ui, const ui_surface *surface) {
+  const ui_scheme *before = ui->scheme;
+  ui->scheme = ui_scheme_of(ui, surface);
+  return before;
 }
 
 spfx_color ui_color(const spfx_ui *ui, spfx_ui_color token) {
-  return (unsigned)token < SPFX_UI_C_COUNT ? ui->colors[token] : (spfx_color){0};
+  return (unsigned)token < SPFX_UI_C_COUNT ? ui->scheme->colors[token] : (spfx_color){0};
 }
 
 float spfx_ui_points(const spfx_ui *ui, spfx_ui_number_token token) {
   if ((unsigned)token >= SPFX_UI_N_COUNT) return 0;
-  float value = ui->theme.number[ui->prefs.density][token];
+  float value = ui->scheme->theme.number[ui->scheme->prefs.density][token];
   return value > 0 ? BAS_MIN(value, 1e7f) : 0;
 }
 
@@ -125,7 +164,8 @@ float ui_points(const spfx_ui *ui, spfx_ui_size size) {
 
 // docs/design.md says what each is for.
 void ui_styles_init(spfx_ui *ui) {
-  resolve_colors(ui);
+  resolve_colors(&ui->usual);
+  ui->scheme = &ui->usual;
   const spfx_ui_look disabled = {.text = INK(TEXT_DISABLED)};
   const spfx_ui_style text = {
       .normal = {.text = INK(TEXT)}, .disabled = disabled, .text_size = SPFX_UI_TOKEN(TEXT_M)};

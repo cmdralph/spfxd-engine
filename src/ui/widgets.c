@@ -60,8 +60,8 @@ static const txt_layout *line_of(spfx_ui *ui, const ui_surface *surface, const u
   txt_layout_desc desc = {
       .text = bas_str(text ? text : ""),
       .font = {style->font ? style->font
-               : mono      ? ui->theme.mono_font
-                           : ui->theme.font},
+               : mono      ? ui->scheme->theme.mono_font
+                           : ui->scheme->theme.font},
       .px = points * surface->scale,
       .points = points,
       .weight = style->weight,
@@ -206,7 +206,7 @@ static void progress_drop(spfx_ui *ui, void *state) {
 static void progress_paint(spfx_ui_draw *draw, const ui_node *n) {
   const ui_progress *d = n->widget;
   spfx_ui *ui = draw->ui;
-  bool own = n->decl.box.style, outlined = ui->prefs.high_contrast && !own;
+  bool own = n->decl.box.style, outlined = ui->scheme->prefs.high_contrast && !own;
   spfx_color track = ui_color(ui, SPFX_UI_C_BORDER);
   spfx_color fill = ui_color(ui, outlined ? SPFX_UI_C_ACCENT_FILL : SPFX_UI_C_ACCENT);
   if (own) { // A health bar's colours come from its class.
