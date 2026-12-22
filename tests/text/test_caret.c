@@ -317,6 +317,105 @@ TEST(arrows_walk_every_line_of_mixed_text) {
   fixture_close(&f);
 }
 
+typedef struct stop {
+  int line;
+  float x;
+} stop;
+
+static stop stop_of(const txt_layout *l, txt_pos pos) {
+  spfx_rect caret = txt_layout_caret(l, pos);
+  return (stop){(int)lroundf(caret.y / txt_layout_size(l).line_height), caret.x};
+}
+
+static bool same_stop(stop a, stop b) {
+  return a.line == b.line && fabsf(a.x - b.x) <= 0.01f;
+}
+
+// Presses one arrow until nothing moves, and lists every place the caret stood at. Zero if it never ends.
+static int walk(const txt_layout *l, txt_pos *at, bool right, stop *stops, int capacity) {
+  int count = 0;
+  stops[count++] = stop_of(l, *at);
+  while (count < capacity) {
+    txt_pos to = txt_layout_move(l, *at, right ? TXT_RIGHT : TXT_LEFT, NULL);
+    stop now = stop_of(l, to);
+    if (same_stop(now, stops[count - 1])) return count;
+    stops[count++] = now;
+    *at = to;
+  }
+  return 0;
+}
+
+// Paragraphs of either direction in one text. The direction of the first one says which way leads onwards.
+static bool walks_both_ways(const txt_layout *l, bool rtl) {
+  enum { MOST = 512 };
+  static stop there[MOST], back[MOST];
+  int lines = txt_layout_size(l).lines;
+  float height = txt_layout_size(l).line_height, far = rtl ? -1e6f : 1e6f;
+  txt_pos at = txt_layout_hit(l, -far, 0);
+  int count = walk(l, &at, !rtl, there, MOST);
+  if (!count || there[count - 1].line != lines - 1) return false;
+  stop end = stop_of(l, txt_layout_hit(l, far, height * ((float)lines - 0.5f)));
+  if (!same_stop(there[count - 1], end)) return false;
+  for (int i = 1; i < count; i++) {
+    int down = there[i].line - there[i - 1].line;
+    float ahead = rtl ? there[i - 1].x - there[i].x : there[i].x - there[i - 1].x;
+    if (down ? down != 1 : ahead <= 0) return false; // Each line once, and always onwards within it.
+  }
+  if (walk(l, &at, rtl, back, MOST) != count) return false;
+  for (int i = 0; i < count; i++)
+    if (!same_stop(there[i], back[count - 1 - i])) return false;
+  return true;
+}
+
+TEST(arrows_cross_paragraphs_of_opposite_directions) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  // "G1 G2", then "H2 H1", then "G3": through all of them to the right, though the second runs to the left.
+  const txt_layout *l = lay_out(&f, G1 G2 "\n" H1 H2 "\n" G3, 20, TXT_WRAP, 0);
+  CHECK_MOVES(l, 0, TXT_RIGHT, {{3, 0}, {6, 0}, {11, 0}, {9, 0}, {7, 0}, {12, 0}, {15, 0}, {15, 0}});
+  CHECK_MOVES(l, 15, TXT_LEFT, {{12, 0}, {7, 0}, {9, 0}, {11, 0}, {6, 0}, {3, 0}, {0, 0}, {0, 0}});
+  // A text that begins with Hebrew goes on to the left, through its Georgian paragraph too.
+  l = lay_out(&f, H1 "\n" G1 G2 "\n" H2, 20, TXT_WRAP, 0);
+  CHECK_MOVES(l, 0, TXT_LEFT, {{2, 0}, {9, 0}, {6, 0}, {3, 0}, {10, 0}, {12, 0}, {12, 0}});
+  CHECK_MOVES(l, 12, TXT_RIGHT, {{10, 0}, {3, 0}, {6, 0}, {9, 0}, {2, 0}, {0, 0}, {0, 0}});
+  // Without a letter that decides, the direction asked for does.
+  l = lay_out(&f, "\n" G1, 20, TXT_WRAP | TXT_RTL, 0);
+  CHECK_MOVES(l, 0, TXT_LEFT, {{4, 0}, {1, 0}, {1, 0}});
+  CHECK_MOVES(l, 1, TXT_RIGHT, {{4, 0}, {0, 0}, {0, 0}});
+  fixture_close(&f);
+}
+
+TEST(arrows_pass_every_line_of_any_paragraphs_once_and_come_back_the_same_way) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  static const char *const pieces[] = {G1, G2, G3, H1, H2, H3, "7", " ", " ", "\n", "\n"};
+  uint64_t r = 7;
+  for (int round = 0; round < 6000; round++) {
+    char text[256] = "";
+    int length = 0;
+    r = bas_hash_u64(r);
+    int count = 1 + (int)(r % 30);
+    for (int i = 0; i < count; i++) {
+      r = bas_hash_u64(r);
+      length += snprintf(text + length, sizeof(text) - (size_t)length, "%s", pieces[r % BAS_COUNT(pieces)]);
+    }
+    uint32_t flags = TXT_WRAP | (round & 1 ? TXT_RTL : 0);
+    const txt_layout *l = lay_out(&f, text, 20, flags, round % 3 ? (float)(13 + r / 100 % 100) : 0);
+    // The first strong letter of the first paragraph, else what was asked for.
+    const char *g = strstr(text, "\xE1"), *h = strstr(text, "\xD7"), *end = strchr(text, '\n');
+    if (!end) end = text + length;
+    if (g && g > end) g = NULL;
+    if (h && h > end) h = NULL;
+    bool rtl = g && h ? h < g : h ? true : g ? false : (flags & TXT_RTL) != 0;
+    if (!walks_both_ways(l, rtl)) {
+      test_fail(__FILE__, __LINE__, "round %d: \"%s\" isn't walked line by line and back", round, text);
+      break;
+    }
+    if (round % 100 == 0) txt_frame(f.txt);
+  }
+  fixture_close(&f);
+}
+
 TEST(vertical_moves_keep_the_column) {
   fixture f = {0};
   fixture_open(&f, false);

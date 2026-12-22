@@ -180,7 +180,9 @@ static txt_pos move_visually(const txt_layout *l, txt_pos from, bool right) {
   int line_index = find_place(l, from).line;
   const txt_line *line = &l->lines[line_index];
   uint32_t cells = line->end - line->first, slot = cells_before(l, from, line_index);
-  bool forward = right != line->rtl;
+  // One direction for the whole text, its first paragraph's. If each line had its own, the same arrow would
+  // lead back and forth between two paragraphs of opposite directions.
+  bool forward = right != l->lines[0].rtl;
   txt_pos passed = from; // Past characters that take no room.
   while (right ? slot < cells : slot > 0) {
     uint32_t cell = l->order[line->first + (right ? slot : slot - 1)];

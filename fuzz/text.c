@@ -45,15 +45,15 @@ static void check_layout(txt_system *txt, const txt_layout_desc *desc) {
     at = txt_layout_move(l, at, (txt_move)(i * 5 % 8), &goal);
     must(at.byte <= desc->text.len && on_boundary(desc->text, at.byte));
   }
-  // Going one way in one paragraph always comes to an end. Between two of opposite directions, it's right
-  // that the same key leads back.
+  // An arrow always comes to an end. So does a move by word in one paragraph; between two of opposite
+  // directions, the same key leads back.
   static const txt_move moves[] = {TXT_LEFT, TXT_RIGHT, TXT_WORD_LEFT, TXT_WORD_RIGHT};
-  for (int i = 0; i < 4 && !(desc->flags & TXT_WRAP); i++) {
+  for (int i = 0; i < (desc->flags & TXT_WRAP ? 2 : 4); i++) {
     size_t steps = 0;
     for (txt_pos from = {0}, to;; from = to) {
       to = txt_layout_move(l, from, moves[i], NULL);
       if (to.byte == from.byte && to.trailing == from.trailing) break;
-      must(++steps <= desc->text.len + 2);
+      must(++steps <= desc->text.len + (size_t)s.lines + 1);
     }
   }
 
