@@ -35,21 +35,3 @@ TEST(every_script_and_sheet_type_checks) {
   CHECK_INT(slice_count(&s, SPFX_WARNING), 0);
   slice_close(&s);
 }
-
-TEST(a_mistake_in_a_sheet_is_reported_with_its_file) {
-  static slice s;
-  if (!slice_copy(&s, "broken-sheet") ||
-      !slice_edit(&s, "sheets/gate.sheet.toml", "fox.coins >= coins_needed", "fox.coins >= coins_neded") ||
-      !slice_open(&s, false))
-    return;
-  CHECK(spfx_project_check(s.project) > 0);
-  const heard *h = NULL;
-  for (int i = 0; i < s.count && i < MOST_HEARD; i++)
-    if (s.all[i].severity == SPFX_ERROR && !strcmp(s.all[i].path, "sheets/gate.sheet.toml")) h = &s.all[i];
-  CHECK(h != NULL);
-  if (h)
-    CHECK(strstr(h->message, "coins_neded") != NULL);
-  else
-    slice_print(&s);
-  slice_close(&s);
-}

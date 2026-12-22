@@ -1,11 +1,11 @@
 // The finished programs, as a person starts them: `lantern` on the project folder, and the exported app.
 #include "support.h"
 
-#include <spfx/tools/export.h>
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_process.h>
 #include <SDL3/SDL_stdinc.h>
+#include <spfx/tools/export.h>
 #include <stdlib.h>
 
 // The exit code of a program, and what it printed. home: where it keeps its cache, so that a test leaves
@@ -69,6 +69,34 @@ TEST(the_c_program_says_when_the_scene_cannot_load) {
   const char *args[] = {program, s.root, wanted, NULL};
   CHECK_INT(run(args, s.user, printed, sizeof(printed)), 1);
   CHECK(strstr(printed, "scenes/dusk.scene.toml") != NULL);
+}
+
+// The command line program, built beside this test. Returns its exit code.
+static int spfx(slice *s, char *printed, size_t size, const char *command, const char *argument) {
+  char program[1200], project[1300];
+  snprintf(program, sizeof(program), "%sspfx", SDL_GetBasePath());
+  snprintf(project, sizeof(project), "--project=%s", s->root);
+  const char *args[] = {program, project, command, argument, NULL};
+  return run(args, s->user, printed, size);
+}
+
+TEST(the_command_line_checks_and_packs_the_sample_as_it_is) {
+  static slice s;
+  if (!slice_copy(&s, "command-line")) return;
+  static char printed[16384];
+  CHECK_INT(spfx(&s, printed, sizeof(printed), "check", NULL), 0);
+  char pack[1200];
+  snprintf(pack, sizeof(pack), "%s/game.spfxpack", s.folder);
+  CHECK_INT(spfx(&s, printed, sizeof(printed), "pack", pack), 0);
+  SDL_PathInfo info;
+  CHECK(SDL_GetPathInfo(pack, &info));
+
+  // A name the sheet does not have is found, and the file is named.
+  if (!slice_edit(&s, "sheets/gate.sheet.toml", "fox.coins >= coins_needed", "fox.coins >= coins_neded"))
+    return;
+  CHECK_INT(spfx(&s, printed, sizeof(printed), "check", NULL), 1);
+  CHECK(strstr(printed, "sheets/gate.sheet.toml") != NULL);
+  CHECK(strstr(printed, "coins_neded") != NULL);
 }
 
 #ifdef __APPLE__ // A Mac app can only be started on a Mac. The commands' tests export on every system.

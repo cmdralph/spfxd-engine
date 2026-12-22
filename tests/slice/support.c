@@ -78,11 +78,8 @@ bool slice_copy(slice *s, const char *name) {
 }
 
 bool slice_open(slice *s, bool watch) {
-  s->project = spfx_project_open(&(spfx_project_desc){.root = s->root,
-                                                      .diag = slice_sink(s),
-                                                      .user_dir = s->user,
-                                                      .workers = 2,
-                                                      .watch = watch});
+  s->project = spfx_project_open(&(spfx_project_desc){
+      .root = s->root, .diag = slice_sink(s), .user_dir = s->user, .workers = 2, .watch = watch});
   if (!s->project) {
     test_fail(__FILE__, __LINE__, "the copy of the sample does not open");
     slice_print(s);
@@ -97,7 +94,8 @@ void slice_close(slice *s) {
 
 int slice_count(const slice *s, spfx_severity worst) {
   int count = 0;
-  for (int i = 0; i < s->count && i < MOST_HEARD; i++) count += s->all[i].severity <= worst; // Errors count down from 0.
+  for (int i = 0; i < s->count && i < MOST_HEARD; i++)
+    count += s->all[i].severity <= worst; // Errors count down from 0.
   return count;
 }
 
@@ -192,7 +190,7 @@ bool game_run(game *g, spfx_graphics graphics, bool headless) {
     return false;
   }
   g->world = spfx_app_world(g->app);
-  g->fox_script = spfx_project_find(g->files.project, "scripts/fox.luau");
+  g->fox_script = spfx_find_script(g->app, "scripts/fox.luau");
   uint64_t start = SDL_GetTicks();
   while (!spfx_current_scene(g->app).value && SDL_GetTicks() - start < WAIT_MS) {
     spfx_app_update(g->app, 0);
