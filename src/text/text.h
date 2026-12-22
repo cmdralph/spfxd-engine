@@ -158,7 +158,7 @@ typedef enum txt_move {
   TXT_LEFT,
   TXT_RIGHT, // One grapheme on screen. The first paragraph's direction says which way leads to the next line.
   TXT_WORD_LEFT,
-  TXT_WORD_RIGHT, // By word, following the paragraph's direction.
+  TXT_WORD_RIGHT, // The same way, to the next place where a word begins or ends.
   TXT_UP,
   TXT_DOWN,
   TXT_LINE_START,
