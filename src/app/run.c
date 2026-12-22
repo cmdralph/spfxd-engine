@@ -116,13 +116,12 @@ static void save_shot(void *user, const uint8_t *rgba, int width, int height) {
 
 // The same picture every time: time goes by in whole ticks, and nothing is drawn half loaded.
 static int run_capture(spfx_app *app, const options *o) {
-  app->load_all = true;
+  app->load_all = app->unwatched = true;
   uint64_t start = SDL_GetTicks();
   while (!app->scenes.started && SDL_GetTicks() - start < CAPTURE_WAIT_MS) {
     app_update(app, 0, false);
     SDL_Delay(1);
   }
-  app->unwatched = true;
   for (int i = 0; i < o->ticks && !app->quit; i++) app_update(app, 1.0 / app->settings.tick_rate, false);
   app->unwatched = false;
   app->paused = app->show_latest = true;

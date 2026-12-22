@@ -257,11 +257,10 @@ TEST(capture_on_the_command_line_saves_a_picture) {
   }
 }
 
-static uint64_t drawn_at_first, drawn_at_last;
+static uint64_t drawn_unseen; // Before the last tick, while nobody was to see it.
 
 static void note_drawn(play *p) {
-  if (p->ticks == 1) drawn_at_first = p->app->pictures;
-  drawn_at_last = p->app->pictures;
+  drawn_unseen = p->app->pictures;
 }
 
 TEST(capture_draws_nothing_that_nobody_sees) {
@@ -280,9 +279,33 @@ TEST(capture_draws_nothing_that_nobody_sees) {
   CHECK_INT(spfx_run(4, argv, &desc), 0);
   p.app = NULL;
   CHECK_INT(p.ticks, 30);
-  CHECK(p.frames >= 30); // The program itself notices nothing.
-  CHECK_INT(drawn_at_last - drawn_at_first, 0);
+  CHECK(p.frames >= 30);      // The program itself notices nothing.
+  CHECK_INT(drawn_unseen, 0); // Nor while the scene was loading.
   play_close(&p);
+}
+
+TEST(what_draws_on_demand_rests_during_a_capture_too) {
+  graphics_test g = {0};
+  if (!graphics_next(&g)) return;
+  char file[1024], capture[1100];
+  const char *folder = getenv("SPFX_TEST_OUTPUT");
+  snprintf(file, sizeof(file), "%s/app-resting.bmp", folder && folder[0] ? folder : ".");
+  snprintf(capture, sizeof(capture), "--capture=%s", file);
+  int frames[2];
+  for (int i = 0; i < 2; i++) {
+    play p;
+    spfx_app_desc desc = play_prepare(&p);
+    desc.headless = false;
+    desc.on_demand = true;
+    desc.tick = NULL;
+    char *argv[] = {(char *)(uintptr_t)"game", (char *)(uintptr_t)"--scene=", capture,
+                    (char *)(uintptr_t)(i ? "--ticks=200" : "--ticks=1")};
+    CHECK_INT(spfx_run(4, argv, &desc), 0);
+    p.app = NULL;
+    frames[i] = p.frames;
+    play_close(&p);
+  }
+  CHECK_INT(frames[1], frames[0]);
 }
 
 TEST(no_picture_is_saved_of_a_scene_that_could_not_be_loaded) {

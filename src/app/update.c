@@ -62,7 +62,11 @@ static void draw(spfx_app *app) {
   bool wanted = capture_wanted(app);
   const app_window *w = &app->window;
   bool changed = !app_idle(app) || app->stale || app->arriving || app->ui.redraw;
-  if (!wanted && (app->unwatched || !w->visible || !changed)) return;
+  if (!wanted && app->unwatched) { // As good as drawn, or a program that draws on demand would never rest.
+    app->stale = app->arriving = false;
+    return;
+  }
+  if (!wanted && (!w->visible || !changed)) return;
 
   gfx_texture target = {0};
   uint32_t width = (uint32_t)w->info.pixel_width, height = (uint32_t)w->info.pixel_height;
