@@ -136,6 +136,15 @@ TEST(format_example_project_round_trips) {
       CHECK(tree->id_written && !tree->altered);
       check_written(tree, data, size);
       documents += !tree->script, scripts += tree->script;
+      if (!strcmp(tree->type, "asset")) {
+        // The file a sidecar describes is there and is the one it was written for.
+        SDL_PathInfo info = {0};
+        int64_t described = -1;
+        path[strlen(path) - strlen(".meta.toml")] = 0;
+        CHECK(SDL_GetPathInfo(path, &info));
+        CHECK(doc_value_int(tree->root.entries.items[doc_entry_find(&tree->root, "size")].value, &described));
+        CHECK_INT(described, info.size);
+      }
       for (doc_object *o = &tree->root; o; o = doc_next(o)) {
         prefab_keys += doc_entry_find(o, "prefab") >= 0;
         prefab_keys += doc_entry_find(o, "inside.2penecfseczp.light.color") >= 0;
@@ -330,6 +339,10 @@ TEST(damage_of_every_kind_names_its_line) {
       {HEAD "[entity." A "] x\n", 3},
       {HEAD "id = \"2f5kznwj47ta\"\n", 3},
       {HEAD "a.b.c.d.e.f.g.h.i.j.k = 1\n", 3},
+      // Half a line ending at the end of the file is none.
+      {HEAD "name = 1\r", 3},
+      {HEAD "# comment\r", 3},
+      {HEAD "\r", 3},
       {HEAD "text = \"\"\"never closed\n[entity." A "]\n", 5},
   };
   for (int i = 0; i < BAS_COUNT(cases); i++) {

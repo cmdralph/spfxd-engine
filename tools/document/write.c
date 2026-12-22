@@ -25,9 +25,9 @@ void doc_tree_write(const doc_tree *tree, doc_text *out) {
   for (const doc_object *object = &tree->root; object; object = doc_next(object))
     doc_object_write(object, out);
   doc_text_add(out, tree->footer);
-  size_t ending = strlen(tree->eol);
-  if (tree->unfinished && out->len >= ending && !memcmp(out->ptr + out->len - ending, tree->eol, ending)) {
-    out->len -= ending;
+  if (tree->unfinished && out->len && out->ptr[out->len - 1] == '\n') {
+    // An edit can have brought in a line with the other kind of ending, so tree->eol doesn't say which it is.
+    out->len -= out->len > 1 && out->ptr[out->len - 2] == '\r' ? 2 : 1;
     out->ptr[out->len] = 0;
   }
 }
