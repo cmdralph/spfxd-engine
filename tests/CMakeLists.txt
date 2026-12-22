@@ -31,6 +31,13 @@ foreach(folder IN LISTS folders)
 endforeach()
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/test-output")
 
+# These two run the finished programs.
+if(TARGET test_commands)
+  add_dependencies(test_commands program_spfx)
+endif()
+if(TARGET test_export_app)
+  add_dependencies(test_export_app program_player)
+endif()
 
 # Every public header must compile alone, in C and in C++.
 file(GLOB_RECURSE headers RELATIVE "${PROJECT_SOURCE_DIR}/include" CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/include/*.h")
