@@ -11,3 +11,8 @@ endif()
 
 # The face used when a system offers none, and in tests that must look the same everywhere.
 spfx_embed(spfx txt_builtin_font "${PROJECT_SOURCE_DIR}/assets/fonts/Roboto-Regular.ttf")
+
+# Sources include "gen/engine_shaders.h". spfx.slang is a module the others import, not a shader.
+file(GLOB shaders CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/shaders/*.slang")
+list(REMOVE_ITEM shaders "${PROJECT_SOURCE_DIR}/shaders/spfx.slang")
+spfx_shaders(spfx engine_shaders ${shaders})

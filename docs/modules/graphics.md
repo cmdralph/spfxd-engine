@@ -119,9 +119,9 @@ Rules, each enforced by the cooker with a plain-English error at the author's li
 ### Bindings
 
 Engine resources have reserved names with fixed slots (`spfx_frame`, `spfx_pass`, `spfx_material`,
-`spfx_params`; `spfx_albedo`, `spfx_normal`, `spfx_lights`, `spfx_shadows`; vertex `spfx_bones`). Material
-images take slots 4 and up in declaration order. An engine or UI shader that uses no reserved name gets slots
-in declaration order.
+`spfx_params`; `spfx_albedo`, `spfx_normal`, `spfx_lights`, `spfx_shadows`; vertex `spfx_bones`). A
+material's own images take slots 4 and up in declaration order. In engine and UI shaders, other resources take
+the lowest free slots in declaration order.
 
 After Slang emits SPIR-V, the cooker finds each resource by name and **patches the set and binding words** to
 SDL's layout (vertex textures set 0, vertex uniforms set 1, fragment textures set 2, fragment uniforms set 3).
@@ -150,7 +150,7 @@ Source → Slang (SPIR-V 1.0, column-major, one entry point and variant at a tim
 reflect with SPIRV-Cross → assign slots and patch → SPIR-V, MSL, GLSL 410, ESSL 300 → one container.
 
 A release build and an export keep only the targets the platform can load (macOS: MSL and GLSL 410;
-Windows and Linux: SPIR-V and GLSL 410; web: ESSL 300). Engine shaders are cooked while the engine builds, by
+Windows: SPIR-V and GLSL 410; Linux: those and ESSL 300; web: ESSL 300). Engine shaders are cooked while the engine builds, by
 the host tool `spfx-shaderc`, and embedded in `libspfx`. The cooker is therefore built from tool sources and
 base only; it must not link `libspfx`.
 
@@ -183,8 +183,9 @@ materials. Slots may be filled by several jobs; an unfilled slot draws nothing.
 
 ### One view
 
-1. Cull lights against the camera frustum **or** the 2D view rectangle, keep the 256 most important, assign
-   them to clusters (16×9×24 for 3D, 16×9 for 2D layers) and write the light texture.
+1. Cull lights against the camera frustum **or** the 2D view rectangle, keep the 256 whose reach comes
+   closest to the view's centre, assign them to clusters (16×9×24 for 3D, 16×9 for 2D layers) and write the
+   light texture.
 2. Sort and batch; write instances to the stream.
 3. **Shadow pass** (when a light casts shadows).
 4. **Scene pass** (only if there is 3D content): `RGBA16F` + depth, cleared transparent. Opaque meshes, cutout
@@ -279,6 +280,8 @@ visible meshes with shadows. The figures below are estimates until measured.
   sprite size, overlap and light count. Empty clusters cost one texel fetch, fully transparent pixels are not
   lit. If fill is still too slow, the renderer may draw opaque cutout layers front to back with depth; that
   changes nothing outside the renderer.
+- Particles (100,000 in plan.md) are sprites: reserve the slots, fill them from jobs, 5.6 MB a frame. If
+  sorting them costs too much, an emitter enters the sort as one run.
 - 5,000 meshes that share a few models are a few draws. 5,000 *different* meshes are 5,000 draws plus shadow
   casters; if that misses the budget, static meshes are merged when the game is cooked.
 - A steady frame makes no engine heap allocation: arenas, pooled targets and grown streams are reused.
@@ -350,7 +353,8 @@ module is the next step if a measurement needs it.
 | Shader error on reload | the old shader keeps running; errors point at the source |
 | Missing image | white; the assets module reports it |
 | A world without an active camera | the background only, and one diagnostic that says to add a Camera |
-| Too many lights | the least important are dropped, counted and reported once |
+| Too many lights | the farthest are dropped, counted and reported once |
+| Non-finite or senseless camera, light or transform values | clamped, or the item is skipped; never an index out of range |
 | More vertices than the stream holds | a larger stream is made once and kept |
 
 Loss is noticed through a failed submit or acquire (SDL has no query), a context reset where the GL driver
@@ -387,7 +391,7 @@ glue, context-lost events, and `glGetBufferSubData` for readback.
 | Cooker | every engine shader cooks to all four targets; reflected uniform offsets equal C `offsetof`, vertex inputs equal the renderer's attribute tables; each forbidden construct and an outside `#include` are refused with file and line |
 | Conventions, on every backend | asymmetric picture, front and back faces, depth overlap, render to texture then sample, scissor, sub-viewport, asymmetric matrix, slice offsets, integer attributes, texel fetch of floats in both stages, uniforms across passes, readback row order |
 | Colour | all 256 values per channel through sprite → canvas; linear light addition; scene composite |
-| Renderer pure functions | camera project/unproject and depth values, sort stability, batch merging, clusters against brute force |
+| Renderer pure functions | camera project and ray round trips, depth values, sort stability, batch merging, clusters against brute force |
 | Renderer images | each feature of the render list, several views and worlds on one target, resize |
 | Budgets | draw count, uploaded bytes, `pipelines_created` = 0 and no engine allocation in steady frames |
 

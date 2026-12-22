@@ -13,6 +13,7 @@ include(SpfxOptions)
 include(SpfxDeps)
 include(SpfxSources)
 include(SpfxEmbed)
+include(SpfxShaders)
 
 enable_testing()
 

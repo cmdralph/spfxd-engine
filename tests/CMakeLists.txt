@@ -22,15 +22,15 @@ foreach(folder IN LISTS folders)
   endif()
   add_executable(test_${name} ${sources} $<TARGET_OBJECTS:test_main>)
   target_link_libraries(test_${name} PRIVATE test_private)
+  file(GLOB shaders CONFIGURE_DEPENDS "${folder}/*.slang")
+  if(shaders)
+    spfx_shaders(test_${name} test_shaders ${shaders})
+  endif()
   add_test(NAME ${name} COMMAND test_${name} WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
   set_tests_properties(${name} PROPERTIES TIMEOUT 60 ENVIRONMENT "SPFX_TEST_OUTPUT=${CMAKE_BINARY_DIR}/test-output")
 endforeach()
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/test-output")
 
-# The tools load the shader compiler from the folder of the program that uses them.
-foreach(library IN LISTS SPFX_SLANG_LIBRARIES)
-  file(COPY "${library}" DESTINATION "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
-endforeach()
 
 # Every public header must compile alone, in C and in C++.
 file(GLOB_RECURSE headers RELATIVE "${PROJECT_SOURCE_DIR}/include" CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/include/*.h")
