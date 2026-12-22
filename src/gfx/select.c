@@ -14,22 +14,12 @@ static const gfx_backend automatic[] = {GFX_GLES};
 static const gfx_backend automatic[] = {GFX_SDL, GFX_GL, GFX_GLES};
 #endif
 
-// Drivers that draw on the processor, by a part of the name they give themselves. Mesa's Vulkan one,
-// lavapipe, calls itself llvmpipe too.
-static bool is_software(const char *device_name) {
-  static const char *const names[] = {
-      "llvmpipe", "softpipe", "SwiftShader", "GDI Generic", "Basic Render Driver", "Software"};
-  for (int i = 0; i < BAS_COUNT(names); i++)
-    if (SDL_strcasestr(device_name, names[i])) return true;
-  return false;
-}
-
 static void *open_backend(const gfx_desc *desc, bool hardware_only, const gfx_ops **ops, gfx_caps *caps) {
   SDL_ClearError(); // So that an old message never explains this failure.
   void *ctx = desc->backend == GFX_SDL ? gfx_sdl_open(desc, hardware_only, ops) : gfx_gl_open(desc, ops);
   if (!ctx) return NULL;
   (*ops)->get_caps(ctx, caps);
-  if (!hardware_only || !is_software(caps->device_name)) return ctx;
+  if (!hardware_only || !gfx_is_software(caps->device_name)) return ctx;
   (*ops)->destroy(ctx);
   return NULL;
 }
@@ -52,7 +42,7 @@ gfx_device *gfx_create(const gfx_desc *desc) {
       gfx_caps caps = {0};
       void *ctx = open_backend(&d, hardware_only, &ops, &caps);
       if (ctx) {
-        if (is_software(caps.device_name))
+        if (gfx_is_software(caps.device_name))
           bas_report(
               desc->diag,
               (spfx_diag){.severity = SPFX_NOTE,

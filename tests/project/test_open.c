@@ -1,0 +1,142 @@
+// Opening a project the way programs do: with the engine's schema, its importers and its scripts.
+#include "fixture.h"
+
+#include <spfx/cooked.h>
+#include <spfx/reflect.h>
+#include <spfx/tools/script.h>
+#include <spfx/world.h>
+
+#define SCRIPT_ID "5th82f7ag3bc"
+
+static const char SCENE[] =
+    "spfx = \"scene 1\"\nid = \"" SCENE_ID "\"\n\n[entity.25b9ee0zbgj0]\nname = \"Fox\"\n"
+    "script.fox.source = \"@" SCRIPT_ID " scripts/fox.luau\"\nscript.fox.speed = 7.5\n";
+
+static const char *fox(const char *fields) {
+  static char text[512];
+  snprintf(text, sizeof(text),
+           "-- spfx:id " SCRIPT_ID "\n--!strict\nlocal fields = spfx.fields({ %s })\n"
+           "return { fields = fields }\n",
+           fields);
+  return text;
+}
+
+static void start(fixture *f, const char *name) {
+  fixture_empty(f, name);
+  put(f, "project.toml",
+      "spfx = \"project 1\"\nid = \"" PROJECT_ID "\"\nname = \"Test\"\n"
+      "start_scene = \"@" SCENE_ID " scenes/one.scene.toml\"\n");
+  put(f, "scenes/one.scene.toml", SCENE);
+  put(f, "scripts/fox.luau", fox("speed = 6"));
+  f->project =
+      spfx_project_open(&(spfx_project_desc){.root = f->root, .user_dir = f->user, .diag = fixture_sink(f)});
+  CHECK(f->project != NULL);
+}
+
+static size_t declared(const fixture *f) {
+  const spfx_script_declaration *d =
+      spfx_script_declared(spfx_project_script_env(f->project), id_of(SCRIPT_ID));
+  return d ? d->field_count : 0;
+}
+
+static double field_of(const spfx_world *world, const char *field) {
+  const spfx_registry *registry = spfx_world_registry(world);
+  spfx_type type = spfx_registry_find(registry, "script:" SCRIPT_ID);
+  const spfx_type_info *info = spfx_registry_type(registry, type);
+  const uint8_t *bytes = info ? spfx_get(world, spfx_find(world, (spfx_entity){0}, "Fox"), type) : NULL;
+  double value = -1;
+  for (uint32_t i = 0; bytes && i < info->field_count; i++)
+    if (!strcmp(info->fields[i].name, field)) memcpy(&value, bytes + info->fields[i].offset, sizeof(value));
+  return value;
+}
+
+// What a field of the fox's script holds in the cooked scene, as a game loads it. -1 if it isn't there.
+static double cooked(fixture *f, const char *field) {
+  const spfx_asset_source *source = spfx_project_source(f->project);
+  const void *blob = NULL;
+  size_t size = 0;
+  spfx_load_state state = SPFX_LOAD_PENDING;
+  for (int i = 0; i < 1000 && state == SPFX_LOAD_PENDING; i++) {
+    spfx_project_update(f->project);
+    state = source->get(source->user, id_of(SCENE_ID), &blob, &size);
+  }
+  CHECK_INT(state, SPFX_LOAD_READY);
+  if (state != SPFX_LOAD_READY) return -1;
+  spfx_blob_header head;
+  memcpy(&head, blob, sizeof(head));
+  size_t at = (sizeof(head) + (size_t)head.dep_count * sizeof(spfx_id) + 15) / 16 * 16;
+  spfx_world *world = spfx_world_create(&(spfx_world_desc){.diag = fixture_sink(f)});
+  spfx_registry *registry = spfx_world_registry(world);
+  spfx_script_declare_type(spfx_project_script_env(f->project), id_of(SCRIPT_ID), registry);
+  spfx_prefab *prefab = spfx_prefab_load(
+      registry, (spfx_bytes){(const uint8_t *)blob + at, head.payload_size}, fixture_sink(f));
+  if (prefab) spfx_instantiate(world, prefab, NULL);
+  double value = field_of(world, field);
+  spfx_prefab_destroy(prefab);
+  spfx_world_destroy(world);
+  return value;
+}
+
+TEST(open_brings_the_engine_and_its_scripts) {
+  fixture f;
+  start(&f, "open");
+  CHECK_INT(declared(&f), 1);
+  CHECK(cooked(&f, "speed") == 7.5);
+  CHECK_STR(f.said, "");
+  fixture_end(&f);
+}
+
+TEST(open_scripts_follow_the_files) {
+  fixture f;
+  start(&f, "open-outside");
+  spfx_world *world = spfx_world_create(NULL);
+  CHECK(spfx_project_link(f.project, id_of(SCENE_ID), world));
+  CHECK(field_of(world, "speed") == 7.5);
+  CHECK(cooked(&f, "speed") == 7.5);
+
+  put(&f, "scripts/fox.luau", fox("speed = 6, jump = 2.5"));
+  look_again(&f);
+  CHECK_INT(declared(&f), 2);
+  CHECK(field_of(world, "speed") == 7.5);
+  CHECK(field_of(world, "jump") == 2.5);
+  CHECK(cooked(&f, "jump") == 2.5);
+
+  move(&f, "scripts/fox.luau", "scripts/animals/fox.luau");
+  look_again(&f);
+  CHECK_INT(declared(&f), 2);
+  CHECK(cooked(&f, "jump") == 2.5);
+  CHECK_STR(f.said, "");
+
+  drop(&f, "scripts/animals/fox.luau");
+  look_again(&f);
+  CHECK_INT(declared(&f), 0);
+
+  spfx_project_unlink(f.project, world);
+  spfx_world_destroy(world);
+  fixture_end(&f);
+}
+
+TEST(open_scripts_follow_unsaved_edits) {
+  fixture f;
+  start(&f, "open-edits");
+  spfx_store *store = spfx_project_store(f.project);
+  spfx_at script = {.doc = spfx_project_find(f.project, "scripts/fox.luau")};
+  CHECK(script.doc.value == id_of(SCRIPT_ID).value);
+  CHECK(spfx_doc_set_string(store, script, "text", fox("speed = 6, jump = 3.5")));
+  spfx_project_update(f.project);
+  CHECK_INT(declared(&f), 2);
+  CHECK(cooked(&f, "jump") == 3.5);
+  CHECK(spfx_doc_undo(store, (spfx_id){0}));
+  spfx_project_update(f.project);
+  CHECK_INT(declared(&f), 1);
+  fixture_end(&f);
+}
+
+TEST(open_refuses_a_folder_without_a_project) {
+  fixture f;
+  fixture_empty(&f, "open-none");
+  CHECK(
+      !spfx_project_open(&(spfx_project_desc){.root = f.root, .user_dir = f.user, .diag = fixture_sink(&f)}));
+  CHECK(f.said[0]);
+  fixture_end(&f);
+}
