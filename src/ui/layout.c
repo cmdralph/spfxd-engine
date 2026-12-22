@@ -40,16 +40,54 @@ static ui_node *first_of(const ui_surface *s, const ui_node *n) {
   return n->first_child ? ui_at(s, n->first_child) : NULL;
 }
 
-// The children that follow `first` on its line. Returns the start of the next line, or NULL.
-static ui_node *line_end(const ui_surface *s, const ui_node *n, ui_node *first, double *width) {
-  double room = inner_size(n, UI_X) + 0.01;
-  *width = first->size[UI_X];
-  ui_node *c = next_of(s, first);
-  while (c && *width + n->gap + c->size[UI_X] <= room) {
-    *width += n->gap + c->size[UI_X];
-    c = next_of(s, c);
+static double lead(uint8_t align, double free) { // Space before what is aligned.
+  if (free <= 0) return 0;
+  return align == SPFX_UI_CENTER ? free / 2 : align == SPFX_UI_END ? free : 0;
+}
+
+static bool glued(const ui_node *row, const ui_node *c) {
+  return flows(row) && (c->decl.box.flags & SPFX_UI_GLUE);
+}
+// The space between a child and the next one.
+static double gap_after(const ui_surface *s, const ui_node *n, const ui_node *c) {
+  const ui_node *next = next_of(s, c);
+  return next && !glued(n, next) ? n->gap : 0;
+}
+
+typedef struct flow_line {
+  ui_node *end;         // The first child of the next line, or NULL.
+  double width, height; // Of this one.
+  double base;          // Its text baseline below its top; negative: none.
+} flow_line;
+
+static bool on_baseline(const ui_node *row, const ui_node *c) {
+  return row->decl.box.align == SPFX_UI_START && c->base >= 0;
+}
+
+// The line that begins with `first`. Heights are the ones the children want.
+static flow_line line_from(const ui_surface *s, const ui_node *n, ui_node *first) {
+  double room = inner_size(n, UI_X) + 0.01, above = -1, below = 0;
+  flow_line line = {0};
+  ui_node *c = first;
+  for (; c; c = next_of(s, c)) {
+    if (c != first && !glued(n, c)) {
+      double needs = n->gap + c->size[UI_X]; // With all that is glued to it.
+      for (const ui_node *k = next_of(s, c); k && glued(n, k); k = next_of(s, k)) needs += k->size[UI_X];
+      if (line.width + needs > room) break;
+      line.width += n->gap;
+    }
+    line.width += c->size[UI_X];
+    if (on_baseline(n, c)) {
+      above = BAS_MAX(above, c->base);
+      below = BAS_MAX(below, c->fit[UI_Y] - c->base);
+    } else {
+      line.height = BAS_MAX(line.height, c->fit[UI_Y]);
+    }
   }
-  return c;
+  line.end = c;
+  line.base = above;
+  if (above >= 0) line.height = BAS_MAX(line.height, above + below);
+  return line;
 }
 
 // ---- Wanted sizes, children first ----
@@ -59,17 +97,15 @@ static double natural_size(const solver *v, ui_node *n, double *text_least) {
   int axis = v->axis;
   double sum = 0, most = 0;
   if (axis == UI_Y && flows(n)) {
-    double width;
-    for (ui_node *c = first_of(s, n), *end; c; c = end) {
-      double tallest = 0;
-      end = line_end(s, n, c, &width);
-      for (; c != end; c = next_of(s, c)) tallest = BAS_MAX(tallest, c->fit[UI_Y]);
-      sum += tallest + (end ? n->gap : 0);
+    for (ui_node *c = first_of(s, n); c;) {
+      flow_line line = line_from(s, n, c);
+      sum += line.height + (line.end ? n->gap : 0);
+      c = line.end;
     }
   } else {
     bool sums = along(n, axis);
     for (ui_node *c = first_of(s, n); c; c = next_of(s, c)) {
-      sum += c->fit[axis] + (c->next ? n->gap : 0);
+      sum += c->fit[axis] + gap_after(s, n, c);
       most = BAS_MAX(most, c->fit[axis]);
     }
     if (!sums) sum = most;
@@ -83,6 +119,23 @@ static double natural_size(const solver *v, ui_node *n, double *text_least) {
     own = ui_text_height(v->ui, s, n, inner_size(n, UI_X), text_least);
   }
   return BAS_MAX(sum, own);
+}
+
+// The baseline of the first text in a box, wherever its own layout puts that.
+static double baseline(const solver *v, ui_node *n) {
+  if (n->decl.box.text) return ui_text_base(v->ui, v->s, n, n->fit[UI_Y]);
+  double room = n->fit[UI_Y] - n->pad[UI_Y][0] - n->pad[UI_Y][1], at = n->pad[UI_Y][0];
+  uint8_t layout = n->decl.box.layout;
+  for (const ui_node *c = first_of(v->s, n); c; c = next_of(v->s, c)) {
+    if (c->base >= 0) {
+      double free = room - c->fit[UI_Y];
+      if (layout == SPFX_UI_ROW && !flows(n)) at += lead(n->decl.box.align, free);
+      if (layout == SPFX_UI_STACK) at += free * (c->decl.box.anchor / 3) / 2 + (double)c->decl.box.offset.y;
+      return at + c->base;
+    }
+    if (layout == SPFX_UI_COLUMN) at += c->fit[UI_Y] + n->gap;
+  }
+  return -1;
 }
 
 static void want(const solver *v, ui_node *n) {
@@ -117,6 +170,7 @@ static void want(const solver *v, ui_node *n) {
   n->least[axis] = size.kind != SPFX_UI_SIZE_FIT
                        ? n->fit[axis]
                        : BAS_MIN(n->fit[axis], bound(n, axis, text ? least + pads : 0));
+  if (axis == UI_Y) n->base = baseline(v, n);
 }
 
 // ---- Given sizes, parents first ----
@@ -220,12 +274,9 @@ static void give(const solver *v, ui_node *n) {
   }
   double room = inner_size(n, axis);
   if (axis == UI_Y && flows(n)) {
-    double width;
-    for (ui_node *c = first_of(v->s, n), *end; c; c = end) {
-      end = line_end(v->s, n, c, &width);
-      double tallest = 0;
-      for (ui_node *k = c; k != end; k = next_of(v->s, k)) tallest = BAS_MAX(tallest, k->fit[UI_Y]);
-      for (; c != end; c = next_of(v->s, c)) c->size[UI_Y] = lone_size(n, c, UI_Y, tallest);
+    for (ui_node *c = first_of(v->s, n); c;) {
+      flow_line line = line_from(v->s, n, c);
+      for (; c != line.end; c = next_of(v->s, c)) c->size[UI_Y] = lone_size(n, c, UI_Y, line.height);
     }
     return;
   }
@@ -237,11 +288,6 @@ static void give(const solver *v, ui_node *n) {
 
 static double to_pixel(double points, double scale) { // Halves go up, also below zero, so rows stay even.
   return floor(points * scale + 0.5) / scale;
-}
-
-static double lead(uint8_t align, double free) { // Space before what is aligned.
-  if (free <= 0) return 0;
-  return align == SPFX_UI_CENTER ? free / 2 : align == SPFX_UI_END ? free : 0;
 }
 
 static void place_popup(const ui_surface *s, ui_node *n) {
@@ -279,17 +325,17 @@ static void place_children(const ui_surface *s, ui_node *n, const double *origin
   }
   int main = b->layout == SPFX_UI_ROW ? UI_X : UI_Y, cross = !main;
   if (flows(n)) {
-    double top = origin[UI_Y], width;
-    for (ui_node *c = first_of(s, n), *end; c; c = end) {
-      end = line_end(s, n, c, &width);
-      double tallest = 0, x = origin[UI_X] + lead(b->justify, room[UI_X] - width);
-      for (ui_node *k = c; k != end; k = next_of(s, k)) tallest = BAS_MAX(tallest, k->size[UI_Y]);
-      for (; c != end; c = next_of(s, c)) {
+    double top = origin[UI_Y];
+    for (ui_node *c = first_of(s, n); c;) {
+      flow_line line = line_from(s, n, c);
+      double x = origin[UI_X] + lead(b->justify, room[UI_X] - line.width);
+      for (; c != line.end; c = next_of(s, c)) {
+        double down = on_baseline(n, c) ? line.base - c->base : lead(b->align, line.height - c->size[UI_Y]);
         c->pos[UI_X] = x;
-        c->pos[UI_Y] = top + lead(b->align, tallest - c->size[UI_Y]);
-        x += c->size[UI_X] + n->gap;
+        c->pos[UI_Y] = top + down;
+        x += c->size[UI_X] + gap_after(s, n, c);
       }
-      top += tallest + n->gap;
+      top += line.height + n->gap;
     }
     return;
   }
@@ -337,9 +383,11 @@ static void inherit(const spfx_ui *ui, ui_surface *s, ui_node *n) {
   uint8_t widget = n->decl.widget;
   bool popup = widget == UI_W_POPUP || widget == UI_W_MENU;
   n->disabled = parent->disabled || (flags & SPFX_UI_DISABLED);
+  n->invisible = parent->invisible || n->decl.box.fade >= 1;
   n->passthrough = parent->passthrough || (flags & SPFX_UI_PASSTHROUGH);
+  if (n->decl.grab > 0) s->grabs = true;
   n->takes =
-      !(flags & SPFX_UI_PASSTHROUGH) && widget != UI_W_TOOLTIP &&
+      !n->invisible && !(flags & SPFX_UI_PASSTHROUGH) && widget != UI_W_TOOLTIP &&
       ((flags & SPFX_UI_CLICKABLE) || popup || (!n->passthrough && ((flags & sliding) || paints(ui, n))));
   if (!n->parent)
     n->clip = (spfx_rect){0, 0, s->size.x, s->size.y};
@@ -351,6 +399,7 @@ static void inherit(const spfx_ui *ui, ui_surface *s, ui_node *n) {
 
 static void place(spfx_ui *ui, ui_surface *s) {
   double scale = (double)s->scale;
+  s->grabs = false;
   for (int i = 0; i < s->order.count; i++) {
     ui_node *n = ui_at(s, s->order.items[i]);
     if (s->overlay && n->parent == s->overlay) place_popup(s, n);

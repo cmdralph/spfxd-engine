@@ -8,7 +8,7 @@ static bool is_scope(const ui_node *n) {
   return (n->decl.box.flags & SPFX_UI_FOCUS_SCOPE) || is_popup(n);
 }
 static bool can_focus(const ui_node *n) {
-  return (n->decl.box.flags & SPFX_UI_FOCUSABLE) && !(n->decl.box.flags & SPFX_UI_DISABLED) && !n->disabled;
+  return (n->decl.box.flags & SPFX_UI_FOCUSABLE) && !(n->decl.box.flags & SPFX_UI_DISABLED) && !ui_inert(n);
 }
 
 void ui_focus_set(ui_surface *surface, uint64_t id) {
@@ -109,6 +109,10 @@ bool ui_focus_move(ui_surface *surface, spfx_ui_nav direction) {
 void ui_focus_click(ui_surface *surface, ui_node *hit) {
   if (hit && hit->disabled) hit = NULL;
   for (const ui_node *n = hit; n; n = n->parent ? ui_at(surface, n->parent) : NULL) {
+    if (n->decl.no_click_focus) {
+      if (surface->focus == n->id) return;
+      break;
+    }
     if (!can_focus(n)) continue;
     bool takes = is_list(n) || (n->decl.keys & UI_KEYS_TEXT);
     for (uint32_t i = n->parent; i && !takes; i = ui_at(surface, i)->parent)

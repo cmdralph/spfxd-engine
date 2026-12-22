@@ -1,4 +1,4 @@
-// What a box holds itself: a mark and text. Its size, its place in the box, and how it gives way.
+// What a box holds itself: an icon and text. Its size, its place in the box, and how it gives way.
 #include "ui/internal.h"
 
 float ui_text_points(const spfx_ui *ui, const ui_node *node) {
@@ -45,15 +45,15 @@ static void limit(ui_node *node, float width, int lines) {
   node->text = NULL;
 }
 
-// The mark's side and the space after it.
-static void mark_size(const spfx_ui *ui, const ui_node *node, double *side, double *space) {
-  *side = node->decl.box.mark ? (double)spfx_ui_points(ui, SPFX_UI_N_MARK) : 0;
-  *space = node->decl.box.mark && node->decl.box.text ? (double)spfx_ui_points(ui, SPFX_UI_N_SPACE_S) : 0;
+// The icon's side and the space after it.
+static void icon_size(const spfx_ui *ui, const ui_node *node, double *side, double *space) {
+  *side = node->decl.box.icon ? (double)spfx_ui_points(ui, SPFX_UI_N_MARK) : 0;
+  *space = node->decl.box.icon && node->decl.box.text ? (double)spfx_ui_points(ui, SPFX_UI_N_SPACE_XS) : 0;
 }
 
 double ui_text_width(spfx_ui *ui, const ui_surface *surface, ui_node *node) {
   double side, space;
-  mark_size(ui, node, &side, &space);
+  icon_size(ui, node, &side, &space);
   limit(node, 0, 0);
   const txt_layout *text = ui_text_of(ui, surface, node);
   // Whole pixels, so that rounding the box's edges never leaves less than the text needs.
@@ -63,7 +63,7 @@ double ui_text_width(spfx_ui *ui, const ui_surface *surface, ui_node *node) {
 
 double ui_text_height(spfx_ui *ui, const ui_surface *surface, ui_node *node, double width, double *least) {
   double side, space, scale = (double)surface->scale;
-  mark_size(ui, node, &side, &space);
+  icon_size(ui, node, &side, &space);
   *least = side;
   const txt_layout *text = ui_text_of(ui, surface, node);
   if (!text) return side;
@@ -88,13 +88,26 @@ void ui_text_cut(spfx_ui *ui, const ui_surface *surface, ui_node *node, double h
   limit(node, node->text_limit, BAS_MAX(lines, 1));
 }
 
-void ui_content_of(spfx_ui *ui, const ui_surface *surface, ui_node *node, spfx_rect *mark, spfx_rect *text) {
-  *mark = *text = (spfx_rect){0};
+// One line sits in the middle of its box; a paragraph starts at the top.
+static bool in_middle(const ui_node *node) {
+  return !(node->decl.box.flags & SPFX_UI_WRAP) && !node->first_child;
+}
+
+double ui_text_base(spfx_ui *ui, const ui_surface *surface, ui_node *node, double height) {
+  const txt_layout *text = ui_text_of(ui, surface, node);
+  if (!text) return -1;
+  txt_size size = txt_layout_size(text);
+  double scale = (double)surface->scale, room = height - node->pad[UI_Y][0] - node->pad[UI_Y][1];
+  double top = in_middle(node) ? (room - (double)size.height / scale) / 2 : 0;
+  return node->pad[UI_Y][0] + top + (double)size.ascent / scale;
+}
+
+void ui_content_of(spfx_ui *ui, const ui_surface *surface, ui_node *node, spfx_rect *icon, spfx_rect *text) {
+  *icon = *text = (spfx_rect){0};
   double side, space, scale = (double)surface->scale;
-  mark_size(ui, node, &side, &space);
+  icon_size(ui, node, &side, &space);
   const txt_layout *layout = ui_text_of(ui, surface, node);
   double width = 0, height = 0;
-  bool wraps = node->decl.box.flags & SPFX_UI_WRAP;
   if (layout) {
     txt_size size = txt_layout_size(layout);
     width = (double)size.width / scale;
@@ -107,12 +120,11 @@ void ui_content_of(spfx_ui *ui, const ui_surface *surface, ui_node *node, spfx_r
   top -= node->scroll[UI_Y];
   if (free_x > 0 && node->decl.box.text_align == SPFX_UI_CENTER) left += free_x / 2;
   if (free_x > 0 && node->decl.box.text_align == SPFX_UI_END) left += free_x;
-  // One line sits in the middle of its box; a paragraph starts at the top.
-  bool middle = !wraps && !node->first_child;
+  bool middle = in_middle(node);
   double text_top = top + (middle ? (inner_y - height) / 2 : 0);
-  double mark_top = middle ? top + (inner_y - side) / 2 : top;
+  double icon_top = middle ? top + (inner_y - side) / 2 : top;
 #define PIXEL(v) (float)(floor((v) * scale + 0.5) / scale)
-  if (side > 0) *mark = (spfx_rect){PIXEL(left), PIXEL(mark_top), (float)side, (float)side};
+  if (side > 0) *icon = (spfx_rect){PIXEL(left), PIXEL(icon_top), (float)side, (float)side};
   if (layout) *text = (spfx_rect){PIXEL(left + side + space), PIXEL(text_top), (float)width, (float)height};
 #undef PIXEL
 }

@@ -22,7 +22,7 @@ void ui_signals_clear(ui_surface *surface) {
 spfx_ui_signal ui_signal_of(const ui_surface *surface, const ui_node *node) {
   if (!node->id) return (spfx_ui_signal){0};
   spfx_ui_signal out = surface->signal_id == node->id ? surface->signal : (spfx_ui_signal){0};
-  out.hovered = surface->hot == node->id;
+  out.hovered = ui_hovered(surface, node);
   out.held = surface->active == node->id;
   out.focused = surface->focus == node->id;
   out.focus_ring = out.focused && surface->focus_visible;
@@ -69,6 +69,7 @@ static void point(ui_surface *s, const spfx_ui_event *e) {
   s->pointer = (spfx_vec2){e->x, e->y};
   s->pointer_inside = true;
   s->touch = e->touch;
+  s->mods = e->mods;
 }
 
 static void track_drag(ui_surface *s) {
@@ -119,7 +120,10 @@ static bool route_press(spfx_ui *ui, ui_surface *s, const ui_event *ev) {
   s->focus_visible = false;
   if (!ev->taken) {
     s->game_drag = true;
-    ui_focus_click(s, NULL);
+    if (s->desc.on_demand)
+      ui_focus_set(s, 0); // In a tool, what lies behind the interface is a place to work in, with its keys.
+    else
+      ui_focus_click(s, NULL);
     return false;
   }
   ui_hit hit = ui_hit_test(ui, s, s->pointer, e->button == 1);
@@ -173,7 +177,7 @@ static bool route_release(spfx_ui *ui, ui_surface *s, const ui_event *ev) {
   s->active = 0;
   if (s->touch) s->pointer_inside = false;
   ui_pointer_lock(ui, s, false);
-  if (!held || held->disabled) {
+  if (!held || ui_inert(held)) {
     s->dragging = false;
     return false;
   }
@@ -227,6 +231,7 @@ static bool route_key(ui_surface *s, const ui_event *ev) {
   ui_node *focus = ui_node_by_id(s, s->focus);
   switch (ui_use_of(s, e)) {
   case UI_USE_FOCUS: return pass_on(s, ev, s->focus);
+  case UI_USE_CANCEL: return pass_on(s, ev, s->editing);
   case UI_USE_ACTIVATE:
     s->focus_visible = true;
     return !e->repeat && tell(s, focus, (spfx_ui_signal){.activated = true, .mods = e->mods});
@@ -277,7 +282,7 @@ static void join_text(ui_surface *s, ui_event *ev) {
 
 static bool route_text(ui_surface *s, ui_event *ev) {
   const ui_node *focus = ui_node_by_id(s, s->focus);
-  uint8_t keys = focus && !focus->disabled ? focus->decl.keys : 0;
+  uint8_t keys = focus && !ui_inert(focus) ? focus->decl.keys : 0;
   bool text = ev->e.type == SPFX_UI_EVENT_TEXT;
   if (text) join_text(s, ev);
   if (!(keys & (text ? UI_KEYS_TEXT | UI_KEYS_FIND : UI_KEYS_TEXT))) return false;
@@ -286,7 +291,7 @@ static bool route_text(ui_surface *s, ui_event *ev) {
 
 static bool route_action(ui_surface *s, const ui_event *ev) {
   const ui_node *n = ui_node_by_id(s, ev->target);
-  if (!n || n->disabled) return false;
+  if (!n || ui_inert(n)) return false;
   switch (ev->action) {
   case SPFX_UI_ACT_ACTIVATE: return tell(s, n, (spfx_ui_signal){.activated = true});
   case SPFX_UI_ACT_MENU: return tell(s, n, (spfx_ui_signal){.context = true});
@@ -316,7 +321,7 @@ static bool leaves_edit(const spfx_ui *ui, const ui_surface *s, const ui_event *
   case SPFX_UI_EVENT_KEY_DOWN:
   case SPFX_UI_EVENT_NAV: {
     ui_use use = ui_use_of(s, e);
-    return use != UI_USE_NONE && use != UI_USE_BLOCKED && use != UI_USE_SCROLL &&
+    return use != UI_USE_NONE && use != UI_USE_CANCEL && use != UI_USE_BLOCKED && use != UI_USE_SCROLL &&
            !(use == UI_USE_FOCUS && s->focus == s->editing);
   }
   default: return false;
