@@ -117,8 +117,7 @@ typedef enum spfx_ui_density {
   SPFX_UI_DENSITY_COUNT
 } spfx_ui_density;
 
-// One complete look. Start from spfx_ui_theme_default and change entries; the three visual directions of
-// Phase 1 are three of these.
+// One complete look. Start from spfx_ui_theme_default and change entries.
 typedef struct spfx_ui_theme {
   spfx_color color[SPFX_UI_MODE_COUNT][SPFX_UI_C_COUNT];
   float number[SPFX_UI_DENSITY_COUNT][SPFX_UI_N_COUNT];
