@@ -1,6 +1,7 @@
 // Writes the pack an exported game carries: every asset that its settings and start scene lead to.
 #include "import/cook.h"
 
+#include <SDL3/SDL_iostream.h>
 #include <stdlib.h>
 
 #define PACK_ALIGN ((size_t)16)
@@ -217,6 +218,15 @@ static tls_os_data build(packer *p, spfx_id start_scene) {
   return out;
 }
 
+// Whether the file at a path starts like a pack.
+static bool is_pack(const char *path) {
+  SDL_IOStream *file = SDL_IOFromFile(path, "rb");
+  uint32_t magic = 0;
+  bool yes = file && SDL_ReadIO(file, &magic, sizeof(magic)) == sizeof(magic) && magic == SPFX_PACK_MAGIC;
+  if (file) SDL_CloseIO(file);
+  return yes;
+}
+
 static bool write_pack(spfx_project *project, const char *out_path, const tls_os_data *data) {
   const char *slash = strrchr(out_path, '/');
 #ifdef _WIN32
@@ -230,8 +240,27 @@ static bool write_pack(spfx_project *project, const char *out_path, const tls_os
   const char *folder = length ? bas_arena_strdup(&arena, (spfx_str){out_path, length}) : ".";
   const tls_os *os = &project->os;
   tls_os_status status = os->make_folders(os->user, folder, "");
-  if (status == TLS_OS_OK) status = tls_os_replace(os, folder, out_path + length, data->bytes, data->size);
+  // A pack may take the place of an earlier one and of nothing else: a slip in typing a name must cost no one
+  // a file.
+  bool in_the_way = false;
+  if (status == TLS_OS_OK) {
+    tls_os_info info;
+    status = os->info(os->user, folder, out_path + length, &info);
+    in_the_way = status == TLS_OS_OK && !(info.kind == TLS_KIND_FILE && is_pack(out_path));
+    if (status == TLS_OS_NOT_FOUND) status = TLS_OS_OK;
+  }
+  if (status == TLS_OS_OK && !in_the_way)
+    status = tls_os_replace(os, folder, out_path + length, data->bytes, data->size);
   bas_arena_free(&arena);
+  if (in_the_way) {
+    bas_report(project->diag,
+               (spfx_diag){.severity = SPFX_ERROR,
+                           .code = "pack.in-the-way",
+                           .hint = "Give another name, or move the file away first.",
+                           .path = out_path},
+               "%s is there already and isn't a game's pack, so it was not replaced.", out_path);
+    return false;
+  }
   if (status == TLS_OS_OK) return true;
   bas_report(project->diag,
              (spfx_diag){.severity = SPFX_ERROR,

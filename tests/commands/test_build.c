@@ -6,6 +6,7 @@
 #define change_folder  _chdir
 #define current_folder _getcwd
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #define change_folder  chdir
 #define current_folder getcwd
@@ -288,6 +289,35 @@ TEST(command_new_names_the_project) {
   CHECK(!spfx_command_run(commands, &context, "new /"));
   spfx_commands_destroy(commands);
   spfx_store_destroy(store);
+}
+
+// The pack goes over an earlier pack and over nothing else: a slip of the Tab key must not cost a scene.
+TEST(command_pack_replaces_only_an_earlier_pack) {
+  rig r;
+  rig_start(&r, "pack-in-the-way");
+  char folder[1024], line[1400], scene[1200], pack[1200];
+  folder_of(&r, folder);
+  snprintf(pack, sizeof(pack), "%s/game.spfxpack", folder);
+  snprintf(line, sizeof(line), "pack \"%s\"", pack);
+  CHECK(run(&r, line));
+  CHECK(run(&r, line));
+
+  snprintf(scene, sizeof(scene), "%s/scenes/level1.scene.toml", r.root);
+  char *before = read_text(scene);
+  snprintf(line, sizeof(line), "pack \"%s\"", scene);
+  CHECK(!run(&r, line));
+  CHECK(strstr(r.seen.codes, "pack.in-the-way") != NULL);
+  char *after = read_text(scene);
+  CHECK_STR(after, before);
+  SDL_free(before);
+  SDL_free(after);
+
+  // Too short to hold the mark.
+  write_text(pack, "SP");
+  snprintf(line, sizeof(line), "pack \"%s\"", pack);
+  CHECK(!run(&r, line));
+  CHECK(strstr(r.seen.codes, "pack.in-the-way") != NULL);
+  rig_stop(&r);
 }
 
 TEST(command_build_reports_a_broken_project) {
