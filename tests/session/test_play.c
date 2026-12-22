@@ -380,3 +380,18 @@ TEST(without_an_app_or_a_good_scene_it_says_why) {
   CHECK(!ses_attach(r.ses, r.app)); // Only once.
   rig_end(&r);
 }
+
+TEST(a_scene_that_cannot_be_read_does_not_start) {
+  rig r;
+  rig_start_with(&r, "play-broken", "\n[entity." FOX "]\nname = \"Fox\"\nsprite.image = [\n");
+  CHECK_INT(ses_scene(r.ses).value, id_of(SCENE).value);
+  rig_play(&r);
+  CHECK(ses_play_start(r.ses)); // Only loading tells.
+  for (Uint64 end = SDL_GetTicks() + 20000; ses_play_state(r.ses) == SES_STARTING && SDL_GetTicks() < end;
+       SDL_Delay(1))
+    rig_frames(&r, 1);
+  CHECK_INT(ses_play_state(r.ses), SES_EDITING);
+  CHECK_INT(problems_with(&r, "could not be started", NULL), 1);
+  CHECK(problems_with(&r, "can't be read", NULL) >= 1);
+  rig_end(&r);
+}
