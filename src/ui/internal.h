@@ -434,4 +434,16 @@ const char *ui_name_of(const ui_node *node);  // Accessible name; "" if it has n
 // Writes `quads`, `cmds` and `list`, with its hash, from the final layout.
 void ui_record(spfx_ui *ui, ui_surface *surface);
 
+// What a draw or paint callback draws with.
+struct spfx_ui_draw {
+  spfx_ui *ui;
+  ui_surface *surface;
+  uint16_t clip[4]; // Surface pixels: x0, y0, x1, y1.
+  float alpha;      // Multiplied into every colour: popups fade with all they hold.
+};
+
+// Text laid out by a widget itself, with its top left rounded to a whole pixel.
+void ui_draw_layout(spfx_ui_draw *draw, const txt_layout *layout, spfx_vec2 top_left, spfx_color color);
+void ui_draw_mark(spfx_ui_draw *draw, spfx_ui_mark mark, spfx_rect rect, spfx_color color);
+
 #endif
