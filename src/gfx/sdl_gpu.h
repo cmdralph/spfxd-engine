@@ -99,7 +99,7 @@ void *gfx_sdl_stream_map(void *context, void *stream);
 void gfx_sdl_stream_flush(void *context, void *stream, uint32_t from, uint32_t to);
 bool gfx_sdl_frame_begin(void *context);
 bool gfx_sdl_frame_end(void *context);
-void gfx_sdl_pass_begin(void *context, const gfx_pass_desc *desc, void *color, void *depth);
+void gfx_sdl_pass_begin(void *context, const gfx_pass_desc *desc, void *color, void *depth, void *resolve);
 void gfx_sdl_pass_end(void *context);
 void gfx_sdl_viewport(void *context, int32_t x, int32_t y, uint32_t width, uint32_t height);
 void gfx_sdl_scissor(void *context, int32_t x, int32_t y, uint32_t width, uint32_t height);

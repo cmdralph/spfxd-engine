@@ -19,7 +19,9 @@ public struct SpfxFrame {
 public struct SpfxPass {
   public float4x4 view_proj;
   public float4 viewport;
-  public float4 mode; // x: flat 2D lighting, y: encode to sRGB
+  // x: flat 2D lighting, y: the target is the canvas, which stores sRGB values, z: the target has several samples
+  // per pixel and cut-out surfaces choose theirs by alpha
+  public float4 mode;
 };
 
 public struct SpfxMaterial {
@@ -46,10 +48,27 @@ public float3 spfx_to_srgb(float3 c) {
   return lerp(high, low, step(c, float3(0.0031308)));
 }
 
-// Every colour output goes through here: premultiplied, and encoded where the target stores sRGB itself.
+// Every colour output goes through here, premultiplied. The canvas stores sRGB values and alpha. The 3D scene's
+// targets store linear light and, instead of alpha, how much of what lies behind them shows: opaque surfaces
+// write 0, so the blending can keep it 0 where alpha chooses the samples. Nothing in the scene is brighter than
+// white, because a sample that is would outweigh its neighbours in the average and leave the edge stepped.
 public float4 spfx_output(float3 rgb, float alpha) {
-  float3 color = spfx_pass.mode.y > 0.5 ? spfx_to_srgb(rgb) : rgb;
-  return float4(color * alpha, alpha);
+  if (spfx_pass.mode.y > 0.5) return float4(spfx_to_srgb(rgb) * alpha, alpha);
+  return float4(saturate(rgb) * alpha, 1.0 - alpha);
+}
+
+// How much of this pixel a cut-out surface covers. The edge runs where alpha crosses the threshold. With several
+// samples it is one pixel wide, whatever the size of the texels; with one sample it is hard. Takes derivatives,
+// so call it outside branches.
+public float spfx_cutout(float alpha, float threshold) {
+  float2 slope = float2(ddx(alpha), ddy(alpha));
+  float smooth_edge = saturate((alpha - threshold) / max(length(slope), 1e-4) + 0.5);
+  return spfx_pass.mode.z > 0.5 ? smooth_edge : step(threshold, alpha);
+}
+
+// The output of a cut-out surface: `coverage` says which share of the samples takes the colour.
+public float4 spfx_output_cutout(float3 rgb, float coverage) {
+  return float4(saturate(rgb), spfx_pass.mode.z > 0.5 ? coverage : 0.0);
 }
 
 // `texel` is in texels, `bounds` the half-texel-inset rectangle of the image in its page. With `sharp`, texel
@@ -102,9 +121,10 @@ uint spfx_light_number(uint index) {
   return uint(spfx_data(5120 + index / 4)[index & 3]);
 }
 
+// Bright near the light with a long soft tail: 1 at the light, and 0 with no slope at `range`.
 float spfx_falloff(float distance_squared, float range) {
-  float x = saturate(1.0 - distance_squared / (range * range));
-  return x * x;
+  float d = distance_squared / (range * range), x = saturate(1.0 - d);
+  return x * x / (1.0 + 10.0 * d);
 }
 
 float spfx_cone(float along, Light l) {

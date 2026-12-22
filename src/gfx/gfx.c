@@ -374,7 +374,7 @@ gfx_readback gfx_readback_request(gfx_device *gfx, gfx_texture texture) {
     return none;
   }
   gfx_label_text label = gfx_label(GFX_KIND_TEXTURE, t->base.name);
-  if (t->desc.format != GFX_RGBA8 || t->desc.layers) {
+  if (t->desc.format != GFX_RGBA8 || t->desc.layers || t->desc.samples > 1) {
     gfx_refuse(gfx, "gfx.readback-format", texture.id, "Draw into an RGBA8 texture without layers.",
                "%s can't be read back, because it is not a plain RGBA8 texture.", label.text);
     return none;

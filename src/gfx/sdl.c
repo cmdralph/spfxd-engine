@@ -97,6 +97,10 @@ static bool format_supported(const sdl_ctx *ctx, SDL_GPUTextureFormat format,
   return SDL_GPUTextureSupportsFormat(ctx->device, format, SDL_GPU_TEXTURETYPE_2D, usage);
 }
 
+static SDL_GPUSampleCount sample_count(uint32_t samples) {
+  return samples > 1 ? SDL_GPU_SAMPLECOUNT_4 : SDL_GPU_SAMPLECOUNT_1; // caps.samples is never anything else.
+}
+
 static SDL_GPUVertexElementFormat vertex_format(gfx_vertex_format format) {
   switch (format) {
   case GFX_FLOAT2: return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
@@ -224,6 +228,7 @@ static void *texture_create(void *context, const gfx_texture_desc *desc) {
   SDL_GPUTextureUsageFlags usage =
       desc->format == GFX_DEPTH ? SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET : SDL_GPU_TEXTUREUSAGE_SAMPLER;
   if (desc->target && desc->format != GFX_DEPTH) usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+  if (desc->samples > 1) usage &= ~SDL_GPU_TEXTUREUSAGE_SAMPLER; // Never read, only resolved.
   SDL_GPUTextureFormat format = texture_format(ctx, desc->format);
   if (!format_supported(ctx, format, usage)) {
     SDL_SetError("This graphics device doesn't support the format%s", desc->target ? " as a target" : "");
@@ -241,6 +246,7 @@ static void *texture_create(void *context, const gfx_texture_desc *desc) {
                        .height = desc->height,
                        .layer_count_or_depth = BAS_MAX(desc->layers, 1),
                        .num_levels = 1,
+                       .sample_count = sample_count(desc->samples),
                        .props = properties,
                    });
   bool ok = capture_end(&capture, gpu != NULL);
@@ -435,6 +441,14 @@ static void *pipeline_create(void *context, const gfx_pipeline_desc *desc, void 
                       .alpha_blend_op = SDL_GPU_BLENDOP_ADD,
                       .enable_blend = desc->blend},
   };
+  if (desc->alpha_to_coverage)
+    color.blend_state = (SDL_GPUColorTargetBlendState){.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+                                                       .dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ZERO,
+                                                       .color_blend_op = SDL_GPU_BLENDOP_ADD,
+                                                       .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO,
+                                                       .dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO,
+                                                       .alpha_blend_op = SDL_GPU_BLENDOP_ADD,
+                                                       .enable_blend = true};
   SDL_PropertiesID properties =
       name_properties(ctx, SDL_PROP_GPU_GRAPHICSPIPELINE_CREATE_NAME_STRING, desc->name);
   SDL_GPUGraphicsPipelineCreateInfo info = {
@@ -448,6 +462,8 @@ static void *pipeline_create(void *context, const gfx_pipeline_desc *desc, void 
       .rasterizer_state = {.cull_mode = cull_mode(desc->cull),
                            .front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE,
                            .enable_depth_clip = true},
+      .multisample_state = {.sample_count = sample_count(desc->samples),
+                            .enable_alpha_to_coverage = desc->alpha_to_coverage},
       .depth_stencil_state = {.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL,
                               .enable_depth_test = desc->depth != GFX_DEPTH_OFF,
                               .enable_depth_write = desc->depth == GFX_DEPTH_TEST_WRITE},
@@ -757,6 +773,18 @@ static const gfx_ops ops_table = {
     .wait_idle = gfx_sdl_wait_idle,
 };
 
+// 4 where every format that may have several samples can have them.
+static uint32_t find_samples(const sdl_ctx *ctx) {
+  const gfx_format formats[] = {GFX_RGBA8, GFX_DEPTH, GFX_RGBA16F};
+  for (int i = 0; i < BAS_COUNT(formats); ++i) {
+    if (formats[i] == GFX_RGBA16F && !ctx->caps.hdr_target) continue;
+    if (!SDL_GPUTextureSupportsSampleCount(ctx->device, texture_format(ctx, formats[i]),
+                                           SDL_GPU_SAMPLECOUNT_4))
+      return 1;
+  }
+  return 4;
+}
+
 static bool set_up(sdl_ctx *ctx, bool hardware_only) {
   ctx->device = create_device(ctx->debug, hardware_only);
   if (!ctx->device || !SDL_SetGPUAllowedFramesInFlight(ctx->device, GFX_FRAMES_IN_FLIGHT)) return false;
@@ -765,6 +793,7 @@ static bool set_up(sdl_ctx *ctx, bool hardware_only) {
   bool full = format_supported(ctx, SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
                                SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
   ctx->depth_format = full ? SDL_GPU_TEXTUREFORMAT_D32_FLOAT : SDL_GPU_TEXTUREFORMAT_D24_UNORM;
+  ctx->caps.samples = find_samples(ctx);
   ctx->staging = gfx_sdl_transfer_buffer(ctx, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, STAGING_BYTES);
   return ctx->staging && create_samplers(ctx) && create_dummies(ctx);
 }

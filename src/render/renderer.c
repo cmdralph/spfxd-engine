@@ -90,6 +90,7 @@ void rnd_material_destroy(rnd_renderer *r, rnd_material material) {
 // ---- Scene targets ----
 
 static void destroy_scene(rnd_renderer *r, rnd_scene_target *scene) {
+  if (scene->samples.id) gfx_texture_destroy(r->gfx, scene->samples);
   if (scene->color.id) gfx_texture_destroy(r->gfx, scene->color);
   if (scene->depth.id) gfx_texture_destroy(r->gfx, scene->depth);
   if (scene->overlay.id) gfx_texture_destroy(r->gfx, scene->overlay);
@@ -123,9 +124,15 @@ rnd_scene_target *rnd_scene_acquire(rnd_renderer *r, uint32_t width, uint32_t he
   gfx_texture_desc desc = {
       .width = width, .height = height, .format = r->scene_format, .target = true, .name = "scene"};
   scene->color = gfx_texture_create(r->gfx, &desc);
+  desc.samples = r->samples;
+  if (r->samples > 1) {
+    desc.name = "scene samples";
+    scene->samples = gfx_texture_create(r->gfx, &desc);
+  }
   desc.format = GFX_DEPTH;
+  desc.name = "scene depth";
   scene->depth = gfx_texture_create(r->gfx, &desc);
-  bool made = scene->color.id && scene->depth.id;
+  bool made = scene->color.id && scene->depth.id && (r->samples == 1 || scene->samples.id);
   r->failed_width = made ? 0 : width;
   r->failed_height = made ? 0 : height;
   if (!made) {
@@ -181,6 +188,9 @@ rnd_renderer *rnd_create(const rnd_desc *desc) {
   r->allocator = a;
   r->diag = desc->diag;
   r->scene_format = gfx_get_caps(r->gfx)->hdr_target ? GFX_RGBA16F : GFX_RGBA8_SRGB;
+  // Only RGBA16F holds linear light and can have several samples.
+  bool one = desc->single_sample || r->scene_format != GFX_RGBA16F;
+  r->samples = one ? 1 : gfx_get_caps(r->gfx)->samples;
   r->light_data = bas_alloc_zero(a, sizeof(r->light_data[0]) * RND_DATA_TEXELS);
   r->list = rnd_list_create(a);
   bas_arena_init(&r->arena, a, 1u << 20);

@@ -70,6 +70,7 @@ float4 fragment_main(Varyings v) : SV_Target {
     alpha *= 1.0 - smoothstep(0.5, 1.0, spfx_params.more.y / near);
   }
   alpha *= spfx_params.color.a;
-  float3 color = spfx_params.color.rgb * alpha;
-  return float4(spfx_pass.mode.y > 0.5 ? color : spfx_to_linear(color), alpha);
+  float3 color = spfx_params.color.rgb;
+  if (spfx_pass.mode.y > 0.5) return float4(color * alpha, alpha);
+  return spfx_output(spfx_to_linear(color), alpha);
 }
