@@ -7,7 +7,11 @@ static void take(void *user, const spfx_diag *diag) {
   fixture *f = user;
   if (f->count < BAS_COUNT(f->seen)) {
     seen_diag *s = &f->seen[f->count];
-    *s = (seen_diag){.severity = diag->severity, .line = diag->line, .column = diag->column, .asset = diag->asset};
+    *s = (seen_diag){.severity = diag->severity,
+                     .line = diag->line,
+                     .column = diag->column,
+                     .asset = diag->asset,
+                     .object = diag->object};
     SDL_strlcpy(s->code, diag->code ? diag->code : "", sizeof(s->code));
     SDL_strlcpy(s->message, diag->message, sizeof(s->message));
     SDL_strlcpy(s->hint, diag->hint ? diag->hint : "", sizeof(s->hint));
@@ -43,39 +47,56 @@ static const spfx_field_info robot_fields[] = {
     {.name = "voice", .kind = SPFX_KIND_ASSET, .offset = 72, .asset = "audio"},
     {.name = "end", .kind = SPFX_KIND_BOOL, .offset = 80}, // A word of the language: can't be reached.
 };
-static const spfx_type_info robot = {.id = 200, .name = "robot_arm", .version = 1, .size = 88, .align = 8,
-                                     .field_count = BAS_COUNT(robot_fields), .fields = robot_fields};
+static const spfx_type_info robot = {.id = 200,
+                                     .name = "robot_arm",
+                                     .version = 1,
+                                     .size = 88,
+                                     .align = 8,
+                                     .field_count = BAS_COUNT(robot_fields),
+                                     .fields = robot_fields};
 static const spfx_field_info paint_params[] = {{.name = "entity", .kind = SPFX_KIND_ENTITY},
                                                {.name = "color", .kind = SPFX_KIND_COLOR, .offset = 8}};
 static const spfx_field_info quake_params[] = {{.name = "strength", .kind = SPFX_KIND_F32},
                                                {.name = "repeat", .kind = SPFX_KIND_BOOL, .offset = 4}};
 static const spfx_function_info functions[] = {
-    {.name = "paint", .size = 24, .param_count = 2, .params = paint_params, .result = SPFX_KIND_BOOL, .call = no_call},
+    {.name = "paint",
+     .size = 24,
+     .param_count = 2,
+     .params = paint_params,
+     .result = SPFX_KIND_BOOL,
+     .call = no_call},
     {.name = "quake", .size = 8, .param_count = 2, .params = quake_params, .call = no_call},
     {.name = "wait", .size = 8, .param_count = 2, .params = quake_params, .call = no_call}, // Taken.
 };
-static const spfx_schema schema = {.types = &robot, .type_count = 1, .functions = functions,
-                                   .function_count = BAS_COUNT(functions)};
+static const spfx_schema schema = {
+    .types = &robot, .type_count = 1, .functions = functions, .function_count = BAS_COUNT(functions)};
 
 static const spfx_field_meta robot_about[] = {
-    {.doc = "How fast it turns.", .unit = "deg/s"}, {.unit = "m/s"}, {.doc = "Two\nlines."},
-    {0}, {0}, {0}, {0}, {0}, {0},
+    {.doc = "How fast it turns.", .unit = "deg/s"},
+    {.unit = "m/s"},
+    {.doc = "Two\nlines."},
+    {0},
+    {0},
+    {0},
+    {0},
+    {0},
+    {0},
 };
-static const spfx_item_meta robot_meta = {.name = "robot_arm", .doc = "An arm that lifts things.",
-                                          .field_count = BAS_COUNT(robot_about), .fields = robot_about};
+static const spfx_item_meta robot_meta = {.name = "robot_arm",
+                                          .doc = "An arm that lifts things.",
+                                          .field_count = BAS_COUNT(robot_about),
+                                          .fields = robot_about};
 static const spfx_item_meta quake_meta = {.name = "quake", .doc = "Shakes everything."};
-static const spfx_meta meta = {.types = &robot_meta, .type_count = 1, .functions = &quake_meta, .function_count = 1};
+static const spfx_meta meta = {
+    .types = &robot_meta, .type_count = 1, .functions = &quake_meta, .function_count = 1};
 static const spfx_meta *const metas[] = {&meta};
 
 fixture *fixture_open(void) {
   fixture *f = SDL_calloc(1, sizeof(*f));
   f->registry = spfx_registry_create((spfx_allocator){0}, fixture_sink(f));
   CHECK(spfx_registry_add(f->registry, &schema));
-  f->env = spfx_script_env_create(&(spfx_script_env_desc){.diag = fixture_sink(f),
-                                                          .registry = f->registry,
-                                                          .metas = metas,
-                                                          .meta_count = 1,
-                                                          .find = find_asset});
+  f->env = spfx_script_env_create(&(spfx_script_env_desc){
+      .diag = fixture_sink(f), .registry = f->registry, .metas = metas, .meta_count = 1, .find = find_asset});
   for (int i = 0; i < f->count; i++) printf("  opening: %s\n", f->seen[i].message);
   CHECK_INT(f->count, 0);
   return f;
@@ -111,7 +132,8 @@ const spfx_script_declaration *fixture_declare(fixture *f, const char *source) {
   return spfx_script_declared(f->env, SCRIPT_ID);
 }
 
-void expect_first(const char *file, int line, const fixture *f, const char *source, int at, const char *message) {
+void expect_first(const char *file, int line, const fixture *f, const char *source, int at,
+                  const char *message) {
   if (f->count && f->seen[0].line == at && strstr(f->seen[0].message, message)) return;
   test_fail(file, line, "expected \"%s\" at line %d, got \"%s\" at line %d for\n%s", message, at,
             f->count ? f->seen[0].message : "(nothing)", f->count ? f->seen[0].line : 0, source);
@@ -119,7 +141,7 @@ void expect_first(const char *file, int line, const fixture *f, const char *sour
 
 char *load_file(const char *name, size_t *size) {
   char path[256];
-  SDL_snprintf(path, sizeof(path), "tests/script_tools/%s", name);
+  SDL_snprintf(path, sizeof(path), "tests/%s", name);
   char *text = SDL_LoadFile(path, size);
   if (!text) test_fail(__FILE__, __LINE__, "can't read %s", path);
   return text;

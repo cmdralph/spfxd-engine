@@ -72,6 +72,7 @@ typedef struct gfx_caps {
   uint32_t max_texture_size;        // At least 2048.
   uint32_t max_texture_layers;      // At least 256.
   bool hdr_target;                  // False only on ES and WebGL without float colour buffers.
+  bool software;                    // The processor draws: slow, and blended colours are less exact.
   char device_name[128];
 } gfx_caps;
 

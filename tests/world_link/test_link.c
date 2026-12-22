@@ -1,0 +1,341 @@
+// The live link: whatever happens to the document, the linked world holds what a fresh one would.
+#include "support.h"
+
+#include <stdlib.h>
+
+static const char SCENE[] =
+    "\n[entity.59zt24mnpzx4]\nname = \"Camera\"\ntransform.position = [0.0, 2.0, 10.0]\n"
+    "camera.projection = \"orthographic\"\n"
+    "\n[entity.1hy43kwjrp1x]\nname = \"Lights\"\n"
+    "\n[entity.5a7z3dj8fssz]\nname = \"Sun\"\nparent = \"1hy43kwjrp1x\"\nlight.kind = \"sun\"\n"
+    "\n[entity.25b9ee0zbgj0]\nname = \"Player\"\ntags = [\"hero\"]\n"
+    "sprite.image = \"@" IMAGE_ID "\"\nscript.player.source = \"@" SCRIPT_ID "\"\n"
+    "script.player.speed = 6.5\nscript.player.target = \"#5a7z3dj8fssz\"\n";
+
+static spfx_at at_of(const fixture *f, const char *object) {
+  return (spfx_at){f->scene, spfx_id_parse(object)};
+}
+
+static spfx_entity entity_of(const view *v, const fixture *f, const char *object) {
+  return spfx_find_stable(v->world, spfx_id_derive(f->scene, spfx_id_parse(object)));
+}
+
+static const spfx_transform *transform_of(const view *v, const fixture *f, const char *object) {
+  return spfx_transform_get(v->world, entity_of(v, f, object));
+}
+
+// How many entities hang below this one.
+static int count_entities(const spfx_world *world, spfx_entity above) {
+  int count = 0;
+  for (spfx_entity e = spfx_first_child(world, above); e.id; e = spfx_next_sibling(world, e))
+    count += 1 + count_entities(world, e);
+  return count;
+}
+
+TEST(a_drag_is_followed_before_it_ends) {
+  fixture f;
+  CHECK(fixture_start(&f, "drag", SCENE));
+  view *v = view_new(&f);
+  CHECK(v->world != NULL);
+  if (!v->world) return;
+  CHECK(spfx_doc_begin(f.store, "Move"));
+  for (int i = 1; i <= 3; i++) {
+    float position[3] = {(float)i, 2, 10};
+    CHECK(spfx_doc_set_floats(f.store, at_of(&f, "59zt24mnpzx4"), "transform.position", position, 3));
+    CHECK_NEAR(transform_of(v, &f, "59zt24mnpzx4")->position.x, i, 0);
+  }
+  CHECK(spfx_doc_commit(f.store));
+  CHECK(spfx_doc_undo(f.store, (spfx_id){0}));
+  CHECK_NEAR(transform_of(v, &f, "59zt24mnpzx4")->position.x, 0, 0);
+  CHECK(spfx_doc_redo(f.store, (spfx_id){0}));
+  CHECK_NEAR(transform_of(v, &f, "59zt24mnpzx4")->position.x, 3, 0);
+  CHECK_FRESH(&f, v, "a drag");
+  view_free(&f, v);
+  fixture_stop(&f);
+}
+
+TEST(a_field_change_keeps_what_the_game_changed) {
+  fixture f;
+  CHECK(fixture_start(&f, "keep", SCENE));
+  view *v = view_new(&f);
+  if (!v->world) return;
+  spfx_entity camera = entity_of(v, &f, "59zt24mnpzx4");
+  spfx_transform_edit(v->world, camera)->scale = (spfx_vec3){4, 4, 4};
+  float position[3] = {7, 0, 0};
+  CHECK(spfx_doc_set_floats(f.store, at_of(&f, "59zt24mnpzx4"), "transform.position", position, 3));
+  CHECK_NEAR(spfx_transform_get(v->world, camera)->position.x, 7, 0);
+  CHECK_NEAR(spfx_transform_get(v->world, camera)->scale.x, 4, 0);
+  view_free(&f, v);
+  fixture_stop(&f);
+}
+
+TEST(entities_come_go_and_move_with_their_objects) {
+  fixture f;
+  CHECK(fixture_start(&f, "tree", SCENE));
+  view *v = view_new(&f);
+  if (!v->world) return;
+  CHECK_INT(count_entities(v->world, (spfx_entity){0}), 4);
+
+  CHECK(spfx_doc_remove(f.store, at_of(&f, "1hy43kwjrp1x"))); // With its child.
+  CHECK_INT(count_entities(v->world, (spfx_entity){0}), 2);
+  CHECK_FRESH(&f, v, "removing a parent");
+  CHECK(spfx_doc_undo(f.store, (spfx_id){0}));
+  CHECK_INT(count_entities(v->world, (spfx_entity){0}), 4);
+  CHECK_FRESH(&f, v, "bringing it back"); // The script points at the sun again.
+
+  spfx_at added = spfx_doc_add(f.store, at_of(&f, "1hy43kwjrp1x"), "entity", (spfx_id){0});
+  CHECK(added.object.value != 0);
+  CHECK_INT(count_entities(v->world, (spfx_entity){0}), 5);
+  CHECK(spfx_doc_set_string(f.store, added, "name", "Lamp"));
+  CHECK_FRESH(&f, v, "adding");
+
+  CHECK(spfx_doc_move(f.store, at_of(&f, "25b9ee0zbgj0"), spfx_id_parse("1hy43kwjrp1x"), added.object));
+  CHECK_FRESH(&f, v, "moving under a parent");
+  CHECK(spfx_doc_move(f.store, at_of(&f, "25b9ee0zbgj0"), (spfx_id){0}, spfx_id_parse("59zt24mnpzx4")));
+  CHECK_FRESH(&f, v, "moving back out");
+  CHECK(spfx_doc_undo(f.store, (spfx_id){0}));
+  CHECK_FRESH(&f, v, "undoing the move");
+  view_free(&f, v);
+  fixture_stop(&f);
+}
+
+TEST(an_outside_change_is_followed) {
+  fixture f;
+  CHECK(fixture_start(&f, "outside", SCENE));
+  view *v = view_new(&f);
+  if (!v->world) return;
+  char text[4096];
+  scene_text(text, sizeof(text),
+             "\n[entity.1hy43kwjrp1x]\nname = \"Lamps\"\n"
+             "\n[entity.59zt24mnpzx4]\nname = \"Camera\"\nparent = \"1hy43kwjrp1x\"\ncamera = {}\n"
+             "\n[entity.7s3c4dwa7n36]\nname = \"New\"\nlight.range = 3.0\ntags = [\"hero\", \"new\"]\n");
+  CHECK_INT(spfx_store_reload(f.store, f.scene, text, strlen(text)), 0);
+  CHECK_INT(count_entities(v->world, (spfx_entity){0}), 3);
+  CHECK(!spfx_alive(v->world, entity_of(v, &f, "25b9ee0zbgj0")));
+  CHECK_FRESH(&f, v, "reloading");
+  view_free(&f, v);
+  fixture_stop(&f);
+}
+
+TEST(a_script_that_changes_is_declared_again) {
+  fixture f;
+  CHECK(fixture_start(&f, "script", SCENE));
+  view *v = view_new(&f);
+  if (!v->world) return;
+  spfx_type type = spfx_registry_find(spfx_world_registry(v->world), "script:" SCRIPT_ID);
+  CHECK(type != 0);
+  CHECK(spfx_has(v->world, entity_of(v, &f, "25b9ee0zbgj0"), type));
+
+  spfx_at player = at_of(&f, "25b9ee0zbgj0");
+  CHECK(spfx_doc_set_string(f.store, player, "script.player.source", "@" OTHER_ID));
+  CHECK(!spfx_has(v->world, entity_of(v, &f, "25b9ee0zbgj0"), type));
+  CHECK_FRESH(&f, v, "choosing another script");
+  CHECK(spfx_doc_undo(f.store, (spfx_id){0}));
+  CHECK(spfx_has(v->world, entity_of(v, &f, "25b9ee0zbgj0"), type));
+  CHECK_FRESH(&f, v, "undoing it");
+
+  spfx_id script = spfx_id_parse(SCRIPT_ID);
+  CHECK(spfx_project_find(f.project, "scripts/player.luau").value == script.value);
+  f.scripts.extra = true;
+  int before = f.scripts.declared;
+  CHECK(spfx_doc_set_string(f.store, (spfx_at){.doc = script}, "text", "-- player, with more\n"));
+  CHECK(f.scripts.declared > before);
+  CHECK_FRESH(&f, v, "editing the script");
+
+  // The script module may only know the new fields by the time the project takes the edit in.
+  f.scripts.extra = false;
+  CHECK(spfx_doc_set_string(f.store, (spfx_at){.doc = script}, "text", "-- player, again\n"));
+  f.scripts.extra = true;
+  spfx_project_update(f.project);
+  CHECK_FRESH(&f, v, "the update after editing the script");
+  view_free(&f, v);
+  fixture_stop(&f);
+}
+
+TEST(a_script_that_is_repaired_comes_back) {
+  fixture f;
+  CHECK(fixture_start(&f, "repair", SCENE));
+  f.scripts.broken = true;
+  view *v = view_new(&f);
+  if (!v->world) return;
+  CHECK(reported(&f.reports, "import.scene-script"));
+  CHECK(spfx_registry_find(spfx_world_registry(v->world), "script:" SCRIPT_ID) == 0);
+  spfx_id script = spfx_project_find(f.project, "scripts/player.luau");
+  f.scripts.broken = false;
+  CHECK(spfx_doc_set_string(f.store, (spfx_at){.doc = script}, "text", "-- player, repaired\n"));
+  spfx_type type = spfx_registry_find(spfx_world_registry(v->world), "script:" SCRIPT_ID);
+  CHECK(type != 0);
+  CHECK(spfx_has(v->world, entity_of(v, &f, "25b9ee0zbgj0"), type));
+  CHECK_FRESH(&f, v, "repairing the script");
+  view_free(&f, v);
+  fixture_stop(&f);
+}
+
+TEST(an_unlinked_world_is_left_alone) {
+  fixture f;
+  CHECK(fixture_start(&f, "unlink", SCENE));
+  view *v = view_new(&f), *other = view_new(&f);
+  if (!v->world || !other->world) return;
+  spfx_project_unlink(f.project, v->world);
+  float position[3] = {9, 9, 9};
+  CHECK(spfx_doc_set_floats(f.store, at_of(&f, "59zt24mnpzx4"), "transform.position", position, 3));
+  CHECK_NEAR(transform_of(v, &f, "59zt24mnpzx4")->position.x, 0, 0);
+  CHECK_NEAR(transform_of(other, &f, "59zt24mnpzx4")->position.x, 9, 0);
+  spfx_project_unlink(f.project, v->world); // Twice does nothing.
+  view_free(&f, other);
+  view_free(&f, v);
+  fixture_stop(&f);
+}
+
+TEST(only_a_scene_can_be_linked) {
+  fixture f;
+  CHECK(fixture_start(&f, "not", SCENE));
+  spfx_world *world = spfx_world_create(NULL);
+  reports_clear(&f.reports);
+  CHECK(!spfx_project_link(f.project, spfx_id_parse(SCRIPT_ID), world));
+  CHECK(reported(&f.reports, "link.not-a-scene"));
+  CHECK(!spfx_project_link(f.project, spfx_id_parse("3333333333ab"), world));
+  CHECK(!spfx_project_link(f.project, f.scene, NULL));
+  CHECK_INT(count_entities(world, (spfx_entity){0}), 0);
+  spfx_world_destroy(world);
+  fixture_stop(&f);
+}
+
+// ---- Random edits ----
+
+typedef struct random_state {
+  uint64_t state;
+} random_state;
+
+static uint32_t pick(random_state *r, uint32_t limit) {
+  r->state ^= r->state << 13;
+  r->state ^= r->state >> 7;
+  r->state ^= r->state << 17;
+  return (uint32_t)((r->state >> 16) % limit);
+}
+
+#define MOST_OBJECTS 64
+
+// Every object of the scene.
+static size_t objects_of(const fixture *f, spfx_id *out) {
+  size_t count = spfx_doc_children(f->store, (spfx_at){.doc = f->scene}, out, MOST_OBJECTS);
+  if (count > MOST_OBJECTS) count = MOST_OBJECTS;
+  for (size_t i = 0; i < count; i++) {
+    size_t more = spfx_doc_children(f->store, (spfx_at){f->scene, out[i]}, out + count, MOST_OBJECTS - count);
+    count += more > MOST_OBJECTS - count ? MOST_OBJECTS - count : more;
+  }
+  return count;
+}
+
+static void set_field(fixture *f, random_state *r, spfx_at at) {
+  static const struct {
+    const char *key, *values[4];
+  } FIELDS[] = {
+      {"name", {"\"A\"", "\"B\"", "\"Torch\"", NULL}},
+      {"tags", {"[\"hero\"]", "[\"hero\", \"loud\"]", "[]", NULL}},
+      {"transform.position", {"[1.0, 2.0, 3.0]", "[-4.0, 0.0, 0.5]", "\"nonsense\"", NULL}},
+      {"transform.rotation", {"[0.0, 90.0, 0.0]", "[45.0, 0.0, 0.0]", "[0.0, 0.0, 0.0]", NULL}},
+      {"light.range", {"3.0", "12.5", "-1.0", NULL}},
+      {"light.color", {"\"#ff0000\"", "\"#00ff0080\"", "[0.5, 0.5, 0.5]", NULL}},
+      {"light.kind", {"\"spot\"", "\"sun\"", "\"candle\"", NULL}},
+      {"light.intensity", {"2.0", "3.0", "4.0", NULL}},
+      {"camera.fov", {"40.0", "90.0", "500.0", NULL}},
+      {"sprite.image", {"\"@" IMAGE_ID "\"", "\"@" IMAGE_ID ":frame/1\"", "\"\"", NULL}},
+      {"sprite.layer", {"3", "-2", "100000", NULL}},
+      {"mystery.value", {"1", "2", "3", NULL}},
+      {"script.player.source", {"\"@" SCRIPT_ID "\"", "\"@" OTHER_ID "\"", "\"@3333333333ab\"", NULL}},
+      {"script.player.speed", {"1.0", "2.5", "\"fast\"", NULL}},
+      {"script.player.target", {"\"#59zt24mnpzx4\"", "\"#5a7z3dj8fssz\"", "\"#25b9ee0zbgj0\"", NULL}},
+      {"script.other.source", {"\"@" OTHER_ID "\"", "\"@" SCRIPT_ID "\"", "\"\"", NULL}},
+      {"script.other.disabled", {"true", "false", "true", NULL}},
+      {"script.other.note", {"\"hi\"", "\"there\"", "\"far too long to fit in it\"", NULL}},
+  };
+  uint32_t field = pick(r, (uint32_t)(sizeof(FIELDS) / sizeof(FIELDS[0])));
+  (void)spfx_doc_set(f->store, at, FIELDS[field].key, FIELDS[field].values[pick(r, 4)]);
+}
+
+static void change(fixture *f, random_state *r, char *snapshot, size_t snapshot_size) {
+  spfx_id objects[MOST_OBJECTS];
+  size_t count = objects_of(f, objects);
+  spfx_at at = {f->scene, count ? objects[pick(r, (uint32_t)count)] : (spfx_id){0}};
+  spfx_id other = count && pick(r, 3) ? objects[pick(r, (uint32_t)count)] : (spfx_id){0};
+  switch (pick(r, 12)) {
+  case 0:
+    if (count < 24) (void)spfx_doc_add(f->store, (spfx_at){f->scene, other}, "entity", (spfx_id){0});
+    break;
+  case 1:
+    if (count > 3) (void)spfx_doc_remove(f->store, at);
+    break;
+  case 2: (void)spfx_doc_move(f->store, at, other, (spfx_id){0}); break;
+  case 3: (void)spfx_doc_move(f->store, at, spfx_doc_parent(f->store, at), other); break;
+  case 4: {
+    static const char *const COMPONENTS[] = {"light", "camera", "sprite", "environment"};
+    const char *component = COMPONENTS[pick(r, 4)];
+    if (spfx_doc_has_component(f->store, at, component))
+      (void)spfx_doc_remove_component(f->store, at, component);
+    else
+      (void)spfx_doc_add_component(f->store, at, component);
+    break;
+  }
+  case 5: (void)spfx_doc_undo(f->store, (spfx_id){0}); break;
+  case 6: (void)spfx_doc_redo(f->store, (spfx_id){0}); break;
+  case 7:
+    // A step of several edits, sometimes thrown away.
+    (void)spfx_doc_begin(f->store, "Several");
+    for (uint32_t i = 0; i < 3; i++) set_field(f, r, at);
+    (void)spfx_doc_add(f->store, at, "entity", (spfx_id){0});
+    if (pick(r, 2))
+      spfx_doc_cancel(f->store);
+    else
+      (void)spfx_doc_commit(f->store);
+    break;
+  case 8: {
+    // Another program puts back an older text.
+    size_t size = 0;
+    char *now = spfx_store_write(f->store, f->scene, &size);
+    if (!now) break;
+    spfx_store_saved(f->store, f->scene, now, size);
+    if (snapshot[0]) (void)spfx_store_reload(f->store, f->scene, snapshot, strlen(snapshot));
+    if (pick(r, 2) && size < snapshot_size) memcpy(snapshot, now, size + 1);
+    spfx_store_free(f->store, now);
+    break;
+  }
+  default: set_field(f, r, at); break;
+  }
+}
+
+TEST(after_any_edits_the_linked_world_equals_a_fresh_one) {
+  for (uint64_t seed = 1; seed <= 6; seed++) {
+    fixture f;
+    CHECK(fixture_start(&f, "random", SCENE));
+    view *v = view_new(&f);
+    if (!v->world) return;
+    random_state r = {seed * 0x9e3779b97f4a7c15u};
+    static char snapshot[64 * 1024];
+    char *start = spfx_store_write(f.store, f.scene, NULL);
+    snprintf(snapshot, sizeof(snapshot), "%s", start);
+    spfx_store_free(f.store, start);
+    for (int step = 0; step < 150; step++) {
+      // Reports are not the point here, and there are a great many.
+      reports_clear(&f.reports);
+      reports_clear(&v->reports);
+      change(&f, &r, snapshot, sizeof(snapshot));
+      char after[64];
+      snprintf(after, sizeof(after), "step %d of seed %llu", step, (unsigned long long)seed);
+      view *fresh = view_new(&f);
+      spfx_allocator heap = {0};
+      spfx_bytes a = spfx_cook(v->world, (spfx_entity){0}, f.scene, heap);
+      spfx_bytes b = spfx_cook(fresh->world, (spfx_entity){0}, f.scene, heap);
+      bool same = a.ptr && b.ptr && a.len == b.len && !memcmp(a.ptr, b.ptr, a.len);
+      spfx_cooked_free(heap, a);
+      spfx_cooked_free(heap, b);
+      view_free(&f, fresh);
+      if (!same) {
+        CHECK_FRESH(&f, v, after); // Says what differs; one failure is enough.
+        break;
+      }
+    }
+    view_free(&f, v);
+    fixture_stop(&f);
+  }
+}

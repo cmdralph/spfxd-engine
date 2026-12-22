@@ -428,12 +428,21 @@ TEST(cooked_old_layouts_load_into_new_code) {
   stage_close(&b);
 }
 
+static spfx_type declare_gone(spfx_registry *registry) {
+  static const int32_t defaults = 6;
+  static const spfx_field_info field = {.name = "left", .kind = SPFX_KIND_I32, .size = 4};
+  return spfx_registry_declare(
+      registry,
+      &(spfx_type_info){
+          .name = "gone", .size = 4, .align = 4, .fields = &field, .field_count = 1, .defaults = &defaults});
+}
+
 TEST(cooked_unknown_type_is_left_out) {
   stage s, t;
   stage_open(&s);
   stage_open(&t);
-  spfx_type gone = spfx_tag(s.w, "gone");
-  spfx_entity e = spfx_spawn(s.w, &(spfx_spawn_desc){.name = "E", .tags = {gone}});
+  spfx_entity e = spfx_spawn(s.w, &(spfx_spawn_desc){.name = "E"});
+  spfx_add(s.w, e, declare_gone(s.registry), &(int32_t){8});
   spfx_bytes blob = cook(s.w, e, 42);
   spfx_prefab *prefab = load(&t, blob);
   CHECK(prefab != NULL);
@@ -443,14 +452,102 @@ TEST(cooked_unknown_type_is_left_out) {
   CHECK(strstr(t.log.message, "gone"));
   spfx_entity before = spfx_instantiate(t.w, prefab, NULL);
   CHECK(spfx_alive(t.w, before));
+  CHECK_INT(spfx_type_named(t.w, "gone"), 0);
   // The script that declares it arrives later.
-  spfx_type late = spfx_tag(t.w, "gone");
+  spfx_type late = declare_gone(t.registry);
   spfx_entity after = spfx_instantiate(t.w, prefab, NULL);
-  CHECK(spfx_has(t.w, after, late) && !spfx_has(t.w, before, late));
+  const int32_t *left = spfx_get(t.w, after, late);
+  CHECK(left && *left == 8);
+  CHECK(!spfx_has(t.w, before, late));
   spfx_prefab_destroy(prefab);
   uncook(blob);
   stage_close(&s);
   stage_close(&t);
+}
+
+// An entity with the tag "gone", cooked by a world of its own.
+static spfx_bytes tagged_blob(void) {
+  stage s;
+  stage_open(&s);
+  spfx_type tag = spfx_tag(s.w, "gone");
+  spfx_entity e = spfx_spawn(s.w, &(spfx_spawn_desc){.name = "E", .tags = {tag}});
+  spfx_bytes blob = cook(s.w, e, 42);
+  stage_close(&s);
+  return blob;
+}
+
+static int count_types(const spfx_registry *registry) {
+  int count = 0;
+  for (spfx_type t = 0; (t = spfx_registry_next(registry, t)) != 0;) count++;
+  return count;
+}
+
+TEST(cooked_tags_need_no_declaration) {
+  stage s;
+  stage_open(&s);
+  spfx_bytes blob = tagged_blob();
+  spfx_prefab *prefab = load(&s, blob);
+  CHECK(prefab != NULL);
+  int types = count_types(s.registry);
+  spfx_world_tick_begin(s.w); // Games place prefabs while they run.
+  spfx_entity e = spfx_instantiate(s.w, prefab, NULL);
+  spfx_type tag = spfx_type_named(s.w, "gone");
+  CHECK(tag && spfx_has(s.w, e, tag));
+  spfx_world_tick_end(s.w);
+  CHECK_INT(count_types(s.registry), types + 1);
+  // Known from now on, here and in every world with this registry.
+  spfx_world *other = spfx_world_create(&(spfx_world_desc){.registry = s.registry, .diag = {hear, &s.log}});
+  CHECK(spfx_has(other, spfx_instantiate(other, prefab, NULL), tag));
+  CHECK(spfx_has(s.w, spfx_instantiate(s.w, prefab, NULL), tag));
+  CHECK_INT(spfx_count(s.w, tag), 2);
+  CHECK_INT(count_types(s.registry), types + 1);
+  CHECK_INT(s.log.count, 0);
+  spfx_world_destroy(other);
+  spfx_prefab_destroy(prefab);
+  uncook(blob);
+  stage_close(&s);
+}
+
+TEST(cooked_tag_whose_name_has_data_here) {
+  // Known before loading, or only after it: either way the entity gets the component with its defaults.
+  for (int late = 0; late < 2; late++) {
+    stage s;
+    stage_open(&s);
+    spfx_bytes blob = tagged_blob();
+    if (!late) declare_gone(s.registry);
+    spfx_prefab *prefab = load(&s, blob);
+    if (late) declare_gone(s.registry);
+    spfx_entity e = spfx_instantiate(s.w, prefab, NULL);
+    const int32_t *left = spfx_get(s.w, e, spfx_type_named(s.w, "gone"));
+    CHECK(left && *left == 6);
+    CHECK_INT(s.log.count, 0);
+    spfx_prefab_destroy(prefab);
+    uncook(blob);
+    stage_close(&s);
+  }
+}
+
+TEST(cooked_tag_without_room_for_it) {
+  stage s;
+  stage_open(&s);
+  spfx_bytes blob = tagged_blob();
+  spfx_prefab *prefab = load(&s, blob);
+  char name[16];
+  for (int i = 0; !s.log.count && i < (int)SPFX_MAX_TYPES; i++) {
+    snprintf(name, sizeof(name), "tag %d", i);
+    spfx_tag(s.w, name);
+  }
+  spfx_world *w = spfx_world_create(&(spfx_world_desc){.registry = s.registry, .diag = {hear, &s.log}});
+  s.log = (heard){0};
+  spfx_entity e = spfx_instantiate(w, prefab, NULL);
+  CHECK_STR(s.log.code, "world.too-many-types");
+  CHECK_INT(s.log.count, 1);
+  CHECK(spfx_alive(w, e)); // Only the tag is missing.
+  CHECK_INT(spfx_components(w, e, NULL, 0), 1);
+  spfx_world_destroy(w);
+  spfx_prefab_destroy(prefab);
+  uncook(blob);
+  stage_close(&s);
 }
 
 TEST(prefab_rebinds_after_a_reload) {

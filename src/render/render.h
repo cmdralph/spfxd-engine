@@ -8,7 +8,6 @@
 #include "platform/jobs.h"
 #include "render/render_list.h"
 
-typedef struct spfx_assets spfx_assets; // Owned by the assets module.
 typedef struct rnd_renderer rnd_renderer;
 
 typedef struct rnd_desc {
@@ -26,6 +25,7 @@ typedef struct rnd_material_desc {
   float roughness;       // 0 is 0.8; 0.04 is a mirror finish.
   float metallic;
   bool double_sided;
+  bool cutout; // Leaves out pixels under half opacity: image, base colour and tint multiplied.
 } rnd_material_desc;
 
 // Where a view is drawn.
@@ -34,6 +34,7 @@ typedef struct rnd_target {
   int32_t x, y;
   uint32_t width, height; // The view rectangle.
   bool clear;             // First use of this texture in this frame.
+  float scale;            // Pixels per point, for the width of lines. 0 is 1.
 } rnd_target;
 
 // Creates the engine's shaders and pipelines. NULL after filing a diagnostic.
@@ -51,11 +52,6 @@ rnd_list *rnd_view_list(rnd_renderer *renderer);
 // Sorts, batches and draws a filled list. Call inside a gfx frame, outside any pass.
 void rnd_draw(rnd_renderer *renderer, rnd_list *list, const rnd_target *target);
 spfx_render_stats rnd_stats(const rnd_renderer *renderer);
-
-// gather.c: culls and fills the list for one view from the world's drawn matrices. Call after the world's
-// frame_sync.
-void rnd_gather(rnd_renderer *renderer, rnd_list *list, const spfx_world *world, spfx_assets *assets,
-                spfx_entity camera, uint32_t width, uint32_t height);
 
 // ---- Pure functions (camera.c, sort.c, cluster.c): no GPU, unit tested ----
 

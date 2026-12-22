@@ -288,6 +288,145 @@ TEST(a_wrapping_row_lines_up_its_text) {
   ui_fixture_close(&f);
 }
 
+// Fields, numbers and combos draw their value themselves, in the middle of the box, and declare no text.
+static const ui_widget self_drawn[] = {UI_W_FIELD, UI_W_NUMBER, UI_W_COMBO};
+
+static void build_values(spfx_ui *ui, void *user) {
+  float size = *(float *)user;
+  spfx_ui_begin(
+      ui, UI_BOX(.id = "sentence", .width = SPFX_UI_GROW, .layout = SPFX_UI_ROW, .flags = SPFX_UI_WRAP));
+  spfx_ui_leaf(ui, UI_BOX(.id = "words", .text = "jumps", .text_size = 13));
+  spfx_ui_leaf(ui, UI_BOX(.id = "like", .text = "0", .text_size = size)); // As tall as the values.
+  for (int i = 0; i < BAS_COUNT(self_drawn); i++) {
+    ui_open(ui,
+            UI_BOX(.key = (uint64_t)i + 1, .label = "Value", .text_size = size, .width = SPFX_UI_PT(40),
+                   .height = SPFX_UI_TOKEN(CONTROL_H)),
+            self_drawn[i], NULL);
+    ui_close(ui);
+  }
+  spfx_ui_end(ui);
+}
+
+TEST(values_in_a_sentence_stand_on_its_baseline) {
+  for (float size = 9; size <= 20; size += 11) {
+    ui_fixture f;
+    ui_fixture_open(&f, 400, 200, build_values, &size);
+    ui_step(&f);
+    double base = baseline_of(&f, "words");
+    ui_node *like = ui_node_by_id(ui_inner(&f), ui_id_at(&f, "like").id);
+    txt_size line = txt_layout_size(ui_text_of(f.ui, ui_inner(&f), like));
+    for (int i = 0; i < BAS_COUNT(self_drawn); i++) {
+      char path[16];
+      snprintf(path, sizeof(path), "Value#%d", i);
+      spfx_rect r = ui_rect_at(&f, path);
+      CHECK_NEAR(r.y + (r.h - line.height) / 2 + line.ascent, base, 1.01);
+    }
+    ui_fixture_close(&f);
+  }
+}
+
+TEST(values_make_room_for_larger_text) {
+  ui_fixture f;
+  float size = 13;
+  ui_fixture_open(&f, 400, 400, build_values, &size);
+  ui_step(&f);
+  CHECK_NEAR(ui_rect_at(&f, "Value").h, 26, 0.01);
+  spfx_ui_set_prefs(f.ui, &(spfx_ui_prefs){.text_scale = 3});
+  ui_step(&f);
+  float line = ui_rect_at(&f, "like").h;
+  CHECK(line > 40);
+  for (int i = 0; i < BAS_COUNT(self_drawn); i++) {
+    char path[16];
+    snprintf(path, sizeof(path), "Value#%d", i);
+    CHECK(ui_rect_at(&f, path).h >= line - 0.01f);
+  }
+  ui_fixture_close(&f);
+}
+
+typedef struct mixed_line {
+  uint8_t align;
+  float words, big; // Text sizes. 0: leaves that one out.
+} mixed_line;
+
+static void build_mixed_line(spfx_ui *ui, void *user) {
+  const mixed_line *m = user;
+  spfx_ui_begin(ui, UI_BOX(.id = "row", .width = SPFX_UI_GROW, .layout = SPFX_UI_ROW, .align = m->align,
+                           .flags = SPFX_UI_WRAP));
+  if (m->words > 0) spfx_ui_leaf(ui, UI_BOX(.id = "words", .text = "Jump", .text_size = m->words));
+  if (m->big > 0) spfx_ui_leaf(ui, UI_BOX(.id = "big", .text = "Jump", .text_size = m->big));
+  ui_open(ui,
+          UI_BOX(.id = "icon", .icon = SPFX_UI_ICON_UNDO, .width = SPFX_UI_PT(16), .height = SPFX_UI_PT(16)),
+          UI_W_BUTTON, NULL);
+  ui_close(ui);
+  ui_open(ui, UI_BOX(.id = "slider", .width = SPFX_UI_PT(60), .height = SPFX_UI_PT(26)), UI_W_SLIDER, NULL);
+  ui_close(ui);
+  if (m->words > 0) {
+    ui_open(ui, UI_BOX(.id = "field", .width = SPFX_UI_PT(60), .height = SPFX_UI_PT(26)), UI_W_FIELD, NULL);
+    ui_close(ui);
+    ui_open(ui, UI_BOX(.id = "number", .width = SPFX_UI_PT(60), .height = SPFX_UI_PT(26)), UI_W_NUMBER, NULL);
+    ui_close(ui);
+  }
+  spfx_ui_leaf(ui, UI_BOX(.id = "rule", .width = SPFX_UI_PT(1), .height = SPFX_UI_GROW));
+  spfx_ui_leaf(ui, UI_BOX(.id = "next", .width = SPFX_UI_PT(390), .height = SPFX_UI_PT(10)));
+  spfx_ui_end(ui);
+}
+
+TEST(boxes_without_text_are_centred_on_the_capitals) {
+  const float scales[] = {1, 1.5f, 2};
+  for (int k = 0; k < 6; k++) {
+    mixed_line m = {.words = 13, .big = k < 3 ? 0 : 30};
+    float points = scales[k % 3];
+    double scale = (double)points;
+    ui_fixture f;
+    ui_fixture_open_with(&f, &(spfx_ui_desc){0},
+                         &(spfx_ui_surface_desc){.width = 400 * points,
+                                                 .height = 200 * points,
+                                                 .scale = points,
+                                                 .build = build_mixed_line,
+                                                 .user = &m});
+    ui_step(&f);
+    // Of the largest text in the line.
+    ui_node *n = ui_node_by_id(ui_inner(&f), ui_id_at(&f, m.big > 0 ? "big" : "words").id);
+    txt_size size = txt_layout_size(ui_text_of(f.ui, ui_inner(&f), n));
+    spfx_rect mark, text;
+    ui_content_of(f.ui, ui_inner(&f), n, &mark, &text);
+    double base = (double)text.y * scale + (double)size.ascent; // Pixels.
+    CHECK(size.capitals > 5);
+    const char *boxes[] = {"icon", "slider"};
+    for (int i = 0; i < 2; i++) {
+      spfx_rect r = ui_rect_at(&f, boxes[i]);
+      double top = (double)r.y * scale;
+      CHECK_NEAR(top + (double)r.h * scale / 2, base - (double)size.capitals / 2, 0.51);
+      CHECK_NEAR(top, round(top), 0.001);
+    }
+    spfx_rect rule = ui_rect_at(&f, "rule"), next = ui_rect_at(&f, "next");
+    CHECK_NEAR(rule.y, 0, 0.01);
+    CHECK_NEAR(next.y, rule.h, 0.01);
+    const char *all[] = {"words", "icon", "slider", "field", "number"};
+    for (int i = 0; i < 5; i++) {
+      spfx_rect r = ui_rect_at(&f, all[i]);
+      CHECK(r.y >= -0.001f && r.y + r.h <= next.y + 0.001f);
+    }
+    ui_fixture_close(&f);
+  }
+}
+
+TEST(boxes_in_a_line_without_text_are_centred_on_each_other) {
+  ui_fixture f;
+  mixed_line m = {0};
+  ui_fixture_open(&f, 400, 200, build_mixed_line, &m);
+  ui_step(&f);
+  CHECK_RECT(ui_rect_at(&f, "slider"), 16, 0, 60, 26);
+  CHECK_RECT(ui_rect_at(&f, "icon"), 0, 5, 16, 16);
+  CHECK_RECT(ui_rect_at(&f, "next"), 0, 26, 390, 10);
+  m = (mixed_line){.words = 13, .align = SPFX_UI_END}; // Asked for, so it wins.
+  ui_step(&f);
+  CHECK_NEAR(ui_rect_at(&f, "icon").y, 10, 0.01);
+  spfx_rect words = ui_rect_at(&f, "words");
+  CHECK_NEAR(words.y + words.h, 26, 0.01);
+  ui_fixture_close(&f);
+}
+
 static void build_glued(spfx_ui *ui, void *user) {
   bool glue = *(bool *)user;
   spfx_ui_begin(ui, UI_BOX(.id = "row", .width = SPFX_UI_GROW, .gap = SPFX_UI_PT(5), .layout = SPFX_UI_ROW,
@@ -404,6 +543,67 @@ TEST(rows_grow_with_larger_text) {
   ui_step(&f);
   CHECK(ui_rect_at(&f, "row").h > 40);
   CHECK(ui_row_height(f.ui, ui_inner(&f), (spfx_ui_size){0}) >= (double)ui_rect_at(&f, "row").h);
+  ui_fixture_close(&f);
+}
+
+static void build_icon_buttons(spfx_ui *ui, void *user) {
+  (void)user;
+  spfx_ui_size own = SPFX_UI_PT(30);
+  const struct {
+    ui_widget widget;
+    spfx_ui_box box;
+  } made[] = {
+      {UI_W_BUTTON, {.id = "text", .text = "Play"}},
+      {UI_W_BUTTON, {.id = "icon", .icon = SPFX_UI_ICON_PLAY}},
+      {UI_W_BUTTON, {.id = "both", .text = "Play", .icon = SPFX_UI_ICON_PLAY}},
+      {UI_W_BUTTON, {.id = "own", .text = "Play", .icon = SPFX_UI_ICON_PLAY, .pad_x = own}},
+      {UI_W_CHECKBOX, {.id = "check", .text = "Play", .icon = SPFX_UI_ICON_CHECK, .pad_x = own}},
+  };
+  for (int i = 0; i < BAS_COUNT(made); i++) {
+    ui_open(ui, &made[i].box, made[i].widget, NULL);
+    ui_close(ui);
+  }
+}
+
+TEST(an_icon_sits_closer_to_the_edge_of_its_button) {
+  ui_fixture f;
+  run(&f, 400, 300, 1, build_icon_buttons);
+  spfx_ui_style style = {.pad_x = SPFX_UI_PT(30), .text_size = SPFX_UI_PT(13)};
+  spfx_ui_style_set(f.ui, "button", &style);
+  ui_step(&f);
+  float text = ui_rect_at(&f, "text").w - 60;
+  CHECK(text > 10);
+  CHECK_NEAR(ui_rect_at(&f, "icon").w, 60 + 16, 0.01);
+  CHECK_NEAR(ui_rect_at(&f, "both").w, 8 + 16 + 4 + text + 30, 0.01);
+  CHECK_NEAR(ui_rect_at(&f, "own").w, 30 + 16 + 4 + text + 30, 0.01);
+  CHECK_NEAR(ui_rect_at(&f, "check").w, 30 + 16 + 8 + text + 30, 0.01);
+  spfx_rect icon, words;
+  ui_content_of(f.ui, ui_inner(&f), ui_node_by_id(ui_inner(&f), ui_id_at(&f, "both").id), &icon, &words);
+  CHECK_NEAR(icon.x, 8, 0.01);
+  style.pad_x = SPFX_UI_PT(2); // A game's narrow buttons don't get wider.
+  spfx_ui_style_set(f.ui, "button", &style);
+  ui_step(&f);
+  CHECK_NEAR(ui_rect_at(&f, "both").w, 2 + 16 + 4 + text + 2, 0.01);
+  ui_fixture_close(&f);
+}
+
+static void build_lines(spfx_ui *ui, void *user) {
+  (void)user;
+  spfx_ui_leaf(ui, UI_BOX(.id = "one", .text = "One line", .text_size = 10));
+  spfx_ui_leaf(ui, UI_BOX(.id = "many", .text = "a\nb\nc", .text_size = 10, .flags = SPFX_UI_WRAP));
+}
+
+TEST(the_theme_spaces_the_lines_of_a_paragraph) {
+  ui_fixture f;
+  run(&f, 200, 300, 1, build_lines);
+  float one = ui_rect_at(&f, "one").h;
+  spfx_ui_theme theme;
+  spfx_ui_theme_default(&theme);
+  theme.line_spacing = 3;
+  spfx_ui_set_theme(f.ui, &theme);
+  ui_step(&f);
+  CHECK_NEAR(ui_rect_at(&f, "many").h, 90, 0.01);
+  CHECK_NEAR(ui_rect_at(&f, "one").h, one, 0.01);
   ui_fixture_close(&f);
 }
 

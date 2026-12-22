@@ -68,6 +68,11 @@ Each entry was tested or read in the pinned source on the date shown. Anything n
 * Plain files directly in `Contents/` or `Contents/MacOS/` can't be signed. Game data belongs in `Resources/`.
 * `UNVERIFIED`: macOS is said to kill a signed program whose file was overwritten in place. Write a new file.
 
+## Drawing on Linux without a graphics card (22 December 2026)
+
+* Mesa's software drivers (llvmpipe, lavapipe) pass every drawing test on Vulkan, OpenGL and OpenGL ES in CI. Blended
+  colours on 8-bit targets are up to 1.1 levels of 255 off, where graphics cards stay within 0.55.
+
 ## Building on Windows (22 December 2026)
 
 * Visual Studio 2026's C++ headers refuse Clang older than 22. GitHub's Windows image has LLVM 20 on its path, so

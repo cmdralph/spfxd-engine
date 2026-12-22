@@ -68,7 +68,8 @@ typedef enum spfx_doc_field_type {
   SPFX_DOC_FIELD_ENUM,
   SPFX_DOC_FIELD_ASSET,
   SPFX_DOC_FIELD_OBJECT,
-  SPFX_DOC_FIELD_LIST
+  SPFX_DOC_FIELD_LIST,
+  SPFX_DOC_FIELD_DOUBLE // Like FLOAT, keeping all 64 bits: script numbers.
 } spfx_doc_field_type;
 
 typedef struct spfx_doc_field_rule {

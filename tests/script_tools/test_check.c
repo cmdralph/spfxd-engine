@@ -9,16 +9,24 @@
   "local M = { fields = fields }\n"                                                                          \
   "function M.tick(self: Self, dt: number)\n" body "\nend\nreturn M\n"
 
-TEST(a_good_script_is_clean) {
-  fixture *f = fixture_open();
-  char *source = load_file("scripts/walker.luau", NULL);
-  size_t errors = fixture_check(f, source);
-  for (int i = 0; i < f->count && i < BAS_COUNT(f->seen); i++)
-    printf("  %d:%d %s %s\n", f->seen[i].line, f->seen[i].column, f->seen[i].message, f->seen[i].hint);
-  CHECK_INT(errors, 0);
-  CHECK_INT(f->count, 0);
-  SDL_free(source);
-  fixture_close(f);
+TEST(good_scripts_are_clean) {
+  static const char *const files[] = {
+      "script_tools/scripts/walker.luau",
+      "data/projects/coin-cave/scripts/coin.luau",
+      "data/projects/coin-cave/scripts/player.luau",
+  };
+  for (size_t file = 0; file < BAS_COUNT(files); file++) {
+    fixture *f = fixture_open();
+    char *source = load_file(files[file], NULL);
+    size_t errors = fixture_check(f, source);
+    for (int i = 0; i < f->count && i < BAS_COUNT(f->seen); i++)
+      printf("  %s:%d:%d %s %s\n", files[file], f->seen[i].line, f->seen[i].column, f->seen[i].message,
+             f->seen[i].hint);
+    CHECK_INT(errors, 0);
+    CHECK_INT(f->count, 0);
+    SDL_free(source);
+    fixture_close(f);
+  }
 }
 
 TEST(mistakes_are_named_in_plain_words) {
@@ -148,4 +156,32 @@ TEST(names_are_suggested_only_when_close) {
   CHECK(!sct_nearest("elephant", names, 3));
   CHECK(!sct_nearest("", names, 3));
   CHECK(!sct_nearest("a_name_much_longer_than_anybody_would_ever_type_by_hand", names, 3));
+}
+
+TEST(problems_in_a_sheet_name_the_row) {
+  fixture *f = fixture_open();
+  const char *source = "local M = {}\nwiat(1)\nprint(nme)\nprint(oops)\nreturn M\nlocal";
+  const char *good_until_the_end = "local M = {}\nwiat(1)\nprint(nme)\nprint(oops)\nreturn M\n";
+  char label[] = "when it starts: wait";
+  const sct_line lines[] = {{{0}, {0}, NULL}, {{11}, {12}, label}, {{11}, {0}, NULL}};
+  CHECK_INT(fixture_check(f, good_until_the_end), 3);
+  CHECK_INT(f->seen[0].line, 2);
+  sct_env_set_lines(f->env, SCRIPT_ID, lines, 3);
+  label[0] = '?'; // It has its own copy.
+  fixture_forget(f);
+  CHECK_INT(spfx_script_check(f->env, SCRIPT_ID), 3);
+  CHECK_STR(f->seen[0].message, "when it starts: wait: There's nothing called \"wiat\".");
+  CHECK_STR(f->seen[0].hint, "Did you mean `wait`?");
+  CHECK_INT(f->seen[0].object.value, 12);
+  CHECK_INT(f->seen[0].asset.value, SCRIPT_ID.value);
+  CHECK(!f->seen[0].line && !f->seen[0].column);
+  CHECK_INT(f->seen[1].object.value, 11); // No block, no label.
+  CHECK_STR(f->seen[1].message, "There's nothing called \"nme\".");
+  CHECK_INT(f->seen[2].object.value, 0); // Past the last entry.
+  CHECK_INT(f->seen[2].line, 0);
+  // New text is a plain script until it gets lines of its own.
+  CHECK_INT(fixture_check(f, source), 1);
+  CHECK_INT(f->seen[0].line, 6);
+  sct_env_set_lines(f->env, (spfx_id){99}, lines, 3);
+  fixture_close(f);
 }

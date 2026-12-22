@@ -115,6 +115,12 @@ bool doc_value_add_float(doc_text *out, float value) {
   return true;
 }
 
+bool doc_value_add_double(doc_text *out, double value) {
+  if (!isfinite(value)) return false;
+  add_number(out, value, false);
+  return true;
+}
+
 bool doc_value_add_floats(doc_text *out, const float *values, size_t count) {
   for (size_t i = 0; i < count; i++) {
     if (!isfinite(values[i])) return false;
@@ -241,6 +247,12 @@ bool doc_value_check(const spfx_doc_field_rule *rule, toml_datum_t v, char why[D
     if (v.type != TOML_INT64) return refuse(why, "must be a whole number");
     return check_range(rule, (double)v.u.int64, why);
   case SPFX_DOC_FIELD_FLOAT: return check_number(rule, v, "must be a number", why);
+  case SPFX_DOC_FIELD_DOUBLE: {
+    double number;
+    if (!number_of(v, &number)) return refuse(why, "must be a number");
+    if (!isfinite(number)) return refuse(why, "must be a finite number that is not too large");
+    return check_range(rule, number, why);
+  }
   case SPFX_DOC_FIELD_VEC2:
   case SPFX_DOC_FIELD_VEC3:
   case SPFX_DOC_FIELD_VEC4: {
@@ -273,7 +285,9 @@ bool doc_value_check(const spfx_doc_field_rule *rule, toml_datum_t v, char why[D
 static bool add_value(doc_text *out, spfx_doc_field_type type, toml_datum_t v) {
   uint32_t color;
   float number;
+  double wide;
   if (type == SPFX_DOC_FIELD_FLOAT) return float_of(v, &number) && doc_value_add_float(out, number);
+  if (type == SPFX_DOC_FIELD_DOUBLE) return number_of(v, &wide) && doc_value_add_double(out, wide);
   if (type == SPFX_DOC_FIELD_COLOR && color_of(v, &color)) {
     char text[12];
     bool opaque = (color & 0xff) == 0xff;
@@ -379,8 +393,10 @@ static bool strings_equal(spfx_str a, spfx_str b) {
 static bool datums_equal(spfx_doc_field_type type, toml_datum_t a, toml_datum_t b) {
   float number_a, number_b;
   uint32_t color_a, color_b;
+  double wide_a, wide_b;
   if (type == SPFX_DOC_FIELD_FLOAT && float_of(a, &number_a) && float_of(b, &number_b))
     return number_a == number_b;
+  if (type == SPFX_DOC_FIELD_DOUBLE && number_of(a, &wide_a) && number_of(b, &wide_b)) return wide_a == wide_b;
   if (type == SPFX_DOC_FIELD_COLOR && color_of(a, &color_a) && color_of(b, &color_b))
     return color_a == color_b;
   if (a.type != b.type) return false;
