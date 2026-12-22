@@ -63,7 +63,9 @@ wld_short_name wld_shorten(const char *name) {
   wld_short_name out;
   if (!*name) return (wld_short_name){"(unnamed)"};
   bool cut;
-  size_t len = strlen(name), room = sizeof(out.text) - 3;
+  size_t len = 0, room = sizeof(out.text) - 3;
+  // No further than what fits: a file can give one entity a huge name and thousands of bad values.
+  while (len <= room && name[len]) len++;
   size_t fit = wld_text_fit(name, len + 1, room, &cut);
   memcpy(out.text, name, fit);
   memcpy(out.text + fit, cut ? "..." : "", cut ? 4 : 1);

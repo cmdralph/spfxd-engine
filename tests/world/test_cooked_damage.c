@@ -4,6 +4,7 @@
 #include "world/cooked_fixture.h"
 
 #include <stdlib.h>
+#include <time.h>
 
 typedef struct heard {
   int count, errors;
@@ -381,6 +382,42 @@ TEST(cooked_size_limits) {
   free(blob);
   free_parts(&p);
   spfx_cooked_free((spfx_allocator){0}, good);
+  spfx_registry_destroy(registry);
+}
+
+static double seconds_to_load(spfx_registry *registry, const void *data, size_t size) {
+  clock_t start = clock();
+  try_load(registry, data, size, NULL);
+  return (double)(clock() - start) / CLOCKS_PER_SEC;
+}
+
+// Every bad value is counted, and only the first few are put into words.
+TEST(a_long_name_is_not_read_through_for_every_bad_value) {
+  spfx_registry *registry = make_registry();
+  enum { LINKS = 500, NAME = 8 << 20 };
+  const spfx_field_info links = {.name = "links", .kind = SPFX_KIND_ENTITY, .count = LINKS};
+  spfx_type type =
+      spfx_registry_declare(registry, &(spfx_type_info){.name = "links", .fields = &links, .field_count = 1});
+  spfx_world *w = spfx_world_create(&(spfx_world_desc){.registry = registry});
+  char *name = malloc(NAME + 1);
+  if (!name) abort();
+  memset(name, 'n', NAME);
+  name[NAME] = 0;
+  spfx_add(w, spfx_spawn(w, &(spfx_spawn_desc){.name = name}), type, NULL);
+  spfx_bytes good = spfx_cook(w, (spfx_entity){0}, (spfx_id){42}, (spfx_allocator){0});
+  parts p = take_apart(good);
+  CHECK_INT(p.size[CKD_COMP], 8 + 4 + LINKS * 8);
+  memset(p.data[CKD_COMP] + 8 + 4, 0xff, LINKS * 8); // None of them is an entity of the file.
+  size_t size;
+  unsigned char *blob = assemble(&p, &size);
+  double plain = seconds_to_load(registry, good.ptr, good.len);
+  double bad = seconds_to_load(registry, blob, size);
+  CHECK(bad < plain * 4 + 0.2);
+  free(blob);
+  free(name);
+  free_parts(&p);
+  spfx_cooked_free((spfx_allocator){0}, good);
+  spfx_world_destroy(w);
   spfx_registry_destroy(registry);
 }
 
