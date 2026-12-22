@@ -53,27 +53,28 @@ struct request_text final : IDWriteTextAnalysisSource {
   }
   ULONG STDMETHODCALLTYPE AddRef() override { return 1; }
   ULONG STDMETHODCALLTYPE Release() override { return 1; }
-  HRESULT STDMETHODCALLTYPE GetTextAtPosition(UINT32 at, const WCHAR **out, UINT32 *count) override {
+  HRESULT STDMETHODCALLTYPE GetTextAtPosition(UINT32 at, const WCHAR **out, UINT32 *count) noexcept override {
     *out = at < length ? text + at : nullptr;
     *count = at < length ? length - at : 0;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetTextBeforePosition(UINT32 at, const WCHAR **out, UINT32 *count) override {
+  HRESULT STDMETHODCALLTYPE GetTextBeforePosition(UINT32 at, const WCHAR **out,
+                                                  UINT32 *count) noexcept override {
     bool inside = at > 0 && at <= length;
     *out = inside ? text : nullptr;
     *count = inside ? at : 0;
     return S_OK;
   }
-  DWRITE_READING_DIRECTION STDMETHODCALLTYPE GetParagraphReadingDirection() override {
+  DWRITE_READING_DIRECTION STDMETHODCALLTYPE GetParagraphReadingDirection() noexcept override {
     return DWRITE_READING_DIRECTION_LEFT_TO_RIGHT;
   }
-  HRESULT STDMETHODCALLTYPE GetLocaleName(UINT32 at, UINT32 *count, const WCHAR **out) override {
+  HRESULT STDMETHODCALLTYPE GetLocaleName(UINT32 at, UINT32 *count, const WCHAR **out) noexcept override {
     *count = at < length ? length - at : 0;
     *out = language;
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetNumberSubstitution(UINT32 at, UINT32 *count,
-                                                  IDWriteNumberSubstitution **out) override {
+                                                  IDWriteNumberSubstitution **out) noexcept override {
     *count = at < length ? length - at : 0;
     *out = nullptr;
     return S_OK;
