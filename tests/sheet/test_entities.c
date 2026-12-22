@@ -93,12 +93,23 @@ TEST(a_value_that_would_call_twice_is_refused) {
       SCORE CHOSEN ROW("") DO("1", "op = 'set'\ntarget = 'chosen'\nvalue = 'make_thing() or make_thing()'"),
       SCORE CHOSEN ROW("")
           DO("1", "op = 'set'\ntarget = 'chosen'\nvalue = 'if score > 0 then make_thing() else nil'"),
+      // The target is named twice too: to read what it holds, and to change it.
+      SCORE ROW("") DO("1", "op = 'toggle'\ntarget = 'make_thing().active'"),
+      SCORE ROW("") DO("1", "op = 'add'\ntarget = 'make_thing().score'\nvalue = 1"),
+      SCORE ROW("") DO("1", "op = 'subtract'\ntarget = 'make_thing().score'\nvalue = 1"),
+      // A random choice may come out differently when it is asked and when it is used.
+      SCORE CHOSEN OTHER ROW("") IF("1", "op = 'compare'\nis = '=='\nright = 'self'\n"
+                                         "left = '(if math.random() > 0.5 then chosen else other) or self'"),
   };
-  static const char *const objects[] = {"222222222a01", "222222222a02", "222222222c01",
-                                        "222222222a01", "222222222a01", "222222222a01"};
+  static const char *const objects[] = {"222222222a01", "222222222a02", "222222222c01", "222222222a01",
+                                        "222222222a01", "222222222a01", "222222222a01", "222222222a01",
+                                        "222222222a01", "222222222c01"};
   bench *b = open_with_maker();
   for (int i = 0; i < BAS_COUNT(bodies); i++)
     EXPECT_ERROR(b, bodies[i], objects[i], "would be called twice", "Store it in a variable first");
+  // Luau finds the place of `+=` once, and `set` names its target once.
+  EXPECT_CODE(b, SCORE ROW("") DO("1", "op = 'add'\ntarget = 'make_thing().x'\nvalue = 1"),
+              "    make_thing().x += 1\n");
   // Asked once, so a condition may hold it.
   EXPECT_CODE(b, SCORE ROW("") IF("1", "op = 'test'\nvalue = 'make_thing()'") DO("1", ADD_SCORE("1")),
               "    if make_thing().alive then\n");

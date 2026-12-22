@@ -60,6 +60,12 @@ TEST(conditions_stand_below_each_other) {
               "        and (self.score == 1 or self.score == 2) then\n"
               "        self.score += 1\n"
               "    end\n");
+  // A choice ends as unclearly as `or` does, unless it stands alone.
+#define CHOICE "op = 'test'\nvalue = 'if open then open else false'"
+  CHECK(bench_compile(b, SCORE OPEN ROW("") IF("1", CHOICE) IF("2", TEST_OPEN) DO("1", ADD)));
+  CHECK_STR(bench_sentence(b, ROW_ID), "If (if open then open else false) and open is true: add 1 to score.");
+  CHECK(bench_compile(b, SCORE OPEN ROW("") IF("1", CHOICE) DO("1", ADD)));
+  CHECK_STR(bench_sentence(b, ROW_ID), "If if open then open else false: add 1 to score.");
   bench_close(b);
 }
 
@@ -155,6 +161,13 @@ TEST(rows_can_stop_each_other) {
                SCORE ROW("busy = 'parallel'") DO("1", WAITS) ROW_N("2", "")
                    IN("2", "do.222222222a02", STOP(ROW_ID)),
                "222222222a02", "several times", NULL);
+  // Stopping from inside one run of a parallel row leaves its other runs going, so it isn't enough.
+  EXPECT_ERROR(b,
+               SCORE ROW("") DO("1", WAITS) ROW_N("2", "parent = '" ROW_ID "'\nbusy = 'parallel'")
+                   IN("2", "do.222222222a02", WAITS) IN("2", "do.222222222a03", STOP(ROW_ID)),
+               "222222222a03", "several times", NULL);
+  // The run the line is in can end itself.
+  CHECK(bench_compile(b, SCORE ROW("busy = 'parallel'") DO("1", WAITS) DO("2", STOP(ROW_ID))));
   bench_close(b);
 }
 

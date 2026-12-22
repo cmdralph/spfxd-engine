@@ -290,6 +290,8 @@ struct printer {
     if (kind == SHT_NUMBER && !strncmp(name, "is", 2)) kind = SHT_BOOL;
     if (kind == SHT_TEXT && !has_word(" lower upper ", name)) kind = SHT_ANY;
     *result = type_of(kind);
+    // It answers differently each time, so it mustn't be written twice either.
+    calls += !strcmp(library->name, "math") && !strcmp(name, "random");
     const std::string full = std::string(library->name) + "." + name;
     return plain(full, full);
   }
@@ -758,6 +760,7 @@ piece read(printer &out, spfx_str text, int *said) {
   if (!parsed.errors.empty() || !parsed.root) throw parse_problem(parsed, text);
   out.source = text;
   if (AstExprBinary *top = parsed.root->as<AstExprBinary>()) *said = strengths[top->op];
+  if (parsed.root->is<AstExprIfElse>()) *said = SHT_OR_BINDS; // Its end is as hard to see as that of `or`.
   piece value = out.form == SHT_FORM_CONDITION ? out.condition(parsed.root) : out.print(parsed.root);
   if (out.form == SHT_FORM_CALL && !parsed.root->is<AstExprCall>())
     throw wrong{quoted(value.typed) + " doesn't do anything.", "Write a call, such as `print(\"hi\")`."};

@@ -68,8 +68,11 @@ static bool read_params(sht_compiler *c, spfx_at at, const sht_verb *verb, sht_v
   for (size_t i = 0; i < verb->verb.param_count; i++) {
     bool good = sht_read_param(&c->names, c->job->store, at, &verb->verb.params[i], &values[i]);
     ok = sht_take_problem(c, at.object, good) && ok;
-    // Only the value of `set` has a line before it, where something can be called once.
-    if (good && values[i].first && verb->op != SHT_OP_SET) {
+    // Only the value of `set` has a line before it, where something can be called once. A target is named
+    // again to read what `toggle` turns round, or what another script's variable has before it's added to.
+    bool again = verb->verb.params[i].kind == SPFX_SHEET_TARGET && values[i].effect &&
+                 (verb->op == SHT_OP_TOGGLE || (values[i].owner && verb->op != SHT_OP_SET));
+    if (good && ((values[i].first && verb->op != SHT_OP_SET) || again)) {
       sht_report(c, SPFX_ERROR, "sheet.value", at.object,
                  "Store it in a variable first, with the action `set`, and use the variable here.",
                  "`%s` would be called twice here.", sht_shown(c, values[i].typed));
@@ -275,11 +278,11 @@ static bool goes_on(const sht_row *row) {
 }
 
 // Whether the row, or one inside it, can be running several times at once. Such a sequence has no name to
-// stop it by. The one the line is in can end itself.
-static bool runs_beside(const sht_compiler *c, const sht_row *row) {
+// stop it by. A line can end the run it's in when that is what it stops, so target may be that one.
+static bool runs_beside(const sht_compiler *c, const sht_row *row, const sht_row *target) {
   for (size_t i = 0; i < row->row_count; i++)
-    if (runs_beside(c, row->rows[i])) return true;
-  return row->waits && row->busy == SHT_BUSY_PARALLEL && row != c->inside;
+    if (runs_beside(c, row->rows[i], target)) return true;
+  return row->waits && row->busy == SHT_BUSY_PARALLEL && !(row == target && row == c->inside);
 }
 
 // Stops the sequence of the row and of every row inside it: one that waits has a sequence of its own. True if
@@ -302,7 +305,7 @@ static void put_stop(sht_compiler *c, const sht_sheet *sheet, spfx_at at, bool l
     sht_report(c, SPFX_ERROR, "sheet.value", at.object,
                "Only a row with `wait` or `wait_until` goes on for a while.",
                "The row to stop never waits, so there's nothing to stop.");
-  } else if (runs_beside(c, row)) {
+  } else if (runs_beside(c, row, row)) {
     sht_report(c, SPFX_ERROR, "sheet.value", at.object,
                "Give that row another `busy`, or let it stop itself.",
                "The row to stop can run several times at once, so it isn't clear which one is meant.");
@@ -391,7 +394,7 @@ static void put_body(sht_compiler *c, const sht_sheet *sheet, const sht_row *row
     put(c, none, "self.once_%s = true", row->id);
   }
   if (row->busy == SHT_BUSY_RESTART) {
-    if (runs_beside(c, row))
+    if (runs_beside(c, row, row))
       sht_report(c, SPFX_ERROR, "sheet.value", row->at.object, "Give that row another `busy`.",
                  "A row inside it can run several times at once, so it can't start over.");
     put_stops(c, none, row);
