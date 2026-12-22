@@ -172,6 +172,7 @@ static bool has_ancestor(const spfx_world *w, uint32_t slot, uint32_t flags) {
 // Composes down from the highest entity on the way to `slot` that has one of the `stale` flags. A matrix
 // that would not be finite is replaced by the last good one, as the flush does.
 static wld_affine compose_chain(const spfx_world *w, uint32_t slot, uint32_t stale, bool drawn) {
+  if (wld_record_at(w, slot)->flags & WLD_HELD) return wld_pose_at(w, slot)->world;
   uint32_t chain[SPFX_MAX_DEPTH];
   int count = 0, top = -1;
   for (uint32_t link = slot + 1; link && count < BAS_COUNT(chain);) {
@@ -260,6 +261,22 @@ void wld_transforms_update(spfx_world *w) {
   }
   w->dirty.count = 0;
   w->render_ready = false;
+}
+
+void wld_transforms_hold(spfx_world *w) {
+  // All are worked out before any flag is cleared, because one may hang under another.
+  for (int i = 0; i < w->graveyard.count; i++) {
+    uint32_t slot = w->graveyard.items[i];
+    if (!(wld_record_at(w, slot)->flags & WLD_AWAIT)) continue;
+    wld_pose *p = wld_pose_at(w, slot);
+    p->world = p->render = wld_transform_current(w, slot);
+  }
+  for (int i = 0; i < w->graveyard.count; i++) {
+    wld_record *rec = wld_record_at(w, w->graveyard.items[i]);
+    // Smoothing ends too, or the next frame would draw it under its parent again.
+    if (rec->flags & WLD_AWAIT)
+      rec->flags = (rec->flags & ~(uint32_t)(WLD_DIRTY | WLD_MOVED | WLD_SNAP | WLD_FRAME_EDIT)) | WLD_HELD;
+  }
 }
 
 void wld_transforms_tick_begin(spfx_world *w) {
@@ -359,7 +376,8 @@ static bool refuse(const spfx_world *w, uint32_t slot, spfx_vec3 value, const ch
   return true;
 }
 
-void wld_transform_spawn(spfx_world *w, uint32_t slot, const spfx_spawn_desc *desc) {
+void wld_transform_spawn(spfx_world *w, uint32_t slot, const spfx_spawn_desc *desc, const char *file,
+                         int line) {
   wld_record *rec = wld_record_at(w, slot);
   wld_pose *p = wld_pose_at(w, slot);
   spfx_transform local = {.scale = {1, 1, 1}};
@@ -374,12 +392,14 @@ void wld_transform_spawn(spfx_world *w, uint32_t slot, const spfx_spawn_desc *de
   if (!finite3(local.rotation)) local.rotation = SPFX_VEC3(0, 0, 0);
   if (!finite3(local.scale)) local.scale = SPFX_VEC3(1, 1, 1);
 
-  *p = (wld_pose){.local = local, .world = identity, .render = identity};
+  wld_site(w, &file, &line);
+  *p = (wld_pose){
+      .local = local, .world = identity, .render = identity, .wrote_path = file, .wrote_line = line};
   rec->flags &= ~(uint32_t)(WLD_DIRTY | WLD_MOVED | WLD_SNAP | WLD_FRAME_EDIT);
   if (in_tick(w)) snap(w, slot);
   wld_transform_mark(w, slot);
   if (bad)
-    wld_report(w, "world.non-finite", wld_handle_at(w, slot), NULL, 0, NOT_FINITE_HINT,
+    wld_report(w, "world.non-finite", wld_handle_at(w, slot), file, line, NOT_FINITE_HINT,
                "A spawn description held a value that isn't a finite number, so the default was used.");
 }
 
@@ -448,6 +468,10 @@ void wld_transform_keep(spfx_world *w, uint32_t slot, const wld_affine *world) {
     set_local(&next, &local);
     if (finite3(next.local.scale) && finite3(next.local.rotation)) *wld_pose_at(w, slot) = next;
   }
+  wld_transform_reparented(w, slot);
+}
+
+void wld_transform_reparented(spfx_world *w, uint32_t slot) {
   snap(w, slot); // The previous pose was relative to the old parent.
   wld_transform_mark(w, slot);
 }

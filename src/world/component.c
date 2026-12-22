@@ -62,6 +62,7 @@ static unsigned char *put_row(spfx_world *w, uint32_t slot, spfx_type type, bool
   } else if (*row_skip(pool, row - 1) & WLD_ROW_REMOVED) {
     *row_skip(pool, row - 1) = wld_record_at(w, slot)->flags & WLD_OFF_TREE ? WLD_ROW_OFF : 0;
     pool->live++;
+    wld_row_revived(w, pool, row - 1);
   } else {
     *made = false;
   }

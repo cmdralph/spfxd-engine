@@ -74,9 +74,10 @@ Spawning, despawning, adding and removing are allowed at any time, including ins
 | despawn | not alive at once; loops skip it; handlers can still read it; freed at the flush |
 | remove | absent at once; the row is skipped; freed at the flush |
 | spawn, add | usable at once; a loop already running does not visit the new row |
-| remove, then add the same type | the same row, reset to defaults plus the new value |
+| remove, then add the same type | the same row, reset to defaults plus the new value; a loop already running passes over it |
 | spawn after despawn | a new slot; slots are reused only after a flush |
 | ending a tick or frame inside a loop | programming error: asserts in development, ends the loop in release |
+| destroying the world in a handler, or a registry before its worlds | programming error: asserts in development, is reported and ignored in release |
 
 **Pointer rule: a component pointer is valid until your callback returns.** Nothing moves before that. Kept
 longer, it may point at another entity's row.
@@ -114,7 +115,8 @@ are given.
 Despawning a dead handle is silent, because two bullets hitting one enemy is normal.
 
 Reports are diagnostics, never asserts: a beginner's bug must not end the editor's Play session. Each
-(code, file, line) is delivered once. In development builds the world remembers recent despawns:
+(code, file, line) is delivered once; where no line is known, as in release builds and for calls that take
+none, it is each (code, message). In development builds the world remembers recent despawns:
 
 > coins.c:31 wrote to the sprite of "Coin", which coins.c:36 despawned. Check spfx_alive first.
 
@@ -133,7 +135,7 @@ costs nothing. Reading a world value through a dirty chain composes it on the sp
 Independent subtrees can be split across jobs; with zero threads the same code runs inline.
 
 * **Reparenting** keeps the world pose by default. Shear (non-uniform scale under rotation) cannot be held in
-  position, rotation and scale; it is approximated.
+  position, rotation and scale; it is approximated. Either way the entity is shown under its new parent at once.
 * **Physics poses** (`spfx_set_world_pose`) keep the exact rotation and fill in the matching angles. The exact
   rotation stays until someone writes different angles.
 * Reads here follow `get`: nothing for a dead entity, except inside a handler (section 8).
@@ -179,7 +181,7 @@ subscribes to one entity or, with a zero handle, to all.
   events sent after it was made.
 * **Inside a handler, a despawned entity can still be read**, so "when a coin is collected, add its value"
   works whoever despawned it. It is not alive and writes to it are reported. For that, a flush does not
-  reclaim an entity that a still-queued event is about.
+  reclaim an entity that a still-queued event is about. Its world position is the one it had at that flush.
 * `despawned` is sent for every despawned entity, parent first (not by `spfx_world_clear`).
 * Subscribing the same function and user twice gives the same subscription, so subscribing inside `tick` does
   not pile up handlers. Finding an event's subscribers costs the same with ten thousand as with ten.
@@ -273,7 +275,9 @@ test regenerates them and compares. A project build runs `spfx_schemagen` over i
 A **registry** holds type descriptions and is shared by worlds (the editor's edit and play worlds).
 `spfx_registry_add` registers a schema as a unit (C modules); `spfx_registry_declare` registers one type and
 computes its layout (tags, scripts). Everything is copied, so code may be unloaded. Project ids may differ
-between two builds of a module: entries are matched by name and re-keyed.
+between two builds of a module: types and events are matched by name and re-keyed, and subscriptions and
+queued events move with their event. An event whose id is taken by one of another name ends, with its
+subscriptions. A schema cannot replace an engine type, event or function with something else.
 
 **Script types.** Fields a script declares become a component type, one per script file, so one entity can
 carry many scripts. Kinds come from the values: number is `f64`, boolean, vector is `vec3`, string (128 bytes
@@ -284,9 +288,10 @@ declare stay in its own Luau table and are not saved.
 
 **Changing a layout** (reload) converts every attached world at once by the rules of section 16. Surviving
 values stay, new fields take defaults, handles and subscriptions remain, rows are stamped, and prefabs rebind.
-It is refused while any attached world is inside a tick or frame; adding a new type is always allowed.
-Queued events of a changed type are dropped. A reload that fails to compile registers nothing and the old code
-keeps running.
+It is refused while any attached world is inside a tick or frame; adding a new type is always allowed. Queued
+events of a changed type are dropped. A changed default, `was` or transient flag, or a new type with `was` or
+that takes a name listed in one, also makes prefabs rebind; it changes no data in a world, so it is not refused
+inside a tick. A reload that fails to compile registers nothing and the old code keeps running.
 
 ## 13. Strings, names and references
 

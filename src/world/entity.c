@@ -230,7 +230,7 @@ spfx_entity spfx_spawn_at(spfx_world *w, const spfx_spawn_desc *desc, const char
   wld_link(w, slot, parent, WLD_NONE);
   if (name_ok(w, e, desc->name, file, line)) r->name = name_acquire(w, bas_str(desc->name));
   give_stable_id(w, slot, desc->stable_id, file, line);
-  wld_transform_spawn(w, slot, desc);
+  wld_transform_spawn(w, slot, desc, file, line);
   for (int i = 0; i < SPFX_SPAWN_TAGS && desc->tags[i]; i++)
     spfx_add_at(w, e, desc->tags[i], NULL, file, line);
   return e;
@@ -266,6 +266,7 @@ static void cut_links(spfx_world *w, uint32_t slot) {
 
 void wld_reclaim(spfx_world *w) {
   int kept = 0;
+  wld_transforms_hold(w);
   for (int i = 0; i < w->graveyard.count; i++)
     if (wld_record_at(w, w->graveyard.items[i])->flags & WLD_AWAIT) cut_links(w, w->graveyard.items[i]);
   for (int i = 0; i < w->graveyard.count; i++) {
