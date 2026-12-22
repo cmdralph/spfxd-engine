@@ -3,6 +3,7 @@
 #include "support.h"
 
 #include <stdlib.h>
+#include <time.h>
 
 #define MS 1000000ull
 
@@ -254,6 +255,58 @@ TEST(things_are_chosen_by_name_and_stay_chosen) {
   CHECK_NEAR(fixture_read(s->game, second)->speed, 14, 0);
   CHECK_NEAR(fixture_read(s->game, s->game->fox)->speed, 4, 0);
   screen_close(s);
+}
+
+static spfx_entity spawn_sprite(screen *s, const char *name, uint64_t stable) {
+  spfx_entity entity =
+      spfx_spawn(s->game->world, &(spfx_spawn_desc){.name = name, .stable_id = (spfx_id){stable}});
+  spfx_sprite_add(s->game->world, entity, NULL);
+  return entity;
+}
+
+// Chooses a thing by its name in the list and says whether that is the one now shown: its value takes.
+static void check_chosen_by(screen *s, const char *name, spfx_entity entity) {
+  act(s, "tuning/thing/Thing", SPFX_UI_ACT_SET_VALUE, name);
+  if (s->panel.chosen.id != entity.id) test_fail(__FILE__, __LINE__, "\"%s\" chose another thing", name);
+}
+
+TEST(every_thing_has_a_name_of_its_own_in_the_list) {
+  screen *s = screen_open(800, 1200);
+  spfx_entity numbered = spawn_sprite(s, "Coin 2", 1), box = spawn_sprite(s, "Coin Box", 2);
+  spfx_entity first = spawn_sprite(s, "Coin", 3), second = spawn_sprite(s, "Coin", 4);
+  spfx_entity third = spawn_sprite(s, "Coin", 5), late = spawn_sprite(s, "Coin 3", 6);
+  feed_key(s, SPFX_UI_KEY_F1);
+  check_chosen_by(s, "Coin 2", numbered); // Its own name, so no copy of "Coin" is called that.
+  check_chosen_by(s, "Coin Box", box);
+  check_chosen_by(s, "Coin", first); // Another name that starts the same doesn't number it.
+  check_chosen_by(s, "Coin 3", second);
+  check_chosen_by(s, "Coin 4", third);
+  check_chosen_by(s, "Coin 3 2", late);
+  screen_close(s);
+}
+
+// The least processor time that building the panel over so many things of one name takes.
+static double build_time(int things) {
+  screen *s = screen_open(800, 900);
+  for (int i = 1; i < things; i++) spawn_sprite(s, "Coin", (uint64_t)i);
+  feed_key(s, SPFX_UI_KEY_F1);
+  double least = 1e9;
+  for (int run = 0; run < 5; run++) {
+    s->panel.now_ns += 200 * MS;
+    spfx_ui_invalidate(s->ui, (spfx_ui_surface){0});
+    clock_t start = clock();
+    spfx_ui_update(s->ui, s->panel.now_ns);
+    least = BAS_MIN(least, (double)(clock() - start) / CLOCKS_PER_SEC);
+  }
+  screen_close(s);
+  return least;
+}
+
+// Eight times as many things may take eight times as long, and some more for memory, but not sixty-four.
+TEST(the_panel_keeps_up_with_thousands_of_things) {
+  double few = build_time(1000), many = build_time(8000);
+  printf("panel: %.2f ms for 1000 things, %.2f ms for 8000\n", few * 1000, many * 1000);
+  CHECK(many < 20 * few + 0.002);
 }
 
 TEST(with_nothing_to_tune_it_says_how_to_get_something) {
