@@ -94,6 +94,10 @@ typedef struct rnd_gpu_material { // Uniform slot SPFX_SLOT_MATERIAL.
   float surface[4]; // Roughness, metallic, cutout threshold, 1 if double sided.
 } rnd_gpu_material;
 
+typedef struct rnd_gpu_grid { // Uniform slot SPFX_SLOT_PARAMS of shaders/grid.slang, which explains it.
+  float line_u[4], line_v[4], nearness[4], depth[4], color[4], more[4];
+} rnd_gpu_grid;
+
 // ---- What a view is seen with ----
 
 typedef struct rnd_camera {
@@ -109,6 +113,10 @@ typedef struct rnd_environment {
   spfx_color clear;      // Default (0.10, 0.10, 0.12).
   spfx_color ambient_2d; // Default white: sprites look as drawn until this is darkened.
   spfx_color ambient;    // 3D. Default (0.35, 0.37, 0.40).
+  // Lines at every unit, or every 10, 100, ... units from afar: on z = 0 behind everything for an
+  // orthographic camera, on the ground (y = 0) otherwise. The colour of every tenth line; those between are
+  // fainter. Zero alpha: none.
+  spfx_color grid;
 } rnd_environment;
 
 // ---- Items ----
