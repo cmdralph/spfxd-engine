@@ -97,6 +97,26 @@ static bool load_scripts_of(spfx_app *app, spfx_id scene) {
 
 // ---- Changes ----
 
+static uint64_t content_of(spfx_app *app, spfx_id scene) {
+  spfx_bytes payload = ast_get_payload(app->assets, scene, SPFX_BLOB_SCENE, NULL);
+  return bas_hash(payload.ptr, payload.len, 0);
+}
+
+// A project cooks a scene again when a script it uses changed, and mostly the scene comes out the same.
+static void mention_change(spfx_app *app) {
+  app_scenes *s = &app->scenes;
+  ast_get_scene(app->assets, s->current, NULL); // Takes over the new version, if it can be read.
+  uint64_t content = content_of(app, s->current);
+  if (content == s->content) return;
+  s->content = content;
+  bas_report(app->diag,
+             (spfx_diag){.severity = SPFX_NOTE,
+                         .code = "app.scene-changed",
+                         .hint = "Load the scene again or restart the program to see the new version.",
+                         .asset = s->current},
+             "The scene changed while the game is running. The game goes on with the old one.");
+}
+
 void app_assets_take(spfx_app *app) {
   app_scenes *s = &app->scenes;
   if (app->gfx && !app->in_frame && !gfx_lost(app->gfx)) return;
@@ -105,30 +125,25 @@ void app_assets_take(spfx_app *app) {
   spfx_id id;
   spfx_blob_type type;
   s->ids.count = 0;
+  bool scene_changed = false;
   while (ast_next_change(app->assets, &id, &type)) {
     app->stale = true;
     if (type == SPFX_BLOB_SCRIPT) {
       BAS_PUSH(app->allocator, &s->ids, id);
     } else if (type == SPFX_BLOB_SETTINGS && id.value == s->settings.value) {
       apply_settings(app, ast_get_payload(app->assets, id, type, NULL));
-    } else if (type == SPFX_BLOB_SCENE && id.value == s->current.value && !s->said_change) {
-      s->said_change = true;
-      bas_report(app->diag,
-                 (spfx_diag){.severity = SPFX_NOTE,
-                             .code = "app.scene-changed",
-                             .hint = "Load the scene again or restart the program to see the new version.",
-                             .asset = id},
-                 "The scene changed while the game is running. The game goes on with the old one.");
+    } else if (type == SPFX_BLOB_SCENE && id.value == s->current.value) {
+      scene_changed = true;
     }
   }
-  if (!s->ids.count) return;
-  if (s->incomplete && !s->waiting) {
+  if (s->ids.count && s->incomplete && !s->waiting) {
     // The scene came up without some of its scripts. Now that one of them is mended, it starts over.
     s->wanted = s->current;
     s->waiting = true;
     return;
   }
-  load_scripts(app);
+  if (s->ids.count) load_scripts(app);
+  if (scene_changed && !s->waiting) mention_change(app); // After the scripts, whose types it needs.
 }
 
 // ---- Scenes ----
@@ -176,7 +191,8 @@ void app_scenes_update(spfx_app *app) {
     if (scene) spfx_instantiate(app->world, scene, NULL);
     s->current = id;
     s->incomplete = !complete;
-    s->said_change = s->said_camera = false;
+    s->content = id.value ? content_of(app, id) : 0;
+    s->said_camera = false;
   }
   app->stale = true;
   start(app);
