@@ -134,6 +134,22 @@ TEST(value_canonical_text) {
   check_canonical(SPFX_DOC_FIELD_ANY, "[ 1,2 ]", "[ 1,2 ]");
 }
 
+TEST(value_doubles_keep_every_digit) {
+  check_canonical(SPFX_DOC_FIELD_DOUBLE, "16777217", "16777217.0");
+  check_canonical(SPFX_DOC_FIELD_DOUBLE, "0.30000000000000004", "0.30000000000000004");
+  check_canonical(SPFX_DOC_FIELD_DOUBLE, "0.1", "0.1");
+  check_canonical(SPFX_DOC_FIELD_DOUBLE, "1e300", "1e300");
+  check_canonical(SPFX_DOC_FIELD_DOUBLE, "-0.0", "0.0");
+  // Equal means equal in 64 bits: a change too small for a float is still a change.
+  spfx_doc_field_rule number = {.type = SPFX_DOC_FIELD_DOUBLE};
+  CHECK(doc_value_equal(&number, "2", "2.0"));
+  CHECK(!doc_value_equal(&number, "16777216.0", "16777217.0"));
+  check_refused((spfx_doc_field_rule){SPFX_DOC_FIELD_DOUBLE}, "\"1\"", "a number");
+  check_refused((spfx_doc_field_rule){SPFX_DOC_FIELD_DOUBLE}, "inf", "finite");
+  check_refused((spfx_doc_field_rule){SPFX_DOC_FIELD_DOUBLE, .min = 0, .max = 0.5}, "0.75",
+                "between 0 and 0.5");
+}
+
 TEST(value_long_lists_have_one_item_per_line) {
   spfx_doc_field_rule rule = {.type = SPFX_DOC_FIELD_LIST};
   const char *list = "[\"aaaaaaaaaaaaaaaaaaaa\", \"bbbbbbbbbbbbbbbbbbbb\", \"cccccccccccccccccccc\", "

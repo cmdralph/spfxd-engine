@@ -207,6 +207,7 @@ bool doc_value_string(spfx_str text, doc_text *out);            // Appends.
 // false for infinities and not-a-number.
 void doc_value_add_int(doc_text *out, int64_t value);
 bool doc_value_add_float(doc_text *out, float value);
+bool doc_value_add_double(doc_text *out, double value);
 bool doc_value_add_floats(doc_text *out, const float *values, size_t count); // Always an array.
 void doc_value_add_string(doc_text *out, spfx_str value);                    // Must be valid UTF-8.
 
