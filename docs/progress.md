@@ -13,6 +13,7 @@ Updated with every commit that finishes something. Newest facts replace older on
 | `src/base`, job system | done, tested |
 | Shader compiler, image import, macOS signing | done, tested on macOS |
 | Module designs and shared headers | fixed (`docs/modules/`, `include/spfx/`) |
+| File access for tools (safe paths, atomic writes, watching) | done, tested on macOS |
 | World, project files, graphics, text, UI, scripts | being built |
 | Assets, renderer logic | being built; the renderer's part without a GPU is done and tested |
 | Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; three directions drafted, not yet in the engine |

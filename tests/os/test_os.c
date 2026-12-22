@@ -1,4 +1,4 @@
-#include "os/os.h"
+#include "faulty_os.h"
 #include "test.h"
 
 #include <SDL3/SDL.h>
@@ -223,53 +223,6 @@ TEST(os_replace_shows_a_reader_the_old_file_or_the_new) {
 
 // ---- A table that fails ----
 
-// Passes calls on to `inner` until the fail_at-th (counted from 1), which fails. With stop, every later call
-// fails too, as after a crash, and a write that stops part way leaves the first half of its bytes behind.
-typedef struct faulty {
-  tls_os inner;
-  int calls, fail_at;
-  bool stop;
-} faulty;
-
-static bool fails(faulty *f) {
-  f->calls++;
-  return f->calls == f->fail_at || (f->stop && f->fail_at && f->calls > f->fail_at);
-}
-
-static tls_os_status faulty_write(void *user, const char *root, const char *path, const void *data,
-                                  size_t size) {
-  faulty *f = user;
-  if (!fails(f)) return f->inner.write_file(f->inner.user, root, path, data, size);
-  if (f->stop && f->calls == f->fail_at) f->inner.write_file(f->inner.user, root, path, data, size / 2);
-  return TLS_OS_FULL;
-}
-
-static tls_os_status faulty_rename(void *user, const char *root, const char *from, const char *to) {
-  faulty *f = user;
-  return fails(f) ? TLS_OS_BUSY : f->inner.rename_file(f->inner.user, root, from, to);
-}
-
-static tls_os_status faulty_remove(void *user, const char *root, const char *path) {
-  faulty *f = user;
-  return fails(f) ? TLS_OS_DENIED : f->inner.remove_path(f->inner.user, root, path);
-}
-
-static tls_os_status faulty_sync(void *user, const char *root, const char *path) {
-  faulty *f = user;
-  return fails(f) ? TLS_OS_FAILED : f->inner.sync_folder(f->inner.user, root, path);
-}
-
-// Only the calls that change files are wrapped. The rest are the system's, which ignore `user`.
-static tls_os wrap(faulty *f) {
-  tls_os os = f->inner;
-  os.write_file = faulty_write;
-  os.rename_file = faulty_rename;
-  os.remove_path = faulty_remove;
-  os.sync_folder = faulty_sync;
-  os.user = f;
-  return os;
-}
-
 TEST(os_replace_keeps_a_whole_file_whatever_step_fails) {
   char root[1024];
   os_test_folder(root, sizeof(root), "fault");
@@ -279,8 +232,8 @@ TEST(os_replace_keeps_a_whole_file_whatever_step_fails) {
   for (int stop = 0; stop < 2; stop++) {
     for (int step = 1; step <= BAS_COUNT(expected); step++) {
       put(root, "dir/f", "old text");
-      faulty f = {tls_os_system(), 0, step, stop != 0};
-      tls_os os = wrap(&f);
+      faulty_os f = {tls_os_system(), 0, step, stop != 0};
+      tls_os os = faulty_os_table(&f);
       CHECK_INT(tls_os_replace(&os, root, "dir/f", "new text", 8), expected[step - 1]);
       check_text(root, "dir/f", step <= 2 ? "old text" : "new text");
       // A process that stops cannot tidy up; one that carries on must.
