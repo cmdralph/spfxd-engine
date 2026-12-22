@@ -145,22 +145,9 @@ spfx_entity wld_handle_at(const spfx_world *w, uint32_t slot) {
   return (spfx_entity){handle ? handle | (uint64_t)w->serial << WLD_SERIAL_SHIFT : 0};
 }
 
-bool wld_find(const spfx_world *w, spfx_entity e, uint32_t *slot) {
-  if ((e.id & WLD_SERIAL_BITS) != (uint64_t)w->serial << WLD_SERIAL_SHIFT) return false;
-  if (!bas_slots_find(&w->slots, e.id & ~WLD_SERIAL_BITS, slot)) return false;
-  return wld_record_at(w, *slot)->flags & WLD_ALIVE || w->phase == WLD_DELIVER;
-}
-
 bool spfx_alive(const spfx_world *w, spfx_entity e) {
   uint32_t slot;
   return wld_find(w, e, &slot) && wld_record_at(w, slot)->flags & WLD_ALIVE;
-}
-
-bool wld_find_write(spfx_world *w, spfx_entity e, uint32_t *slot, const char *file, int line,
-                    const char *doing) {
-  if (wld_find(w, e, slot) && wld_record_at(w, *slot)->flags & WLD_ALIVE) return true;
-  wld_dead_write(w, e, file, line, doing);
-  return false;
 }
 
 bool wld_entities_fit(const spfx_world *w, uint32_t extra) {

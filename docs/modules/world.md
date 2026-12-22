@@ -48,8 +48,8 @@ is taken is reported, and the entity gets none.
 ## 3. Storage
 
 **Entities** are pages of 1,024 indexed by slot: a record (tree links, flags, name, stable id, the list of its
-component types) and a pose (local transform, previous pose, world and drawn matrices). About 300 B per entity
-(est.): 50,000 entities take 15 MB, 100,000 take 30 MB.
+component types) and a pose (local transform, previous pose, world and drawn matrices). 336 B per
+entity: 50,000 entities take 17 MB, 100,000 take 34 MB.
 
 **Components**: one sparse set per type per world. The sparse index maps slot to row in pages of 1,024. Rows
 live in pages that never move: 8, 16, 32, 64, 128 rows, then 256 each, so a script type used by one entity
@@ -440,8 +440,17 @@ identical on wasm32. A world belongs to its thread; `const` functions are safe f
 | steady tick with spawn and despawn churn: 0 allocations | counting allocator test |
 | module code and tables under 150 KB; empty world under 100 KB of heap | link map, allocator |
 
-Measure in release on the fanless M5 MacBook Air under sustained load. If `bench_move50k` misses, the first
-remedy is a batch move over a page, not a different storage model.
+Measure in release on the fanless M5 MacBook Air under sustained load. Other programs change times but hardly
+change cycles, so `bench_move50k` decides by the cycles of its rounds on fast cores.
+
+Moving is cheap because most entities that move only change place. The turning part of a world matrix is kept
+until its rotation, its scale or its parent's turning part changes; the drawn matrix is a place beside it unless
+something turns; and the first write of a tick makes no call. All of it gives bit for bit what remaking every
+matrix gives, which `tests/world/test_moving.c` proves on random trees. An entity that turns costs about five
+times as much, because its sines, cosines and square roots are worked out anew.
+
+If `bench_move50k` misses again, the next remedy is a batch move over a page, then the job system, and not a
+different storage model.
 
 The script number is the tight one: the budget is 2 ms for 10,000 scripted units and their own logic already
 measured about that on a slower core. `script` must build `bench_script10k` before fixing its binding design.

@@ -5,6 +5,7 @@
 
 #include <spfx/world.h>
 
+#define ROUNDS  400  // Many, because on a busy machine few run undisturbed on a fast core.
 #define WARM_UP 8    // The lists of what moved reach their size before anything is measured.
 #define STEP    0.5f // Metres a tick, there and back, so that nothing wanders off.
 
@@ -39,58 +40,62 @@ static bool run(uint32_t count) {
   spfx_world_tick_begin(world);
   spfx_world_tick_end(world);
 
-  bench_series begin = {0}, writes = {0}, matrices = {0}, tick = {0}, blend = {0};
-  bool right = true;
-  for (int round = 0; round < WARM_UP + BENCH_ROUNDS; round++) {
+  bench_work begin = {0}, writes = {0}, matrices = {0}, tick = {0}, sync = {0}, blend = {0};
+  for (int round = 0; round < WARM_UP + ROUNDS; round++) {
     float step = round % 2 ? -STEP : STEP;
-    double t0 = bench_ms();
+    bench_moment t0 = bench_now();
     spfx_world_tick_begin(world);
-    double t1 = bench_ms();
+    bench_moment t1 = bench_now();
     for (uint32_t i = 0; i < count; i++) spfx_move(world, all[i], (spfx_vec3){step, 0, 0});
-    double t2 = bench_ms();
+    bench_moment t2 = bench_now();
     spfx_world_tick_end(world);
-    double t3 = bench_ms();
+    bench_moment t3 = bench_now();
     spfx_world_frame_begin(world, 0.5f);
     spfx_world_frame_sync(world);
-    double t4 = bench_ms();
-    if (round == WARM_UP + BENCH_ROUNDS - 1) right = moved_right(world, all[0], all[1], step);
-    double t5 = bench_ms();
+    bench_moment t4 = bench_now();
     spfx_world_frame_end(world);
-    double t6 = bench_ms();
+    bench_moment t5 = bench_now();
     if (round < WARM_UP) continue;
-    bench_add(&begin, t1 - t0);
-    bench_add(&writes, t2 - t1);
-    bench_add(&matrices, t3 - t2);
-    bench_add(&tick, t3 - t0);
-    bench_add(&blend, (t4 - t3) + (t6 - t5));
+    bench_work_add(&begin, t0, t1);
+    bench_work_add(&writes, t1, t2);
+    bench_work_add(&matrices, t2, t3);
+    bench_work_add(&tick, t0, t3);
+    bench_work_add(&sync, t3, t4);
+    bench_work_add(&blend, t3, t5);
   }
+  // The last round once more, looked at while its matrices are ready to draw.
+  spfx_world_frame_begin(world, 0.5f);
+  spfx_world_frame_sync(world);
+  bool right = moved_right(world, all[0], all[1], (WARM_UP + ROUNDS) % 2 ? STEP : -STEP);
+  spfx_world_frame_end(world);
   spfx_world_destroy(world);
   free(all);
 
   printf("-- %u entities\n", count);
   bool ok = right;
   if (!right) printf("WRONG: an entity is not where it was moved to, so the times below prove nothing.\n");
-  bench_info("tick begin (settles the last tick's movement)", &begin, "ms");
+  bench_report_work("frame sync alone (part of the blend)", &sync, count, 0, 0);
+  bench_report_work("tick begin (settles the last tick's movement)", &begin, count, 0, 0);
 #ifndef NDEBUG
   // A development build also notes who wrote each transform. The plan allows that 2 ms at 50,000 writes.
   if (count == 50000)
-    ok = bench_report("writes: spfx_move, noting the author", &writes, "ms", 2, 4) && ok;
+    ok = bench_report_work("writes: spfx_move, noting the author", &writes, count, 2, 4) && ok;
   else
-    bench_info("writes: spfx_move, noting the author", &writes, "ms");
-  bench_info("tick end (world matrices)", &matrices, "ms");
-  bench_info("whole tick", &tick, "ms");
-  bench_info("blend for one frame", &blend, "ms");
+    bench_report_work("writes: spfx_move, noting the author", &writes, count, 0, 0);
+  bench_report_work("tick end (world matrices)", &matrices, count, 0, 0);
+  bench_report_work("whole tick", &tick, count, 0, 0);
+  bench_report_work("blend for one frame", &blend, count, 0, 0);
 #else
   if (count == 50000) {
-    ok = bench_report("writes: spfx_move", &writes, "ms", 0.5, 1) && ok;
-    ok = bench_report("tick end (world matrices)", &matrices, "ms", 0.5, 1) && ok;
-    bench_info("whole tick", &tick, "ms");
-    ok = bench_report("blend for one frame", &blend, "ms", 0.5, 1) && ok;
+    ok = bench_report_work("writes: spfx_move", &writes, count, 0.5, 1) && ok;
+    ok = bench_report_work("tick end (world matrices)", &matrices, count, 0.5, 1) && ok;
+    bench_report_work("whole tick", &tick, count, 0, 0);
+    ok = bench_report_work("blend for one frame", &blend, count, 0.5, 1) && ok;
   } else {
-    bench_info("writes: spfx_move", &writes, "ms");
-    bench_info("tick end (world matrices)", &matrices, "ms");
-    ok = bench_report("whole tick: the world's share", &tick, "ms", 0.3, 0.6) && ok;
-    bench_info("blend for one frame", &blend, "ms");
+    bench_report_work("writes: spfx_move", &writes, count, 0, 0);
+    bench_report_work("tick end (world matrices)", &matrices, count, 0, 0);
+    ok = bench_report_work("whole tick: the world's share", &tick, count, 0.3, 0.6) && ok;
+    bench_report_work("blend for one frame", &blend, count, 0, 0);
   }
 #endif
   return ok;

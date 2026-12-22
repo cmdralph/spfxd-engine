@@ -41,7 +41,7 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 | Editor logic: scenes, selection, properties, playing, tuning, viewport tools, problems with fixes | done, tested without a window; how it feels is for the design owner to judge; what reaches behind the eye, like the ground, is outlined by the part in view |
 | Sample project | runs, checks, packs and exports, with smooth edges and its final light |
 | Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; controls approved, art for the sample drawn; three directions in the engine |
-| Benchmarks: `./dev bench`, results in `benchmarks.md` | run on a busy M5; a changed script is live in 77 ms (goal 100); an empty game takes 61 MB (goal 80), but 92 MB once something moves (`benchmarks.md` says why and what would help); moving 50,000 entities takes twice its goal, being worked on |
+| Benchmarks: `./dev bench`, results in `benchmarks.md` | run on a busy M5; a changed script is live in 77 ms (goal 100); an empty game takes 61 MB (goal 80), but 92 MB once something moves (`benchmarks.md` says why and what would help); moving 50,000 entities keeps its goals (0.2 to 0.4 ms a pass, goal 0.5), while turning them all takes about 1 ms |
 | Editor screen in three directions | running in the engine, with the lit fox and the 3D well together; in their second round |
 
 ## Needs a person to check
