@@ -235,6 +235,8 @@ struct txt_system {
   txt_layout *newest, *oldest;
   size_t layout_bytes;
   void *free_blocks[TXT_BLOCK_CLASSES];
+  uint32_t block_taken[TXT_BLOCK_CLASSES]; // Frame in which a block of the class was last asked for.
+  size_t free_bytes;
 
   bas_arena scratch;
   hb_buffer_t *buffer;

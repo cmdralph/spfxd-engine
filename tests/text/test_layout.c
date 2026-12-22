@@ -354,3 +354,20 @@ TEST(unused_layouts_are_given_back) {
   CHECK(f.bytes < held - 1000000);
   fixture_close(&f);
 }
+
+TEST(memory_of_layouts_of_many_sizes_is_given_back) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  static char text[20000];
+  memset(text, 'n', sizeof(text));
+  long long before = f.bytes;
+  for (int i = 0; i < 600; i++) {
+    if (i % 50 == 0) txt_frame(f.txt);
+    size_t length = 200 + (size_t)i * 33;
+    txt_layout_get(f.txt, &(txt_layout_desc){.text = {text, length}, .px = 20, .flags = TXT_WRAP});
+  }
+  for (int i = 0; i < 1000; i++) txt_frame(f.txt);
+  // What is left is room to work in for the longest of them, not the layouts.
+  CHECK(f.bytes - before < 4 << 20);
+  fixture_close(&f);
+}

@@ -3,6 +3,7 @@
 
 #define KEEP_FRAMES 240                // An unused layout goes after this many frames,
 #define KEEP_BYTES  ((size_t)16 << 20) // or sooner while layouts hold more than this.
+#define FREE_BYTES  ((size_t)4 << 20)  // Blocks kept for reuse, over all sizes.
 #define BLOCK_MIN   512
 #define PX_MAX      16384.0f
 #define ELLIPSIS    0x2026
@@ -17,11 +18,17 @@ static txt_layout *block_take(txt_system *txt, size_t size) {
     rounded *= 2;
     class++;
   }
-  txt_layout *layout = class < TXT_BLOCK_CLASSES ? txt->free_blocks[class] : NULL;
-  if (layout)
+  txt_layout *layout = NULL;
+  if (class < TXT_BLOCK_CLASSES) {
+    txt->block_taken[class] = txt->frame;
+    layout = txt->free_blocks[class];
+  }
+  if (layout) {
     txt->free_blocks[class] = layout->older;
-  else
+    txt->free_bytes -= rounded;
+  } else {
     layout = bas_alloc(txt->allocator, rounded);
+  }
   memset(layout, 0, sizeof(*layout));
   layout->block_size = rounded;
   return layout;
@@ -30,11 +37,22 @@ static txt_layout *block_take(txt_system *txt, size_t size) {
 static void block_give(txt_system *txt, txt_layout *layout) {
   for (int class = 0; class < TXT_BLOCK_CLASSES; class++) {
     if (layout->block_size != (size_t)BLOCK_MIN << class) continue;
+    if (txt->free_bytes + layout->block_size > FREE_BYTES) break;
+    txt->free_bytes += layout->block_size;
     layout->older = txt->free_blocks[class];
     txt->free_blocks[class] = layout;
     return;
   }
   bas_free(txt->allocator, layout, layout->block_size);
+}
+
+static void free_class(txt_system *txt, int class) {
+  for (txt_layout *layout = txt->free_blocks[class], *next; layout; layout = next) {
+    next = layout->older;
+    txt->free_bytes -= layout->block_size;
+    bas_free(txt->allocator, layout, layout->block_size);
+  }
+  txt->free_blocks[class] = NULL;
 }
 
 // ---- The cache ----
@@ -79,17 +97,14 @@ void txt_layouts_age(txt_system *txt) {
     if (age <= 2 || (age <= KEEP_FRAMES && txt->layout_bytes <= KEEP_BYTES)) break;
     forget(txt, txt->oldest);
   }
+  // Blocks of a size nothing has asked for in a long while.
+  for (int class = 0; class < TXT_BLOCK_CLASSES; class++)
+    if (txt->frame - txt->block_taken[class] > KEEP_FRAMES) free_class(txt, class);
 }
 
 void txt_layouts_free(txt_system *txt) {
   while (txt->oldest) forget(txt, txt->oldest);
-  for (int class = 0; class < TXT_BLOCK_CLASSES; class++) {
-    for (txt_layout *layout = txt->free_blocks[class], *next; layout; layout = next) {
-      next = layout->older;
-      bas_free(txt->allocator, layout, layout->block_size);
-    }
-    txt->free_blocks[class] = NULL;
-  }
+  for (int class = 0; class < TXT_BLOCK_CLASSES; class++) free_class(txt, class);
 }
 
 // ---- Putting a layout together ----
