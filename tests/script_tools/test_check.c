@@ -254,3 +254,63 @@ TEST(entities_as_conditions_are_pointed_out) {
     fixture_close(f);
   }
 }
+
+// ---- The program's own thread ----
+
+typedef struct at_home {
+  SDL_ThreadID home;
+  spfx_script_env *env;
+  int reports, finds, away; // away: calls that came on another thread.
+  bool again;               // The report function asks the environment something in turn.
+} at_home;
+
+static void note_thread(at_home *h) {
+  h->away += SDL_GetCurrentThreadID() != h->home;
+}
+
+static void home_diag(void *user, const spfx_diag *diag) {
+  at_home *h = user;
+  (void)diag;
+  note_thread(h);
+  h->reports++;
+  if (!h->again) return;
+  h->again = false;
+  static const char source[] = "local fields = spfx.fields({ art = spfx.image('art/hero.png') })\n"
+                               "return { fields = fields }\n";
+  CHECK(spfx_script_env_set_file(h->env, (spfx_id){2}, "scripts/other.luau", source, strlen(source)));
+}
+
+static spfx_id home_find(void *user, const char *path) {
+  (void)path;
+  at_home *h = user;
+  note_thread(h);
+  h->finds++;
+  return (spfx_id){77};
+}
+
+// The header promises that the program's functions are called on the program's thread, though Luau is read on
+// another.
+TEST(callbacks_come_on_the_thread_that_called) {
+  fixture *f = fixture_open();
+  at_home h = {.home = SDL_GetCurrentThreadID()};
+  h.env = spfx_script_env_create(&(spfx_script_env_desc){
+      .diag = {home_diag, &h}, .registry = f->registry, .find = home_find, .user = &h});
+  static const char source[] =
+      "local fields = spfx.fields({ art = spfx.image('art/hero.png') })\n"
+      "local M = { fields = fields }\n"
+      "function M.update(self) local n: number = 'one' end\n"
+      "return M\n";
+  CHECK(spfx_script_env_set_file(h.env, SCRIPT_ID, "scripts/test.luau", source, strlen(source)));
+  CHECK(h.finds > 0);
+  int finds = h.finds;
+  spfx_bytes payload = spfx_script_compile(h.env, SCRIPT_ID, false);
+  CHECK(payload.len > 0);
+  CHECK(h.finds > finds);
+  spfx_script_free(h.env, payload);
+  h.again = true;
+  CHECK_INT(spfx_script_check(h.env, SCRIPT_ID), 1);
+  CHECK(h.reports >= 2); // The type error, and the warning about `update`.
+  CHECK_INT(h.away, 0);
+  spfx_script_env_destroy(h.env);
+  fixture_close(f);
+}
