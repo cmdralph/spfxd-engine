@@ -749,7 +749,10 @@ bool spfx_sheet_compile(spfx_script_env *env, const spfx_store *store, spfx_id s
                        .diag = env->diag,
                        .strip = strip};
   compile_work work = {&job, luau, payload, false};
-  sct_env_serve(env, compile, &work);
+  if (!sct_env_serve(env, compile, &work)) {
+    *luau = *payload = (spfx_bytes){0};
+    sct_report_no_thread(env->diag, sheet, path);
+  }
   return work.ok;
 }
 

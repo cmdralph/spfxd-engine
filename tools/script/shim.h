@@ -40,6 +40,10 @@ typedef struct sct_names {
 // of a program has 1 MB on Windows. False if the system gives no thread; fn was not called then.
 bool sct_on_deep_stack(void (*fn)(void *user), void *user);
 
+// ---- env.c, for the case that there is no thread ----
+
+void sct_report_no_thread(spfx_diag_sink diag, spfx_id script, const char *path);
+
 // ---- declare_shim.cpp ----
 
 // Reads the declared fields into the arena and reports what's wrong with them. A syntax error elsewhere in
@@ -145,9 +149,10 @@ struct spfx_script_env {
 
 const sct_file *sct_env_file(const spfx_script_env *env, spfx_id script); // NULL if unknown
 
-// Runs work(user), which may read Luau, on another thread, and the callbacks of the environment on this one.
-// Whatever a program calls has to go through here. Returns when the work is done.
-void sct_env_serve(const spfx_script_env *env, void (*work)(void *user), void *user);
+// Runs work(user), which may read Luau, on another thread, and the callbacks of the environment on this one:
+// `find` when it is asked, reports when all is done. Whatever a program calls has to go through here. Returns
+// when the work is done. False if the system gives no thread; work was not called then, and nothing was said.
+bool sct_env_serve(const spfx_script_env *env, void (*work)(void *user), void *user);
 
 // Says that a file was generated from a sheet: problems in line i + 1 are then reported for the row and block
 // of entry i, with its label in front. Copies the lines. Setting the file's text again forgets them, and an

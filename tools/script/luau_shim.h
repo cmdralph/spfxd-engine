@@ -45,9 +45,7 @@ struct sct_reporter {
 // The same for a C++ function object, which must not throw. Reports it if there is no thread.
 template <class Work> bool sct_deep(Work work, const sct_reporter *out) {
   if (sct_on_deep_stack([](void *user) { (*static_cast<Work *>(user))(); }, &work)) return true;
-  if (out)
-    out->report(SPFX_ERROR, "script.no-thread", Luau::Location(), "Close other programs and try again.",
-                "The script can't be read, because the system has no thread left.");
+  if (out) sct_report_no_thread(out->sink, out->source.id, out->source.path);
   return false;
 }
 

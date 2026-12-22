@@ -127,5 +127,6 @@ static void check_here(const sct_source *source, spfx_diag_sink diag) {
 }
 
 void sct_check_callbacks(const sct_source *source, spfx_diag_sink diag) {
-  sct_deep([&] { check_here(source, diag); }, nullptr); // Compiling it reports that there is no thread.
+  sct_reporter out = {*source, diag};
+  sct_deep([&] { check_here(source, diag); }, &out);
 }

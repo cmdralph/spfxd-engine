@@ -7,13 +7,16 @@
 
 // Luau is read on a thread of the tools' own (deep.c), and the program's functions must still be called on
 // the program's thread: a window or anything else tied to it would break. So a call into the environment does
-// its work on a second thread and waits here, running the callbacks for it.
+// its work on a second thread and waits here. What the work reports is kept until it is over, so a report
+// function may ask the environment for anything, also for what was being worked on. Looking for a path can't
+// wait, so that is done in between.
 typedef struct env_call {
-  SDL_ThreadID home; // The thread that called, which waits.
   SDL_Semaphore *asked, *answered;
-  const spfx_diag *report; // The request: a report, else a path to find, else the work is over.
-  const char *path;
+  const char *path; // To be found. NULL: the work is over.
   spfx_id found;
+  bas_arena said; // The texts of the reports.
+  BAS_ARRAY(spfx_diag) reports;
+  spfx_allocator allocator;
   void (*work)(void *user);
   void *user;
 } env_call;
@@ -23,81 +26,93 @@ typedef struct env_relay {
   spfx_diag_sink diag;
   spfx_id (*find)(void *user, const char *path);
   void *user;
-  env_call *call; // Being waited for; NULL: callbacks are run where they are made.
+  env_call *call; // Whose work is being done now. NULL: none, so callbacks are run where they are made.
+  bool finding;   // The program is looking for a path, and the work in the middle of a file.
 } env_relay;
 
-static env_call *elsewhere(const env_relay *relay) {
-  return relay->call && SDL_GetCurrentThreadID() != relay->call->home ? relay->call : NULL;
-}
-
-static void ask(env_call *call, const spfx_diag *report, const char *path) {
-  call->report = report;
-  call->path = path;
-  SDL_SignalSemaphore(call->asked);
-  SDL_WaitSemaphore(call->answered);
+static const char *kept(env_call *call, const char *text) {
+  return text ? bas_arena_strdup(&call->said, bas_str(text)) : NULL;
 }
 
 static void relay_report(void *user, const spfx_diag *diag) {
   const env_relay *relay = user;
-  env_call *call = elsewhere(relay);
-  if (call)
-    ask(call, diag, NULL);
-  else
+  env_call *call = relay->call;
+  if (!call) {
     bas_report(relay->diag, *diag, "%s", diag->message);
+    return;
+  }
+  spfx_diag copy = *diag;
+  copy.code = kept(call, diag->code);
+  copy.message = kept(call, diag->message);
+  copy.hint = kept(call, diag->hint);
+  copy.path = kept(call, diag->path);
+  BAS_PUSH(call->allocator, &call->reports, copy);
 }
 
 static spfx_id relay_find(void *user, const char *path) {
   const env_relay *relay = user;
-  env_call *call = elsewhere(relay);
+  env_call *call = relay->call;
   if (!call) return relay->find(relay->user, path);
-  ask(call, NULL, path);
+  call->path = path;
+  SDL_SignalSemaphore(call->asked);
+  SDL_WaitSemaphore(call->answered);
   return call->found;
 }
 
 static int SDLCALL work_apart(void *data) {
   env_call *call = data;
   call->work(call->user);
-  call->report = NULL;
   call->path = NULL;
   SDL_SignalSemaphore(call->asked);
   return 0;
 }
 
-// A callback may call the environment again. Where the system gives no thread, the work is done here and
-// reports that itself.
-void sct_env_serve(const spfx_script_env *env, void (*work)(void *user), void *user) {
+bool sct_env_serve(const spfx_script_env *env, void (*work)(void *user), void *user) {
   env_relay *relay = env->diag.user;
-  if (elsewhere(relay)) { // Part of work whose callbacks are answered already, on the program's thread.
+  if (relay->call) { // Part of other work, whose callbacks are answered already.
     work(user);
-    return;
+    return true;
   }
-  env_call call = {.home = SDL_GetCurrentThreadID(),
-                   .asked = SDL_CreateSemaphore(0),
+  env_call call = {.asked = SDL_CreateSemaphore(0),
                    .answered = SDL_CreateSemaphore(0),
+                   .allocator = env->allocator,
                    .work = work,
                    .user = user};
-  env_call *outer = relay->call;
+  bas_arena_init(&call.said, env->allocator, 0);
   relay->call = &call; // Before the thread starts, which then sees it.
   SDL_Thread *thread =
       call.asked && call.answered ? sct_deep_thread(work_apart, "spfx script caller", &call) : NULL;
   while (thread) {
     SDL_WaitSemaphore(call.asked);
-    if (!call.report && !call.path) break;
-    // While this thread runs a callback it answers no one. What the callback calls in turn runs its own
-    // callbacks, and one that reads Luau without coming through here must not wait for this thread.
-    relay->call = NULL;
-    if (call.report)
-      relay_report(relay, call.report);
-    else
-      call.found = relay->find(relay->user, call.path);
+    if (!call.path) break;
+    relay->call = NULL; // What the program calls meanwhile is work of its own.
+    relay->finding = true;
+    call.found = relay->find(relay->user, call.path);
+    relay->finding = false;
     relay->call = &call;
     SDL_SignalSemaphore(call.answered);
   }
   if (thread) SDL_WaitThread(thread, NULL);
-  relay->call = outer;
-  if (!thread) work(user);
   SDL_DestroySemaphore(call.asked);
   SDL_DestroySemaphore(call.answered);
+  relay->call = NULL; // From here on a callback may start other work.
+  for (int i = 0; i < call.reports.count; i++) {
+    const spfx_diag *report = &call.reports.items[i];
+    bas_report(relay->diag, *report, "%s", report->message);
+  }
+  BAS_ARRAY_FREE(call.allocator, &call.reports);
+  bas_arena_free(&call.said);
+  return thread != NULL;
+}
+
+void sct_report_no_thread(spfx_diag_sink diag, spfx_id script, const char *path) {
+  bas_report(diag,
+             (spfx_diag){.severity = SPFX_ERROR,
+                         .code = "script.no-thread",
+                         .hint = "Close other programs and try again.",
+                         .path = path,
+                         .asset = script},
+             "The script can't be read, because the system has no thread left.");
 }
 
 static void ignore(void *user, const spfx_diag *diag) {
@@ -188,6 +203,9 @@ static void declare(void *user) {
 
 bool spfx_script_env_set_file(spfx_script_env *env, spfx_id script, const char *path, const char *source,
                               size_t size) {
+  if (((const env_relay *)env->diag.user)->finding)
+    return refuse_file(env, script, path,
+                       "A script can't be changed while a path in one is being looked up.");
   int i = file_index(env, script);
   bool known = i < env->files.count && env->files.items[i]->source.id.value == script.value;
   if (!source) {
@@ -219,7 +237,7 @@ bool spfx_script_env_set_file(spfx_script_env *env, spfx_id script, const char *
   env->files.items[i] = file;
 
   declare_job job = {env, file};
-  sct_env_serve(env, declare, &job);
+  sct_env_serve(env, declare, &job); // Without a thread, whoever compiles or checks the file says so.
   return true;
 }
 
@@ -281,7 +299,8 @@ static void compile(void *user) {
 
 spfx_bytes spfx_script_compile(spfx_script_env *env, spfx_id script, bool strip) {
   compile_job job = {env, known_file(env, script), strip, {0}};
-  if (job.file) sct_env_serve(env, compile, &job);
+  if (job.file && !sct_env_serve(env, compile, &job))
+    sct_report_no_thread(env->diag, script, job.file->source.path);
   return job.payload;
 }
 
@@ -348,7 +367,8 @@ static void check(void *user) {
 
 size_t spfx_script_check(spfx_script_env *env, spfx_id script) {
   check_job job = {env, known_file(env, script), 1};
-  if (job.file) sct_env_serve(env, check, &job);
+  if (job.file && !sct_env_serve(env, check, &job))
+    sct_report_no_thread(env->diag, script, job.file->source.path);
   return job.errors;
 }
 
