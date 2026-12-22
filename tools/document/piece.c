@@ -13,10 +13,11 @@ static bool fail(char *why, const char *text) {
   return false;
 }
 
-static bool begin(piece *p, const doc_context *context, const doc_tree *tree, spfx_str lines, char *why) {
+static bool begin(piece *p, const doc_context *context, const doc_tree *tree, spfx_str lines, size_t limit,
+                  char *why) {
   why[0] = 0;
   *p = (piece){0};
-  if (lines.len > DOC_MAX_BLOCK) return fail(why, "it is larger than 1 MiB");
+  if (lines.len > limit) return fail(why, "it is too large");
   if (!lines.len || lines.ptr[lines.len - 1] != '\n') return fail(why, "its last line has no line ending");
   p->tree =
       (doc_tree){.allocator = tree->allocator, .id = tree->id, .type = tree->type, .state = SPFX_DOC_OK};
@@ -51,7 +52,7 @@ doc_object *doc_object_parse(const doc_context *context, const doc_tree *tree, s
                              char why[DOC_WHY_SIZE]) {
   piece p;
   doc_header h, next;
-  if (!begin(&p, context, tree, lines, why)) return NULL;
+  if (!begin(&p, context, tree, lines, DOC_MAX_BLOCK, why)) return NULL;
   doc_object *object = NULL;
   if (read_object_header(&p, &h, why)) {
     object = BAS_NEW(tree->allocator, doc_object);
@@ -90,7 +91,9 @@ bool doc_object_set_header(const doc_context *context, doc_tree *tree, doc_objec
     tree->footer = SPFX_STR("");
     return true;
   }
-  if (!begin(&p, context, tree, lines, why)) return false;
+  // The comments after the last line are no object's block: only the file limits them.
+  size_t limit = object == &tree->root ? DOC_MAX_FILE : DOC_MAX_BLOCK;
+  if (!begin(&p, context, tree, lines, limit, why)) return false;
   bool ok = bas_utf8_valid(lines) || fail(why, "it is not valid UTF-8 text");
   if (ok && object == &tree->root) {
     ok = doc_scan_blank_lines(&p.reader.scan) || fail(why, p.reader.scan.why);
@@ -128,7 +131,7 @@ static bool names_field(const doc_context *context, const doc_tree *tree, const 
 bool doc_entry_parse(const doc_context *context, const doc_tree *tree, const doc_object *object, int index,
                      const char *key, spfx_str lines, doc_entry *out, char why[DOC_WHY_SIZE]) {
   piece p;
-  if (!begin(&p, context, tree, lines, why)) return false;
+  if (!begin(&p, context, tree, lines, DOC_MAX_BLOCK, why)) return false;
   doc_scan *s = &p.reader.scan;
   doc_object alone = {.id = object->id, .kind = object->kind};
   doc_header h;

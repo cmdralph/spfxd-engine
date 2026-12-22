@@ -10,6 +10,7 @@
 #else
 #include <signal.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -158,6 +159,30 @@ TEST(os_renames_replaces_and_removes) {
   os_test_remove(root);
 }
 
+// How many temporary files of a replace are left below a folder, and clearing them away.
+static int each_temporary(const char *root, bool remove) {
+  tls_os os = tls_os_system();
+  tls_os_list list;
+  CHECK_INT(os.list(os.user, root, "", NULL, (spfx_allocator){0}, &list), TLS_OS_OK);
+  int count = 0;
+  for (int i = 0; i < list.count; i++) {
+    size_t len = strlen(list.items[i].path), suffix = strlen(TLS_TEMP_SUFFIX);
+    if (len <= suffix || strcmp(list.items[i].path + len - suffix, TLS_TEMP_SUFFIX) != 0) continue;
+    count++;
+    if (remove) CHECK_INT(os.remove_path(os.user, root, list.items[i].path), TLS_OS_OK);
+  }
+  tls_os_list_free(&list);
+  return count;
+}
+
+static int temporaries(const char *root) {
+  return each_temporary(root, false);
+}
+
+static void remove_temporaries(const char *root) {
+  each_temporary(root, true);
+}
+
 typedef struct {
   const char *root;
   atomic_bool stop;
@@ -217,7 +242,7 @@ TEST(os_replace_shows_a_reader_the_old_file_or_the_new) {
   CHECK(atomic_load(&r.reads) > 0);
   CHECK_INT(atomic_load(&r.torn), 0);
   CHECK_INT(atomic_load(&r.missing), 0);
-  CHECK(!exists(root, "f" TLS_TEMP_SUFFIX));
+  CHECK_INT(temporaries(root), 0);
   os_test_remove(root);
 }
 
@@ -237,13 +262,13 @@ TEST(os_replace_keeps_a_whole_file_whatever_step_fails) {
       CHECK_INT(tls_os_replace(&os, root, "dir/f", "new text", 8), expected[step - 1]);
       check_text(root, "dir/f", step <= 2 ? "old text" : "new text");
       // A process that stops cannot tidy up; one that carries on must.
-      bool left = exists(root, "dir/f" TLS_TEMP_SUFFIX);
-      CHECK_INT(left, stop && step <= 2);
+      CHECK_INT(temporaries(root), stop && step <= 2 ? 1 : 0);
       if (step == BAS_COUNT(expected)) CHECK_INT(f.calls, 3);
       // Whatever was left does not get in the way of the next try.
       tls_os real = tls_os_system();
       CHECK_INT(tls_os_replace(&real, root, "dir/f", "again", 5), TLS_OS_OK);
       check_text(root, "dir/f", "again");
+      remove_temporaries(root);
     }
   }
   tls_os os = tls_os_system();
@@ -535,4 +560,122 @@ TEST(os_gives_random_numbers_and_a_clock) {
   CHECK(passed >= 4000000 && passed < 5000000000u);
   CHECK_STR(tls_os_explain(TLS_OS_BUSY), "another program is using it");
   CHECK_STR(tls_os_explain((tls_os_status)99), "the system reported an error");
+}
+
+#ifndef _WIN32
+static unsigned mode_of(const char *root, const char *path) {
+  char full[1200];
+  struct stat st;
+  snprintf(full, sizeof(full), "%s/%s", root, path);
+  CHECK_INT(stat(full, &st), 0);
+  return (unsigned)(st.st_mode & 07777);
+}
+
+static void set_mode(const char *root, const char *path, unsigned mode) {
+  char full[1200];
+  snprintf(full, sizeof(full), "%s/%s", root, path);
+  CHECK_INT(chmod(full, (mode_t)mode), 0);
+}
+
+TEST(os_replace_keeps_the_permissions_of_the_file) {
+  tls_os os = tls_os_system();
+  char root[1024];
+  os_test_folder(root, sizeof(root), "mode");
+  static const unsigned modes[] = {0600, 0755, 0640};
+  for (int i = 0; i < BAS_COUNT(modes); i++) {
+    put(root, "f", "old");
+    set_mode(root, "f", modes[i]);
+    // The temporary file is no more open than the file it will become.
+    put(root, "f" TLS_TEMP_SUFFIX, "new");
+    CHECK_INT(mode_of(root, "f" TLS_TEMP_SUFFIX), modes[i]);
+    CHECK_INT(os.rename_file(os.user, root, "f" TLS_TEMP_SUFFIX, "f"), TLS_OS_OK);
+    CHECK_INT(mode_of(root, "f"), modes[i]);
+    CHECK_INT(tls_os_replace(&os, root, "f", "newer", 5), TLS_OS_OK);
+    CHECK_INT(mode_of(root, "f"), modes[i]);
+    check_text(root, "f", "newer");
+  }
+  os_test_remove(root);
+}
+#endif
+
+static void set_read_only(const char *root, const char *path, bool read_only) {
+#ifdef _WIN32
+  char full[1200];
+  snprintf(full, sizeof(full), "%s/%s", root, path);
+  CHECK(SetFileAttributesA(full, read_only ? FILE_ATTRIBUTE_READONLY : FILE_ATTRIBUTE_NORMAL));
+#else
+  set_mode(root, path, read_only ? 0444 : 0644);
+#endif
+}
+
+TEST(os_refuses_to_replace_a_read_only_file) {
+  tls_os os = tls_os_system();
+  char root[1024];
+  os_test_folder(root, sizeof(root), "read-only");
+  put(root, "f", "kept");
+  tls_os_info info;
+  CHECK_INT(os.info(os.user, root, "f", &info), TLS_OS_OK);
+  CHECK(!info.read_only);
+  set_read_only(root, "f", true);
+  CHECK_INT(os.info(os.user, root, "f", &info), TLS_OS_OK);
+  CHECK(info.read_only);
+  CHECK_INT(tls_os_replace(&os, root, "f", "new", 3), TLS_OS_DENIED);
+  check_text(root, "f", "kept");
+  tls_os_list list;
+  CHECK_INT(os.list(os.user, root, "", NULL, (spfx_allocator){0}, &list), TLS_OS_OK);
+  CHECK_INT(list.count, 1); // No temporary file is left.
+  tls_os_list_free(&list);
+  set_read_only(root, "f", false);
+  CHECK_INT(tls_os_replace(&os, root, "f", "new", 3), TLS_OS_OK);
+  os_test_remove(root);
+}
+
+typedef struct {
+  tls_os inner;
+  char written[4][TLS_PATH_BUFFER];
+  int count;
+} name_log;
+
+static tls_os_status log_write(void *user, const char *root, const char *path, const void *data,
+                               size_t size) {
+  name_log *log = user;
+  if (log->count < 4) snprintf(log->written[log->count++], TLS_PATH_BUFFER, "%s", path);
+  return log->inner.write_file(log->inner.user, root, path, data, size);
+}
+
+TEST(os_replace_writes_each_time_under_a_name_of_its_own) {
+  char root[1024];
+  os_test_folder(root, sizeof(root), "names");
+  name_log log = {.inner = tls_os_system()};
+  tls_os os = log.inner;
+  os.write_file = log_write;
+  os.user = &log;
+  CHECK_INT(os.make_folders(NULL, root, "dir"), TLS_OS_OK);
+  CHECK_INT(tls_os_replace(&os, root, "dir/f", "a", 1), TLS_OS_OK);
+  CHECK_INT(tls_os_replace(&os, root, "dir/f", "b", 1), TLS_OS_OK);
+  CHECK_INT(log.count, 2);
+  CHECK(strcmp(log.written[0], log.written[1]) != 0);
+  for (int i = 0; i < log.count; i++) {
+    size_t len = strlen(log.written[i]), suffix = strlen(TLS_TEMP_SUFFIX);
+    CHECK(!strncmp(log.written[i], "dir/", 4));
+    CHECK(len > suffix && !strcmp(log.written[i] + len - suffix, TLS_TEMP_SUFFIX));
+  }
+  // Names at the limits still have a temporary one.
+  char long_name[256], deep[TLS_PATH_MAX + 1];
+  memset(long_name, 'n', 240);
+  long_name[240] = 0;
+  CHECK_INT(tls_os_replace(&os, root, long_name, "x", 1), TLS_OS_OK);
+  size_t at = 0;
+  while (at + 101 < TLS_PATH_MAX - 100) {
+    memset(deep + at, 'd', 100);
+    at += 100;
+    deep[at] = 0;
+    CHECK_INT(os.make_folders(NULL, root, deep), TLS_OS_OK);
+    deep[at++] = '/';
+  }
+  memset(deep + at, 'f', TLS_PATH_MAX - at);
+  deep[TLS_PATH_MAX] = 0;
+  CHECK_INT(tls_os_replace(&os, root, deep, "x", 1), TLS_OS_OK);
+  check_text(root, deep, "x");
+  os_test_remove(root);
 }

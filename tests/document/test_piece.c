@@ -75,13 +75,13 @@ TEST(piece_keys) {
 TEST(piece_conflicting_keys) {
   doc_tree *tree = tree_of(HEAD "[window]\na = 1\n[entity." A "]\nbody = {}\nlight.range = 1\n");
   doc_object *a = tree->root.first_child;
-  CHECK_INT(doc_key_conflict(a, "body.mass"), 0);
-  CHECK_INT(doc_key_conflict(a, "light"), 1);
-  CHECK_INT(doc_key_conflict(a, "light.color"), -1);
-  CHECK_INT(doc_key_conflict(a, "light.range"), -1);
-  CHECK_INT(doc_key_conflict(a, "bodywork.x"), -1);
-  CHECK_INT(doc_key_conflict(&tree->root, "window"), 2);
-  CHECK_INT(doc_key_conflict(&tree->root, "window.b"), -1);
+  CHECK_INT(doc_key_conflict(a, "body.mass", 0), 0);
+  CHECK_INT(doc_key_conflict(a, "light", 0), 1);
+  CHECK_INT(doc_key_conflict(a, "light.color", 0), -1);
+  CHECK_INT(doc_key_conflict(a, "light.range", 0), -1);
+  CHECK_INT(doc_key_conflict(a, "bodywork.x", 0), -1);
+  CHECK_INT(doc_key_conflict(&tree->root, "window", 0), 2);
+  CHECK_INT(doc_key_conflict(&tree->root, "window.b", 0), -1);
   doc_tree_free(tree);
 }
 

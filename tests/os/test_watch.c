@@ -272,6 +272,39 @@ TEST(watch_asks_for_a_rescan_when_its_folder_goes) {
   os_test_remove(base);
 }
 
+TEST(watch_goes_on_when_its_folder_is_put_back) {
+  tls_os os = tls_os_system();
+  char base[1024], root[1100];
+  os_test_folder(base, sizeof(base), "back");
+  snprintf(root, sizeof(root), "%s/project", base);
+  CHECK_INT(os.make_folders(os.user, root, "in"), TLS_OS_OK);
+  tls_watch *watch = NULL;
+  CHECK_INT(tls_watch_create((spfx_allocator){0}, root, &watch), TLS_OS_OK);
+  if (!watch) return;
+  settle(watch);
+  CHECK_INT(os.rename_file(os.user, base, "project", "aside"), TLS_OS_OK);
+  settle(watch);
+  CHECK_INT(os.rename_file(os.user, base, "aside", "project"), TLS_OS_OK);
+  // Watching may take a moment to start again, so keep changing things until one is reported by name.
+  bool seen = false;
+  Uint64 start = SDL_GetTicks(), written = 0;
+  for (int n = 0; !seen && SDL_GetTicks() - start < LIMIT_MS;) {
+    if (SDL_GetTicks() - written > 500) {
+      char path[32];
+      snprintf(path, sizeof(path), "in/after%d", n++);
+      put(root, path, "x");
+      written = SDL_GetTicks();
+    }
+    tls_changes changes;
+    if (tls_watch_poll(watch, &changes))
+      for (int i = 0; i < changes.count; i++) seen |= !strncmp(changes.paths[i], "in/after", 8);
+    SDL_Delay(10);
+  }
+  CHECK(seen);
+  tls_watch_destroy(watch);
+  os_test_remove(base);
+}
+
 TEST(watch_needs_a_folder) {
   char root[1024], path[1100];
   os_test_folder(root, sizeof(root), "none");

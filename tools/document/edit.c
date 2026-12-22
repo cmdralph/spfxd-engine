@@ -131,6 +131,20 @@ static bool names_parent(const doc_tree *tree, const doc_entry *line, const doc_
   return same;
 }
 
+// The object a parent line names, or NULL.
+static const doc_object *named_by(const doc_tree *tree, const doc_entry *line) {
+  doc_text text = {tree->allocator};
+  const doc_object *named = NULL;
+  if (doc_value_string(line->value, &text) && text.len) {
+    char *slash = strchr(text.ptr, '/');
+    if (slash) *slash = 0;
+    spfx_id id = spfx_id_parse(text.ptr);
+    if (id.value) named = doc_find(tree, id);
+  }
+  doc_text_free(&text);
+  return named;
+}
+
 // ---- Making one edit ----
 
 typedef struct maker {
@@ -212,6 +226,15 @@ static bool read_line(maker *m, const doc_object *object, int index, const char 
   return false;
 }
 
+static bool is_head_word(const char *key) {
+  return !strcmp(key, "spfx") || !strcmp(key, "id");
+}
+
+// Whether a field's line at this index reads as that field: under its group, or before any.
+static bool in_home(const doc_object *object, int index, const char *key) {
+  return bas_str_eq(doc_group_at(object, index), doc_group_home(object, bas_str(key)));
+}
+
 static doc_outcome add_line(maker *m, doc_object *object, const char *key, const char *value,
                             const spfx_doc_field_rule *rule) {
   int index = -1;
@@ -219,9 +242,15 @@ static doc_outcome add_line(maker *m, doc_object *object, const char *key, const
     int previous = *m->edit->to_key ? doc_entry_find(object, m->edit->to_key) : -1;
     if (previous >= 0 || !*m->edit->to_key) index = previous + 1;
   }
-  // The first line of a file says what it is.
-  if (index == 0 && object == &m->tree->root && strcmp(key, "spfx") != 0) index = -1;
+  // The first line of a file says what it is. Undo puts back what stood there.
+  if (index == 0 && object == &m->tree->root && m->mode != DOC_EXACT && !is_head_word(key)) index = -1;
   if (index < 0) index = doc_entry_place(m->context, m->tree, object, key);
+  if (*key == '[') {
+    // A group goes where it takes no line out of the group it is in.
+    while (index < object->entries.count && object->entries.items[index].value.ptr) index++;
+  } else if (!m->tree->script && !in_home(object, index, key)) {
+    index = doc_entry_place(m->context, m->tree, object, key);
+  }
   doc_entry entry;
   if (!m->edit->after_line || !read_line(m, object, index, key, m->edit->after_line, value, &entry)) {
     if (*key == '[' || !is_toml(value)) return refuse(m, "its new value can't be read");
@@ -294,9 +323,15 @@ static doc_outcome replace_line(maker *m, doc_object *object, int index, const c
       strcmp(edit->to_key, m->done.from_key) != 0) {
     int previous = *edit->to_key ? doc_entry_find(object, edit->to_key) : -1;
     if (previous >= 0 || !*edit->to_key) target = previous < index ? previous + 1 : previous;
-    if (target == 0 && object == &m->tree->root) target = index;
+    if (target == 0 && object == &m->tree->root && m->mode != DOC_EXACT && !is_head_word(key)) target = index;
+    // A line may only go where it keeps its name, and a group never passes a field.
+    spfx_str there = doc_group_at(object, target < index ? target : target + 1);
+    if (target != index && (*key == '[' || !bas_str_eq(there, doc_group_home(object, bas_str(key)))))
+      target = index;
   }
-  if (target == index && strcmp(line ? line : value, line ? m->done.before_line : now) == 0) return DOC_HELD;
+  // A line that stays as it is only counts if it already says the value: an edit's line may say another one.
+  if (target == index && strcmp(value, now) == 0 && (!line || strcmp(line, m->done.before_line) == 0))
+    return DOC_HELD;
 
   if (line) {
     doc_entry old = doc_entry_take(object, index), entry;
@@ -324,11 +359,26 @@ static doc_outcome change_line(maker *m, doc_object *object, const char *key, co
                      : replace_line(m, object, index, key, value, rule);
   }
   if (index < 0) return DOC_HELD;
+  // Fields left below a group line that goes would take the name of the group above it.
+  if (*key == '[' && index + 1 < object->entries.count && object->entries.items[index + 1].value.ptr)
+    return refuse(m, "fields still stand below it");
   take_line(m, object, index);
   return DOC_MADE;
 }
 
 // ---- Comments above a header, and the header line ----
+
+// Takes the header line out of the lines of a header edit, the comment block above it being known. False, with
+// out untouched, if they are not that block and then one line: edits as data may say anything.
+static bool header_in(const char *lines, spfx_str above, spfx_str *out) {
+  spfx_str all = bas_str(lines);
+  if (all.len <= above.len || (above.len && memcmp(all.ptr, above.ptr, above.len) != 0)) return false;
+  spfx_str rest = {all.ptr + above.len, all.len - above.len};
+  const char *end = memchr(rest.ptr, '\n', rest.len);
+  if (end && end != rest.ptr + rest.len - 1) return false;
+  *out = rest;
+  return true;
+}
 
 static doc_outcome make_header(maker *m, doc_object *object) {
   const spfx_doc_edit *edit = m->edit;
@@ -339,14 +389,10 @@ static doc_outcome make_header(maker *m, doc_object *object) {
   if (!pick(m->mode, now, before, after, &above)) return refuse(m, "its comment has changed since");
   // The header's own comment repeats the object's name, so a difference there is never worth a refusal.
   spfx_str header = root ? (spfx_str){0} : object->header;
-  if (!root && edit->before_line && edit->after_line) {
-    spfx_str old = bas_str(edit->before_line), new = bas_str(edit->after_line);
-    if (old.len >= before.len && new.len >= after.len) {
-      old = (spfx_str){old.ptr + before.len, old.len - before.len};
-      new = (spfx_str){new.ptr + after.len, new.len - after.len};
-      pick(m->mode, header, old, new, &header);
-    }
-  }
+  spfx_str old, new;
+  if (!root && edit->before_line && edit->after_line && header_in(edit->before_line, before, &old) &&
+      header_in(edit->after_line, after, &new))
+    pick(m->mode, header, old, new, &header);
   if (bas_str_eq(above, now) && (root || bas_str_eq(header, object->header))) return DOC_HELD;
 
   m->done.before = bas_arena_strdup(&m->scratch, now);
@@ -368,6 +414,14 @@ static const char *check_reserved(const maker *m, const doc_object *object, cons
   const doc_tree *tree = m->tree;
   if (tree->script)
     return strcmp(edit->key, DOC_SCRIPT_KEY) == 0 && edit->after ? NULL : "a script has only text";
+  // The line of a child must go on naming its parent, or the file would read back as another tree. Only a
+  // move, which changes both, gets past this.
+  if (object != &tree->root && strcmp(edit->key, "parent") == 0 && object->parent != &tree->root) {
+    doc_entry line = {.value = bas_str(edit->after)};
+    return edit->after && named_by(tree, &line) == object->parent ? NULL : "only a move can change a parent";
+  }
+  // Undo and diffs put lines back as they were, in whatever order that takes.
+  if (m->mode == DOC_EXACT) return NULL;
   if (object == &tree->root) {
     if (strcmp(edit->key, "spfx") == 0 && !doc_same_value(NULL, now, edit->after))
       return "a file's type can't be changed";
@@ -380,12 +434,8 @@ static const char *check_reserved(const maker *m, const doc_object *object, cons
     }
     return NULL;
   }
-  if (strcmp(edit->key, "parent") != 0 || m->mode == DOC_EXACT) return NULL;
-  // The line may be respelled or, where it leads nowhere, go. Anything else would be a move.
-  if (object->parent != &tree->root) {
-    return doc_same_value(NULL, now, edit->after) ? NULL : "only a move can change a parent";
-  }
-  if (!edit->after) return NULL;
+  // At the top the line may be respelled or, where it leads nowhere, go. Anything else would be a move.
+  if (strcmp(edit->key, "parent") != 0 || !edit->after) return NULL;
   doc_text text = {tree->allocator};
   bool found = doc_value_string(bas_str(edit->after), &text) && text.len &&
                doc_find(tree, spfx_id_parse(text.ptr)) != NULL && spfx_id_parse(text.ptr).value;
@@ -402,12 +452,28 @@ bool doc_is_marker_pair(const char *a, const char *a_value, const char *b, const
                      doc_component_length(a, a_value) == length);
 }
 
+static bool is_normal_key(const doc_tree *tree, const char *key) {
+  doc_text normal = {tree->allocator};
+  bool same = doc_key_normalize(bas_str(key), &normal) && strcmp(normal.ptr, key) == 0;
+  doc_text_free(&normal);
+  return same;
+}
+
+// Below a group only what follows the group's name is spelled, so the limit on parts is for that.
+static bool is_key(const doc_tree *tree, const doc_object *object, const char *key) {
+  if (is_normal_key(tree, key)) return true;
+  spfx_str home = doc_group_home(object, bas_str(key));
+  return home.len && is_normal_key(tree, key + home.len + 1);
+}
+
 static doc_outcome make_set(maker *m) {
   const spfx_doc_edit *edit = m->edit;
   doc_object *object = doc_find(m->tree, edit->at.object);
   if (!object) return refuse(m, "the object is gone");
   if (!edit->key) return refuse(m, "the edit names no field");
   if (!*edit->key) return make_header(m, object);
+  if (*edit->key == '[' && object != &m->tree->root)
+    return refuse(m, "only the document itself can have groups");
   int index = doc_entry_find(object, edit->key);
   const char *now = index < 0 ? NULL : doc_entry_text(&object->entries.items[index]);
   const char *reserved = check_reserved(m, object, now);
@@ -428,16 +494,13 @@ static doc_outcome make_set(maker *m) {
     return refuse(m, "its component is gone");
 
   if (index < 0 && edit->after) {
-    if (*edit->key != '[') {
-      doc_text normal = {m->tree->allocator};
-      bool same = doc_key_normalize(bas_str(edit->key), &normal) && strcmp(normal.ptr, edit->key) == 0;
-      doc_text_free(&normal);
-      if (!same) return refuse(m, "its name is not a key");
+    if (*edit->key != '[' && !is_key(m->tree, object, edit->key)) return refuse(m, "its name is not a key");
+    for (int clash = m->mode == DOC_EXACT ? -1 : doc_key_conflict(object, edit->key, 0); clash >= 0;
+         clash = doc_key_conflict(object, edit->key, clash + 1)) {
+      const doc_entry *other = &object->entries.items[clash];
+      if (!doc_is_marker_pair(edit->key, edit->after, other->key.ptr, doc_entry_text(other)))
+        return refuse(m, "another field stands in its way");
     }
-    int clash = m->mode == DOC_EXACT ? -1 : doc_key_conflict(object, edit->key);
-    if (clash >= 0 && !doc_is_marker_pair(edit->key, edit->after, object->entries.items[clash].key.ptr,
-                                          doc_entry_text(&object->entries.items[clash])))
-      return refuse(m, "another field stands in its way");
   }
   doc_outcome outcome = change_line(m, object, edit->key, edit->after, rule);
   m->done.has_component = doc_component_present(object, edit->key, component);
@@ -595,8 +658,16 @@ static doc_outcome make_move(maker *m) {
     doc_outcome outcome = change_line(m, object, "parent", value, NULL);
     m->edit = edit;
     if (outcome == DOC_REFUSED) return outcome;
-    if (outcome == DOC_HELD)
+    if (outcome == DOC_HELD) {
+      // The line that stays is part of the move both ways, or the move back would take it away.
+      int kept = doc_entry_find(object, "parent");
       m->done.before_line = m->done.after_line = m->done.from_key = m->done.to_key = NULL;
+      if (kept >= 0) {
+        size_t at;
+        m->done.before_line = m->done.after_line = line_text(m, &object->entries.items[kept], &at);
+        m->done.from_key = m->done.to_key = keep(m, key_before(object, kept));
+      }
+    }
     m->done.before = m->done.after = NULL;
     object->misplaced = parent == &m->tree->root && value;
   }
@@ -631,27 +702,81 @@ doc_outcome doc_edit_make(const doc_context *context, doc_tree *tree, const spfx
   return outcome;
 }
 
-bool doc_edit_settle(bas_map *seen, const doc_tree *tree, const spfx_doc_edit *made, spfx_doc_edit *out,
-                     doc_text *key) {
-  if (made->kind != SPFX_DOC_EDIT_SET || !made->key || tree->script) return false;
+static bool has_comment(spfx_str text) {
+  return text.len && memchr(text.ptr, '#', text.len);
+}
+
+bool doc_edit_carry(const doc_object *object, int marker, size_t length, spfx_at at, bas_arena *scratch,
+                    spfx_doc_edit *out) {
+  const doc_entry *empty = &object->entries.items[marker];
+  if (!has_comment(empty->above) && !has_comment(empty->tail)) return false;
+  int first = 0;
+  while (first < object->entries.count &&
+         (first == marker || !in_component(&object->entries.items[first], empty->key.ptr, length)))
+    first++;
+  if (first == object->entries.count) return false;
+  const doc_entry *field = &object->entries.items[first];
+  // A field with a comment of its own keeps it, and the marker's goes on the line above.
+  bool both = has_comment(field->tail) && has_comment(empty->tail);
+  spfx_str comment = empty->tail, tail = has_comment(field->tail) ? field->tail : empty->tail;
+  while (both && comment.len && (*comment.ptr == ' ' || *comment.ptr == '\t')) comment.ptr++, comment.len--;
+  if (!has_comment(tail)) tail = field->tail;
+  *out = (spfx_doc_edit){.kind = SPFX_DOC_EDIT_SET, .at = at, .had_component = true, .has_component = true};
+  out->key = bas_arena_strdup(scratch, field->key);
+  out->before = out->after = bas_arena_strdup(scratch, field->value);
+  out->before_line = bas_arena_printf(scratch, "%s%s%s%s", field->above.ptr, field->lead.ptr,
+                                      field->value.ptr, field->tail.ptr);
+  out->after_line = bas_arena_printf(scratch, "%s%.*s%s%s%s%.*s", empty->above.ptr,
+                                     both ? (int)comment.len : 0, comment.ptr, field->above.ptr,
+                                     field->lead.ptr, field->value.ptr, (int)tail.len, tail.ptr);
+  return true;
+}
+
+int doc_edit_settle(bas_map *seen, const doc_tree *tree, const spfx_doc_edit *made, spfx_doc_edit out[2],
+                    bas_arena *scratch) {
+  if (made->kind != SPFX_DOC_EDIT_SET || !made->key || tree->script) return 0;
   size_t length = doc_component_length(made->key, made->after ? made->after : made->before);
   const doc_object *object = doc_find(tree, made->at.object);
-  if (!length || !object) return false;
+  if (!length || !object) return 0;
   uint64_t component = bas_hash(made->key, length, bas_hash_u64(tree->id.value) ^ object->id.value) | 1;
-  if (bas_map_get(seen, component, NULL)) return false;
+  if (bas_map_get(seen, component, NULL)) return 0;
   bas_map_set(seen, component, 1);
-  int marker = doc_component_marker(object, made->key, length), fields = 0;
+  int marker = doc_component_marker(object, made->key, length), fields = 0, count = 0;
   for (int i = 0; i < object->entries.count; i++)
     fields += i != marker && in_component(&object->entries.items[i], made->key, length);
-  *out = (spfx_doc_edit){.kind = SPFX_DOC_EDIT_SET, .at = made->at};
+  spfx_doc_edit edit = {.kind = SPFX_DOC_EDIT_SET, .at = made->at};
   if (marker >= 0 && fields) {
-    out->before = doc_entry_text(&object->entries.items[marker]);
-  } else if (marker < 0 && !fields && !made->after && made->has_component) {
-    out->after = "{}";
+    count += doc_edit_carry(object, marker, length, made->at, scratch, &out[0]);
+    edit.before = bas_arena_strdup(scratch, bas_str(doc_entry_text(&object->entries.items[marker])));
+  } else if (marker < 0 && !fields && !made->after && made->has_component &&
+             !doc_group_holds(object, made->key, length)) {
+    edit.after = "{}";
   } else {
-    return false;
+    return 0;
   }
-  doc_text_add(key, (spfx_str){made->key, length});
-  out->key = key->ptr;
-  return true;
+  edit.key = bas_arena_strdup(scratch, (spfx_str){made->key, length});
+  out[count++] = edit;
+  return count;
+}
+
+// An object read as top level for want of the one it names belongs below it as soon as that is there.
+bool doc_edit_adopt(const doc_tree *tree, bas_arena *scratch, spfx_doc_edit *out) {
+  if (tree->script) return false;
+  for (const doc_object *o = tree->root.first_child; o; o = o->next) {
+    int line = o->misplaced ? doc_entry_find(o, "parent") : -1;
+    const doc_object *parent = line < 0 ? NULL : named_by(tree, &o->entries.items[line]);
+    if (!parent) continue;
+    const doc_object *above = parent;
+    while (above && above != o) above = above->parent;
+    if (above) continue; // It would end up below itself.
+    doc_text text = {tree->allocator};
+    doc_entry_write(&o->entries.items[line], &text);
+    *out = (spfx_doc_edit){.kind = SPFX_DOC_EDIT_MOVE, .at = {tree->id, o->id}, .to = {parent->id, {0}}};
+    out->from = place_of(o);
+    out->before_line = out->after_line = bas_arena_strdup(scratch, (spfx_str){text.ptr, text.len});
+    out->from_key = out->to_key = bas_arena_strdup(scratch, bas_str(key_before(o, line)));
+    doc_text_free(&text);
+    return true;
+  }
+  return false;
 }

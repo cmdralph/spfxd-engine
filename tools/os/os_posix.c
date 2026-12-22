@@ -99,6 +99,13 @@ static tls_os_status look(const place *at, struct stat *st) {
   return fstatat(at->dir, at->name, st, AT_SYMLINK_NOFOLLOW) ? status_of(errno) : TLS_OS_OK;
 }
 
+// Whether nobody may write a file, or at least this process may not.
+static bool read_only(int dir, const char *name, const struct stat *st) {
+  if (!S_ISREG(st->st_mode)) return false;
+  if (!(st->st_mode & 0222)) return true;
+  return faccessat(dir, name, W_OK, 0) && (errno == EACCES || errno == EPERM || errno == EROFS);
+}
+
 static tls_os_info info_of(const struct stat *st) {
 #ifdef __APPLE__
   struct timespec modified = st->st_mtimespec;
@@ -109,9 +116,12 @@ static tls_os_info info_of(const struct stat *st) {
                      : S_ISDIR(st->st_mode) ? TLS_KIND_FOLDER
                      : S_ISLNK(st->st_mode) ? TLS_KIND_LINK
                                             : TLS_KIND_OTHER;
-  return (tls_os_info){kind, kind == TLS_KIND_FILE ? (uint64_t)st->st_size : 0,
-                       tls_os_time_ns(modified.tv_sec, modified.tv_nsec), (uint64_t)st->st_dev,
-                       (uint64_t)st->st_ino};
+  return (tls_os_info){kind,
+                       kind == TLS_KIND_FILE ? (uint64_t)st->st_size : 0,
+                       tls_os_time_ns(modified.tv_sec, modified.tv_nsec),
+                       (uint64_t)st->st_dev,
+                       (uint64_t)st->st_ino,
+                       kind == TLS_KIND_FILE && !(st->st_mode & 0222)};
 }
 
 // ---- Reading ----
@@ -162,7 +172,13 @@ static tls_os_status posix_info(void *user, const char *root, const char *path, 
     status = find_place(root, path, &at);
     if (status != TLS_OS_OK) return status;
     status = look(&at, &st);
+    bool locked = status == TLS_OS_OK && read_only(at.dir, at.name, &st);
     close(at.dir);
+    if (status == TLS_OS_OK) {
+      *out = info_of(&st);
+      out->read_only = locked;
+    }
+    return status;
   }
   if (status == TLS_OS_OK) *out = info_of(&st);
   return status;
@@ -318,6 +334,22 @@ static tls_os_status write_all(int fd, const uint8_t *data, size_t size) {
   return sync_descriptor(fd) ? status_of(errno) : TLS_OS_OK;
 }
 
+// A temporary file holds what a file is about to hold, so it must be no more open than that one. Its name is
+// the file's with the suffix, or with a tag of eight digits and the suffix.
+static tls_os_status match_target(const place *at, int fd) {
+  size_t len = strlen(at->name), suffix = strlen(TLS_TEMP_SUFFIX);
+  if (len <= suffix || strcmp(at->name + len - suffix, TLS_TEMP_SUFFIX) != 0) return TLS_OS_OK;
+  char name[TLS_PATH_BUFFER];
+  struct stat st;
+  for (size_t cut = suffix; cut <= suffix + 9 && cut < len; cut += 9) {
+    if (cut != suffix && at->name[len - cut] != '.') break;
+    snprintf(name, sizeof(name), "%.*s", (int)(len - cut), at->name);
+    if (fstatat(at->dir, name, &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode)) continue;
+    return fchmod(fd, st.st_mode & 07777) && errno != ENOTSUP ? status_of(errno) : TLS_OS_OK;
+  }
+  return TLS_OS_OK;
+}
+
 static tls_os_status write_at(const place *at, const void *data, size_t size) {
   struct stat st;
   tls_os_status status = look(at, &st);
@@ -331,7 +363,8 @@ static tls_os_status write_at(const place *at, const void *data, size_t size) {
   }
   int fd = openat(at->dir, at->name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666);
   if (fd < 0) return status_of(errno);
-  status = write_all(fd, data, size);
+  status = match_target(at, fd);
+  if (status == TLS_OS_OK) status = write_all(fd, data, size);
   if (close(fd) && status == TLS_OS_OK) status = status_of(errno);
   if (status != TLS_OS_OK) unlinkat(at->dir, at->name, 0);
   return status;
@@ -349,13 +382,22 @@ static tls_os_status posix_write_file(void *user, const char *root, const char *
 }
 
 static tls_os_status rename_between(const place *from, const place *to) {
-  struct stat st;
+  struct stat st, target;
   tls_os_status status = look(from, &st);
   if (status != TLS_OS_OK) return status;
   if (S_ISLNK(st.st_mode)) return TLS_OS_LINK;
-  status = look(to, &st);
-  if (status == TLS_OS_OK && S_ISLNK(st.st_mode)) return TLS_OS_LINK;
+  status = look(to, &target);
+  if (status == TLS_OS_OK && S_ISLNK(target.st_mode)) return TLS_OS_LINK;
   if (status != TLS_OS_OK && status != TLS_OS_NOT_FOUND) return status;
+  // The new file takes the old one's place, permissions included. A file renamed to its own name in other
+  // letters is one file and keeps them anyway.
+  if (status == TLS_OS_OK && S_ISREG(st.st_mode) && S_ISREG(target.st_mode) &&
+      (st.st_ino != target.st_ino || st.st_dev != target.st_dev)) {
+    if (read_only(to->dir, to->name, &target)) return TLS_OS_DENIED;
+    if ((st.st_mode & 07777) != (target.st_mode & 07777) &&
+        fchmodat(from->dir, from->name, target.st_mode & 07777, 0) && errno != ENOTSUP)
+      return status_of(errno);
+  }
   return renameat(from->dir, from->name, to->dir, to->name) ? status_of(errno) : TLS_OS_OK;
 }
 

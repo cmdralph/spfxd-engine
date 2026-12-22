@@ -250,8 +250,12 @@ static tls_os_status delete_entry(const wchar_t *path, bool folder) {
 static tls_os_info info_of(const BY_HANDLE_FILE_INFORMATION *data, tls_os_kind kind) {
   uint64_t size = (uint64_t)data->nFileSizeHigh << 32 | data->nFileSizeLow;
   uint64_t time = (uint64_t)data->ftLastWriteTime.dwHighDateTime << 32 | data->ftLastWriteTime.dwLowDateTime;
-  return (tls_os_info){kind, kind == TLS_KIND_FILE ? size : 0, unix_ns(time), data->dwVolumeSerialNumber,
-                       (uint64_t)data->nFileIndexHigh << 32 | data->nFileIndexLow};
+  return (tls_os_info){kind,
+                       kind == TLS_KIND_FILE ? size : 0,
+                       unix_ns(time),
+                       data->dwVolumeSerialNumber,
+                       (uint64_t)data->nFileIndexHigh << 32 | data->nFileIndexLow,
+                       kind == TLS_KIND_FILE && (data->dwFileAttributes & FILE_ATTRIBUTE_READONLY) != 0};
 }
 
 static ptrdiff_t read_some(void *user, void *buffer, size_t size) {
@@ -379,9 +383,12 @@ static tls_os_status list_entry(walk *w, const FILE_ID_BOTH_DIR_INFO *found, uin
   // The listing does not say whether a reparse point is a link, so ask. They are rare.
   if ((found->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && look(wide, &kind) != TLS_OS_OK)
     kind = TLS_KIND_LINK;
-  tls_os_info info = {kind, kind == TLS_KIND_FILE ? (uint64_t)found->EndOfFile.QuadPart : 0,
-                      unix_ns((uint64_t)found->LastWriteTime.QuadPart), device,
-                      (uint64_t)found->FileId.QuadPart};
+  tls_os_info info = {kind,
+                      kind == TLS_KIND_FILE ? (uint64_t)found->EndOfFile.QuadPart : 0,
+                      unix_ns((uint64_t)found->LastWriteTime.QuadPart),
+                      device,
+                      (uint64_t)found->FileId.QuadPart,
+                      kind == TLS_KIND_FILE && (found->FileAttributes & FILE_ATTRIBUTE_READONLY) != 0};
   char normal[TLS_PATH_BUFFER];
   bool usable = exact && tls_path_for_call(child, false, normal) && !strcmp(normal, child);
   tls_os_list_add(w->list, child, &info, usable);
@@ -555,6 +562,31 @@ static tls_os_status win_write_file(void *user, const char *root, const char *pa
   return status;
 }
 
+// Whether two paths lead to one entry, as two spellings of a name do where case is ignored.
+static bool same_entry(const wchar_t *a, const wchar_t *b) {
+  HANDLE first = open_entry(a, FILE_READ_ATTRIBUTES, SHARE_ALL);
+  HANDLE second = open_entry(b, FILE_READ_ATTRIBUTES, SHARE_ALL);
+  BY_HANDLE_FILE_INFORMATION x, y;
+  bool same = first != INVALID_HANDLE_VALUE && second != INVALID_HANDLE_VALUE &&
+              GetFileInformationByHandle(first, &x) && GetFileInformationByHandle(second, &y) &&
+              x.dwVolumeSerialNumber == y.dwVolumeSerialNumber && x.nFileIndexHigh == y.nFileIndexHigh &&
+              x.nFileIndexLow == y.nFileIndexLow;
+  if (first != INVALID_HANDLE_VALUE) CloseHandle(first);
+  if (second != INVALID_HANDLE_VALUE) CloseHandle(second);
+  return same;
+}
+
+// Gives the new file the access list of the one it replaces. Where that can't be read or set, as on a share
+// or a drive without access lists, the file keeps what its folder gave it.
+static void keep_access(const wchar_t *from, const wchar_t *to) {
+  DWORD size = 0;
+  GetFileSecurityW(to, DACL_SECURITY_INFORMATION, NULL, 0, &size);
+  void *security = size ? malloc(size) : NULL;
+  if (security && GetFileSecurityW(to, DACL_SECURITY_INFORMATION, security, size, &size))
+    SetFileSecurityW(from, DACL_SECURITY_INFORMATION, security);
+  free(security);
+}
+
 static tls_os_status move_over(const wchar_t *from, const wchar_t *to) {
   tls_os_kind kind;
   tls_os_status status = look(from, &kind);
@@ -562,10 +594,18 @@ static tls_os_status move_over(const wchar_t *from, const wchar_t *to) {
   if (kind == TLS_KIND_LINK) return TLS_OS_LINK;
   // Windows replaces only files: asking for it with a folder is an error.
   DWORD flags = MOVEFILE_WRITE_THROUGH | (kind == TLS_KIND_FILE ? MOVEFILE_REPLACE_EXISTING : 0);
-  status = look(to, &kind);
-  if (status == TLS_OS_OK && kind == TLS_KIND_LINK) return TLS_OS_LINK;
-  if (status == TLS_OS_OK && kind == TLS_KIND_FOLDER) return TLS_OS_WRONG_KIND;
-  if (status != TLS_OS_OK && status != TLS_OS_NOT_FOUND) return status;
+  // A change of letter case alone finds the source itself at the target.
+  if (!same_entry(from, to)) {
+    status = look(to, &kind);
+    if (status == TLS_OS_OK && kind == TLS_KIND_LINK) return TLS_OS_LINK;
+    if (status == TLS_OS_OK && kind == TLS_KIND_FOLDER) return TLS_OS_WRONG_KIND;
+    if (status != TLS_OS_OK && status != TLS_OS_NOT_FOUND) return status;
+    DWORD present = GetFileAttributesW(to);
+    if (status == TLS_OS_OK && present != INVALID_FILE_ATTRIBUTES) {
+      if (present & FILE_ATTRIBUTE_READONLY) return TLS_OS_DENIED;
+      keep_access(from, to);
+    }
+  }
   for (int attempt = 0;; attempt++) {
     if (MoveFileExW(from, to, flags)) return TLS_OS_OK;
     if (!retry_after(attempt)) break;
