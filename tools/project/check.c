@@ -3,6 +3,8 @@
 #include "document/store.h"
 #include "import/cook.h"
 
+#include <stdio.h>
+
 // What one text holds and points at.
 typedef struct mention {
   spfx_id object;
@@ -98,6 +100,28 @@ static void collect(void *user, const spfx_ref *ref, const char *hint) {
   BAS_PUSH(r->project->allocator, &r->found, found);
 }
 
+// A setting of the project that nothing reads is kept, but is nearly always a typing mistake.
+static void look_at_settings(reading *r, const doc_tree *tree) {
+  const spfx_doc_schema *schema = r->project->schema;
+  if (!schema || strcmp(tree->type, "project") != 0) return;
+  for (int i = 0; i < tree->root.entries.count; i++) {
+    const doc_entry *entry = &tree->root.entries.items[i];
+    spfx_doc_field_rule rule;
+    if (!entry->value.ptr || !strcmp(entry->key.ptr, "spfx") || !strcmp(entry->key.ptr, "id") ||
+        doc_rule(schema, tree->type, "", entry->key.ptr, &rule))
+      continue;
+    char message[256];
+    snprintf(message, sizeof(message), "The project has no setting called \"%.*s\".", 128, entry->key.ptr);
+    hear(r, &(spfx_diag){.severity = SPFX_WARNING,
+                         .code = "project.unknown-setting",
+                         .message = message,
+                         .hint = "Check how it is spelled, or remove it.",
+                         .path = tree->path,
+                         .asset = tree->id,
+                         .line = entry->line});
+  }
+}
+
 static void look_through(reading *r, const prj_file *file, const doc_tree *tree) {
   struct prj_checked *kept = r->kept;
   BAS_ARRAY(spfx_id) objects = {0};
@@ -113,6 +137,7 @@ static void look_through(reading *r, const prj_file *file, const doc_tree *tree)
       prj_each_reference(entry->value.ptr, entry->value.len, collect, r);
     }
   }
+  look_at_settings(r, tree);
   kept->object_count = objects.count;
   if (objects.count) {
     kept->objects = bas_arena_alloc(&kept->arena, sizeof(spfx_id) * (size_t)objects.count);

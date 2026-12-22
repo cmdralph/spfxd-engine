@@ -26,6 +26,7 @@ static const known_field FIELDS[] = {
     {"project", "", "world.tick_rate", SPFX_DOC_FIELD_INT, "60", 1, 1000},
     {"project", "", "world.pixels_per_unit", SPFX_DOC_FIELD_FLOAT, "100.0", 0.001, 100000},
     {"project", "", "export.macos.bundle_id", SPFX_DOC_FIELD_STRING, NULL, 0, 0},
+    {"project", "", "export.always", SPFX_DOC_FIELD_LIST, NULL, 0, 0},
     {"project", "action", "keys", SPFX_DOC_FIELD_LIST, "[]", 0, 0},
     {"material", "", "base_color", SPFX_DOC_FIELD_COLOR, "\"#ffffff\"", 0, 0},
     {"material", "", "base_color_map", SPFX_DOC_FIELD_ASSET, NULL, 0, 0},
