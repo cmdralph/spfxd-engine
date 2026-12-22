@@ -176,7 +176,8 @@ static void find_faces(txt_system *txt, txt_build *b, int first, int end) {
     txt_cluster *cluster = &b->clusters[c];
     const uint32_t *cp = b->display + cluster->display;
     int count = (int)(b->clusters[c + 1].display - cluster->display);
-    cluster->face = txt_face_for(txt, key->face, cp, count, key->language, key->weight, monospace);
+    txt_request request = {cp, count, key->face, key->weight, monospace, key->language};
+    cluster->face = txt_face_for(txt, &request, &b->pending);
     cluster->style = txt_build_style(txt, b, cluster->face == TXT_NO_FACE ? key->face : cluster->face);
   }
 }

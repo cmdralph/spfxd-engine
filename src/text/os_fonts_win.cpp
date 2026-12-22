@@ -144,10 +144,14 @@ bool win_ui_face(void *user, bool monospace, uint16_t weight, txt_face_ref *out)
   return find_by_name(f, name, weight, out) || find_by_name(f, L"Segoe UI", weight, out);
 }
 
-// The nth installed family that has the character, not counting the system's own choice, which can't be used.
+// The nth different face of the installed families that have the character, not counting the system's own
+// choice, which can't be used.
 bool from_installed(const fonts *f, const txt_face_request *request, int n, const txt_face_ref *choice,
                     txt_face_ref *out) {
   UINT32 families = f->installed->GetFontFamilyCount();
+  txt_face_picker picker = {};
+  picker.skip = n;
+  if (choice) txt_face_pass(&picker, choice);
   for (UINT32 i = 0; i < families; i++) {
     com<IDWriteFontFamily> family;
     com<IDWriteFont> font;
@@ -156,10 +160,7 @@ bool from_installed(const fonts *f, const txt_face_request *request, int n, cons
         !find_in_family(family.ptr, request->weight, &font.ptr) ||
         FAILED(font->HasCharacter(request->code_points[0], &has)) || !has)
       continue;
-    if (!describe(font.ptr, out) ||
-        (choice && choice->index == out->index && !strcmp(choice->path, out->path)))
-      continue;
-    if (n-- == 0) return true;
+    if (describe(font.ptr, out) && txt_face_pick(&picker, out)) return true;
   }
   return false;
 }

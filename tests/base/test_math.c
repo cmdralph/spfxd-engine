@@ -1,3 +1,4 @@
+#include "base/base.h"
 #include "test.h"
 
 #include <spfx/math.h>
@@ -31,6 +32,81 @@ TEST(looking_straight_up_keeps_the_same_rotation) {
     spfx_vec3 a = spfx_quat_rotate(q, SPFX_VEC3(1, 2, 3)), b = spfx_quat_rotate(back, SPFX_VEC3(1, 2, 3));
     check_vec3(a, b.x, b.y, b.z, 5e-3f, __LINE__);
   }
+}
+
+TEST(a_zeroed_rotation_is_no_rotation_in_a_product) {
+  spfx_quat turn = spfx_quat_from_axis(SPFX_VEC3(0, 1, 0), 90);
+  spfx_quat facing = {0};
+  facing = spfx_quat_mul(turn, facing);
+  CHECK_VEC3(spfx_quat_rotate(facing, SPFX_VEC3(1, 0, 0)), 0, 0, -1);
+  spfx_quat other = spfx_quat_mul((spfx_quat){0}, turn);
+  CHECK_VEC3(spfx_quat_rotate(other, SPFX_VEC3(1, 0, 0)), 0, 0, -1);
+  CHECK_VEC3(spfx_quat_rotate(spfx_quat_mul((spfx_quat){0}, (spfx_quat){0}), SPFX_VEC3(1, 2, 3)), 1, 2, 3);
+}
+
+// The angle between two rotations, in degrees.
+static double apart(spfx_quat a, spfx_quat b) {
+  double dot = (double)a.x * (double)b.x + (double)a.y * (double)b.y + (double)a.z * (double)b.z +
+               (double)a.w * (double)b.w;
+  double same = fabs(dot) > 1 ? 1 : fabs(dot);
+  // By the vector part of one times the inverse of the other, which stays exact for small angles.
+  spfx_quat d = spfx_quat_mul(a, (spfx_quat){-b.x, -b.y, -b.z, b.w});
+  double sine = sqrt((double)d.x * (double)d.x + (double)d.y * (double)d.y + (double)d.z * (double)d.z);
+  return 2 * atan2(sine, same) * (double)SPFX_RAD_TO_DEG;
+}
+
+TEST(angles_keep_the_rotation_close_to_straight_up_and_down) {
+  double worst = 0;
+  for (int side = -1; side <= 1; side += 2)
+    for (int step = 0; step <= 200; step++) {
+      float x = (float)side * (89.0f + (float)step * 0.005f);
+      for (int y = -180; y <= 180; y += 45)
+        for (int z = -180; z <= 180; z += 45) {
+          spfx_quat q = spfx_quat_from_euler(SPFX_VEC3(x, (float)y, (float)z));
+          double off = apart(q, spfx_quat_from_euler(spfx_quat_to_euler(q)));
+          if (off > worst) worst = off;
+        }
+    }
+  CHECK_NEAR(worst, 0, 0.01);
+  // Well short of straight up, the roll is still there.
+  spfx_vec3 e = spfx_quat_to_euler(spfx_quat_from_euler(SPFX_VEC3(89.8f, 30, 20)));
+  check_vec3(e, 89.8f, 30, 20, 0.05f, __LINE__);
+  // Straight up there is no telling them apart, and Z is 0.
+  e = spfx_quat_to_euler(spfx_quat_from_euler(SPFX_VEC3(90, 40, 25)));
+  CHECK_NEAR(e.z, 0, 0);
+}
+
+TEST(very_large_matrices_invert_or_say_no) {
+  static const float scales[] = {1e12f, 1e13f, 1e20f, 1e30f};
+  for (int i = 0; i < BAS_COUNT(scales); i++) {
+    float s = scales[i];
+    spfx_mat4 m = spfx_mat4_from_trs(SPFX_VEC3(s, 0, 0), (spfx_quat){0}, SPFX_VEC3(s, s, s)), inv;
+    CHECK(spfx_mat4_inverse(&m, &inv));
+    CHECK_NEAR((double)inv.m[0] * (double)s, 1, 1e-5);
+    CHECK_NEAR(inv.m[12], -1, 1e-5);
+    CHECK_NEAR(inv.m[15], 1, 1e-5);
+  }
+  // No float holds the inverse of this one, and the rest aren't numbers: the identity, and false.
+  float bad[] = {1e-39f, INFINITY, NAN};
+  for (int i = 0; i < 3; i++) {
+    spfx_mat4 m = spfx_mat4_from_trs(SPFX_VEC3(0, 0, 0), (spfx_quat){0}, SPFX_VEC3(1, 1, 1)), inv;
+    m.m[0] = bad[i];
+    CHECK(!spfx_mat4_inverse(&m, &inv));
+    CHECK_NEAR(inv.m[0], 1, 0);
+    CHECK_NEAR(inv.m[15], 1, 0);
+  }
+}
+
+TEST(matrices_with_large_scales_split_back) {
+  spfx_quat q = spfx_quat_from_euler(SPFX_VEC3(20, 130, -50));
+  spfx_mat4 m = spfx_mat4_from_trs(SPFX_VEC3(4, 5, 6), q, SPFX_VEC3(1e20f, 2e20f, 3e20f));
+  spfx_vec3 s;
+  spfx_quat r;
+  spfx_mat4_to_trs(&m, NULL, &r, &s);
+  CHECK_NEAR(s.x / 1e20f, 1, 1e-5);
+  CHECK_NEAR(s.z / 1e20f, 3, 1e-5);
+  spfx_vec3 a = spfx_quat_rotate(q, SPFX_VEC3(1, 2, 3)), b = spfx_quat_rotate(r, SPFX_VEC3(1, 2, 3));
+  CHECK_VEC3(b, a.x, a.y, a.z);
 }
 
 TEST(matrix_splits_back_into_parts) {

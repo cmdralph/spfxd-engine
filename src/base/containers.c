@@ -1,5 +1,9 @@
 #include "base/base.h"
 
+#ifdef __EMSCRIPTEN__
+#include <unistd.h>
+#endif
+
 // ---- Map: open addressing with linear probing and backward-shift removal, so there are no tombstones. ----
 
 void bas_map_init(bas_map *map, spfx_allocator a) {
@@ -17,8 +21,24 @@ void bas_map_clear(bas_map *map) {
   map->count = 0;
 }
 
+// Desktop systems load programs and place heaps at random addresses, which is what a file's author can't
+// know. A web page does neither, so there the browser is asked for a random number.
+static uint64_t map_seed(const void *keys) {
+  static const char loaded_at = 0;
+  uint64_t seed = bas_hash_u64((uintptr_t)keys) ^ (uintptr_t)&loaded_at;
+#ifdef __EMSCRIPTEN__
+  uint64_t random;
+  if (!getentropy(&random, sizeof(random))) seed ^= random;
+#endif
+  return seed;
+}
+
+static uint32_t map_home(const bas_map *map, uint64_t key) {
+  return (uint32_t)bas_hash_u64(key ^ map->seed) & (map->capacity - 1);
+}
+
 static uint32_t map_slot(const bas_map *map, uint64_t key) {
-  uint32_t mask = map->capacity - 1, i = (uint32_t)bas_hash_u64(key) & mask;
+  uint32_t mask = map->capacity - 1, i = map_home(map, key);
   while (map->keys[i] && map->keys[i] != key) i = (i + 1) & mask;
   return i;
 }
@@ -28,6 +48,7 @@ static void map_grow(bas_map *map) {
   map->capacity = old.capacity ? old.capacity * 2 : 16;
   map->keys = BAS_NEW_ARRAY(map->allocator, uint64_t, map->capacity);
   map->values = BAS_NEW_ARRAY(map->allocator, uint64_t, map->capacity);
+  if (!old.capacity) map->seed = map_seed(map->keys);
   for (uint32_t i = 0; i < old.capacity; i++) {
     if (!old.keys[i]) continue;
     uint32_t slot = map_slot(map, old.keys[i]);
@@ -63,7 +84,7 @@ bool bas_map_remove(bas_map *map, uint64_t key) {
   uint32_t mask = map->capacity - 1, hole = map_slot(map, key);
   if (!map->keys[hole]) return false;
   for (uint32_t i = (hole + 1) & mask; map->keys[i]; i = (i + 1) & mask) {
-    uint32_t home = (uint32_t)bas_hash_u64(map->keys[i]) & mask;
+    uint32_t home = map_home(map, map->keys[i]);
     // Move the entry back only if the hole lies between its home and where it is now.
     if (((i - home) & mask) >= ((i - hole) & mask)) {
       map->keys[hole] = map->keys[i];
