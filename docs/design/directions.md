@@ -66,3 +66,11 @@ able to dock at the sides next, so that it can be worked in like the Workbench o
 The Workbench is the safe choice: nothing about it has to be explained to people who know such programs, and nothing
 about it is remembered. Pages reads best of all three, but its sentences are the costliest to write and keep right, for
 every new component and script. They are worth keeping whatever is picked, as the text that explains a value.
+
+## What isn't there yet
+
+The comparison is one screen. These parts are described in the three files but not built, and come once a direction is
+picked: renaming in place, a menu for the rest of what can be done with a thing, choosing where to put something new by
+clicking in the scene (it appears in the middle of the view), the play time in the pill of Canvas, a problem's sign at
+the thing itself in Canvas, and section names that stay in view in the table of the Workbench. Headings can only be
+larger, not bolder, because the bundled font has one weight.

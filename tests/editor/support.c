@@ -287,24 +287,30 @@ typedef struct shot {
   bool done;
 } shot;
 
-static int by_value(const void *a, const void *b) {
-  uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
-  return (x > y) - (x < y);
+// How many different colours, with one bit for each there can be.
+static int count_colors(const uint8_t *rgba, size_t count) {
+  uint8_t *seen = SDL_calloc(1, 1 << 21);
+  int colors = 0;
+  for (size_t i = 0; seen && i < count; i++) {
+    const uint8_t *p = rgba + i * 4;
+    uint32_t color = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16;
+    colors += !(seen[color >> 3] >> (color & 7) & 1);
+    seen[color >> 3] |= (uint8_t)(1u << (color & 7));
+  }
+  SDL_free(seen);
+  return colors;
 }
 
 static void take(void *user, const uint8_t *rgba, int width, int height) {
   shot *s = user;
   s->done = true;
   if (!rgba) return;
-  size_t count = (size_t)width * (size_t)height;
-  uint32_t *copy = SDL_malloc(count * 4);
-  memcpy(copy, rgba, count * 4);
-  SDL_Surface *surface = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32, copy, width * 4);
+  // SDL writes from it only, though it asks for memory it could change.
+  SDL_Surface *surface =
+      SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32, (void *)(uintptr_t)rgba, width * 4);
   CHECK(surface && SDL_SaveBMP(surface, s->file));
   SDL_DestroySurface(surface);
-  SDL_qsort(copy, count, 4, by_value);
-  for (size_t i = 0; i < count; i++) s->colors += !i || copy[i] != copy[i - 1];
-  SDL_free(copy);
+  s->colors = count_colors(rgba, (size_t)width * (size_t)height);
 }
 
 int desk_picture(desk *d, const char *name) {

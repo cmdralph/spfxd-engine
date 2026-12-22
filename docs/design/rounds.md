@@ -24,3 +24,4 @@ Mockups don't count.
 | 2026-12-22 | Canvas and Pages, a problem | The button stuck to its hint, the box to the next row | Room around both |
 | 2026-12-22 | Pages, the index | Columns of three widths, and no use below 1000 points | Equal columns; in a narrow window the page goes under the scene |
 | 2026-12-22 | Canvas, 1280 × 720 | The card opened in the middle of the picture, just where the next jump goes | A place counts against itself the nearer it is to the middle |
+| 2026-12-22 | All three, switching between them | The zoom stayed, so in a narrower scene the fox was cut off | The same stretch of the scene stays in view |

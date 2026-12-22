@@ -133,6 +133,8 @@ struct look {
   float zoom; // Of the UI.
   uint16_t classes[LOOK_CLASSES];
   double clock;
+  float fit_from;     // How wide the scene was before the arrangement changed. 0: the view fits already.
+  look_way built_way; // The arrangement `scene` was measured in.
   bool stale_theme;
   uint64_t named; // The window's title, as a number.
   uint64_t news;  // What there was to tell when the last frame was made.

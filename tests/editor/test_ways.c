@@ -422,3 +422,34 @@ TEST(the_card_leaves_the_middle_free_in_a_small_window) {
   CHECK(!over(card, desk_place(&d, -3.5f, 0.6f)));
   desk_close(&d);
 }
+
+static void check_same_stretch(desk *d) {
+  spfx_rect scene = d->look->scene;
+  spfx_vec2 fox = desk_place(d, -6, 0.8f), ledge = desk_place(d, 3, 4);
+  CHECK(over(scene, fox));
+  CHECK(over(scene, ledge));
+  CHECK((ledge.x - fox.x) / scene.w > 0.4f); // Not merely far away.
+}
+
+// The same moment is to be compared, so what was in view stays in view, and coming back changes nothing.
+TEST(another_arrangement_shows_the_same_stretch) {
+  desk d;
+  if (!desk_open(&d, "stretch", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  const float before = ses_view_zoom(d.ses);
+  static const look_way ways[] = {LOOK_BENCH, LOOK_PAGES, LOOK_CANVAS};
+  for (size_t i = 0; i < LOOK_COUNT(ways); i++) {
+    look_set_way(d.look, ways[i]);
+    desk_frames(&d, 6);
+    check_same_stretch(&d);
+  }
+  CHECK_NEAR(ses_view_zoom(d.ses), before, before * 0.01f);
+  // While the game runs its camera shows it. The view follows after Stop.
+  desk_key(&d, SPFX_UI_MOD_PRIMARY, 'r');
+  desk_until(&d, SES_PLAYING);
+  look_set_way(d.look, LOOK_PAGES);
+  desk_frames(&d, 6);
+  desk_key(&d, SPFX_UI_MOD_PRIMARY, 'r');
+  desk_until(&d, SES_EDITING);
+  check_same_stretch(&d);
+  desk_close(&d);
+}

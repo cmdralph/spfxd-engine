@@ -44,6 +44,7 @@ void look_destroy(look *l) {
 void look_set_way(look *l, look_way way) {
   if ((unsigned)way >= LOOK_WAYS || way == l->way) return;
   l->way = way;
+  if (l->fit_from <= 0) l->fit_from = l->scene.w;
   l->stale_theme = true;
   if (l->app) spfx_app_redraw(l->app);
 }
@@ -71,6 +72,7 @@ static void build(spfx_ui *ui, void *user) {
   default: look_pages(l); break;
   }
   look_act(l);
+  l->built_way = l->way;
 }
 
 bool look_start(look *l, spfx_app *app) {
@@ -108,6 +110,15 @@ static void follow_system(look *l) {
   l->stale_theme |= !same;
 }
 
+// Another arrangement leaves the scene more or less room. The same stretch of it stays in view.
+static void fit_view(look *l) {
+  if (l->fit_from <= 0 || l->built_way != l->way || l->scene.w <= 0 || ses_play_state(l->ses) != SES_EDITING)
+    return;
+  if (ses_view_get_mode(l->ses) == SES_VIEW_2D)
+    ses_view_set_zoom(l->ses, ses_view_zoom(l->ses) * l->scene.w / l->fit_from);
+  l->fit_from = 0;
+}
+
 static void name_window(look *l) {
   char title[256];
   snprintf(title, sizeof(title), "%s%s — %s", ses_scene_name(l->ses), ses_unsaved(l->ses) ? " (unsaved)" : "",
@@ -143,6 +154,7 @@ void look_frame(look *l, float dt) {
   l->scene = scene;
   if (scene.w > 0 && scene.h > 0) {
     ses_view_set_rect(l->ses, look_scene_pixels(l));
+    fit_view(l);
     spfx_color grid = {1, 1, 1, l->grid ? 0.10f : 0};
     ses_view_set_grid(l->ses, l->grid, grid);
     ses_view_draw(l->ses);
