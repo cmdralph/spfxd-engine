@@ -185,3 +185,55 @@ TEST(problems_in_a_sheet_name_the_row) {
   sct_env_set_lines(f->env, (spfx_id){99}, lines, 3);
   fixture_close(f);
 }
+
+// Entities count as true in Luau, whether they are there or not.
+TEST(entities_as_conditions_are_pointed_out) {
+#define TARGET(body)                                                                                         \
+  "local fields = spfx.fields({ target = spfx.entity(), on = true })\n"                                      \
+  "type Self = typeof(fields)\n"                                                                             \
+  "local M = { fields = fields }\n"                                                                          \
+  "function M.tick(self: Self, dt: number)\n" body "\nend\nreturn M\n"
+  static const struct {
+    const char *source, *value;
+    int line;
+  } wrong[] = {
+      {TARGET("if self.target then print(1) end"), "self.target", 5},
+      {TARGET("if self.on then print(1)\nelseif self.target then print(1) end"), "self.target", 6},
+      {TARGET("if not self.target then return end"), "self.target", 5},
+      {TARGET("if self.on and (self.target) then print(1) end"), "self.target", 5},
+      {TARGET("if self.target and self.on then print(1) end"), "self.target", 5},
+      {TARGET("while self.target do self.target.x += 1 end"), "self.target", 5},
+      {TARGET("repeat self.on = false until self.target"), "self.target", 5},
+      {TARGET("print(if self.target then 1 else 2)"), "self.target", 5},
+      {TARGET("local goal = self.target\nif goal then print(1) end"), "goal", 6},
+      {TARGET("local goal = self.target or self.entity\nprint(goal)"), "self.target", 5},
+  };
+  for (int i = 0; i < BAS_COUNT(wrong); i++) {
+    fixture *f = fixture_open();
+    CHECK_INT(fixture_check(f, wrong[i].source), 0); // A warning, not an error.
+    CHECK_INT(f->count, 1);
+    CHECK_STR(f->seen[0].code, "script.always-true");
+    CHECK_INT(f->seen[0].severity, SPFX_WARNING);
+    CHECK_INT(f->seen[0].line, wrong[i].line);
+    char text[128];
+    snprintf(text, sizeof(text), "`%s` counts as true even if there is no entity.", wrong[i].value);
+    CHECK_STR(f->seen[0].message, text);
+    snprintf(text, sizeof(text), "Write `%s.alive`.", wrong[i].value);
+    CHECK_STR(f->seen[0].hint, text);
+    fixture_close(f);
+  }
+  static const char *const right[] = {
+      TARGET("if self.target.alive then print(1) end"),
+      TARGET("if self.target == self.entity then print(1) end"),
+      TARGET("local near = nearest('enemy', self.entity.position)\nif near and near.alive then print(1) end"),
+      TARGET("local up = self.entity.parent\nif not up then return end\nprint(up.x)"),
+      TARGET("if self.entity.sprite then print(1) end"),
+      TARGET("local all = { self.target }\nif all[1].alive or self.on then print(1) end"),
+  };
+  for (int i = 0; i < BAS_COUNT(right); i++) {
+    fixture *f = fixture_open();
+    CHECK_INT(fixture_check(f, right[i]), 0);
+    if (f->count) test_fail(__FILE__, __LINE__, "%s\n%s", f->seen[0].message, right[i]);
+    fixture_close(f);
+  }
+}
