@@ -1,73 +1,60 @@
 # Pages
 
-**Idea:** a project reads like a well-set book: the game on one page, and on the facing page
-plain writing that explains the thing you are looking at and lets you change it.
+**The game explains itself.** Beside the scene stands a page that says in plain sentences what the selected thing is and
+does. Change a word in it and the game changes.
+Common rules are in `../design.md`. This file says only what is different here.
 
-## Layout rules
-* One header, two pages, one spine. No docks, floating panels or modal windows.
-* The left page is always the world (scene or running game) with an index of what is in it.
-* The right page is always one subject, chosen by selection: About it, Its rules, Its script.
-  A sheet is its own subject, with the tabs Rules and As script.
-* The spine sits where the right page needs it: 824 + rest for reading, 520 + rest for a sheet.
-* A value inside a sentence is a field. Click to type, drag sideways to scrub, arrows to step.
-* Kind = word + shape + colour: Character (circle), World (square), Logic (diamond),
-  Sound (three bars).
-* Underline = a reference to a thing, in its kind colour. Box = a literal value. Both edit on
-  click and keep their size when a rule is selected, so words never move.
-* What you act on most is written as sentences. The rest sits below them in aligned
-  columns (Looks, Body, Lantern light), so values can be compared.
-* A broken reference is marked where it is written (icon, words, fix) before Play is pressed.
-* A section appears only if the thing has it. The rest are named in one "More about it" line.
+## What changed since the mockup
 
-## Small laptop to large screen
-* Under 1200 px wide: one page at a time plus a narrow spread. The right page overlays the left
-  from the edge, Tab flips between them, and the scene keeps its full width.
-* 1200 to 1728: the spread shown here. The plate keeps its aspect; the index takes spare height
-  and scrolls on its own. Right page scrolls, its heading stays.
-* Over 1900: the right page stops at 720 px (a comfortable line length) and the scene takes the
-  rest. A third page is only offered for script beside its sheet; it is never automatic.
-* Text size follows the system setting; sentences wrap, so nothing is cut at 125% or 150%.
+* The costume is gone: no paper, fold, page shadow or frame, and no four colours for kinds of things. What's left is
+  the idea, set in good type with room around it.
+* The scene has its half up to the window's edges, without a mat around it.
+* Values are no longer boxes that chop a sentence into pieces. They stand on a quiet fill, as high as the line, in the
+  weight of the text, so that the sentence still reads as one.
+* The index under the scene is one list in the scene's own order, not four columns by kind.
 
-## How panels appear and disappear
-* Nothing opens on top of the world. Selecting turns the right page (220 ms cross-fade).
-* Choosing rules or script slides the spine (260 ms). Reduced motion: both are instant.
-* Play turns the right page into "While you play": problems first, then undecided changes,
-  then live values. Stop returns to the exact page you left.
-* "What changed this?" is a quiet link on the line under the pointer or keyboard focus. It
-  unfolds under that line and pushes content down; Esc folds it.
-* The game shows the focus ring only while it has the keyboard. Esc then gives the keyboard
-  back; a second Esc stops.
-* The only floating things are completion lists and the command palette.
+## The screen
 
-## Keyboard
-* Cmd K: find or do anything (every command, thing, rule, asset, doc page).
-* Cmd 1/2/3: About, Rules, Script (shown in the tabs). Cmd R: play. Cmd I: what changed this. Esc: stop, or close the innermost thing.
-* Cmd L: fold the Luau under a sheet.
-* V, B, A: move, paint, place. F6 pause, F7 step, F8 go to the next problem.
-* Tab moves field to field down the page, in reading order; arrows move along the index.
-* In a sheet: up and down pick a row, Return edits, Tab goes to the next word that can change,
-  Cmd Return adds a rule, Alt up/down reorders.
-* Menu bar shortcuts follow each system; Ctrl replaces Cmd on Windows and Linux.
+* Two halves with one line between them, which drags. Scene 56%, page 44%, the text at most 620 wide.
+* **Left**: the scene, 16:10 or taller. Under it a line with Play, Pause, Step and the zoom. Under that the **index**:
+  everything in the scene in rows of 30, in as many columns as fit, children after their parent. It scrolls alone.
+* **Right**, one page about one thing, read from top to bottom:
+  1. Its name in `TEXT_XL`, and what it is in a line: "A sprite with the script player."
+  2. **Where it is**: "Stands at [2.8], [1.0]."
+  3. **What it does**: the script's fields as sentences. "Runs at [6 m/s]." "Jumps [2.5 m] high."
+  4. **How it looks**, the same way, only what was set by hand.
+  5. "Everything else" opens the remaining values as aligned label and value.
+* A sentence comes from the field's `says` pattern, which has neither unit nor full stop: the value brings its unit.
+  Without a pattern the line is "Label [value]", with values on one edge. A page may mix both and must still look
+  deliberate.
+* Nothing selected: the page is about the scene. Several things: "3 coins", with what they share.
 
-## What it gives up
-* Density: about twenty values in view for one thing, where a classic inspector shows thirty.
-  Comparing many things at once needs a table page (not drawn here).
-* Canvas size: the scene gets about 57% of the width, less than a canvas-first design.
-* No free arrangement of panels. Experts who want script, scene and profiler together get at
-  most a third page.
-* Sentences are costly to translate: each behavior needs a whole-sentence pattern per language
-  with movable fields, not glued fragments.
-* Sentences are slower to scan than aligned labels once you know a behavior by heart.
+## Playing and problems
 
-## What the toolkit must support
-* Rich text flow with inline widgets (fields and editable words that wrap mid-sentence).
-* Proportional text in several weights and sizes, tabular figures, a monospace face, syntax colour.
-* Rounded rectangles, 1 px, dashed and dotted borders, linear gradients (spine), one soft shadow.
-* A scrolling page with a fixed heading; a split that animates its position.
-* Line icons from SVG paths; images and a live game texture with overlays in screen pixels
-  (selection, jump arc, row markers stay 12.5 px or more at any zoom).
-* Anchored completion lists that stay on screen; focus rings; reading order for screen readers,
-  with each sentence read as one line and its fields announced by name and unit.
-* Design tokens for every colour, size and duration (tokens.css), switchable at run time.
-* The schema must give each property a sentence pattern, a unit and a plain name.
-* The runtime must record the last writers of a property, for "What changed this?".
+* The page keeps its place and its order. On top of it, only when there is something to say:
+  * a problem as a paragraph: what, where, what to do, and the thing's name as a link that goes there;
+  * a change as a sentence: "Jumps 3.4 m high. It was 2.5." with Keep and Discard behind it.
+* These paragraphs push the page down once and are then part of it. While a value is held, nothing above it changes, so
+  the line under the hand stays still. The sentence is added when the value is let go.
+
+## Motion
+
+Choosing another thing fades the page's text over 120 ms, and it starts at its top. Sections open in 160 ms by moving
+what's below. The scene never moves.
+
+## Theme
+
+Ink on a warm white, or warm white on green-black. Surfaces #FDFCF9 and #EFECE4, text #1F1C18, links and focus #1B6246,
+the filled button in ink. Dark: #1A1C1B and #282B29, text #ECE8DF, links and focus #8FD3AE. Text is `TEXT_L` with lines
+of 1.5; names in weight 600. No shadows except on menus.
+
+## Sizes
+
+1280 × 720: scene 700 wide, text 480, one column in the index. From 1900 the page stops growing and the scene takes the
+rest. Under 1000 the page goes under the scene.
+
+## What it pays with
+
+* About fifteen values in view where Workbench shows forty.
+* A sentence is slower to scan than a label once you know a thing by heart.
+* Every pattern has to be written well, and again in each language.
