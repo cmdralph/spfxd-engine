@@ -86,14 +86,17 @@ typedef struct ui_decl {
   ui_paint_fn paint;   // Drawn over the box's own look.
   ui_placed_fn placed; // Called after each layout, when the rectangles are known.
   int32_t level, position, set_size;
-  uint8_t widget;    // ui_widget
-  uint8_t state;     // UI_IS_*
-  uint8_t keys;      // UI_KEYS_*
-  uint8_t cursor;    // spfx_ui_cursor
-  uint16_t actions;  // Bit 1 << spfx_ui_action for those it handles besides activate, focus, show and menu.
-  bool no_tab;       // Focusable, but Tab passes it by: rows of a list.
-  bool drags;        // Uses drags itself, so a finger moving on it doesn't scroll.
-  bool context_menu; // Takes secondary clicks.
+  uint8_t widget;      // ui_widget
+  uint8_t state;       // UI_IS_*
+  uint8_t keys;        // UI_KEYS_*
+  uint8_t cursor;      // spfx_ui_cursor, never DEFAULT.
+  uint16_t actions;    // Bit 1 << spfx_ui_action for those it handles besides activate, focus, show and menu.
+  bool no_tab;         // Focusable, but Tab passes it by: rows of a list.
+  bool drags;          // Uses drags itself, so a finger moving on it doesn't scroll.
+  bool context_menu;   // Takes secondary clicks.
+  bool no_click_focus; // A press never gives it the focus, so the keyboard stays with a game being tuned.
+  bool cancels;        // While it is edited, Escape goes to it, whatever has the focus.
+  float grab;          // Points its hit area reaches beyond it, over its neighbours: splitters.
   // Popups only.
   uint8_t place;    // ui_place
   uint64_t beside;  // The box it belongs to, or 0 to use `anchor`.
@@ -129,6 +132,7 @@ struct ui_node {
   double content[2];    // Size of what it holds with its padding: scrolls when larger than the box.
   bool disabled;        // Itself or an ancestor.
   bool passthrough;     // Itself or an ancestor.
+  bool invisible;       // Itself or an ancestor is faded out, so it takes no input.
   bool takes;           // Takes the pointer.
 
   double pos[2], size[2], pad[2][2], gap; // Layout, before snapping to pixels.
@@ -149,6 +153,8 @@ struct ui_node {
   ui_animation *animations;
   void *state; // spfx_ui_state
   size_t state_size;
+  void *widget; // The widget's own memory, apart from the program's `state`.
+  void (*widget_free)(spfx_ui *ui, void *widget);
   uint64_t looks; // Hash of what it shows, in audit mode only.
 };
 
@@ -164,6 +170,10 @@ typedef struct ui_popup {
   uint64_t id, focus_before;
   uint64_t opened; // The build that opened it. It closes if a later one doesn't declare it.
   bool shown, modal;
+  // Decided when it opened, for the widget to copy into the popup's ui_decl. Pushing leaves them zero.
+  uint8_t place;
+  uint64_t beside;
+  spfx_rect anchor;
 } ui_popup;
 
 typedef struct ui_shortcut {
@@ -189,6 +199,7 @@ struct ui_surface {
   BAS_ARRAY(uint32_t) free_nodes;
   bas_map by_id; // Identity to node index.
   uint32_t root, overlay;
+  bool grabs;                // Some box has a `grab`.
   uint32_t box_count;        // Declared in this build.
   BAS_ARRAY(uint32_t) order; // Draw order: parents before children, popups last.
   bas_arena build_arenas[2]; // This build's strings and the last one's.
@@ -212,6 +223,7 @@ struct ui_surface {
   bool pointer_inside, pointer_locked, touch;
   spfx_vec2 pointer, press_at, drag;
   uint8_t press_mods, press_clicks;
+  uint8_t mods; // As of the last pointer event.
   bool dragging;
   uint8_t feed_down, feed_taken; // Buttons held, as spfx_ui_feed saw them, and those the UI took.
   bool game_drag;                // A press the UI didn't take is held, so nothing here is hovered.
@@ -264,6 +276,7 @@ struct spfx_ui {
   spfx_ui_theme theme;
   spfx_ui_prefs prefs;
   bool audit;
+  bool system_fonts; // Not bundled_fonts_only.
   txt_system *text;
   ui_painter painter;
   bas_slots surface_slots;
@@ -290,6 +303,9 @@ static inline ui_node *ui_at(const ui_surface *surface, uint32_t index) {
 }
 static inline bool ui_within(const ui_node *node, const ui_node *ancestor) { // Or the same box.
   return node->order >= ancestor->order && node->order < ancestor->end;
+}
+static inline bool ui_inert(const ui_node *node) {
+  return node->disabled || node->invisible;
 }
 static inline bool ui_contains(spfx_rect r, spfx_vec2 p) {
   return p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h;
@@ -333,10 +349,10 @@ void ui_nodes_free(spfx_ui *ui, ui_surface *surface);
 void ui_layout(spfx_ui *ui, ui_surface *surface);
 // The node's text as it was laid out, or NULL if it has none. Good until the update ends.
 const txt_layout *ui_text_of(spfx_ui *ui, const ui_surface *surface, ui_node *node);
-// Where the node's mark and text go, in surface points, with the text at its own size. Zero for what it
+// Where the node's icon and text go, in surface points, with the text at its own size. Zero for what it
 // lacks.
-void ui_content_of(spfx_ui *ui, const ui_surface *surface, ui_node *node, spfx_rect *mark, spfx_rect *text);
-// The layout's own use: the width that the mark and text want on their own; then the height they take in the
+void ui_content_of(spfx_ui *ui, const ui_surface *surface, ui_node *node, spfx_rect *icon, spfx_rect *text);
+// The layout's own use: the width that the icon and text want on their own; then the height they take in the
 // width they got, and the fewest points of it that still show a line; then what a smaller height leaves of
 // them. All in points, without padding.
 double ui_text_width(spfx_ui *ui, const ui_surface *surface, ui_node *node);
@@ -382,7 +398,8 @@ void ui_hover(spfx_ui *ui, ui_surface *surface); // Finds `hot` and `over` in th
 
 typedef enum ui_use { // What a key or pad press does, decided the same way when fed and when routed.
   UI_USE_NONE = 0,
-  UI_USE_FOCUS, // The focused box handles it itself.
+  UI_USE_FOCUS,  // The focused box handles it itself.
+  UI_USE_CANCEL, // The edited box does, which need not be the focused one.
   UI_USE_ACTIVATE,
   UI_USE_CONTEXT,
   UI_USE_SHORTCUT,
@@ -437,6 +454,11 @@ void ui_wake_at(spfx_ui *ui, uint64_t time_ns); // Builds the surface being buil
 void ui_fade(spfx_ui *ui, ui_surface *surface); // Moves hover_t and press_t along, once per update.
 uint64_t ui_duration_ns(const spfx_ui *ui, spfx_ui_duration duration);
 
+// ---- popup.c ----
+
+// Builds the tooltip for `over` when its time has come. Runs after the program's build function.
+void ui_tooltip(spfx_ui *ui);
+
 // ---- dump.c ----
 
 spfx_ui_role ui_role_of(const ui_node *node); // Never AUTO.
@@ -457,6 +479,6 @@ struct spfx_ui_draw {
 
 // Text laid out by a widget itself, with its top left rounded to a whole pixel.
 void ui_draw_layout(spfx_ui_draw *draw, const txt_layout *layout, spfx_vec2 top_left, spfx_color color);
-void ui_draw_mark(spfx_ui_draw *draw, spfx_ui_mark mark, spfx_rect rect, spfx_color color);
+void ui_draw_icon(spfx_ui_draw *draw, spfx_ui_icon icon, spfx_rect rect, spfx_color color);
 
 #endif

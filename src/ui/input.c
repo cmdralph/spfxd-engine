@@ -4,15 +4,15 @@
 
 // ---- Under the pointer ----
 
+static ui_node *up(const ui_surface *s, const ui_node *n) {
+  return n->parent ? ui_at(s, n->parent) : NULL;
+}
+
 bool ui_hovered(const ui_surface *surface, const ui_node *node) {
-  if (!(node->decl.box.flags & SPFX_UI_CLICKABLE) || node->disabled) return false;
+  if (!(node->decl.box.flags & SPFX_UI_CLICKABLE) || ui_inert(node)) return false;
   const ui_node *under = ui_node_by_id(surface, surface->under);
   const ui_node *active = ui_node_by_id(surface, surface->active);
   return under && ui_within(under, node) && (!active || ui_within(active, node));
-}
-
-static ui_node *up(const ui_surface *s, const ui_node *n) {
-  return n->parent ? ui_at(s, n->parent) : NULL;
 }
 
 static bool on_bar(const spfx_ui *ui, const ui_node *n, spfx_vec2 point, int axis) {
@@ -25,11 +25,33 @@ static bool is_modal(const ui_node *n) {
   return n->decl.widget == UI_W_POPUP && (n->decl.box.flags & SPFX_UI_MODAL);
 }
 
+static bool within_reach(const ui_node *n, spfx_vec2 p) {
+  float g = n->decl.grab;
+  return ui_contains((spfx_rect){n->rect.x - g, n->rect.y - g, n->rect.w + 2 * g, n->rect.h + 2 * g}, p) &&
+         ui_contains(n->clip, p);
+}
+
+static bool is_popup(const ui_node *n) {
+  return n->decl.widget == UI_W_POPUP || n->decl.widget == UI_W_MENU || n->decl.widget == UI_W_OVERLAY;
+}
+
+// A splitter is thinner than the area that grabs it, which lies over the boxes on both sides, but not over a
+// panel floating above all three.
+static ui_node *grabber_before(const ui_surface *s, const ui_node *hit, spfx_vec2 point) {
+  for (int i = (int)hit->order - 1; s->grabs && i >= 0; i--) {
+    ui_node *n = ui_at(s, s->order.items[i]);
+    if (n->decl.grab > 0 && n->takes && within_reach(n, point) && ui_within(hit, up(s, n))) return n;
+    if (is_popup(n)) break; // What is behind a popup stays behind it.
+  }
+  return NULL;
+}
+
 ui_hit ui_hit_test(const spfx_ui *ui, const ui_surface *surface, spfx_vec2 point, bool secondary) {
   for (int i = surface->order.count - 1; i >= 0; i--) {
     ui_node *n = ui_at(surface, surface->order.items[i]);
-    bool inside = ui_contains(n->rect, point) && ui_contains(n->clip, point);
-    if (inside && (n->takes || (secondary && n->decl.context_menu))) {
+    if (within_reach(n, point) && (n->takes || (secondary && n->decl.context_menu && !n->invisible))) {
+      ui_node *grabber = n->decl.grab > 0 || is_popup(n) ? NULL : grabber_before(surface, n, point);
+      if (grabber) return (ui_hit){.node = grabber};
       // Scrollbars lie over what scrolls, so an ancestor's comes first.
       for (ui_node *a = n; a; a = up(surface, a))
         for (int axis = 0; axis < 2; axis++)
@@ -60,8 +82,8 @@ ui_node *ui_context_target(const ui_surface *surface, ui_node *hit) {
 static uint64_t tip_at(const ui_surface *s, spfx_vec2 point) {
   for (int i = s->order.count - 1; i > 0; i--) {
     const ui_node *n = ui_at(s, s->order.items[i]);
-    if (n->decl.widget != UI_W_TOOLTIP && (n->takes || n->decl.box.tip) && ui_contains(n->rect, point) &&
-        ui_contains(n->clip, point)) {
+    if (n->decl.widget != UI_W_TOOLTIP && !n->invisible && (n->takes || n->decl.box.tip) &&
+        ui_contains(n->rect, point) && ui_contains(n->clip, point)) {
       for (; n; n = up(s, n))
         if (n->decl.box.tip) return n->id;
       return 0;
@@ -117,7 +139,7 @@ static bool text_key(const ui_surface *s, const ui_node *focus, const spfx_ui_ev
 }
 
 static ui_use key_use(const ui_surface *s, const ui_node *focus, const spfx_ui_event *e) {
-  uint8_t keys = focus && !focus->disabled ? focus->decl.keys : 0,
+  uint8_t keys = focus && !ui_inert(focus) ? focus->decl.keys : 0,
           mods = e->mods & (uint8_t)~SPFX_UI_MOD_SHIFT;
   bool x = e->key == SPFX_UI_KEY_LEFT || e->key == SPFX_UI_KEY_RIGHT;
   bool y = e->key == SPFX_UI_KEY_UP || e->key == SPFX_UI_KEY_DOWN;
@@ -144,7 +166,7 @@ static ui_use key_use(const ui_surface *s, const ui_node *focus, const spfx_ui_e
 }
 
 static ui_use nav_use(const ui_surface *s, const ui_node *focus, spfx_ui_nav nav) {
-  uint8_t keys = focus && !focus->disabled ? focus->decl.keys : 0;
+  uint8_t keys = focus && !ui_inert(focus) ? focus->decl.keys : 0;
   switch (nav) {
   case SPFX_UI_NAV_LEFT:
   case SPFX_UI_NAV_RIGHT:
@@ -167,7 +189,15 @@ static ui_use nav_use(const ui_surface *s, const ui_node *focus, spfx_ui_nav nav
   }
 }
 
+static bool cancels(const ui_surface *s, const spfx_ui_event *e) {
+  if (e->type == SPFX_UI_EVENT_NAV ? e->nav != SPFX_UI_NAV_CANCEL : e->key != SPFX_UI_KEY_ESCAPE)
+    return false;
+  const ui_node *edited = ui_node_by_id(s, s->editing);
+  return edited && edited->decl.cancels && !ui_inert(edited);
+}
+
 ui_use ui_use_of(const ui_surface *surface, const spfx_ui_event *event) {
+  if (cancels(surface, event)) return UI_USE_CANCEL;
   const ui_node *focus = ui_node_by_id(surface, surface->focus);
   ui_use use = event->type == SPFX_UI_EVENT_NAV ? nav_use(surface, focus, (spfx_ui_nav)event->nav)
                                                 : key_use(surface, focus, event);
@@ -231,7 +261,7 @@ static bool feed_key(spfx_ui *ui, ui_surface *s, ui_event ev) {
 
 static bool feed_text(spfx_ui *ui, ui_surface *s, ui_event ev) {
   const ui_node *focus = ui_node_by_id(s, s->focus);
-  uint8_t keys = focus && !focus->disabled ? focus->decl.keys : 0;
+  uint8_t keys = focus && !ui_inert(focus) ? focus->decl.keys : 0;
   bool wanted = keys & (ev.e.type == SPFX_UI_EVENT_TEXT ? UI_KEYS_TEXT | UI_KEYS_FIND : UI_KEYS_TEXT);
   if (!wanted || full(s)) return ui_modal(s) != NULL;
   ev.e.text = copy_text(s, ev.e.text);
@@ -305,7 +335,7 @@ bool spfx_ui_perform(spfx_ui *ui, spfx_ui_surface surface, spfx_ui_id id, spfx_u
                      const char *value) {
   ui_surface *s = ui_surface_of(ui, surface);
   ui_node *n = s && !s->doomed ? ui_node_by_id(s, id.id) : NULL;
-  if (!n || n->disabled || full(s)) return false;
+  if (!n || ui_inert(n) || full(s)) return false;
   const ui_popup *modal = ui_modal(s);
   const ui_node *front = modal ? ui_node_by_id(s, modal->id) : NULL;
   if (front && n->order < front->order) return false; // Behind a dialog. Popups on top of it come later.

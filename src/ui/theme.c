@@ -72,7 +72,7 @@ void ui_styles_init(spfx_ui *ui) {
       .disabled = disabled,
       .radius = SPFX_UI_TOKEN(RADIUS_S),
       .border_width = SPFX_UI_TOKEN(BORDER_W),
-      .pad_x = SPFX_UI_TOKEN(SPACE_M),
+      .pad_x = SPFX_UI_TOKEN(SPACE_S),
       .text_size = TEXT_SIZE_M,
   };
   spfx_ui_style plain = {.normal = {.text = INK(TEXT)}, .disabled = disabled, .text_size = TEXT_SIZE_M};
@@ -84,23 +84,32 @@ void ui_styles_init(spfx_ui *ui) {
   popup.normal.border = INK(BORDER);
   popup.border_width = SPFX_UI_TOKEN(BORDER_W);
   popup.radius = SPFX_UI_TOKEN(RADIUS_M);
-  primary.normal = (spfx_ui_look){.fill = INK(ACCENT), .text = INK(ON_ACCENT)};
+  popup.shadow = SPFX_UI_TOKEN(SHADOW_BLUR);
+  primary.normal = (spfx_ui_look){.fill = INK(ACCENT_FILL), .text = INK(ON_ACCENT)};
   danger.normal.text = INK(DANGER);
   quiet.normal = (spfx_ui_look){.text = INK(TEXT)};
-  field.pad_x = SPFX_UI_TOKEN(SPACE_S);
+  field.pad_x = SPFX_UI_TOKEN(SPACE_XS);
   heading.text_size = SPFX_UI_TOKEN(TEXT_L);
   heading.weight = 600;
   muted.normal.text = INK(TEXT_MUTED);
   changed.normal.text = INK(CHANGED);
   selected.normal.fill = INK(SELECTION);
+  spfx_ui_style tooltip = popup, tab = quiet, menu_item = quiet, keycap = muted, link = plain;
+  tooltip.radius = SPFX_UI_TOKEN(RADIUS_S);
+  tooltip.pad_x = tooltip.pad_y = SPFX_UI_TOKEN(SPACE_XS);
+  keycap.text_size = SPFX_UI_TOKEN(TEXT_S);
+  link.normal.text = INK(ACCENT);
 
   // In the order of the SPFX_UI_STYLE_ constants.
   const struct {
     const char *name;
     const spfx_ui_style *style;
-  } classes[] = {{"default", &plain},   {"panel", &panel},   {"popup", &popup},     {"button", &control},
-                 {"primary", &primary}, {"danger", &danger}, {"quiet", &quiet},     {"field", &field},
-                 {"heading", &heading}, {"muted", &muted},   {"changed", &changed}, {"selected", &selected}};
+  } classes[] = {{"default", &plain},   {"panel", &panel},     {"popup", &popup},
+                 {"button", &control},  {"primary", &primary}, {"danger", &danger},
+                 {"quiet", &quiet},     {"field", &field},     {"heading", &heading},
+                 {"muted", &muted},     {"changed", &changed}, {"selected", &selected},
+                 {"tooltip", &tooltip}, {"tab", &tab},         {"menu-item", &menu_item},
+                 {"keycap", &keycap},   {"link", &link}};
   _Static_assert(sizeof(classes) / sizeof(classes[0]) == SPFX_UI_STYLE_BUILTIN_COUNT, "one entry per class");
   for (int i = 0; i < BAS_COUNT(classes); i++)
     BAS_PUSH(ui->allocator, &ui->styles,
@@ -140,11 +149,11 @@ uint16_t spfx_ui_style_set(spfx_ui *ui, const char *name, const spfx_ui_style *s
 
 const spfx_ui_style *ui_style_of(const spfx_ui *ui, const ui_node *node) {
   static const uint8_t usual[UI_W_COUNT] = {
-      [UI_W_BUTTON] = SPFX_UI_STYLE_BUTTON, [UI_W_COMBO] = SPFX_UI_STYLE_BUTTON,
-      [UI_W_FIELD] = SPFX_UI_STYLE_FIELD,   [UI_W_NUMBER] = SPFX_UI_STYLE_FIELD,
-      [UI_W_TAB] = SPFX_UI_STYLE_QUIET,     [UI_W_MENU_ITEM] = SPFX_UI_STYLE_QUIET,
-      [UI_W_POPUP] = SPFX_UI_STYLE_POPUP,   [UI_W_MENU] = SPFX_UI_STYLE_POPUP,
-      [UI_W_TOOLTIP] = SPFX_UI_STYLE_POPUP,
+      [UI_W_BUTTON] = SPFX_UI_STYLE_BUTTON,   [UI_W_COMBO] = SPFX_UI_STYLE_BUTTON,
+      [UI_W_FIELD] = SPFX_UI_STYLE_FIELD,     [UI_W_NUMBER] = SPFX_UI_STYLE_FIELD,
+      [UI_W_TAB] = SPFX_UI_STYLE_TAB,         [UI_W_MENU_ITEM] = SPFX_UI_STYLE_MENU_ITEM,
+      [UI_W_POPUP] = SPFX_UI_STYLE_POPUP,     [UI_W_MENU] = SPFX_UI_STYLE_POPUP,
+      [UI_W_TOOLTIP] = SPFX_UI_STYLE_TOOLTIP,
   };
   int style = node->decl.box.style;
   if (!style || style >= ui->styles.count) style = usual[node->decl.widget];

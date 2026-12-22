@@ -42,8 +42,10 @@ static void node_drop(spfx_ui *ui, ui_surface *s, ui_node *n) {
   }
   bas_map_remove(&s->by_id, n->id);
   BAS_PUSH(ui->allocator, &s->free_nodes, n->index);
+  if (n->widget_free) n->widget_free(ui, n->widget);
   n->id = 0;
-  n->state = NULL;
+  n->state = n->widget = NULL;
+  n->widget_free = NULL;
   n->animations = NULL;
 }
 
@@ -147,7 +149,8 @@ static uint8_t default_keys(ui_widget widget, uint32_t flags) {
   }
 }
 
-static uint8_t default_cursor(ui_widget widget) {
+static uint8_t cursor_of(const spfx_ui_box *box, ui_widget widget) {
+  if (box->cursor > SPFX_UI_CURSOR_DEFAULT && box->cursor <= SPFX_UI_CURSOR_NO) return box->cursor;
   return widget == UI_W_FIELD                               ? SPFX_UI_CURSOR_TEXT
          : widget == UI_W_SPLITTER || widget == UI_W_NUMBER ? SPFX_UI_CURSOR_RESIZE_X
                                                             : SPFX_UI_CURSOR_ARROW;
@@ -161,7 +164,7 @@ static void declare(spfx_ui *ui, ui_node *n, const spfx_ui_box *box, ui_widget w
       .box = *box,
       .widget = (uint8_t)widget,
       .keys = default_keys(widget, box->flags),
-      .cursor = default_cursor(widget),
+      .cursor = cursor_of(box, widget),
       .drags = widget == UI_W_SLIDER || widget == UI_W_SPLITTER || widget == UI_W_NUMBER,
   };
   spfx_ui_box *b = &n->decl.box;
@@ -176,6 +179,7 @@ static void declare(spfx_ui *ui, ui_node *n, const spfx_ui_box *box, ui_widget w
   clean_size(&b->pad_y);
   b->offset = (spfx_vec2){clean_signed(b->offset.x), clean_signed(b->offset.y)};
   b->text_size = clean(b->text_size);
+  b->fade = BAS_MIN(clean(b->fade), 1.0f);
   if (b->layout > SPFX_UI_STACK) b->layout = SPFX_UI_COLUMN;
   if (b->anchor > SPFX_UI_BOTTOM_RIGHT) b->anchor = SPFX_UI_TOP_LEFT;
 }

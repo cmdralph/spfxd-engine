@@ -13,7 +13,7 @@ double ui_scroll_max(const ui_node *node, int axis) {
 
 static bool can_scroll(const ui_node *n, int axis, double by) {
   uint32_t flag = axis == UI_X ? SPFX_UI_SCROLL_X : SPFX_UI_SCROLL_Y;
-  if (!(n->decl.box.flags & flag) || n->disabled || by == 0) return false;
+  if (!(n->decl.box.flags & flag) || ui_inert(n) || by == 0) return false;
   return by < 0 ? n->scroll[axis] > 0 : n->scroll[axis] < ui_scroll_max(n, axis);
 }
 
@@ -118,7 +118,7 @@ bool ui_pan_begin(const spfx_ui *ui, ui_surface *surface, ui_node *from, spfx_ve
 
 static spfx_vec2 pan(ui_surface *surface, double dx, double dy) {
   ui_node *n = ui_node_by_id(surface, surface->pan_node);
-  if (!n || n->disabled) return (spfx_vec2){0};
+  if (!n || ui_inert(n)) return (spfx_vec2){0};
   uint32_t flags = n->decl.box.flags;
   return (spfx_vec2){flags & SPFX_UI_SCROLL_X ? (float)move_by(n, UI_X, dx) : 0,
                      flags & SPFX_UI_SCROLL_Y ? (float)move_by(n, UI_Y, dy) : 0};
