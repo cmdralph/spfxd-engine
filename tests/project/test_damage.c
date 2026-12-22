@@ -350,20 +350,51 @@ TEST(damage_is_not_seen_in_files_of_others) {
   fixture_end(&g.f);
 }
 
+// A world that shows the scene follows the mended text, also when the line that says what the file is was
+// broken.
 TEST(damage_is_mended_in_a_linked_world) {
-  static const damage d = {
-      OTHER_ID, TWO, TWO_GOOD,
-      "spfx = \"scene 1\"\nid = \"" OTHER_ID "\"\n\n[entity.25b9ee0zbgj0]\nname = \"Fox\n", 5};
+  static const damage linked[] = {
+      {OTHER_ID, TWO, TWO_GOOD,
+       "spfx = \"scene 1\"\nid = \"" OTHER_ID "\"\n\n[entity.25b9ee0zbgj0]\nname = \"Fox\n", 5},
+      {OTHER_ID, TWO, TWO_GOOD,
+       "# \xff\nspfx = \"scene 1\"\nid = \"" OTHER_ID "\"\n\n[entity.25b9ee0zbgj0]\nname = \"Wolf\"\n", 1},
+      {OTHER_ID, TWO, TWO_GOOD,
+       "spfx = \"scene 99\"\nid = \"" OTHER_ID "\"\n\n[entity.25b9ee0zbgj0]\nname = \"Wolf\"\n", 1},
+  };
+  for (int i = 0; i < BAS_COUNT(linked); i++) {
+    const damage *d = &linked[i];
+    game g;
+    game_files(&g);
+    put(&g.f, d->path, d->bad);
+    CHECK(game_open(&g));
+    spfx_world *world = spfx_world_create(NULL);
+    CHECK(spfx_project_link(g.f.project, id_of(d->id), world));
+    check_said_once(&g, d, __LINE__);
+    CHECK(!spfx_find(world, (spfx_entity){0}, "Fox").id);
+    put(&g.f, d->path, d->good);
+    look_again(&g.f);
+    CHECK(spfx_find(world, (spfx_entity){0}, "Fox").id != 0);
+    CHECK(!spfx_find(world, (spfx_entity){0}, "Wolf").id);
+    check_silent(&g, d, __LINE__);
+    spfx_project_unlink(g.f.project, world);
+    spfx_world_destroy(world);
+    fixture_end(&g.f);
+  }
+}
+
+// Without a type there is no scene to show yet. Asking again once it is mended is enough.
+TEST(damage_that_hides_the_type_keeps_a_scene_from_being_linked) {
+  static const damage d = {OTHER_ID, TWO, TWO_GOOD, "spfx = \"scene 1\nid = \"" OTHER_ID "\"\n", 1};
   game g;
   game_files(&g);
   put(&g.f, d.path, d.bad);
   CHECK(game_open(&g));
   spfx_world *world = spfx_world_create(NULL);
-  CHECK(spfx_project_link(g.f.project, id_of(d.id), world));
+  CHECK(!spfx_project_link(g.f.project, id_of(d.id), world));
   check_said_once(&g, &d, __LINE__);
-  CHECK(!spfx_find(world, (spfx_entity){0}, "Fox").id);
   put(&g.f, d.path, d.good);
   look_again(&g.f);
+  CHECK(spfx_project_link(g.f.project, id_of(d.id), world));
   CHECK(spfx_find(world, (spfx_entity){0}, "Fox").id != 0);
   check_silent(&g, &d, __LINE__);
   spfx_project_unlink(g.f.project, world);

@@ -554,3 +554,48 @@ TEST(a_damaged_model_is_reported_once_and_ends_the_wait) {
   view_free(&f, v);
   fixture_stop(&f);
 }
+
+// ---- The same every time ----
+
+enum { CROWD = 24 };
+
+// Has a scene's file go and come back twice, and writes down which entity each object got then. The places of
+// the first ones are given out again only after a frame.
+static void refill(spfx_entity out[CROWD]) {
+  char objects[4096] = "", ids[CROWD][SPFX_ID_TEXT_SIZE], path[700], text[8192];
+  size_t used = 0;
+  for (int i = 0; i < CROWD; i++) {
+    spfx_id_format((spfx_id){(uint64_t)(i * 7 % CROWD + 1) * 0x9e3779b97f4a7c15u >> 8}, ids[i]);
+    used += (size_t)snprintf(objects + used, sizeof(objects) - used, "\n[entity.%s]\nname = \"E%d\"\n",
+                             ids[i], i);
+  }
+  fixture f;
+  CHECK(fixture_start(&f, "order", objects));
+  view *v = view_new(&f);
+  snprintf(path, sizeof(path), "%s/scenes/main.scene.toml", f.root);
+  scene_text(text, sizeof(text), objects);
+  for (int round = 0; round < 2; round++) {
+    CHECK(SDL_RemovePath(path));
+    look_again(&f);
+    fixture_write(&f, "scenes/main.scene.toml", text, strlen(text));
+    look_again(&f);
+    spfx_world_frame_begin(v->world, 1);
+    spfx_world_frame_sync(v->world);
+    spfx_world_frame_end(v->world);
+  }
+  for (int i = 0; i < CROWD; i++) {
+    out[i] = entity_of(v, &f, ids[i]);
+    CHECK(out[i].id != 0);
+  }
+  view_free(&f, v);
+  fixture_stop(&f);
+}
+
+TEST(a_refilled_world_is_the_same_every_time) {
+  spfx_entity first[CROWD], again[CROWD];
+  refill(first);
+  for (int run = 0; run < 3; run++) {
+    refill(again);
+    CHECK(!memcmp(first, again, sizeof(first)));
+  }
+}
