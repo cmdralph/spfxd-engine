@@ -21,15 +21,19 @@ static void hear(void *user, const spfx_diag *diag) {
   snprintf(t->code, sizeof t->code, "%s", diag->code);
 }
 
-static void open_rig(rig *t) {
-  *t = (rig){0};
-  t->gfx = recording_open(&t->r);
+static void fill_rig(rig *t) {
   t->renderer = rnd_create(&(rnd_desc){.gfx = t->gfx, .diag = {hear, t}});
   t->target = gfx_texture_create(
       t->gfx,
       &(gfx_texture_desc){.width = 64, .height = 32, .format = GFX_RGBA8, .target = true, .name = "picture"});
   t->vertices = gfx_buffer_create(t->gfx, &(gfx_buffer_desc){.bytes = 4096, .name = "corners"});
   t->indices = gfx_buffer_create(t->gfx, &(gfx_buffer_desc){.bytes = 12, .index = true, .name = "order"});
+}
+
+static void open_rig(rig *t) {
+  *t = (rig){0};
+  t->gfx = recording_open(&t->r);
+  fill_rig(t);
 }
 
 static void close_rig(rig *t) {
@@ -102,7 +106,7 @@ TEST(a_scene_that_could_not_be_made_is_tried_again_later) {
   }
   CHECK_INT(passes(&t), 2);
   CHECK(frames > 1);      // Not at once in every frame.
-  CHECK_INT(attempts, 2); // Colour and depth, made once.
+  CHECK_INT(attempts, 3); // Colour, its samples and depth, made once.
   close_rig(&t);
 }
 
@@ -119,4 +123,59 @@ TEST(an_overlay_that_could_not_be_made_is_tried_again_later) {
   for (int frame = 0; frame < 200 && passes(&t) == 2; frame++) draw(&t, plain, 1, true);
   CHECK_INT(passes(&t), 3);
   close_rig(&t);
+}
+
+TEST(the_scene_is_drawn_with_samples_and_averaged) {
+  rig t;
+  open_rig(&t);
+  const rnd_material plain[1] = {{0}};
+  draw(&t, plain, 1, true);
+  CHECK_INT(recording_count(&t.r, "texture_create"), 4); // Colour, samples, depth and the grid's overlay.
+  CHECK_INT(recording_count(&t.r, "target of samples"), 2);
+  CHECK_INT(passes(&t), 3);
+  CHECK_INT(recording_count(&t.r, " resolve #"), 2); // Scene and overlay, not the canvas.
+  draw(&t, plain, 1, true);
+  CHECK_INT(recording_count(&t.r, "_create"), 0);
+  close_rig(&t);
+}
+
+TEST(a_scene_that_is_no_longer_drawn_gives_its_memory_back) {
+  rig t;
+  open_rig(&t);
+  const rnd_material plain[1] = {{0}};
+  int with = 0, without = 0;
+  // The first round also makes the streams, which stay.
+  for (int round = 0; round < 2; round++) {
+    draw(&t, plain, 1, true);
+    int now = t.r.live_objects, frames = 0;
+    if (round) CHECK_INT(now, with);
+    with = now;
+    for (; frames < 200 && t.r.live_objects == now; frames++) draw(&t, plain, 0, false);
+    CHECK(frames > 30 && frames < 100); // Not at once, because a view may only be hidden for a moment.
+    if (round) CHECK_INT(t.r.live_objects, without);
+    without = t.r.live_objects;
+  }
+  CHECK_INT(with - without, 4); // Colour, samples, depth and overlay.
+  CHECK_INT(t.reports, 0);
+  close_rig(&t);
+}
+
+// Also a card that can't draw into RGBA16F, because no other format holds light and can have samples.
+TEST(cards_without_samples_draw_the_scene_directly) {
+  for (int kind = 0; kind < 2; kind++) {
+    rig t = {0};
+    recording_init(&t.r);
+    if (kind == 0) t.r.caps.samples = 1;
+    if (kind == 1) t.r.caps.hdr_target = false;
+    t.gfx = recording_start(&t.r);
+    fill_rig(&t);
+    const rnd_material plain[1] = {{0}};
+    draw(&t, plain, 1, true);
+    CHECK_INT(passes(&t), 3);
+    CHECK_INT(recording_count(&t.r, "target of samples"), 0);
+    CHECK_INT(recording_count(&t.r, " resolve #"), 0);
+    CHECK_INT(t.reports, 0);
+    CHECK_INT(t.r.diag_count, 0);
+    close_rig(&t);
+  }
 }

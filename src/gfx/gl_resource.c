@@ -96,6 +96,28 @@ static void allocate_texture(gl_device *gl, const gl_texture *t) {
     gl->api.TexImage2D(t->target, 0, info.internal, width, height, 0, info.format, info.type, NULL);
 }
 
+static void allocate_first(gl_device *gl, gl_texture *t) {
+  gl->api.GenTextures(1, &t->name);
+  borrow_unit(gl, t);
+  allocate_texture(gl, t);
+  // Without mip levels a texture only counts as complete if it says so. The filters come from samplers.
+  gl->api.TexParameteri(t->target, GL_TEXTURE_BASE_LEVEL, 0);
+  gl->api.TexParameteri(t->target, GL_TEXTURE_MAX_LEVEL, 0);
+  gl->api.TexParameteri(t->target, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  gl->api.TexParameteri(t->target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  return_unit(gl, t);
+}
+
+// ES 3.0 has no multisampled textures, only renderbuffers. Nothing reads them, so they do everywhere.
+static void allocate_samples(gl_device *gl, gl_texture *t) {
+  gl->api.GenRenderbuffers(1, &t->name);
+  gl->api.BindRenderbuffer(GL_RENDERBUFFER, t->name);
+  gl->api.RenderbufferStorageMultisample(GL_RENDERBUFFER, (GLsizei)t->samples,
+                                         (GLenum)format_of(t->format).internal, (GLsizei)t->width,
+                                         (GLsizei)t->height);
+  gl->api.BindRenderbuffer(GL_RENDERBUFFER, 0);
+}
+
 void *gfx_gl_texture_create(void *ctx, const gfx_texture_desc *desc) {
   gl_device *gl = ctx;
   if (!gfx_gl_enter(gl)) return NULL;
@@ -108,16 +130,12 @@ void *gfx_gl_texture_create(void *ctx, const gfx_texture_desc *desc) {
       .width = desc->width,
       .height = desc->height,
       .layers = desc->layers,
+      .samples = desc->samples,
   };
-  gl->api.GenTextures(1, &t->name);
-  borrow_unit(gl, t);
-  allocate_texture(gl, t);
-  // Without mip levels a texture only counts as complete if it says so. The filters come from samplers.
-  gl->api.TexParameteri(t->target, GL_TEXTURE_BASE_LEVEL, 0);
-  gl->api.TexParameteri(t->target, GL_TEXTURE_MAX_LEVEL, 0);
-  gl->api.TexParameteri(t->target, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-  gl->api.TexParameteri(t->target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-  return_unit(gl, t);
+  if (t->samples > 1)
+    allocate_samples(gl, t);
+  else
+    allocate_first(gl, t);
   if (gfx_gl_succeeded(gl) && (!desc->target || gfx_gl_texture_framebuffer(gl, t))) return t;
   gfx_gl_texture_destroy(gl, t);
   return NULL;
@@ -129,9 +147,13 @@ void gfx_gl_texture_destroy(void *ctx, void *texture) {
   if (gfx_gl_enter(gl)) {
     if (t->framebuffer) gl->api.DeleteFramebuffers(1, &t->framebuffer);
     if (gl->framebuffer == t->framebuffer) gl->framebuffer = 0;
-    gl->api.DeleteTextures(1, &t->name);
     GLuint *first = &gl->first_unit[t->target == GL_TEXTURE_2D_ARRAY];
-    if (*first == t->name) *first = 0;
+    if (t->samples > 1) {
+      gl->api.DeleteRenderbuffers(1, &t->name);
+    } else {
+      gl->api.DeleteTextures(1, &t->name);
+      if (*first == t->name) *first = 0;
+    }
   }
   BAS_DELETE(gl->allocator, t);
 }
@@ -161,6 +183,13 @@ bool gfx_gl_texture_write(void *ctx, void *texture, const gfx_region *region, co
   return true;
 }
 
+void gfx_gl_attach(gl_device *gl, GLenum attachment, const gl_texture *t) {
+  if (t && t->samples > 1)
+    gl->api.FramebufferRenderbuffer(GL_FRAMEBUFFER, attachment, GL_RENDERBUFFER, t->name);
+  else
+    gl->api.FramebufferTexture2D(GL_FRAMEBUFFER, attachment, GL_TEXTURE_2D, t ? t->name : 0, 0);
+}
+
 GLuint gfx_gl_texture_framebuffer(gl_device *gl, gl_texture *t) {
   if (t->framebuffer) return t->framebuffer;
   gl_api *api = &gl->api;
@@ -168,7 +197,7 @@ GLuint gfx_gl_texture_framebuffer(gl_device *gl, gl_texture *t) {
   GLenum attachment = depth ? GL_DEPTH_ATTACHMENT : GL_COLOR_ATTACHMENT0;
   api->GenFramebuffers(1, &t->framebuffer);
   api->BindFramebuffer(GL_FRAMEBUFFER, t->framebuffer);
-  api->FramebufferTexture2D(GL_FRAMEBUFFER, attachment, GL_TEXTURE_2D, t->name, 0);
+  gfx_gl_attach(gl, attachment, t);
   if (depth) {
     // 4.1 calls a framebuffer incomplete if it names a colour attachment that isn't there.
     const GLenum none = GL_NONE;

@@ -130,7 +130,7 @@ void gfx_gl_uniforms(void *ctx, uint32_t slot, const void *data, uint32_t bytes)
 
 // ---- Passes ----
 
-void gfx_gl_pass_begin(void *ctx, const gfx_pass_desc *desc, void *color, void *depth) {
+void gfx_gl_pass_begin(void *ctx, const gfx_pass_desc *desc, void *color, void *depth, void *resolve) {
   gl_device *gl = ctx;
   gl_api *api = &gl->api;
   gl_texture *c = color, *d = depth;
@@ -140,7 +140,7 @@ void gfx_gl_pass_begin(void *ctx, const gfx_pass_desc *desc, void *color, void *
   // A colour target keeps the depth texture of its last pass, because most targets always meet the same one.
   uint64_t wanted = d ? d->serial : 0;
   if (c && c->framebuffer_depth != wanted) {
-    api->FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, d ? d->name : 0, 0);
+    gfx_gl_attach(gl, GL_DEPTH_ATTACHMENT, d);
     c->framebuffer_depth = wanted;
   }
   if (gl->es) {
@@ -155,6 +155,7 @@ void gfx_gl_pass_begin(void *ctx, const gfx_pass_desc *desc, void *color, void *
     api->Disable(GL_FRAMEBUFFER_SRGB);
   }
   gl->drop_depth = d && !desc->keep_depth;
+  gl->resolve = resolve;
   // Clears obey the scissor and the depth mask of whatever was drawn before.
   api->Disable(GL_SCISSOR_TEST);
   if (c && desc->color_load == GFX_LOAD_CLEAR) api->ClearBufferfv(GL_COLOR, 0, desc->clear_color);
@@ -166,6 +167,22 @@ void gfx_gl_pass_begin(void *ctx, const gfx_pass_desc *desc, void *color, void *
   gfx_gl_check(gl, "beginning a pass");
 }
 
+// Averages the samples of the bound framebuffer into the texture that waits for them.
+static void resolve_samples(gl_device *gl) {
+  gl_api *api = &gl->api;
+  const gl_texture *to = gl->resolve;
+  GLint width = (GLint)to->width, height = (GLint)to->height;
+  gl->resolve = NULL;
+  api->Disable(GL_SCISSOR_TEST); // It would cut the copy too. The next pass turns it on again.
+  api->BindFramebuffer(GL_DRAW_FRAMEBUFFER, to->framebuffer);
+  api->BlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  if (gl->es) {
+    const GLenum color = GL_COLOR_ATTACHMENT0;
+    api->InvalidateFramebuffer(GL_READ_FRAMEBUFFER, 1, &color);
+  }
+  api->BindFramebuffer(GL_DRAW_FRAMEBUFFER, gl->framebuffer);
+}
+
 void gfx_gl_pass_end(void *ctx) {
   gl_device *gl = ctx;
   if (!gfx_gl_enter(gl)) return;
@@ -173,6 +190,7 @@ void gfx_gl_pass_end(void *ctx) {
     const GLenum depth = GL_DEPTH_ATTACHMENT;
     gl->api.InvalidateFramebuffer(GL_FRAMEBUFFER, 1, &depth);
   }
+  if (gl->resolve) resolve_samples(gl);
   gfx_gl_check(gl, "ending a pass");
 }
 
@@ -239,10 +257,19 @@ static void apply_pipeline(gl_device *gl, const gl_pipeline *p) {
     api->Enable(GL_CULL_FACE);
     api->CullFace(desc->cull == GFX_CULL_FRONT ? GL_FRONT : GL_BACK);
   }
-  if (desc->blend)
+  if (desc->alpha_to_coverage) {
+    api->Enable(GL_SAMPLE_ALPHA_TO_COVERAGE);
     api->Enable(GL_BLEND);
-  else
-    api->Disable(GL_BLEND);
+    api->BlendFuncSeparate(GL_ONE, GL_ZERO, GL_ZERO, GL_ZERO);
+  } else {
+    api->Disable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    if (desc->blend) {
+      api->Enable(GL_BLEND);
+      api->BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    } else {
+      api->Disable(GL_BLEND);
+    }
+  }
   uint32_t turn_on = p->attributes & ~gl->enabled_attributes;
   uint32_t turn_off = gl->enabled_attributes & ~p->attributes;
   while (turn_on) api->EnableVertexAttribArray(next_bit(&turn_on));

@@ -92,7 +92,8 @@ typedef struct gfx_ops {
   bool (*frame_end)(void *ctx);
   // The viewport and scissor of the whole target always follow at once. Later ones lie inside the target and
   // are never empty.
-  void (*pass_begin)(void *ctx, const gfx_pass_desc *desc, void *color, void *depth);
+  // `resolve` is NULL unless the colour target has several samples.
+  void (*pass_begin)(void *ctx, const gfx_pass_desc *desc, void *color, void *depth, void *resolve);
   void (*pass_end)(void *ctx);
   void (*viewport)(void *ctx, int32_t x, int32_t y, uint32_t width, uint32_t height);
   void (*scissor)(void *ctx, int32_t x, int32_t y, uint32_t width, uint32_t height);

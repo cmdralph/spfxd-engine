@@ -238,6 +238,19 @@ static uint32_t pixel_bytes(gfx_format format) {
   return 0;
 }
 
+static bool samples_valid(gfx_device *gfx, gfx_kind kind, const char *name, uint32_t samples,
+                          gfx_format format) {
+  if (samples <= 1) return true;
+  gfx_label_text label = gfx_label(kind, name);
+  if (samples != gfx->caps.samples)
+    return gfx_refuse(gfx, "gfx.samples", gfx_subject(name), "Use the number in caps.samples.",
+                      "%s can't have %u samples per pixel: this graphics card draws with %u.", label.text,
+                      samples, gfx->caps.samples);
+  if (format == GFX_RGBA8 || format == GFX_RGBA16F || format == GFX_DEPTH) return true;
+  return gfx_refuse(gfx, "gfx.samples", gfx_subject(name), "Use RGBA8, RGBA16F or DEPTH.",
+                    "%s has a format that can't have several samples per pixel.", label.text);
+}
+
 static bool texture_desc_valid(gfx_device *gfx, const gfx_texture_desc *d) {
   gfx_label_text label = gfx_label(GFX_KIND_TEXTURE, d->name);
   uint64_t subject = gfx_subject(d->name);
@@ -266,6 +279,9 @@ static bool texture_desc_valid(gfx_device *gfx, const gfx_texture_desc *d) {
   if (d->format == GFX_DEPTH && !d->target)
     return gfx_refuse(gfx, "gfx.texture-target", subject, "Set target.",
                       "%s holds depth, so it has to be a target.", label.text);
+  if (d->samples > 1 && !d->target)
+    return gfx_refuse(gfx, "gfx.texture-target", subject, "Set target.",
+                      "%s has several samples per pixel, so it has to be a target.", label.text);
   if (!d->target) return true;
   if (d->layers || d->format == GFX_RGBA32F)
     return gfx_refuse(gfx, "gfx.texture-target", subject, "Use a texture without layers, for example RGBA8.",
@@ -274,7 +290,7 @@ static bool texture_desc_valid(gfx_device *gfx, const gfx_texture_desc *d) {
   if (d->format == GFX_RGBA16F && !gfx->caps.hdr_target)
     return gfx_refuse(gfx, "gfx.texture-target", subject, "Use GFX_RGBA8_SRGB when caps.hdr_target is false.",
                       "%s can't be rendered into: this graphics card can't draw into RGBA16F.", label.text);
-  return true;
+  return samples_valid(gfx, GFX_KIND_TEXTURE, d->name, d->samples, d->format);
 }
 
 gfx_texture gfx_texture_create(gfx_device *gfx, const gfx_texture_desc *desc) {
@@ -309,7 +325,7 @@ bool gfx_texture_write(gfx_device *gfx, gfx_texture texture, const gfx_region *r
   if (!record || !write_allowed(gfx, GFX_KIND_TEXTURE, &record->base, texture.id)) return false;
   gfx_label_text label = gfx_label(GFX_KIND_TEXTURE, record->base.name);
   const gfx_texture_desc *d = &record->desc;
-  if (record->window || d->format == GFX_DEPTH)
+  if (record->window || d->format == GFX_DEPTH || d->samples > 1)
     return gfx_refuse(gfx, "gfx.write-target", texture.id, "Draw into it instead.",
                       "%s can't be written, only drawn into.",
                       record->window ? "A window's image" : label.text);
@@ -455,7 +471,12 @@ static bool target_formats_valid(gfx_device *gfx, const gfx_pipeline_desc *d, bo
   if (d->depth != GFX_DEPTH_OFF && !d->depth_format)
     return gfx_refuse(gfx, "gfx.pipeline-depth", subject, "Set depth_format, or turn the depth test off.",
                       "%s tests depth, but has no depth target.", label.text);
-  return true;
+  if (d->alpha_to_coverage && (d->samples <= 1 || !d->color_format || d->blend))
+    return gfx_refuse(gfx, "gfx.pipeline-coverage", subject,
+                      "Give it samples and a colour target, and don't blend.",
+                      "%s can't turn alpha into coverage.", label.text);
+  return samples_valid(gfx, GFX_KIND_PIPELINE, d->name, d->samples,
+                       d->color_format ? d->color_format : d->depth_format);
 }
 
 gfx_pipeline gfx_pipeline_create(gfx_device *gfx, const gfx_pipeline_desc *desc) {

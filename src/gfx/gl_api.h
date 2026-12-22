@@ -13,10 +13,13 @@
   X(void, BindBuffer, (GLenum target, GLuint buffer))                                                        \
   X(void, BindBufferRange, (GLenum target, GLuint index, GLuint buffer, GLintptr offset, GLsizeiptr size))   \
   X(void, BindFramebuffer, (GLenum target, GLuint framebuffer))                                              \
+  X(void, BindRenderbuffer, (GLenum target, GLuint buffer))                                                  \
   X(void, BindSampler, (GLuint unit, GLuint sampler))                                                        \
   X(void, BindTexture, (GLenum target, GLuint texture))                                                      \
   X(void, BindVertexArray, (GLuint array))                                                                   \
   X(void, BlendFunc, (GLenum source, GLenum destination))                                                    \
+  X(void, BlendFuncSeparate,                                                                                 \
+    (GLenum color_source, GLenum color_target, GLenum alpha_source, GLenum alpha_target))                    \
   X(void, BlitFramebuffer,                                                                                   \
     (GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0, GLint dx1, GLint dy1,                 \
      GLbitfield mask, GLenum filter))                                                                        \
@@ -32,6 +35,7 @@
   X(void, DeleteBuffers, (GLsizei count, const GLuint *buffers))                                             \
   X(void, DeleteFramebuffers, (GLsizei count, const GLuint *framebuffers))                                   \
   X(void, DeleteProgram, (GLuint program))                                                                   \
+  X(void, DeleteRenderbuffers, (GLsizei count, const GLuint *buffers))                                       \
   X(void, DeleteSamplers, (GLsizei count, const GLuint *samplers))                                           \
   X(void, DeleteShader, (GLuint shader))                                                                     \
   X(void, DeleteSync, (GLsync sync))                                                                         \
@@ -50,11 +54,13 @@
   X(void, Finish, (void))                                                                                    \
   X(void, Flush, (void))                                                                                     \
   X(void, FlushMappedBufferRange, (GLenum target, GLintptr offset, GLsizeiptr size))                         \
+  X(void, FramebufferRenderbuffer, (GLenum target, GLenum attachment, GLenum buffer_target, GLuint buffer))  \
   X(void, FramebufferTexture2D,                                                                              \
     (GLenum target, GLenum attachment, GLenum texture_target, GLuint texture, GLint level))                  \
   X(void, FrontFace, (GLenum winding))                                                                       \
   X(void, GenBuffers, (GLsizei count, GLuint * buffers))                                                     \
   X(void, GenFramebuffers, (GLsizei count, GLuint * framebuffers))                                           \
+  X(void, GenRenderbuffers, (GLsizei count, GLuint * buffers))                                               \
   X(void, GenSamplers, (GLsizei count, GLuint * samplers))                                                   \
   X(void, GenTextures, (GLsizei count, GLuint * textures))                                                   \
   X(void, GenVertexArrays, (GLsizei count, GLuint * arrays))                                                 \
@@ -73,6 +79,8 @@
   X(void, ReadBuffer, (GLenum buffer))                                                                       \
   X(void, ReadPixels,                                                                                        \
     (GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, void *pixels))             \
+  X(void, RenderbufferStorageMultisample,                                                                    \
+    (GLenum target, GLsizei samples, GLenum format, GLsizei width, GLsizei height))                          \
   X(void, SamplerParameteri, (GLuint sampler, GLenum name, GLint value))                                     \
   X(void, Scissor, (GLint x, GLint y, GLsizei width, GLsizei height))                                        \
   X(void, ShaderSource, (GLuint shader, GLsizei count, const char *const *texts, const GLint *lengths))      \

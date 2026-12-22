@@ -48,7 +48,8 @@ float4 fragment_main(Varyings v) : SV_Target {
   float3 facing = spfx_face_viewer(v.normal, v.world);
   float4 base = spfx_albedo.Sample(float3(v.uv, 0.0)) * spfx_material.base_color * v.color;
 #ifdef SPFX_CUTOUT
-  if (base.a < spfx_material.surface.z) discard;
+  float coverage = spfx_cutout(base.a, spfx_material.surface.z);
+  if (coverage <= 0.0) discard;
 #endif
   Surface s = {};
   s.albedo = float4(base.rgb, 1.0);
@@ -58,5 +59,10 @@ float4 fragment_main(Varyings v) : SV_Target {
   s.emissive = spfx_material.emissive.rgb;
   s.uv = v.uv;
   s.world_position = v.world;
-  return spfx_output(spfx_light_surface(s, v.clip.xy), 1.0);
+  float3 rgb = spfx_light_surface(s, v.clip.xy);
+#ifdef SPFX_CUTOUT
+  return spfx_output_cutout(rgb, coverage);
+#else
+  return spfx_output(rgb, 1.0);
+#endif
 }

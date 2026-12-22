@@ -181,7 +181,7 @@ static SDL_GPULoadOp load_op(gfx_load load) {
   return SDL_GPU_LOADOP_CLEAR;
 }
 
-void gfx_sdl_pass_begin(void *context, const gfx_pass_desc *desc, void *color, void *depth) {
+void gfx_sdl_pass_begin(void *context, const gfx_pass_desc *desc, void *color, void *depth, void *resolve) {
   sdl_ctx *ctx = context;
   close_copy(ctx);
   ctx->bound[GFX_VERTEX] = ctx->bound[GFX_FRAGMENT] = 0;
@@ -193,7 +193,8 @@ void gfx_sdl_pass_begin(void *context, const gfx_pass_desc *desc, void *color, v
         .clear_color = {desc->clear_color[0], desc->clear_color[1], desc->clear_color[2],
                         desc->clear_color[3]},
         .load_op = load_op(desc->color_load),
-        .store_op = SDL_GPU_STOREOP_STORE,
+        .store_op = resolve ? SDL_GPU_STOREOP_RESOLVE : SDL_GPU_STOREOP_STORE,
+        .resolve_texture = resolve ? ((sdl_texture *)resolve)->gpu : NULL,
     };
   SDL_GPUDepthStencilTargetInfo depth_target = {0};
   if (depth)
