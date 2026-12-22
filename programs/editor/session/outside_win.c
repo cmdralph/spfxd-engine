@@ -24,11 +24,10 @@ static size_t add_word(wchar_t *line, size_t at, const wchar_t *word) {
 }
 
 // The file that a name without a folder stands for on PATH. CreateProcessW tries only ".exe" by itself, and
-// many editors put a batch file there, as VS Code does with code.cmd. The folder the editor is in is not
-// looked through.
+// many editors put a batch file there, as VS Code does with code.cmd. It would also look in the editor's
+// folder and the current one, where anyone may have put a program, so it is never given a bare name.
 static bool find_program(const wchar_t *name, wchar_t *path, wchar_t *found) {
   static const wchar_t *const endings[] = {L".com", L".exe", L".bat", L".cmd"};
-  if (wcspbrk(name, L"\\/:")) return false; // It says where it is.
   DWORD length = GetEnvironmentVariableW(L"PATH", path, MOST_LETTERS);
   if (!length || length >= MOST_LETTERS) return false;
   for (int i = 0; i < 4; i++) { // An ending the name has already is kept.
@@ -51,13 +50,20 @@ bool ses_start_program(const char *const *argv) {
           *shell = found + MOST_LETTERS;
   bool good =
       argv[0] && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, argv[0], -1, word, MOST_LETTERS) > 0;
-  const wchar_t *program = good && find_program(word, path, found) ? found : NULL;
+  const wchar_t *program = NULL;
+  if (good && wcspbrk(word, L"\\/:")) {
+    // Taken as written. CreateProcessW would give a batch file to cmd.exe by itself, its words unchecked.
+    if (is_batch(word)) program = wcscpy(found, word);
+  } else if (good) {
+    good = find_program(word, path, found);
+    program = good ? found : NULL;
+  }
   bool batch = program && is_batch(program);
   size_t at = 0;
   if (batch) {
     // cmd.exe reads the line once more, so only words that mean nothing to it are passed on.
     UINT length = GetSystemDirectoryW(shell, MOST_LETTERS);
-    good = length && length < MOST_LETTERS - 16 && !wcspbrk(program, L"%!");
+    good = good && length && length < MOST_LETTERS - 16 && !wcspbrk(program, L"%!\"");
     for (const char *const *next = argv + 1; good && *next; next++) good = ses_batch_can_take(*next);
     if (good) {
       wcscpy(shell + length, L"\\cmd.exe");
