@@ -67,7 +67,8 @@ typedef struct spfx_app_desc {
 
 // Runs a program until it quits and returns its exit code: 0, or 1 if it could not start, which has been
 // reported. In a browser it returns only on failure. Understands --graphics=metal|vulkan|opengl|opengles,
-// --scene=PATH, and --capture=FILE.bmp with --ticks=N, which saves the picture after N ticks and quits.
+// --scene=PATH, and --capture=FILE.bmp with --ticks=N, which saves the picture after N ticks and quits. If
+// the scene or anything it needs can't be loaded, it saves no picture and returns 1.
 SPFX_API int spfx_run(int argc, char **argv, const spfx_app_desc *desc);
 
 // A whole program: SPFX_GAME(.title = "Coins", .state_size = sizeof(game), .start = start, .tick = tick)

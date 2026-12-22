@@ -119,7 +119,17 @@ static int run_capture(spfx_app *app, const options *o) {
   do {
     app->stale = true;
     app_update(app, 0, false);
-  } while (app->arriving && SDL_GetTicks() - start < CAPTURE_WAIT_MS);
+  } while ((app->arriving || app->scenes.waiting) && SDL_GetTicks() - start < CAPTURE_WAIT_MS);
+
+  if (!app->scenes.started || app->scenes.waiting)
+    bas_report(app->diag,
+               (spfx_diag){.severity = SPFX_ERROR,
+                           .code = "app.scene-late",
+                           .hint = "Try again once the project has been imported.",
+                           .asset = app->scenes.wanted},
+               "The scene took too long to load, so there is no picture of it.");
+  // Whatever else is wrong has been reported. A picture without part of the scene could pass for the result.
+  if (!app_scenes_complete(app)) return 1;
 
   shot s = {.diag = app->diag, .path = o->capture};
   spfx_app_capture(app, save_shot, &s);

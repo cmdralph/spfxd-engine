@@ -105,7 +105,7 @@ static bool open_assets(spfx_app *app) {
                                        .source = app->source,
                                        .registry = app->registry,
                                        .allocator = app->allocator,
-                                       .diag = app->diag});
+                                       .diag = {app_scenes_report, app}});
   return app->assets != NULL;
 }
 
@@ -128,7 +128,7 @@ static bool open_scripts(spfx_app *app) {
 static void want_first_scene(spfx_app *app) {
   const char *scene = app->desc.scene;
   if (scene) {
-    spfx_load_scene(app, scene);
+    app->scenes.missing = !spfx_load_scene(app, scene);
   } else if (app->settings.start_scene.value) {
     app->scenes.wanted = app->settings.start_scene;
     app->scenes.waiting = true;
