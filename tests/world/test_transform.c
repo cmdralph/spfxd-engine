@@ -380,6 +380,21 @@ TEST(a_value_that_is_not_finite_keeps_the_last_matrix_and_is_reported_once) {
   spfx_world_destroy(w);
 }
 
+TEST(a_value_that_is_not_finite_is_blamed_on_the_author_who_wrote_it) {
+  seen s = {0};
+  spfx_world *w = make(&s);
+  spfx_entity e = spawn(w, (spfx_entity){0}, SPFX_VEC3(1, 2, 3));
+  spfx_author script = {.kind = SPFX_AUTHOR_SCRIPT, .path = "player.luau", .line = 12};
+  spfx_author previous = spfx_author_begin(w, script);
+  spfx_transform_edit(w, e)->position.x = NAN;
+  spfx_author_end(w, previous);
+  tick(w); // Found once the script has finished.
+  CHECK_INT(s.count, 1);
+  CHECK_STR(s.path, "player.luau");
+  CHECK_INT(s.line, 12);
+  spfx_world_destroy(w);
+}
+
 TEST(helpers_and_spawning_refuse_values_that_are_not_finite) {
   seen s = {0};
   spfx_world *w = make(&s);
