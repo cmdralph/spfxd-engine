@@ -138,8 +138,10 @@ TEST(cli_changes_are_saved_and_failures_are_not) {
   CHECK(strstr(saved, "name = \"Hero\"") != NULL);
   SDL_free(saved);
 
+  // The sample's physics components are not in this version: warnings, which do not fail the check.
   CHECK_INT(SPFX(root, "check"), 0);
-  SAYS("No problems found.");
+  SAYS("rigid_body_2d");
+  SAYS("No errors, but ");
   CHECK_INT(SPFX(root, "pack", "game.spfxpack"), 0);
   snprintf(sub, sizeof(sub), "%s/game.spfxpack", root);
   CHECK(SDL_GetPathInfo(sub, NULL));
