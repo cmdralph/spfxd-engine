@@ -1,6 +1,8 @@
 // The live link: whatever happens to the document, the linked world holds what a fresh one would.
+#include "project/project.h"
 #include "support.h"
 
+#include <SDL3/SDL.h>
 #include <stdlib.h>
 
 static const char SCENE[] =
@@ -167,6 +169,58 @@ TEST(a_script_that_is_repaired_comes_back) {
   CHECK(type != 0);
   CHECK(spfx_has(v->world, entity_of(v, &f, "25b9ee0zbgj0"), type));
   CHECK_FRESH(&f, v, "repairing the script");
+  view_free(&f, v);
+  fixture_stop(&f);
+}
+
+static void look_again(const fixture *f) {
+  prj_sync(f->project, (const char *const[]){""}, 1);
+  spfx_project_update(f->project);
+}
+
+TEST(a_scene_file_that_returns_is_followed_again) {
+  fixture f;
+  CHECK(fixture_start(&f, "returns", SCENE));
+  view *v = view_new(&f);
+  if (!v->world) return;
+  char path[700], text[4096];
+  snprintf(path, sizeof(path), "%s/scenes/main.scene.toml", f.root);
+  for (int i = 0; i < 2; i++) {
+    CHECK(SDL_RemovePath(path));
+    look_again(&f);
+    // The game goes on with what it has.
+    CHECK(count_entities(v->world, (spfx_entity){0}) > 0);
+    scene_text(text, sizeof(text),
+               i ? SCENE
+                 : "\n[entity.59zt24mnpzx4]\nname = \"Camera\"\ncamera = {}\n"
+                   "\n[entity.7s3c4dwa7n36]\nname = \"New\"\nlight.range = 3.0\n");
+    fixture_write(&f, "scenes/main.scene.toml", text, strlen(text));
+    look_again(&f);
+    CHECK_INT(count_entities(v->world, (spfx_entity){0}), i ? 4 : 2);
+    CHECK_FRESH(&f, v, "the file came back");
+    float position[3] = {(float)i + 5, 2, 10};
+    CHECK(spfx_doc_set_floats(f.store, at_of(&f, "59zt24mnpzx4"), "transform.position", position, 3));
+    CHECK_NEAR(transform_of(v, &f, "59zt24mnpzx4")->position.x, i + 5, 0);
+    CHECK_FRESH(&f, v, "an edit after that");
+    CHECK(spfx_project_save(f.project));
+    look_again(&f);
+  }
+  view_free(&f, v);
+  fixture_stop(&f);
+}
+
+TEST(a_world_linked_twice_holds_the_scene_once) {
+  fixture f;
+  CHECK(fixture_start(&f, "twice", SCENE));
+  view *v = view_new(&f);
+  if (!v->world) return;
+  spfx_entity own = spfx_spawn(v->world, &(spfx_spawn_desc){.name = "Made by the game"});
+  CHECK_INT(count_entities(v->world, (spfx_entity){0}), 5);
+  CHECK(spfx_project_link(f.project, f.scene, v->world));
+  CHECK_INT(count_entities(v->world, (spfx_entity){0}), 5);
+  CHECK(spfx_alive(v->world, own));
+  spfx_despawn(v->world, own);
+  CHECK_FRESH(&f, v, "linking again");
   view_free(&f, v);
   fixture_stop(&f);
 }

@@ -136,7 +136,8 @@ struct spfx_import {
   int asked;
   BAS_ARRAY(spfx_id) needs; // Of the blob emitted next.
   bool failed;
-  tls_sha256 source_key; // Names the list of questions.
+  tls_sha256 source_hash;
+  tls_sha256 source_key;                 // Names the list of questions.
   tls_os_data new_questions, new_result; // For the cache.
   cok_result *result;
 

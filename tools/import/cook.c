@@ -211,8 +211,7 @@ static tls_sha256 key_of_source(const spfx_import *io) {
   add_number(&text, io->importer->version);
   add_number(&text, io->target.platform ? io->target.platform : this_platform());
   add_number(&text, io->target.release);
-  tls_sha256 source = tls_sha256_of(io->source.bytes, io->source.size);
-  add_bytes(&text, source.bytes, sizeof(source.bytes));
+  add_bytes(&text, io->source_hash.bytes, sizeof(io->source_hash.bytes));
   add_number(&text, (uint64_t)io->settings.count);
   for (int i = 0; i < io->settings.count; i++) {
     add_bytes(&text, io->settings.items[i].key, strlen(io->settings.items[i].key));
@@ -334,6 +333,7 @@ static void work(void *user) {
       return;
     }
   }
+  io->source_hash = tls_sha256_of(io->source.bytes, io->source.size);
   io->source_key = key_of_source(io);
   if (!load_from_cache(io)) run_importer(io);
   keep_dependencies(io);
@@ -382,9 +382,20 @@ static void write_cache(spfx_import *io) {
   plt_jobs_background(io->project->jobs, cache_work, cache_done, job);
 }
 
+// The file was read whole, so its content is known should it get another name.
+static void note_content(const spfx_import *io) {
+  prj_file *file = prj_file_of(io->project, io->asset);
+  if (!file || io->have_source || !io->source.bytes || file->home != PRJ_HOME_SIDECAR ||
+      file->main.size != io->source.size)
+    return;
+  file->content = (prj_content){.known = true, .size = io->source.size};
+  memcpy(file->content.hash, io->source_hash.bytes, sizeof(file->content.hash));
+}
+
 static void deliver(void *user) {
   spfx_import *io = user;
   spfx_allocator a = heap_of();
+  note_content(io);
   write_cache(io);
   cok_learn_parts(io->project, io->result);
   io->done(io->project, io->result, io->user);

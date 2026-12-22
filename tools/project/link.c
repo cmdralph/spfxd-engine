@@ -11,6 +11,7 @@ typedef struct live {
   bool moved;      // Entities came, went or moved.
   bool redeclared; // A script the scene uses was edited.
   bool recheck;    // And the update that follows has not looked at it yet.
+  bool dropped;    // The store let go of the document, so its edits don't arrive.
   struct live *next;
 } live;
 
@@ -96,6 +97,24 @@ static void follow(void *user, const spfx_doc_edit *edit, spfx_doc_origin origin
   spfx_author_end(l->scene.world, previous);
 }
 
+// Takes every entity of the scene out of the world. What the game made itself stays.
+static void empty(live *l) {
+  const bas_map *entities = &l->scene.entities;
+  BAS_ARRAY(spfx_id) objects = {0};
+  for (uint32_t i = 0; i < entities->capacity; i++)
+    if (entities->keys[i]) BAS_PUSH(entities->allocator, &objects, (spfx_id){entities->keys[i]});
+  for (int i = 0; i < objects.count; i++) imp_scene_despawn(&l->scene, objects.items[i]);
+  BAS_ARRAY_FREE(entities->allocator, &objects);
+}
+
+static void fill(live *l) {
+  find_path(l);
+  spfx_author previous = begin_author(l, (spfx_id){0});
+  empty(l);
+  imp_scene_fill(&l->scene);
+  spfx_author_end(l->scene.world, previous);
+}
+
 static void drop(live *l) {
   spfx_store_unlisten((spfx_store *)l->scene.store, l->token);
   imp_scene_free(&l->scene);
@@ -107,9 +126,17 @@ static void drop(live *l) {
 // The script module may learn a script's new fields only after the edit, so the scripts are written once
 // more when the project has taken the edit in.
 static void changed(spfx_project *project, void *data) {
-  (void)project;
   const links *all = data;
   for (live *l = all->first; l; l = l->next) {
+    if (l->dropped) {
+      const prj_file *file = prj_file_of(project, l->scene.doc);
+      // Until the file is back the world stays as it is.
+      if (!file || prj_file_missing(file) || !prj_usable(project, file) || strcmp(file->type, "scene") ||
+          !prj_load(project, l->scene.doc))
+        continue;
+      fill(l);
+      l->dropped = l->recheck = l->moved = l->redeclared = false;
+    }
     if (!l->recheck) continue;
     l->recheck = false;
     find_path(l);
@@ -123,6 +150,11 @@ void prj_link_redeclare(spfx_project *project, spfx_id script) {
   const links *all = prj_attached(project, &ATTACHED);
   for (live *l = all ? all->first : NULL; l; l = l->next)
     l->recheck |= bas_map_get(&l->used, script.value, NULL);
+}
+
+void prj_link_dropped(spfx_project *project, spfx_id doc) {
+  const links *all = prj_attached(project, &ATTACHED);
+  for (live *l = all ? all->first : NULL; l; l = l->next) l->dropped |= l->scene.doc.value == doc.value;
 }
 
 static void closing(spfx_project *project, void *data) {
@@ -155,7 +187,6 @@ bool spfx_project_link(spfx_project *project, spfx_id scene, spfx_world *world) 
                "Only a scene can be shown in a world, and this is not one.");
     return false;
   }
-  spfx_project_unlink(project, world);
   spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
   live *l = BAS_NEW(heap, live);
   l->scene =
@@ -181,9 +212,12 @@ bool spfx_project_link(spfx_project *project, spfx_id scene, spfx_world *world) 
     drop(l);
     return false;
   }
-  spfx_author previous = begin_author(l, (spfx_id){0});
-  imp_scene_fill(&l->scene);
-  spfx_author_end(world, previous);
+  // Shown twice, a scene would be there twice.
+  links *others = prj_attached(project, &ATTACHED);
+  for (live *old = others ? others->first : NULL; old; old = old->next)
+    if (old->scene.world == world && old->scene.doc.value == scene.value) empty(old);
+  spfx_project_unlink(project, world);
+  fill(l);
   l->token = spfx_store_listen(store, follow, l);
   if (!l->token) {
     drop(l);

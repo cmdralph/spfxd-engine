@@ -269,7 +269,9 @@ nothing refers to them.
 
 A file without a written ID has one derived from the project ID and its path. That ID is the one written
 (sidecar or comment line) when the file is imported or first referenced, never because someone looked at it,
-so two people importing the same file agree. Until then the index keeps it with the file through renames.
+so two people importing the same file agree. While the project is open the file keeps it through renames, so an
+unsaved reference to it holds. After that nothing refers to it, and it follows from the new path. If that ID is
+in use, because the file it was derived for was renamed and this one took its place, another is derived.
 
 | Outside the editor | Result |
 |---|---|
@@ -277,12 +279,16 @@ so two people importing the same file agree. Until then the index keeps it with 
 | binary moved with its sidecar | the same |
 | binary moved without its sidecar, unchanged | paired by size and hash; the sidecar follows |
 | moved and changed without its sidecar | "missing art/hero.png", likely files listed, one-click relink |
-| file copied (two files, one ID) | kept by the path the index knew, else the one hints name; the other gets a new one |
+| file copied (two files, one ID) | kept by the path the index knew, else the one hints name, else the shorter name; the other gets a new one |
+| renamed only in letter case | the same file; its sidecar may keep the old spelling where the system finds it under both |
 | sidecar or ID line lost or never committed | references that hint at this path and agree on one ID restore it |
 
 The last row covers the common "forgot to commit the meta file" mistake. Repairs are made in memory and
 written by the next save: a copy's new ID is only written then, and if the original disappears first (a move
-done as copy and delete) the copy takes the old ID instead.
+done as copy and delete) the copy takes the old ID instead, unless something unsaved refers to the new one.
+A sidecar that follows its file is written beside it and the old one is removed. Each repair is announced
+when it is found. Until a copy is saved the check counts it as an error, since other people's checkouts would
+still see two files with one ID. In a project opened for reading only, a copy is no asset and says so.
 
 **File operations are edits too.** The store has one built-in document, `SPFX_DOC_FILES`, with an object per
 asset and its `path`. Move, delete and import are set, remove and insert on it, so they are undoable and
@@ -293,8 +299,10 @@ journaled first, so an interrupted folder move is finished by recovery. A delete
 strings that lead to the old path (relative `require` included) in the same step. C sources are listed, never
 edited; C code that must survive renames loads `"@id"`.
 
-The **index** (path, size, time, hash, ID, outgoing references) lives in the user folder, is rebuilt if
-deleted, and makes opening a matter of stat calls. Binaries are hashed only when cooked or being paired.
+The **index** (path, ID, size and hash of every file with a written ID) lives in the user folder under
+`index/`. It is only a cache for the guesses above: one that is missing or damaged is replaced without a word,
+and a project opened for reading only doesn't write it. Binaries are hashed only when cooked, saved with their
+sidecar or being paired.
 The scan skips `.spfx`, `.git` and `export`; symlinks are reported and skipped; names that differ only in
 letter case are refused.
 
@@ -394,6 +402,10 @@ reaches every instance that doesn't override that field. Previews, undo and outs
 same way. A separate play process (projects with C modules) receives journal records over a pipe (the text of
 each unsaved document, then each step) and applies them with the same code; there is no second protocol.
 
+If the scene's file goes, the world stays as it is; once the file is back the scene is filled in afresh and
+followed again. Linking a world to the scene it already shows starts that scene over instead of adding it a
+second time. What the game spawned itself stays in both cases.
+
 **Play** runs a second world cooked from the current documents, unsaved edits included. Documents don't
 change. A hand edit in the inspector goes to the playing world and is remembered as pending (and journaled).
 At Stop a list shows the pending edits, ticked, and what the game changed on the selected objects, unticked,
@@ -450,7 +462,7 @@ spfx set scenes/level1.scene.toml Lights/Torch transform.position "[4.0, 2.0, 0.
 * Journal, cache, index and trash are in the user folder.
 * Limits: TOML file 64 MiB; block 1 MiB; 1,024 fields per object or inline table (the parser compares every
   pair); 16,384 items per array, bracket nesting 30, 10 parts per key (tomlc17); prefab depth 6; image side
-  16,384 px; source asset 1 GiB.
+  16,384 px; source asset 1 GiB; decoded pictures and baked meshes of one model 1 GiB together.
 
 ## 16. Failure cases
 

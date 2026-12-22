@@ -129,6 +129,37 @@ static bool type_in_name(spfx_project *project, const char *path) {
   return at && path[at - 1] == '.' && known_type(project, (spfx_str){path + at, end - at});
 }
 
+static bool hex_digit(char c, uint8_t *out) {
+  if (c >= '0' && c <= '9')
+    *out = (uint8_t)(c - '0');
+  else if (c >= 'a' && c <= 'f')
+    *out = (uint8_t)(c - 'a' + 10);
+  else
+    return false;
+  return true;
+}
+
+// The size and hash a save wrote into a sidecar. Both or nothing.
+static prj_content noted_content(const doc_tree *tree) {
+  prj_content out = {0};
+  int size = doc_entry_find(&tree->root, "size"), hash = doc_entry_find(&tree->root, "hash");
+  if (size < 0 || hash < 0) return out;
+  spfx_str digits = tree->root.entries.items[size].value, text = tree->root.entries.items[hash].value;
+  if (!digits.len || digits.len > 18 || text.len != 2 * PRJ_CONTENT_HASH + 2) return out;
+  for (size_t i = 0; i < digits.len; i++) {
+    if (digits.ptr[i] < '0' || digits.ptr[i] > '9') return (prj_content){0};
+    out.size = out.size * 10 + (uint64_t)(digits.ptr[i] - '0');
+  }
+  for (int i = 0; i < PRJ_CONTENT_HASH; i++) {
+    uint8_t high, low;
+    if (!hex_digit(text.ptr[1 + i * 2], &high) || !hex_digit(text.ptr[2 + i * 2], &low))
+      return (prj_content){0};
+    out.hash[i] = (uint8_t)(high << 4 | low);
+  }
+  out.known = true;
+  return out;
+}
+
 static prj_identity identify_toml(spfx_project *project, const char *path, const void *text, size_t size) {
   const spfx_id none = {1}; // Any ID: whether it was written is asked, not compared.
   doc_context context = {.allocator = project->allocator, .diag = project->diag, .quiet = true};
@@ -138,6 +169,7 @@ static prj_identity identify_toml(spfx_project *project, const char *path, const
   if (tree) {
     if (tree->type && tree->type[0]) found.type = prj_keep_type(project, tree->type);
     if (tree->id_written) found.id = tree->id;
+    if (prj_is_sidecar(path)) found.content = noted_content(tree);
     found.damaged = tree->state != SPFX_DOC_OK;
     doc_tree_free(tree);
   } else {
@@ -155,7 +187,8 @@ static prj_identity identify_toml(spfx_project *project, const char *path, const
 }
 
 static prj_identity identify_script(spfx_project *project, const char *path, const void *text, size_t size) {
-  prj_identity found = {prj_type_of(path), doc_id_in_script((spfx_str){size ? text : "", size}), false};
+  prj_identity found = {.type = prj_type_of(path),
+                        .id = doc_id_in_script((spfx_str){size ? text : "", size})};
   doc_context context = {.allocator = project->allocator, .diag = project->diag, .quiet = true};
   doc_tree *tree = doc_parse(&context, path, (spfx_id){1}, text, size);
   found.damaged = !tree || tree->state != SPFX_DOC_OK;
@@ -202,7 +235,7 @@ static bool write_toml_identity(spfx_project *project, const prj_file *file, con
   if (!tree) return false;
   bool ok = tree->state == SPFX_DOC_OK;
   if (ok) {
-    if (!tree->id_written) {
+    if (!tree->id_written || tree->id.value != file->id.value) {
       spfx_id_format(file->id, id);
       snprintf(value, sizeof(value), "\"%s\"", id);
       set_field(tree, &tree->root, "spfx", "id", value);
@@ -230,9 +263,20 @@ bool prj_write_identity(spfx_project *project, const prj_file *file, const void 
   if (file->home != PRJ_HOME_SCRIPT) return write_toml_identity(project, file, text, size, source, out);
   spfx_str old = {size ? text : "", size};
   doc_text written = {.allocator = project->allocator};
-  if (!doc_id_in_script(old).value) {
-    char id[SPFX_ID_TEXT_SIZE], line[64];
-    spfx_id_format(file->id, id);
+  spfx_id there = doc_id_in_script(old);
+  char id[SPFX_ID_TEXT_SIZE];
+  spfx_id_format(file->id, id);
+  if (there.value && there.value != file->id.value) {
+    char other[SPFX_ID_TEXT_SIZE];
+    spfx_id_format(there, other);
+    size_t at = 0, len = strlen(other);
+    // The first place that reads like it: the ID was read from the first comment that has one.
+    while (at + len < old.len && memcmp(old.ptr + at, other, len) != 0) at++;
+    doc_text_add(&written, (spfx_str){old.ptr, at});
+    doc_text_add(&written, bas_str(id));
+    old.ptr += at + len, old.len -= at + len;
+  } else if (!there.value) {
+    char line[64];
     size_t bom = size >= 3 && !memcmp(old.ptr, "\xef\xbb\xbf", 3) ? 3 : 0;
     const char *newline = size ? memchr(old.ptr, '\n', size) : NULL;
     bool crlf = newline && newline > old.ptr && newline[-1] == '\r';
