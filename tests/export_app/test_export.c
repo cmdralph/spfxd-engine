@@ -64,13 +64,18 @@ static char *out_text(const rig *r, const char *path) {
   return read_text(full);
 }
 
-// What stands directly in the output folder, such as "Coin Cave.app": nothing else may be left behind.
+static SDL_EnumerationResult SDLCALL count_entry(void *count, const char *folder, const char *name) {
+  (void)folder, (void)name;
+  ++*(int *)count;
+  return SDL_ENUM_CONTINUE;
+}
+
+// What stands directly in the output folder, such as "Coin Cave.app": nothing else may be left behind. Listed
+// one folder deep, because the names of a deeper listing are joined with either slash, by system.
 static int entries(const rig *r) {
-  int count = 0, top = 0;
-  char **files = SDL_GlobDirectory(r->out, NULL, 0, &count);
-  for (int i = 0; i < count; i++) top += strchr(files[i], '/') == NULL;
-  SDL_free(files);
-  return top;
+  int count = 0;
+  SDL_EnumerateDirectory(r->out, count_entry, &count);
+  return count;
 }
 
 static void rig_stop(rig *r) {
@@ -251,7 +256,6 @@ TEST(export_reports_a_folder_it_cannot_use) {
   rig_stop(&r);
 }
 
-#ifdef __APPLE__
 // Runs a program and keeps what it printed, which is also shown.
 static int program_run(const char *const *args, char *out, size_t size) {
   SDL_PropertiesID properties = SDL_CreateProperties();
@@ -271,6 +275,17 @@ static int program_run(const char *const *args, char *out, size_t size) {
   return status;
 }
 
+// The player is run on every system, without a window: it refuses the option before it needs one.
+TEST(export_player_writes_plain_line_ends) {
+  char program[1100], out[4096];
+  snprintf(program, sizeof(program), "%splayer", SDL_GetBasePath());
+  CHECK_INT(program_run((const char *const[]){program, "--ticks=3", NULL}, out, sizeof(out)), 1);
+  CHECK(strstr(out, "--ticks") != NULL);
+  CHECK(strchr(out, '\n') != NULL);
+  CHECK(!strchr(out, '\r'));
+}
+
+#ifdef __APPLE__
 // A program that printed an error counts as failed even if it says it did not: the player draws an empty
 // picture when its scene will not load.
 static int command(const char *const *args) {

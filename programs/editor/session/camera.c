@@ -184,7 +184,7 @@ static void zoom_towards(ses_session *ses, float doublings, spfx_vec2 pixel) {
   ses_view *v = &ses->view;
   v->moving = false;
   v->shown = true;
-  v->zoom_left = logf(allowed(ses, exp2f(v->zoom_left / (float)M_LN2 + doublings)));
+  v->zoom_left = logf(allowed(ses, expf(v->zoom_left + doublings * logf(2))));
   v->zoom_at = pixel;
   if (v->feel.zoom_settle > 0) return;
   zoom_at(ses, expf(v->zoom_left), pixel);

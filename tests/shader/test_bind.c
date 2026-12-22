@@ -72,3 +72,33 @@ TEST(bind_refuses_two_constant_buffers_of_one_name) {
   check_refused("ConstantBuffer<Sn$> params;\npublic float4 read_n$() { return params.value; }",
                 "read_na() + read_nb()", "params", "na.slang:3 ");
 }
+
+static void hear_hint(void *user, const spfx_diag *d) {
+  snprintf(user, 256, "%s", d->hint ? d->hint : "");
+}
+
+// One per stage is no clash of names, but the two share a slot, so their layouts have to agree.
+TEST(bind_says_to_rename_two_buffers_of_one_name_in_two_stages) {
+  static const shd_variant variant = {SPFX_SHADER_GEOMETRY_CUSTOM, SPFX_SHADER_PASS_COLOR, 0};
+  const char *source =
+      "struct A { float4 tint; };\nstruct B { float4 other; float4 more; };\n"
+      "namespace v { ConstantBuffer<A> params; }\nnamespace f { ConstantBuffer<B> params; }\n"
+      "[shader(\"vertex\")] float4 vertex_main(float4 p : POSITION) : SV_Position { return p + "
+      "v::params.tint; }\n"
+      "[shader(\"fragment\")] float4 fragment_main() : SV_Target { return f::params.other; }\n";
+  char hint[256] = "";
+  shd_slang *slang = shd_slang_open((spfx_allocator){0}, (spfx_diag_sink){hear_hint, hint});
+  CHECK(slang != NULL);
+  if (!slang) return;
+  shd_cook_desc desc = {.path = "stages.slang",
+                        .source = bas_str(source),
+                        .variants = &variant,
+                        .variant_count = 1,
+                        .targets = 0x1Eu,
+                        .diag = {hear_hint, hint}};
+  shd_cooked cooked = {0};
+  CHECK(!shd_cook(slang, (spfx_allocator){0}, &desc, &cooked));
+  CHECK(strstr(hint, "Rename one if they are two buffers") != NULL);
+  shd_cooked_free((spfx_allocator){0}, &cooked);
+  shd_slang_close(slang);
+}

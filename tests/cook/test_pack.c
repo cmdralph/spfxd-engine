@@ -119,7 +119,8 @@ static void refuse(const char *path, const char *text, const char *code) {
 TEST(pack_writes_nothing_with_errors) {
   refuse("art/paint.txt", "fail\n", "cook.failed");
   refuse("always.txt", NULL, "project.missing-asset");
-  refuse("project.toml", "spfx = \"project 1\"\nid = \"" PROJECT_ID "\"\nname = \"x\"\n", "pack.no-start-scene");
+  refuse("project.toml", "spfx = \"project 1\"\nid = \"" PROJECT_ID "\"\nname = \"x\"\n",
+         "pack.no-start-scene");
   refuse("project.toml",
          "spfx = \"project 1\"\nid = \"" PROJECT_ID "\"\nname = \"x\"\nstart_scene = \"@7e6szaeavsnt\"\n",
          "pack.no-start-scene");
@@ -138,5 +139,21 @@ TEST(pack_reports_a_place_it_cannot_write_to) {
   CHECK(!pack_to(&f, "file/game.spfxpack", (spfx_cook_target){0}));
   CHECK(said(&f, "pack.unwritable"));
   CHECK(!pack_to(&f, "folder/", (spfx_cook_target){0}));
+  fixture_end(&f);
+}
+
+// The settings of a formatter are no mistake, but a game can't carry them either.
+TEST(pack_leaves_files_of_other_programs_alone) {
+  fixture f;
+  pack_project(&f, "stylua");
+  put(&f, "stylua.toml", "column_width = 100\n[[lists]]\nname = 1\n");
+  cook_open(&f);
+  CHECK_INT(spfx_project_check(f.project), 0);
+  CHECK(pack_to(&f, "game.spfxpack", (spfx_cook_target){0}));
+  CHECK_STR(f.said, "");
+  put(&f, "always.txt", "need stylua.toml\n");
+  look_again(&f);
+  CHECK(!pack_to(&f, "game.spfxpack", (spfx_cook_target){0}));
+  CHECK(said(&f, "document.not-a-project-file"));
   fixture_end(&f);
 }

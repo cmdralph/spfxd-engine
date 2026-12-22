@@ -29,6 +29,8 @@ static int spfx(const char *folder, const char *const *arguments, char *out, siz
   }
   char *printed = SDL_ReadProcess(process, NULL, &status);
   if (printed) snprintf(out, size, "%s", printed);
+  // The same bytes on every system, so what reads the output never meets Windows' line ends.
+  CHECK(!strchr(out, '\r'));
   SDL_free(printed);
   SDL_DestroyProcess(process);
   return status;

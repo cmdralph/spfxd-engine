@@ -323,7 +323,7 @@ static void keep_dependencies(spfx_import *io) {
 
 static void work(void *user) {
   spfx_import *io = user;
-  if (atomic_load(io->stop)) return;
+  if (atomic_load(io->stop) || io->failed) return;
   if (!io->have_source) {
     tls_os_status status =
         io->os.read_file(io->os.user, io->root, io->path, PRJ_MAX_SOURCE, heap_of(), &io->source);
@@ -448,8 +448,7 @@ static void take_settings(spfx_import *io, spfx_project *project, const prj_file
     BAS_PUSH(heap_of(), &io->settings, setting);
   }
   doc_tree_free(tree);
-  if (io->settings.count)
-    qsort(io->settings.items, (size_t)io->settings.count, sizeof(cok_setting), by_key);
+  if (io->settings.count) qsort(io->settings.items, (size_t)io->settings.count, sizeof(cok_setting), by_key);
 }
 
 // Takes the document's text as what the key covers. False if there is none that may be cooked.
@@ -462,7 +461,7 @@ static bool take_document(spfx_import *io, spfx_project *project, const prj_file
     tls_os_data_free(project->allocator, &text);
     return true;
   }
-  if (project->errors == errors)
+  if (prj_usable(project, file) && project->errors == errors)
     spfx_import_fail(io, "This file has errors, so it can't be used.", "Repair it in a text editor.");
   return false;
 }
@@ -487,14 +486,17 @@ bool cok_start(spfx_project *project, const prj_file *file, const spfx_cook_targ
   io->path = bas_arena_strdup(&io->arena, bas_str(file->path));
   io->result = BAS_NEW(heap_of(), cok_result);
   io->result->asset = file->id;
-  bool ready = !io->document || take_document(io, project, file);
+  // Why a damaged file can't be cooked has been said, so its cook fails without a word.
+  io->failed = !prj_usable(project, file);
+  bool ready = !io->failed && (!io->document || take_document(io, project, file));
+  if (!prj_usable(project, file)) io->result->key = file->faulty;
   io->view = view_acquire(project);
   if (io->document) {
     if (ready) work(io);
     deliver(io);
     return true;
   }
-  if (file->home == PRJ_HOME_SIDECAR) take_settings(io, project, file);
+  if (ready && file->home == PRJ_HOME_SIDECAR) take_settings(io, project, file);
   const cok_view_file *unsaved = view_find(io->view, io->path);
   if (unsaved && unsaved->text) {
     io->source = copy_bytes(unsaved->text, unsaved->size);
@@ -569,6 +571,7 @@ bool cok_cook_all(spfx_project *project, const spfx_cook_target *target, size_t 
   for (int i = 0; i < project->files.count; i++) {
     const prj_file *file = project->files.items[i];
     if (!cok_exists(project, file)) continue;
+    if (!cok_importer_for(project, file) && !prj_usable(project, file)) count.failed++;
     count.running++;
     if (!cok_start(project, file, target, count_one, &count)) count.running--;
   }

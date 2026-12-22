@@ -144,8 +144,9 @@ static void check_image_colour(gpu_test *g, gfx_texture image, uint32_t width, u
   if (ticket) gfx->ops->readback_release(gfx->ctx, ticket);
 }
 
-// One window goes away while the image of another is acquired and not yet drawn into. The other must be shown
-// with what is drawn afterwards, so nothing of the frame may be handed to the screen at the detach.
+// One window goes away after it was drawn into, while the image of another is acquired and not yet drawn
+// into. The other must be shown with what is drawn afterwards, so nothing of the frame may be handed to the
+// screen at the detach.
 static void check_detach_between_acquire_and_draw(gpu_test *g) {
   gfx_device *gfx = g->gfx;
   SDL_Window *windows[2] = {open_window(gfx, "leaves", 64, 48, 0), open_window(gfx, "stays", 80, 40, 0)};
@@ -162,6 +163,11 @@ static void check_detach_between_acquire_and_draw(gpu_test *g) {
     for (int i = 0; i < 2; i++) image[i] = gfx_window_acquire(gfx, windows[i], &width, &height);
   }
   CHECK(image[0].id && image[1].id);
+  // The window that leaves has been drawn into, so the open frame still refers to what detaching frees.
+  if (image[0].id) {
+    gfx_pass_begin(gfx, &(gfx_pass_desc){.color = image[0], .name = "before detach"});
+    gfx_pass_end(gfx);
+  }
   // Only SDL's backend records a frame into something that can be handed over early.
   const sdl_ctx *sdl = gfx_get_caps(gfx)->backend == GFX_SDL ? gfx->ctx : NULL;
   const void *recording = sdl ? sdl->commands : NULL;
