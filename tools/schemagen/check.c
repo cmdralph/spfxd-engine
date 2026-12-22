@@ -25,6 +25,7 @@ typedef struct checker {
   gen_context *g;
   name_set identifiers; // Every C identifier the headers make.
   name_set old_names;   // Component names, now and before.
+  name_set functions;   // Registered by name, so a second one would silently replace the first.
   claim component_ids[ENGINE_IDS + 1], event_ids[ENGINE_IDS + 1];
 } checker;
 
@@ -399,7 +400,12 @@ static void check_event(checker *c, const gen_schema *s, gen_item *item) {
 }
 
 static void check_function(checker *c, const gen_schema *s, gen_item *item) {
-  check_name(c, s->path, item->pos, item->name, NAME_FUNCTION);
+  if (check_name(c, s->path, item->pos, item->name, NAME_FUNCTION)) {
+    const claim *earlier = set_add(&c->functions, item->name, s->path, item->pos.line);
+    if (earlier)
+      gen_error(c->g, "schema.duplicate", s->path, item->pos, "Rename one of them.",
+                "The function '%s' is already in %s line %d.", item->name, earlier->path, earlier->line);
+  }
   // It is written into C as it is, so nothing but a plain name may pass.
   if (item->c && (!is_identifier(item->c, true) || in_list(keywords, item->c)))
     gen_error(c->g, "schema.name", s->path, item->c_pos, "Give the name of one C function.",
@@ -453,6 +459,7 @@ void gen_check(gen_context *g, gen_schema *schemas, int count) {
   c->g = g;
   set_init(&c->identifiers);
   set_init(&c->old_names);
+  set_init(&c->functions);
   for (int i = 0; i < count; i++) {
     check_file_name(c, &schemas[i]);
     for (int k = 0; k < schemas[i].components.count; k++)
@@ -471,5 +478,6 @@ void gen_check(gen_context *g, gen_schema *schemas, int count) {
   }
   set_free(&c->identifiers);
   set_free(&c->old_names);
+  set_free(&c->functions);
   BAS_DELETE(heap(), c);
 }
