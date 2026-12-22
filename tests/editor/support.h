@@ -65,6 +65,8 @@ ses_item desk_item(desk *d, const char *name);
 // Fails the test unless the thing is what one sees between `low` and `high`, in metres: the picture changes
 // there when it is hidden, and doesn't change by itself. `when` is for the message.
 void desk_check_drawn(desk *d, const char *when, const char *name, spfx_vec2 low, spfx_vec2 high);
+// Chooses only the thing with this name, as a script would, and lets the screen follow.
+void desk_select(desk *d, const char *name);
 // Whether any box has this text or value.
 bool desk_shows(desk *d, const char *text);
 void desk_dump(desk *d); // Every box, to stderr.

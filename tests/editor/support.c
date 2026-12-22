@@ -434,6 +434,12 @@ static void write_out(void *user, const char *bytes, size_t length) {
   fwrite(bytes, 1, length, user);
 }
 
+void desk_select(desk *d, const char *name) {
+  ses_select_item(d->ses, desk_item(d, name), SES_SELECT_ONLY);
+  spfx_ui_invalidate(d->look->ui, d->look->screen);
+  desk_frames(d, 20);
+}
+
 typedef struct search {
   char *text;
   size_t length;
