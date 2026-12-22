@@ -2,6 +2,7 @@
 // macOS the real player is exported too, judged by Apple's tool and started.
 #include "../commands/project_fixture.h"
 
+#include <spfx/tools/command.h>
 #include <spfx/tools/export.h>
 
 #ifndef _WIN32
@@ -251,23 +252,31 @@ TEST(export_reports_a_folder_it_cannot_use) {
 }
 
 #ifdef __APPLE__
-// Runs a program, showing what it printed. A program that printed an error counts as failed even if it says
-// it did not: the player draws an empty picture when its scene will not load.
-static int command(const char *const *args) {
+// Runs a program and keeps what it printed, which is also shown.
+static int program_run(const char *const *args, char *out, size_t size) {
   SDL_PropertiesID properties = SDL_CreateProperties();
   SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)(uintptr_t)args);
   SDL_SetNumberProperty(properties, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
   SDL_SetBooleanProperty(properties, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
   SDL_Process *process = SDL_CreateProcessWithProperties(properties);
   SDL_DestroyProperties(properties);
+  out[0] = 0;
   if (!process) return -1;
   int status = -1;
   char *printed = SDL_ReadProcess(process, NULL, &status);
+  if (printed) snprintf(out, size, "%s", printed);
   if (printed && *printed) fputs(printed, stderr);
-  if (printed && strstr(printed, "Error:")) status = -1;
   SDL_free(printed);
   SDL_DestroyProcess(process);
   return status;
+}
+
+// A program that printed an error counts as failed even if it says it did not: the player draws an empty
+// picture when its scene will not load.
+static int command(const char *const *args) {
+  char out[8192];
+  int status = program_run(args, out, sizeof(out));
+  return strstr(out, "Error:") ? -1 : status;
 }
 
 // The player beside the test program, exported, verified and started for a few ticks without a window on
@@ -296,5 +305,74 @@ TEST(export_passes_codesign_and_starts) {
     CHECK(SDL_GetPathInfo(capture, NULL));
     rig_stop(&r);
   }
+}
+// The colour at a point of the first scene's picture, given in metres from the middle of a 10 m high view.
+static bool colour_at(SDL_Surface *picture, float x, float y, Uint8 out[3]) {
+  float per_metre = picture ? (float)picture->h / 10.0f : 0;
+  return picture &&
+         SDL_ReadSurfacePixel(picture, picture->w / 2 + (int)(x * per_metre),
+                              picture->h / 2 - (int)(y * per_metre), &out[0], &out[1], &out[2], NULL);
+}
+
+// The square stands on the ground under the sky, and is the one warm thing.
+static void shows_the_first_scene(const char *path) {
+  SDL_Surface *picture = SDL_LoadBMP(path);
+  Uint8 sky[3] = {0}, square[3] = {0}, ground[3] = {0};
+  CHECK(colour_at(picture, -4.0f, 1.0f, sky));
+  CHECK(colour_at(picture, 0.0f, -1.0f, square));
+  CHECK(colour_at(picture, -4.0f, -3.0f, ground));
+  CHECK(square[0] > square[1] && square[1] > square[2]);
+  CHECK(sky[2] > sky[0] && ground[2] > ground[0]);
+  CHECK(ground[2] > sky[2]);
+  SDL_DestroySurface(picture);
+}
+
+// A new project works as it is, with no file written by hand: new, check, pack, export, play.
+TEST(export_of_a_new_project_runs) {
+  char folder[1024], root[1100], user[1100], line[2600], app[1400], program[1500], pack[1500];
+  fresh_folder("export-new", folder);
+  snprintf(user, sizeof(user), "%s/user", folder);
+  SDL_setenv_unsafe("SPFX_USER_DIR", user, 1);
+  snprintf(root, sizeof(root), "%s/Fresh", folder);
+  seen s = {0};
+  spfx_store *store = spfx_store_create(&(spfx_store_desc){.diag = {seen_diag, &s}});
+  spfx_commands *commands = spfx_commands_create((spfx_allocator){0});
+  spfx_command_context context = {.store = store, .print = seen_line, .print_user = &s};
+  snprintf(line, sizeof(line), "new \"%s\"", root);
+  CHECK(spfx_command_run(commands, &context, line));
+
+  spfx_project *project = open_project(root, &s);
+  CHECK(project != NULL);
+  context = (spfx_command_context){.project = project, .print = seen_line, .print_user = &s};
+  CHECK(spfx_command_run(commands, &context, "check"));
+  snprintf(line, sizeof(line), "pack \"%s/fresh.spfxpack\"", folder);
+  CHECK(spfx_command_run(commands, &context, line));
+  snprintf(line, sizeof(line), "export \"%s\"", folder);
+  CHECK(spfx_command_run(commands, &context, line));
+  if (s.errors) fprintf(stderr, "%s", s.text);
+  CHECK_INT(s.errors, 0);
+  spfx_project_close(project);
+  spfx_commands_destroy(commands);
+  spfx_store_destroy(store);
+
+  snprintf(app, sizeof(app), "%s/Fresh.app", folder);
+  snprintf(program, sizeof(program), "%s/Contents/MacOS/Fresh", app);
+  CHECK_INT(command((const char *const[]){"/usr/bin/codesign", "--verify", "--deep", "--strict", app, NULL}),
+            0);
+  char capture[1100], wanted[1200], out[8192];
+  snprintf(capture, sizeof(capture), "%s/picture.bmp", folder);
+  snprintf(wanted, sizeof(wanted), "--capture=%s", capture);
+  const char *const play[] = {program, wanted, "--ticks=3", NULL};
+  CHECK_INT(command(play), 0);
+  shows_the_first_scene(capture);
+
+  // Without its pack it says which file it wanted and where, and does not start.
+  snprintf(pack, sizeof(pack), "%s/Contents/Resources/game.spfxpack", app);
+  CHECK(SDL_RemovePath(pack));
+  CHECK(SDL_RemovePath(capture));
+  CHECK_INT(program_run(play, out, sizeof(out)), 1);
+  CHECK(strstr(out, "there is no file \"game.spfxpack\" in the folder ") != NULL);
+  CHECK(strstr(out, "Fresh.app/Contents/Resources") != NULL);
+  CHECK(!SDL_GetPathInfo(capture, NULL));
 }
 #endif
