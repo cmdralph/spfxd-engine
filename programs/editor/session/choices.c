@@ -2,7 +2,6 @@
 //
 // A component holds one ID, whether it means a file or something inside one. People and documents name the
 // file, and the part of it where that matters.
-#include "base/base.h"
 #include "internal.h"
 
 #include <stdlib.h>
@@ -346,14 +345,19 @@ static void name_entries(listing *l) {
 // Naming and sorting thousands of files takes milliseconds, and the list is asked for in every frame that
 // shows it. It follows from what has been gathered and from nothing else, so that is what is compared: a kept
 // list can't be out of date.
+static uint64_t mix(uint64_t hash, const void *bytes, size_t size) { // FNV-1a.
+  for (size_t i = 0; i < size; i++) hash = (hash ^ ((const uint8_t *)bytes)[i]) * 0x100000001b3u;
+  return hash;
+}
+
 static uint64_t made_of(const listing *l) {
-  uint64_t hash = bas_hash_u64(l->entries.count);
+  uint64_t hash = 0xcbf29ce484222325u;
   for (size_t i = 0; i < l->entries.count; i++) {
     const entry *e = &l->entries.items[i];
     uint64_t fixed[2] = {e->choice.id.value, (uint64_t)e->choice.missing << 1 | e->after};
-    hash = bas_hash(fixed, sizeof(fixed), hash);
-    hash = bas_hash(e->path, strlen(e->path) + 1, hash);
-    hash = bas_hash(e->part, strlen(e->part) + 1, hash);
+    hash = mix(hash, fixed, sizeof(fixed));
+    hash = mix(hash, e->path, strlen(e->path) + 1);
+    hash = mix(hash, e->part, strlen(e->part) + 1);
   }
   return hash;
 }
