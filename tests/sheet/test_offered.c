@@ -12,12 +12,18 @@ typedef struct sample {
 } sample;
 
 static const sample samples[] = {
-    {SPFX_KIND_BOOL, 1, "true"},          {SPFX_KIND_I32, 4, "1"},
-    {SPFX_KIND_U32, 4, "1"},              {SPFX_KIND_F32, 4, "1"},
-    {SPFX_KIND_F64, 8, "1"},              {SPFX_KIND_VEC2, 8, "vector.zero"},
-    {SPFX_KIND_VEC3, 12, "vector.zero"},  {SPFX_KIND_COLOR, 16, "color.red"},
-    {SPFX_KIND_RECT, 16, "vector.zero"},  {SPFX_KIND_ENUM, 4, "\"calm\""},
-    {SPFX_KIND_STRING, 16, "\"a\""},      {SPFX_KIND_ENTITY, 8, "self.entity"},
+    {SPFX_KIND_BOOL, 1, "true"},
+    {SPFX_KIND_I32, 4, "1"},
+    {SPFX_KIND_U32, 4, "1"},
+    {SPFX_KIND_F32, 4, "1"},
+    {SPFX_KIND_F64, 8, "1"},
+    {SPFX_KIND_VEC2, 8, "vector.zero"},
+    {SPFX_KIND_VEC3, 12, "vector.zero"},
+    {SPFX_KIND_COLOR, 16, "color.red"},
+    {SPFX_KIND_RECT, 16, "vector.zero"},
+    {SPFX_KIND_ENUM, 4, "\"calm\""},
+    {SPFX_KIND_STRING, 16, "\"a\""},
+    {SPFX_KIND_ENTITY, 8, "self.entity"},
     {SPFX_KIND_ASSET, 8, "nil"},
 };
 _Static_assert(BAS_COUNT(samples) == SPFX_KIND_ASSET, "every kind but NONE needs a sample");
