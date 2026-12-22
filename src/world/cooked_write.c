@@ -359,12 +359,12 @@ static void report_losses(const cooker *c) {
   if (c->bad_poses)
     wld_report_always(
         c->w, "cook.transform", none, NULL, 0, "Look for a division by zero in what moves them.",
-        "%u positions, rotations or scales are not numbers. The file has the default instead.", c->bad_poses);
+        "Positions, rotations or scales that are not numbers have their default in the file: %u.",
+        c->bad_poses);
   if (c->outside)
     wld_report_always(
         c->w, "cook.reference", none, NULL, 0, "Point them at entities inside the scene.",
-        "%u references lead to entities that are gone or not part of this scene. They were left "
-        "empty in the file.",
+        "References to entities that are gone or not part of this scene are empty in the file: %u.",
         c->outside);
 }
 
