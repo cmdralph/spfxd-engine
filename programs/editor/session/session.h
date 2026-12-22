@@ -53,8 +53,8 @@ bool ses_open_scene(ses_session *ses, spfx_id scene);
 bool ses_unsaved(const ses_session *ses);
 bool ses_save(ses_session *ses);
 
-// What the step would be called: "Move Fox". NULL: nothing to undo, and always while playing. Only steps of the
-// open scene are undone and redone.
+// What the step would be called: "Move Fox". NULL: nothing to undo, and always while playing. Only steps of
+// the open scene are undone and redone.
 const char *ses_undo_label(const ses_session *ses);
 const char *ses_redo_label(const ses_session *ses);
 bool ses_undo(ses_session *ses);
@@ -202,8 +202,8 @@ ses_play ses_play_state(const ses_session *ses);
 // Plays a copy of the scene as it is now, unsaved changes included. False, with the reason among the
 // problems, if it can't start.
 bool ses_play_start(ses_session *ses);
-// Back to editing, with the same things selected. Tuned values stay listed until kept or discarded, or until the
-// same property is changed in the scene, which then counts.
+// Back to editing, with the same things selected. Tuned values stay listed until kept or discarded, or until
+// the same property is changed in the scene, which then counts.
 void ses_play_stop(ses_session *ses);
 void ses_play_pause(ses_session *ses, bool paused);
 void ses_play_step(ses_session *ses);
