@@ -19,11 +19,23 @@ Updated with every commit that finishes something. Newest facts replace older on
 | Engine shaders cooked to SPIR-V, Metal, GLSL and ESSL, built into the library | done, tested on macOS |
 | Assets: images, meshes, materials, scenes and scripts by ID, hot replacement, pack reader | done, tested on macOS |
 | Project files: IDs, references, reading and writing without losing a byte | done, tested on macOS |
-| Edits and undo, project folders, graphics backends, text, UI, scripts | being built |
-| Renderer | being built; the part without a GPU is done and tested |
+| Edits, undo, comparing and reloading project files | done; thousands of random edits undo to identical bytes |
+| Graphics on Metal and OpenGL 4.1 | done; the same conformance tests pass exactly on both, on macOS |
+| Graphics on Vulkan and OpenGL ES | written; asset drawing passes on Linux software drivers, the full tests haven't run yet |
+| Text: shaping, mixed directions, wrapping, fallback fonts, glyph atlas | done, tested on macOS; the Windows and Linux font code hasn't run yet |
+| Choosing the graphics backend | done; prefers a real graphics card with OpenGL over software Vulkan, tested only with a stand-in |
+| Renderer: lit and unlit sprites, meshes, cut-out materials, lights, several views, editor grid | done; checked pixel by pixel on Metal and OpenGL, on macOS |
+| Script tools: declared fields, type checks in plain words, compiling | done; the importer still has to run in a real project |
+| Project folders, UI, script runtime, event sheets, app loop, commands, tuning, editor logic | being built |
 | Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; three directions drafted, not yet in the engine |
-| App loop, sheets, commands, tuning, editor, player, sample project, export | next; interfaces fixed |
+| Editor screen, player, sample project, export | next; interfaces fixed |
 
 ## Needs a person to check
 
 * Typing with a real Japanese or Chinese input method, and accents such as Option-E then E.
+
+## Decisions waiting for the owner
+
+* The bundled font has one weight, so bold headings look like normal text on the web, on Linux without fonts and in
+  test pictures. Recommended: bundle a variable font. It costs one download and makes programs larger.
+* The project format as a whole, and the git merge driver, before anything depends on them.

@@ -7,6 +7,7 @@
 
 #define NAME_LIMIT 63
 #define ENGINE_IDS 127
+#define SAYS_LIMIT 80
 
 // ---- Sets of names ----
 
@@ -243,6 +244,21 @@ static void check_numbers(checker *c, const gen_schema *s, const gen_field *f) {
               "because zero means \"the default\" when C code adds the component.");
 }
 
+// The inspector shows the sentence around the value, so it needs one place for it and a value to show.
+static void check_says(checker *c, const gen_schema *s, const gen_field *f) {
+  if (!f->says) return;
+  const char *mark = strstr(f->says, "{}");
+  if (!mark || strstr(mark + 2, "{}"))
+    gen_error(c->g, "schema.says", s->path, f->says_pos, "Write it like \"Jumps {} high\".",
+              "says needs exactly one {} where the value goes.");
+  if (strlen(f->says) > SAYS_LIMIT)
+    gen_error(c->g, "schema.says", s->path, f->says_pos, "Shorten the sentence.",
+              "says is longer than %d bytes.", SAYS_LIMIT);
+  if (f->flags & (GEN_HIDDEN | GEN_TRANSIENT))
+    gen_error(c->g, "schema.says", s->path, f->says_pos, "Remove says.",
+              "A hidden or transient field is never shown, so it cannot have says.");
+}
+
 // ---- Layout ----
 
 static void size_of(const gen_field *f, uint32_t *size, uint32_t *align) {
@@ -307,6 +323,7 @@ static void check_fields(checker *c, const gen_schema *s, gen_item *item, int fi
   for (int i = first; i < item->field_count; i++) {
     check_was(c, &set, s, &item->fields[i].was);
     check_numbers(c, s, &item->fields[i]);
+    check_says(c, s, &item->fields[i]);
   }
   set_free(&set);
 }

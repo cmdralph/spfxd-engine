@@ -12,8 +12,9 @@ extern "C" {
 typedef struct spfx_prefab spfx_prefab;
 
 // Checks and converts a blob. The bytes are not used after the call. NULL, with a diagnostic, if it is
-// damaged or over a limit; unknown types and fields are skipped with a warning. Memory comes from the
-// registry's allocator, and the prefab must be destroyed before the registry.
+// damaged or over a limit; unknown types with data and unknown fields are skipped with a warning, and unknown
+// tags are declared when the prefab is placed. Memory comes from the registry's allocator, and the prefab
+// must be destroyed before the registry.
 SPFX_API spfx_prefab *spfx_prefab_load(const spfx_registry *registry, spfx_bytes data, spfx_diag_sink diag);
 
 // Frees a prefab; NULL is ignored. Entities made from it stay.
@@ -36,8 +37,9 @@ SPFX_API size_t spfx_prefab_assets(const spfx_prefab *prefab, spfx_asset_use *ou
 
 // Cooks the subtree under root (zero: the whole world). The same state always gives the same bytes. The
 // result is empty on failure; free it with spfx_cooked_free and the same allocator.
-// `asset` is the id of the scene or prefab, kept in the blob: the stable ids of its instances are derived from
-// it. Zero if it has none; loading then uses a hash of the bytes instead, so those ids change with the content.
+// `asset` is the id of the scene or prefab, kept in the blob: the stable ids of its instances are derived
+// from it. Zero if it has none; loading then uses a hash of the bytes instead, so those ids change with the
+// content.
 SPFX_API spfx_bytes spfx_cook(const spfx_world *world, spfx_entity root, spfx_id asset,
                               spfx_allocator allocator);
 SPFX_API void spfx_cooked_free(spfx_allocator allocator, spfx_bytes data);

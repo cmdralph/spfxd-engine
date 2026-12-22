@@ -1,0 +1,215 @@
+// Where the caret goes, what a click hits, and how the arrow keys move.
+//
+// A caret stands at an edge of a cell. A cell that runs right to left starts at its right edge. The position
+// after one cell and the position before the next are the same byte but can be far apart on screen;
+// `trailing` picks the first.
+#include "text/txt_internal.h"
+
+static int line_of_cell(const txt_layout *l, uint32_t cell) {
+  int low = 0, high = l->line_count - 1;
+  while (low < high) {
+    int middle = (low + high + 1) / 2;
+    if (l->lines[middle].first <= cell)
+      low = middle;
+    else
+      high = middle - 1;
+  }
+  return low;
+}
+
+// The cell a byte falls in; cell_count from the end of the visible text on.
+static uint32_t cell_at_byte(const txt_layout *l, uint32_t byte) {
+  if (byte >= l->end_byte) return (uint32_t)l->cell_count;
+  uint32_t low = 0, high = (uint32_t)l->cell_count - 1;
+  while (low < high) {
+    uint32_t middle = (low + high + 1) / 2;
+    if (l->cells[middle].byte <= byte)
+      low = middle;
+    else
+      high = middle - 1;
+  }
+  return low;
+}
+
+static uint32_t cell_byte(const txt_layout *l, uint32_t cell) {
+  return cell < (uint32_t)l->cell_count ? l->cells[cell].byte : l->end_byte;
+}
+
+static float line_start_x(const txt_line *line) {
+  return line->rtl ? line->x + line->width : line->x;
+}
+
+typedef struct place {
+  int line;
+  float x;
+} place;
+
+static place find_place(const txt_layout *l, txt_pos pos) {
+  uint32_t cell = cell_at_byte(l, pos.byte), count = (uint32_t)l->cell_count;
+  bool after_newline = cell > 0 && l->cells[cell - 1].flags & TXT_CLUSTER_NEWLINE;
+  if (cell > 0 && !after_newline && (pos.trailing || cell == count)) {
+    const txt_cell *before = &l->cells[cell - 1];
+    return (place){line_of_cell(l, cell - 1), before->level & 1 ? before->x : before->x + before->w};
+  }
+  if (cell == count) {
+    // No text at all, or an empty last line.
+    int line = l->line_count - 1;
+    return (place){line, line_start_x(&l->lines[line])};
+  }
+  const txt_cell *at = &l->cells[cell];
+  return (place){line_of_cell(l, cell), at->level & 1 ? at->x + at->w : at->x};
+}
+
+// Drops `trailing` where it makes no difference, so equal places are equal positions.
+static txt_pos simplest(const txt_layout *l, txt_pos pos) {
+  if (!pos.trailing) return pos;
+  place a = find_place(l, pos), b = find_place(l, (txt_pos){pos.byte, false});
+  pos.trailing = a.line != b.line || fabsf(a.x - b.x) > 0.01f;
+  return pos;
+}
+
+spfx_rect txt_layout_caret(const txt_layout *l, txt_pos pos) {
+  place p = find_place(l, pos);
+  return (spfx_rect){p.x, (float)p.line * l->size.line_height, 0, l->size.line_height};
+}
+
+// ---- Hit testing ----
+
+// The position at the left or right edge of a cell.
+static txt_pos cell_edge(const txt_layout *l, uint32_t cell, bool right) {
+  bool rtl = l->cells[cell].level & 1;
+  bool start = rtl == right || l->cells[cell].flags & TXT_CLUSTER_NEWLINE;
+  return start ? (txt_pos){l->cells[cell].byte, false} : (txt_pos){cell_byte(l, cell + 1), true};
+}
+
+static txt_pos hit_line(const txt_layout *l, int line, float x) {
+  const txt_line *at = &l->lines[line];
+  if (at->first == at->end) return (txt_pos){cell_byte(l, at->first), false};
+  for (uint32_t i = at->first; i < at->end; i++) {
+    const txt_cell *cell = &l->cells[l->order[i]];
+    if (x < cell->x + cell->w / 2) return simplest(l, cell_edge(l, l->order[i], false));
+    if (x < cell->x + cell->w) return simplest(l, cell_edge(l, l->order[i], true));
+  }
+  return simplest(l, cell_edge(l, l->order[at->end - 1], true));
+}
+
+txt_pos txt_layout_hit(const txt_layout *l, float x, float y) {
+  float row = l->size.line_height > 0 ? floorf(y / l->size.line_height) : 0;
+  int line = row >= (float)l->line_count ? l->line_count - 1 : row > 0 ? (int)row : 0;
+  return hit_line(l, line, isnan(x) ? 0 : x);
+}
+
+// ---- Selection ----
+
+int txt_layout_rects(const txt_layout *l, uint32_t from, uint32_t to, spfx_rect *out, int capacity) {
+  if (from >= to || !l->cell_count) return 0;
+  uint32_t first = cell_at_byte(l, from), end = cell_at_byte(l, to);
+  // Part of a grapheme selects all of it.
+  if (end < (uint32_t)l->cell_count && l->cells[end].byte < to) end++;
+  if (first >= end) return 0;
+  int count = 0;
+  for (int i = line_of_cell(l, first); i < l->line_count && l->lines[i].first < end; i++) {
+    const txt_line *line = &l->lines[i];
+    spfx_rect rect = {0, (float)i * l->size.line_height, 0, l->size.line_height};
+    for (uint32_t k = line->first; k <= line->end; k++) {
+      bool more = k < line->end;
+      uint32_t cell = more ? l->order[k] : 0;
+      if (more && cell >= first && cell < end) {
+        if (rect.w <= 0) rect.x = l->cells[cell].x;
+        rect.w = l->cells[cell].x + l->cells[cell].w - rect.x;
+        continue;
+      }
+      if (rect.w > 0) {
+        if (count < capacity) out[count] = rect;
+        count++;
+      }
+      rect.w = 0;
+    }
+  }
+  return count;
+}
+
+// ---- Movement ----
+
+// How many cells of its line are left of a position.
+static uint32_t cells_before(const txt_layout *l, txt_pos pos, int line_index) {
+  const txt_line *line = &l->lines[line_index];
+  uint32_t cell = cell_at_byte(l, pos.byte), count = (uint32_t)l->cell_count;
+  bool after_newline = cell > 0 && l->cells[cell - 1].flags & TXT_CLUSTER_NEWLINE;
+  bool after = cell > 0 && !after_newline && (pos.trailing || cell == count);
+  if (!after && cell == count) return 0;
+  if (after) cell--;
+  uint32_t slot = 0;
+  while (l->order[line->first + slot] != cell) slot++;
+  bool right_edge = after != (bool)(l->cells[cell].level & 1);
+  return slot + right_edge;
+}
+
+// The end of a line that a caret can stand at: before its newline, or before spaces that hang over the edge.
+static txt_pos line_end(const txt_layout *l, const txt_line *line) {
+  uint32_t end = line->end;
+  while (end > line->first && l->cells[end - 1].w <= 0) end--;
+  return simplest(l, (txt_pos){cell_byte(l, end), end > line->first});
+}
+
+static txt_pos move_visually(const txt_layout *l, txt_pos from, bool right) {
+  int line_index = find_place(l, from).line;
+  const txt_line *line = &l->lines[line_index];
+  uint32_t cells = line->end - line->first, slot = cells_before(l, from, line_index);
+  txt_pos passed = from; // Past characters that take no room.
+  while (right ? slot < cells : slot > 0) {
+    uint32_t cell = l->order[line->first + (right ? slot : slot - 1)];
+    slot = right ? slot + 1 : slot - 1;
+    txt_pos to = simplest(l, cell_edge(l, cell, right));
+    passed = to;
+    if (l->cells[cell].w <= 0) continue; // Stopping here would show no movement.
+    // The end of a wrapped line and the start of the next are one place in the text; show the latter.
+    if (to.trailing && line->soft && to.byte == cell_byte(l, line->end)) to.trailing = false;
+    return to;
+  }
+  bool forward = right != line->rtl;
+  int next = line_index + (forward ? 1 : -1);
+  if (next < 0 || next >= l->line_count) return passed;
+  if (forward) return (txt_pos){cell_byte(l, l->lines[next].first), false};
+  txt_pos to = line_end(l, &l->lines[next]);
+  // The start of a wrapped line can be the same place in the text as the end of the one before.
+  bool same = to.byte == cell_byte(l, line->first) && l->lines[next].end > l->lines[next].first;
+  return same ? move_visually(l, (txt_pos){to.byte, true}, right) : to;
+}
+
+static txt_pos move_by_word(const txt_layout *l, txt_pos from, bool forward) {
+  uint32_t cell = cell_at_byte(l, from.byte), count = (uint32_t)l->cell_count;
+  if (forward) {
+    for (; cell < count; cell++)
+      if (l->cells[cell].flags & TXT_CLUSTER_WORD_END) return (txt_pos){cell_byte(l, cell + 1), false};
+    return (txt_pos){l->end_byte, false};
+  }
+  while (cell > 0)
+    if (l->cells[--cell].flags & TXT_CLUSTER_WORD_START) break;
+  return (txt_pos){cell_byte(l, cell), false};
+}
+
+txt_pos txt_layout_move(const txt_layout *l, txt_pos from, txt_move move, float *goal_x) {
+  // Start from a real position, whatever was passed in.
+  from.byte = cell_byte(l, cell_at_byte(l, from.byte));
+  from = simplest(l, from);
+  if (goal_x && move != TXT_UP && move != TXT_DOWN) *goal_x = -1;
+  place at = find_place(l, from);
+  const txt_line *line = &l->lines[at.line];
+  switch (move) {
+  case TXT_LEFT:
+  case TXT_RIGHT: return move_visually(l, from, move == TXT_RIGHT);
+  case TXT_WORD_LEFT:
+  case TXT_WORD_RIGHT: return move_by_word(l, from, (move == TXT_WORD_RIGHT) != line->rtl);
+  case TXT_UP:
+  case TXT_DOWN: {
+    float x = goal_x && *goal_x >= 0 ? *goal_x : at.x;
+    if (goal_x) *goal_x = x;
+    int to = at.line + (move == TXT_DOWN ? 1 : -1);
+    return to < 0 || to >= l->line_count ? from : hit_line(l, to, x);
+  }
+  case TXT_LINE_START: return (txt_pos){cell_byte(l, line->first), false};
+  case TXT_LINE_END: return line_end(l, line);
+  }
+  return from;
+}

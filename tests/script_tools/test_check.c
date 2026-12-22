@@ -9,16 +9,24 @@
   "local M = { fields = fields }\n"                                                                          \
   "function M.tick(self: Self, dt: number)\n" body "\nend\nreturn M\n"
 
-TEST(a_good_script_is_clean) {
-  fixture *f = fixture_open();
-  char *source = load_file("scripts/walker.luau", NULL);
-  size_t errors = fixture_check(f, source);
-  for (int i = 0; i < f->count && i < BAS_COUNT(f->seen); i++)
-    printf("  %d:%d %s %s\n", f->seen[i].line, f->seen[i].column, f->seen[i].message, f->seen[i].hint);
-  CHECK_INT(errors, 0);
-  CHECK_INT(f->count, 0);
-  SDL_free(source);
-  fixture_close(f);
+TEST(good_scripts_are_clean) {
+  static const char *const files[] = {
+      "script_tools/scripts/walker.luau",
+      "data/projects/coin-cave/scripts/coin.luau",
+      "data/projects/coin-cave/scripts/player.luau",
+  };
+  for (size_t file = 0; file < BAS_COUNT(files); file++) {
+    fixture *f = fixture_open();
+    char *source = load_file(files[file], NULL);
+    size_t errors = fixture_check(f, source);
+    for (int i = 0; i < f->count && i < BAS_COUNT(f->seen); i++)
+      printf("  %s:%d:%d %s %s\n", files[file], f->seen[i].line, f->seen[i].column, f->seen[i].message,
+             f->seen[i].hint);
+    CHECK_INT(errors, 0);
+    CHECK_INT(f->count, 0);
+    SDL_free(source);
+    fixture_close(f);
+  }
 }
 
 TEST(mistakes_are_named_in_plain_words) {

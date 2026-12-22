@@ -171,21 +171,21 @@ void gfx_set_pipeline(gfx_device *gfx, gfx_pipeline pipeline) {
   bind_accepted(gfx, GFX_BIND_PIPELINE);
 }
 
-// The buffer behind a slice, or NULL after a diagnostic.
+// The buffer behind a slice, or NULL after a diagnostic. Every draw comes through here, so names are only put
+// together for a message.
 static const gfx_buffer_record *find_slice(gfx_device *gfx, gfx_slice slice, bool index, uint32_t alignment) {
   const gfx_buffer_record *b = gfx_record_find(gfx, GFX_KIND_BUFFER, slice.buffer.id);
   if (!b) return NULL;
-  gfx_label_text label = gfx_label(GFX_KIND_BUFFER, b->base.name);
   if (b->index != index) {
     gfx_refuse(gfx, "gfx.buffer-kind", slice.buffer.id, "Keep vertices and indices in separate buffers.",
-               "%s holds %s, but was bound for %s.", label.text, b->index ? "indices" : "vertices",
-               index ? "indices" : "vertices");
+               "%s holds %s, but was bound for %s.", gfx_label(GFX_KIND_BUFFER, b->base.name).text,
+               b->index ? "indices" : "vertices", index ? "indices" : "vertices");
     return NULL;
   }
   if (slice.offset >= b->bytes || slice.offset % alignment) {
     gfx_refuse(gfx, "gfx.slice-offset", slice.buffer.id, "Check the offset of the slice.",
-               "%s holds %u bytes and can't be bound at %u. The offset must be a multiple of %u.", label.text,
-               b->bytes, slice.offset, alignment);
+               "%s holds %u bytes and can't be bound at %u. The offset must be a multiple of %u.",
+               gfx_label(GFX_KIND_BUFFER, b->base.name).text, b->bytes, slice.offset, alignment);
     return NULL;
   }
   return b;

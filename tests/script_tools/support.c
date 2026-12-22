@@ -141,7 +141,7 @@ void expect_first(const char *file, int line, const fixture *f, const char *sour
 
 char *load_file(const char *name, size_t *size) {
   char path[256];
-  SDL_snprintf(path, sizeof(path), "tests/script_tools/%s", name);
+  SDL_snprintf(path, sizeof(path), "tests/%s", name);
   char *text = SDL_LoadFile(path, size);
   if (!text) test_fail(__FILE__, __LINE__, "can't read %s", path);
   return text;
