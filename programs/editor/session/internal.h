@@ -111,6 +111,7 @@ typedef struct ses_view {
   ses_pose pose;
   ses_feel feel;
   bool shown;         // The first frame of a scene has been chosen.
+  bool looked;        // It has been framed once, though maybe not yet for the last time.
   spfx_entity camera; // In the edit world.
 
   // A zoom that glides: what is left of it, as the logarithm of the factor.

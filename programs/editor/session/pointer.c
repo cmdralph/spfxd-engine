@@ -390,6 +390,7 @@ void ses_view_press(ses_session *ses, const ses_pointer *p) {
   held->add = p->shift;
   held->toggle = p->command && !p->shift;
   held->item = (ses_item){0};
+  if (ses->view.looked) ses->view.shown = true; // The person has begun to work.
   bool left = p->button == SPFX_BUTTON_LEFT, solid = ses->view.mode == SES_VIEW_3D;
   spfx_vec3 point;
   ses_item item;

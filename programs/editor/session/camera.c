@@ -456,15 +456,23 @@ void ses_camera_reset(ses_session *ses) {
   v->zoom_left = 0;
   if (!(v->last_snap > 0)) v->last_snap = 1;
   v->shown = false;
+  v->looked = false;
 }
 
 // The first look at a scene is that of its camera. What it shows may still be loading, so this is tried again
-// until all sizes are known or the person moves the camera.
+// until all sizes are known or the person begins to work: moves the camera, presses into the view or changes
+// something.
 static void first_look(ses_session *ses) {
   ses_view *v = &ses->view;
   if (v->shown || ses_playing(ses)) return;
+  // Framed anew after a change, what is being moved would move the frame, and run from the hand.
+  if (v->looked && (spfx_doc_step_open(ses->store) || spfx_store_dirty(ses->store, ses->scene))) {
+    v->shown = true;
+    return;
+  }
   ses_view_frame_camera(ses, v->rect, 0);
-  v->shown = !ses->waiting && v->rect.w >= 1 && v->rect.h >= 1;
+  v->looked = v->rect.w >= 1 && v->rect.h >= 1;
+  v->shown = !ses->waiting && v->looked;
 }
 
 void ses_view_set_rect(ses_session *ses, spfx_rect r) {
