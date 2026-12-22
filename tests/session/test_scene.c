@@ -536,3 +536,35 @@ TEST(the_scene_file_can_go_away) {
   CHECK(ses_open_scene(r.ses, id_of(SECOND)));
   rig_end(&r);
 }
+
+TEST(undo_and_redo_are_about_the_scene_that_is_open) {
+  rig r;
+  rig_start(&r, "undo-scenes");
+  select_only(&r, FOX);
+  CHECK(ses_delete_selection(r.ses));
+  CHECK(ses_open_scene(r.ses, id_of(SECOND))); // Before saving.
+  CHECK(ses_undo_label(r.ses) == NULL);
+  CHECK(!ses_undo(r.ses));
+  CHECK(ses_save(r.ses)); // And after it.
+  CHECK(ses_undo_label(r.ses) == NULL);
+  CHECK(!ses_undo(r.ses));
+  CHECK(!ses_unsaved(r.ses));
+  CHECK(ses_rename(r.ses, item_of(FOX), "Squire"));
+  CHECK_STR(ses_undo_label(r.ses), "Rename Knight");
+  CHECK(ses_undo(r.ses));
+  CHECK(ses_undo_label(r.ses) == NULL); // Not the step of the other scene.
+  CHECK(!ses_undo(r.ses));
+  CHECK_STR(ses_redo_label(r.ses), "Rename Knight");
+  CHECK(ses_open_scene(r.ses, id_of(SCENE)));
+  CHECK(ses_redo_label(r.ses) == NULL);
+  CHECK(!ses_redo(r.ses));
+  CHECK_STR(top(&r), "Trees Sun Camera");
+  CHECK_STR(ses_undo_label(r.ses), "Delete Fox");
+  CHECK(ses_undo(r.ses));
+  CHECK_STR(top(&r), "Fox Trees Sun Camera");
+  CHECK(ses_open_scene(r.ses, id_of(SECOND)));
+  CHECK_STR(ses_redo_label(r.ses), "Rename Knight");
+  CHECK(ses_redo(r.ses));
+  CHECK_STR(top(&r), "Squire");
+  rig_end(&r);
+}

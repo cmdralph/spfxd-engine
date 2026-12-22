@@ -53,7 +53,8 @@ bool ses_open_scene(ses_session *ses, spfx_id scene);
 bool ses_unsaved(const ses_session *ses);
 bool ses_save(ses_session *ses);
 
-// What the step would be called: "Move Fox". NULL: nothing to undo, and always while playing.
+// What the step would be called: "Move Fox". NULL: nothing to undo, and always while playing. Only steps of the
+// open scene are undone and redone.
 const char *ses_undo_label(const ses_session *ses);
 const char *ses_redo_label(const ses_session *ses);
 bool ses_undo(ses_session *ses);

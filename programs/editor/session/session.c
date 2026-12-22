@@ -247,16 +247,21 @@ bool ses_save(ses_session *ses) {
 
 // ---- Undo ----
 
+// Only steps of the scene that is open, which a person can see go back. A zero ID would mean every document.
+static bool has_history(const ses_session *ses) {
+  return !ses_playing(ses) && ses->scene.value;
+}
+
 const char *ses_undo_label(const ses_session *ses) {
-  return ses_playing(ses) ? NULL : spfx_doc_undo_label(ses->store, (spfx_id){0});
+  return has_history(ses) ? spfx_doc_undo_label(ses->store, ses->scene) : NULL;
 }
 
 const char *ses_redo_label(const ses_session *ses) {
-  return ses_playing(ses) ? NULL : spfx_doc_redo_label(ses->store, (spfx_id){0});
+  return has_history(ses) ? spfx_doc_redo_label(ses->store, ses->scene) : NULL;
 }
 
 static bool step(ses_session *ses, bool (*take)(spfx_store *store, spfx_id focus)) {
-  if (ses_playing(ses)) return false;
+  if (!has_history(ses)) return false;
   // In the middle of a change, that change is what goes back.
   if (ses->held.hold == SES_HOLD_MOVE) return ses_view_cancel(ses);
   if (ses->live.on) {
@@ -267,7 +272,7 @@ static bool step(ses_session *ses, bool (*take)(spfx_store *store, spfx_id focus
   ses_settle(ses);
   ses->returned.count = 0;
   ses->gathering = true;
-  bool good = take(ses->store, (spfx_id){0});
+  bool good = take(ses->store, ses->scene);
   ses->gathering = false;
   ses_selection_update(ses);
   // What came back is what the person wants to see, without what lies below it.
