@@ -181,7 +181,7 @@ subscribes to one entity or, with a zero handle, to all.
   events sent after it was made.
 * **Inside a handler, a despawned entity can still be read**, so "when a coin is collected, add its value"
   works whoever despawned it. It is not alive and writes to it are reported. For that, a flush does not
-  reclaim an entity that a still-queued event is about.
+  reclaim an entity that a still-queued event is about. Its world position is the one it had at that flush.
 * `despawned` is sent for every despawned entity, parent first (not by `spfx_world_clear`).
 * Subscribing the same function and user twice gives the same subscription, so subscribing inside `tick` does
   not pile up handlers. Finding an event's subscribers costs the same with ten thousand as with ten.

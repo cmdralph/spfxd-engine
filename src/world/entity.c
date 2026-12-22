@@ -266,6 +266,7 @@ static void cut_links(spfx_world *w, uint32_t slot) {
 
 void wld_reclaim(spfx_world *w) {
   int kept = 0;
+  wld_transforms_hold(w);
   for (int i = 0; i < w->graveyard.count; i++)
     if (wld_record_at(w, w->graveyard.items[i])->flags & WLD_AWAIT) cut_links(w, w->graveyard.items[i]);
   for (int i = 0; i < w->graveyard.count; i++) {

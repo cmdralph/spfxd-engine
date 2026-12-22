@@ -262,6 +262,20 @@ void wld_transforms_update(spfx_world *w) {
   w->render_ready = false;
 }
 
+void wld_transforms_hold(spfx_world *w) {
+  // All are worked out before any flag is cleared, because one may hang under another.
+  for (int i = 0; i < w->graveyard.count; i++) {
+    uint32_t slot = w->graveyard.items[i];
+    if (!(wld_record_at(w, slot)->flags & WLD_AWAIT)) continue;
+    wld_pose *p = wld_pose_at(w, slot);
+    p->world = p->render = wld_transform_current(w, slot);
+  }
+  for (int i = 0; i < w->graveyard.count; i++) {
+    wld_record *rec = wld_record_at(w, w->graveyard.items[i]);
+    if (rec->flags & WLD_AWAIT) rec->flags &= ~(uint32_t)WLD_DIRTY;
+  }
+}
+
 void wld_transforms_tick_begin(spfx_world *w) {
   settle_frame_writes(w);
   // What moved last tick has arrived: draw it where it is. Children that moved have their own entry.

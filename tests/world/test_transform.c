@@ -1,6 +1,7 @@
 // Transforms against a naive matrix product, keep-world reparenting, and blending between ticks.
 #include "test.h"
 
+#include <spfx/entity.h>
 #include <spfx/math.h>
 #include <spfx/world.h>
 #include <stdlib.h>
@@ -683,6 +684,44 @@ TEST(reparenting_without_keeping_the_place_does_not_slide_either) {
   CHECK_VEC3(spfx_render_position(w, mover), 14, 0, 0);
   spfx_world_frame_end(w);
   spfx_world_destroy(w);
+}
+
+// ---- Entities that are gone ----
+
+typedef struct last_places {
+  spfx_entity coin, tank;
+  spfx_vec3 coin_at, tank_at, coin_drawn;
+} last_places;
+
+static void note_places(spfx_world *w, const void *payload, void *user) {
+  (void)payload;
+  last_places *l = user;
+  l->coin_at = spfx_world_position(w, l->coin);
+  l->coin_drawn = spfx_render_position(w, l->coin);
+  if (l->tank.id) l->tank_at = spfx_world_position(w, l->tank);
+}
+
+TEST(an_entity_despawned_in_a_frame_stays_where_its_parent_had_taken_it) {
+  for (int whole_tank = 0; whole_tank < 2; whole_tank++) {
+    seen s = {0};
+    spfx_world *w = make(&s);
+    last_places l = {0};
+    l.tank = spawn(w, (spfx_entity){0}, SPFX_VEC3(0, 0, 0));
+    l.coin = spawn(w, l.tank, SPFX_VEC3(1, 0, 0));
+    spfx_on(w, SPFX_EVENT_DESPAWNED, l.coin, note_places, &l);
+    if (whole_tank) spfx_on(w, SPFX_EVENT_DESPAWNED, l.tank, note_places, &l);
+    tick(w);
+    frame_at(w, 0);
+    spfx_move(w, l.tank, SPFX_VEC3(100, 0, 0));
+    spfx_despawn(w, whole_tank ? l.tank : l.coin);
+    spfx_world_frame_end(w);
+    tick(w);
+    CHECK_VEC3(l.coin_at, 101, 0, 0);
+    CHECK_VEC3(l.coin_drawn, 101, 0, 0);
+    CHECK_VEC3(l.tank_at, 100, 0, 0);
+    CHECK_INT(s.count, 0);
+    spfx_world_destroy(w);
+  }
 }
 
 TEST(transforms_of_dead_entities_are_reported_or_silent) {

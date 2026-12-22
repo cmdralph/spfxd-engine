@@ -250,6 +250,8 @@ void wld_transform_spawn(spfx_world *w, uint32_t slot, const spfx_spawn_desc *de
                          int line);
 void wld_transform_mark(spfx_world *w, uint32_t slot);
 void wld_transforms_update(spfx_world *w); // Dirty subtrees, parents first, without recursion.
+// Called before a flush unlinks anything: gives the dying that stay readable their last world matrix.
+void wld_transforms_hold(spfx_world *w);
 void wld_transforms_tick_begin(spfx_world *w);
 void wld_transforms_tick_end(spfx_world *w);
 void wld_transforms_frame_sync(spfx_world *w);
