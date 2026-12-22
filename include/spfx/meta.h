@@ -13,6 +13,7 @@ typedef struct spfx_field_meta {
   const char *label;     // NULL: made from the name.
   const char *doc;       // Tooltip and reference text.
   const char *unit;      // "m", "m/s", "deg", "deg/s", "s", "px", "%" or NULL.
+  const char *says;      // A sentence with the value in it: "Jumps {} high". NULL: none.
   const char *sheet;     // Phrase such as "{entity} color": set, add, compare and changed blocks. NULL: none.
   double min, max, step; // All zero: unbounded.
   const char *const *value_labels; // ENUM: one per value.

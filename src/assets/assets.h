@@ -85,15 +85,25 @@ const ast_material *ast_get_material(spfx_assets *assets, spfx_id material);
 // arrived or failed.
 bool ast_preload(spfx_assets *assets, const spfx_id *ids, size_t count);
 
-// A cooked scene, or NULL while it's loading or if it failed; `state` may be NULL. Valid until it changes.
+// The assets of one type that have arrived among `asset` and everything it needs in turn, each once, in no
+// particular order. Writes up to max and returns how many there are. Complete once ast_preload said true.
+size_t ast_list_needs(spfx_assets *assets, spfx_id asset, spfx_blob_type type, spfx_id *out, size_t max);
+
+// A cooked scene, or NULL while it's loading or if it failed; `state` may be NULL. It's read here rather than
+// when it arrives, because the types of its scripts must be known by then: load the scripts it needs first. A
+// damaged new version is reported and leaves the last good one. The pointer is valid until the first call
+// after the scene changed, or until ast_forget_scenes.
 spfx_prefab *ast_get_scene(spfx_assets *assets, spfx_id scene, ast_state *state);
+// Destroys every scene read so far, so that the next ast_get_scene reads it again. For when script types
+// changed.
+void ast_forget_scenes(spfx_assets *assets);
 
 // The payload of a script or of the settings, which other modules read themselves. Empty while it's loading
 // or if it failed. Valid until the next ast_update.
 spfx_bytes ast_get_payload(spfx_assets *assets, spfx_id asset, spfx_blob_type type, ast_state *state);
 
 // Names assets that arrived again after a change, oldest first. False when there are none.
-// An asset that failed before and has now arrived counts too.
+// An asset that failed before and has now arrived counts too. A scene counts before it's read.
 bool ast_next_change(spfx_assets *assets, spfx_id *asset, spfx_blob_type *type);
 
 // The source's answer for a path or "@id"; zero, with a diagnostic naming near matches if it can, if none.

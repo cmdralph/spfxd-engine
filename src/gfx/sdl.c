@@ -134,8 +134,8 @@ typedef struct staged {
   bool own; // To be released after the copy is recorded.
 } staged;
 
-// Copies data to memory the GPU can read, padded with zeros. Call it before opening a copy pass, because while
-// loading it may wait for the GPU.
+// Copies data to memory the GPU can read, padded with zeros. Call it before opening a copy pass, because
+// while loading it may wait for the GPU.
 static bool stage(sdl_ctx *ctx, const void *data, size_t bytes, uint32_t padded, staged *out) {
   if (!ctx->commands && ctx->staged_bytes > LOADING_MAX && !gfx_sdl_idle(ctx)) return false;
   *out = (staged){.own = padded > STAGING_SMALL || ctx->staged_bytes > STAGING_SHARED_MAX};
@@ -515,9 +515,10 @@ static bool window_acquire(void *context, void *object, bool may_wait, gfx_windo
   sdl_window *window = object;
   SDL_ClearError(); // So that a reason left behind means a real failure.
   if (!ctx->commands) return false;
-  // Metal has no images for a window without pixels, but SDL would hand out an empty one.
+  // Metal has no images for a window without pixels, but SDL would hand out an empty one. A hidden window is
+  // fine: it can have its first picture ready before it is shown.
   int width = 0, height = 0;
-  if (SDL_GetWindowFlags(window->window) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) return false;
+  if (SDL_GetWindowFlags(window->window) & SDL_WINDOW_MINIMIZED) return false;
   if (!SDL_GetWindowSizeInPixels(window->window, &width, &height) || width < 1 || height < 1) return false;
 
   // Only the window that paces the frame waits for the screen. The others show images as they come.
@@ -534,7 +535,11 @@ static bool window_acquire(void *context, void *object, bool may_wait, gfx_windo
                                                              &image_width, &image_height)
                      : SDL_AcquireGPUSwapchainTexture(ctx->commands, window->window, &texture, &image_width,
                                                       &image_height);
-  if (!ok || !texture) return false; // Without an image SDL has nothing to show, and that's no error.
+  if (!ok) return false;
+  if (!texture) { // Not ready, which is no error.
+    SDL_ClearError();
+    return false;
+  }
   window->acquired_frame = ctx->frame;
   SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(ctx->device, window->window);
   if (format != SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM && format != SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
@@ -573,13 +578,16 @@ static void fill_caps(sdl_ctx *ctx) {
                                       SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
 }
 
-static SDL_GPUDevice *create_device(bool debug) {
+static SDL_GPUDevice *create_device(bool debug, bool hardware_only) {
   SDL_PropertiesID properties = SDL_CreateProperties();
   if (!properties) return NULL;
   SDL_SetBooleanProperty(properties, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_MSL_BOOLEAN, true);
   SDL_SetBooleanProperty(properties, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
   SDL_SetBooleanProperty(properties, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug);
   SDL_SetBooleanProperty(properties, SDL_PROP_GPU_DEVICE_CREATE_VERBOSE_BOOLEAN, false);
+  // Metal never draws in software, so only Vulkan has this.
+  SDL_SetBooleanProperty(properties, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_REQUIRE_HARDWARE_ACCELERATION_BOOLEAN,
+                         hardware_only);
   // Features gfx.h doesn't offer. Not asking for them lets older devices in.
   static const char *const unused[] = {
       SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN,
@@ -726,8 +734,8 @@ static const gfx_ops ops_table = {
     .wait_idle = gfx_sdl_wait_idle,
 };
 
-static bool set_up(sdl_ctx *ctx) {
-  ctx->device = create_device(ctx->debug);
+static bool set_up(sdl_ctx *ctx, bool hardware_only) {
+  ctx->device = create_device(ctx->debug, hardware_only);
   if (!ctx->device || !SDL_SetGPUAllowedFramesInFlight(ctx->device, GFX_FRAMES_IN_FLIGHT)) return false;
   fill_caps(ctx);
   // Every Vulkan device has one of the two.
@@ -738,14 +746,14 @@ static bool set_up(sdl_ctx *ctx) {
   return ctx->staging && create_samplers(ctx) && create_dummies(ctx);
 }
 
-void *gfx_sdl_open(const gfx_desc *desc, const gfx_ops **ops) {
+void *gfx_sdl_open(const gfx_desc *desc, bool hardware_only, const gfx_ops **ops) {
   // SDL looks for graphics drivers through its video system. Tools have no window, so nobody else starts it.
   if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) return NULL;
   spfx_allocator allocator = bas_allocator_or_default(desc->allocator);
   sdl_ctx *ctx = BAS_NEW(allocator, sdl_ctx);
   ctx->allocator = allocator;
   ctx->debug = desc->debug;
-  if (!set_up(ctx)) {
+  if (!set_up(ctx, hardware_only)) {
     char reason[2048];
     SDL_strlcpy(reason, SDL_GetError(), sizeof reason);
     destroy(ctx);
