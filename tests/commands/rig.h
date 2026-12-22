@@ -18,6 +18,10 @@ typedef struct rig {
 static inline void rig_start(rig *r, const char *name) {
   memset(r, 0, sizeof(*r));
   fresh_project(name, r->root);
+  // "new" opens the project it makes with the user's own folder, which in a test must not be the real one.
+  char user[1100];
+  snprintf(user, sizeof(user), "%s/../user", r->root);
+  SDL_setenv_unsafe("SPFX_USER_DIR", user, 1);
   r->project = open_project(r->root, &r->seen);
   CHECK(r->project != NULL);
   r->store = spfx_project_store(r->project);

@@ -213,7 +213,8 @@ TEST(export_takes_any_name) {
             "name = \"Tom's \\\"\xc3\x9c\\\" \xf0\x9f\x8e\xae: a/b & <c>.\"");
   CHECK(export_done(&r));
 #define AS_FILE "Tom's '\xc3\x9c' \xf0\x9f\x8e\xae- a-b & (c)"
-  CHECK(exists(&r, AS_FILE ".app/Contents/MacOS/" AS_FILE));
+  // The program is named plainly once the name leaves ASCII.
+  CHECK(exists(&r, AS_FILE ".app/Contents/MacOS/game"));
   char *plist = out_text(&r, AS_FILE ".app/Contents/Info.plist");
   CHECK(strstr(plist, "<string>Tom&apos;s &quot;\xc3\x9c&quot; \xf0\x9f\x8e\xae: a/b &amp; "
                       "&lt;c&gt;.</string>") != NULL);
@@ -250,32 +251,50 @@ TEST(export_reports_a_folder_it_cannot_use) {
 }
 
 #ifdef __APPLE__
+// Runs a program, showing what it printed. A program that printed an error counts as failed even if it says
+// it did not: the player draws an empty picture when its scene will not load.
 static int command(const char *const *args) {
-  SDL_Process *process = SDL_CreateProcess(args, false);
+  SDL_PropertiesID properties = SDL_CreateProperties();
+  SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)(uintptr_t)args);
+  SDL_SetNumberProperty(properties, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+  SDL_SetBooleanProperty(properties, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
+  SDL_Process *process = SDL_CreateProcessWithProperties(properties);
+  SDL_DestroyProperties(properties);
+  if (!process) return -1;
   int status = -1;
-  if (process) SDL_WaitProcess(process, true, &status);
+  char *printed = SDL_ReadProcess(process, NULL, &status);
+  if (printed && *printed) fputs(printed, stderr);
+  if (printed && strstr(printed, "Error:")) status = -1;
+  SDL_free(printed);
   SDL_DestroyProcess(process);
   return status;
 }
 
 // The player beside the test program, exported, verified and started for a few ticks without a window on
-// screen.
+// screen. Accented and unusual names have their own trouble with signatures.
 TEST(export_passes_codesign_and_starts) {
-  rig r;
-  rig_start(&r, "export-real", NULL, NULL);
-  CHECK(export_with(&r, NULL));
-  if (r.seen.errors) fprintf(stderr, "%s", r.seen.text);
-  char app[2048], program[2100], plist[2100], capture[1300], wanted[1400];
-  snprintf(app, sizeof(app), "%s/Coin Cave.app", r.out);
-  snprintf(program, sizeof(program), "%s/Contents/MacOS/Coin Cave", app);
-  snprintf(plist, sizeof(plist), "%s/Contents/Info.plist", app);
-  CHECK_INT(command((const char *const[]){"/usr/bin/codesign", "--verify", "--deep", "--strict", app, NULL}),
-            0);
-  CHECK_INT(command((const char *const[]){"/usr/bin/plutil", "-lint", "-s", plist, NULL}), 0);
-  snprintf(capture, sizeof(capture), "%s/picture.bmp", r.folder);
-  snprintf(wanted, sizeof(wanted), "--capture=%s", capture);
-  CHECK_INT(command((const char *const[]){program, wanted, "--ticks=3", NULL}), 0);
-  CHECK(SDL_GetPathInfo(capture, NULL));
-  rig_stop(&r);
+  static const struct {
+    const char *setting, *app, *program;
+  } NAMES[] = {{"name = \"Coin Cave\"", "Coin Cave", "Coin Cave"},
+               {"name = \"Tom's M\xc3\xbcnze \xf0\x9f\x8e\xae (2)\"",
+                "Tom's M\xc3\xbcnze \xf0\x9f\x8e\xae (2)", "game"}};
+  for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
+    rig r;
+    rig_start(&r, "export-real", "name = \"Coin Cave\"", NAMES[i].setting);
+    CHECK(export_with(&r, NULL));
+    if (r.seen.errors) fprintf(stderr, "%s", r.seen.text);
+    char app[2048], program[2100], plist[2100], capture[1300], wanted[1400];
+    snprintf(app, sizeof(app), "%s/%s.app", r.out, NAMES[i].app);
+    snprintf(program, sizeof(program), "%s/Contents/MacOS/%s", app, NAMES[i].program);
+    snprintf(plist, sizeof(plist), "%s/Contents/Info.plist", app);
+    CHECK_INT(
+        command((const char *const[]){"/usr/bin/codesign", "--verify", "--deep", "--strict", app, NULL}), 0);
+    CHECK_INT(command((const char *const[]){"/usr/bin/plutil", "-lint", "-s", plist, NULL}), 0);
+    snprintf(capture, sizeof(capture), "%s/picture.bmp", r.folder);
+    snprintf(wanted, sizeof(wanted), "--capture=%s", capture);
+    CHECK_INT(command((const char *const[]){program, wanted, "--ticks=3", NULL}), 0);
+    CHECK(SDL_GetPathInfo(capture, NULL));
+    rig_stop(&r);
+  }
 }
 #endif

@@ -66,6 +66,17 @@ static inline void fresh_folder(const char *name, char out[1024]) {
   CHECK(SDL_CreateDirectory(out));
 }
 
+// This version cooks no prefabs, so the copy goes without the sample's two coins, which are the last
+// entities of its scene. Without this nothing that packs the sample could be tested.
+static inline void without_prefab_instances(const char *root) {
+  char path[1100];
+  snprintf(path, sizeof(path), "%s/scenes/level1.scene.toml", root);
+  char *text = SDL_LoadFile(path, NULL), *coins = text ? strstr(text, "\n[entity.7s3c4dwa7n36]") : NULL;
+  CHECK(coins != NULL);
+  if (coins) CHECK(SDL_SaveFile(path, text, (size_t)(coins - text)));
+  SDL_free(text);
+}
+
 // Copies the sample project into a fresh folder. Call before changing the working folder.
 static inline void fresh_project(const char *name, char root[1024]) {
   static const char sample[] = "tests/data/projects/coin-cave";
@@ -93,6 +104,7 @@ static inline void fresh_project(const char *name, char root[1024]) {
     if (info.type == SDL_PATHTYPE_FILE) CHECK(SDL_CopyFile(from, to));
   }
   SDL_free(files);
+  without_prefab_instances(root);
 }
 
 static inline spfx_project *open_project(const char *root, seen *s) {

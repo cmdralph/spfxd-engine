@@ -1,0 +1,78 @@
+spfx = "sheet 1"
+id = "2g8e3m6n1r9z"
+
+[variable.1b5d9f3h7j1k] # coins_needed
+name = "coins_needed"
+value = 3
+
+[variable.2c6e0g4j8k2m] # open_depth
+name = "open_depth"
+value = 3.0
+
+[variable.3d7f1h5k9m3n] # sink_speed
+name = "sink_speed"
+value = 2.0
+
+[variable.4e8g2j6m0n4p] # open
+name = "open"
+value = false
+
+[variable.5f9h3k7n1p5q] # closed_y
+name = "closed_y"
+value = 0.0
+
+[row.6g0j4m8p2q6r] # start
+on = "start"
+
+[do.7h1k5n9q3r7s] # set
+parent = "6g0j4m8p2q6r"
+op = "set"
+target = "closed_y"
+value = "self.y"
+
+# The gate opens for a fox with enough coins.
+[row.8j2m6p0r4s8t]
+
+[variable.9k3n7q1s5t9v] # fox
+parent = "8j2m6p0r4s8t"
+name = "fox"
+type = "entity"
+
+[do.1m4p8r2t6v0w] # set
+parent = "8j2m6p0r4s8t"
+op = "set"
+target = "fox"
+value = "nearest(\"player\", self.position)"
+
+[row.2n5q9s3v7w1x]
+parent = "8j2m6p0r4s8t"
+
+[if.3p6r0t4w8x2y] # test
+parent = "2n5q9s3v7w1x"
+op = "test"
+value = "not open and fox.alive and fox.coins >= coins_needed"
+
+[do.4q7s1v5x9y3z] # set
+parent = "2n5q9s3v7w1x"
+op = "set"
+target = "open"
+value = "true"
+
+[do.5r8t2w6y0z4a] # log
+parent = "2n5q9s3v7w1x"
+op = "log"
+text = "The gate opens."
+
+# It sinks into the ground until it is out of the way.
+[row.6s9v3x7z1a5b]
+
+[if.7t0w4y8a2b6c] # test
+parent = "6s9v3x7z1a5b"
+op = "test"
+value = "open and self.y > closed_y - open_depth"
+
+[do.8v1x5z9b3c7d] # set
+parent = "6s9v3x7z1a5b"
+op = "set"
+target = "self.y"
+value = "math.max(self.y - sink_speed * dt, closed_y - open_depth)"
