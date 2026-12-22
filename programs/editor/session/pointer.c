@@ -117,11 +117,7 @@ static void collect_dragged(ses_session *ses, const ses_item *items, size_t coun
       spfx_mat4 m = spfx_world_matrix(ses->edit, parent);
       // A parent flattened to nothing hides its children, and no position would move them.
       if (!spfx_mat4_inverse(&m, &thing.to_local)) continue;
-      thing.size = 0;
-      for (int k = 0; k < 3; k++) {
-        spfx_vec3 side = {m.m[k * 4], m.m[k * 4 + 1], m.m[k * 4 + 2]};
-        thing.size = spfx_max(thing.size, spfx_vec3_length(side));
-      }
+      thing.size = ses_longest_side(&m);
     }
     SES_PUSH(ses->allocator, &ses->held.things, thing);
   }

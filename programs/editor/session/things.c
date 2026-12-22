@@ -18,6 +18,15 @@ spfx_vec3 ses_tidy(spfx_vec3 v, float precision) {
   return SPFX_VEC3(tidy(v.x, unit), tidy(v.y, unit), tidy(v.z, unit));
 }
 
+float ses_longest_side(const spfx_mat4 *parent) {
+  float longest = 0;
+  for (int k = 0; k < 3; k++) {
+    spfx_vec3 side = {parent->m[k * 4], parent->m[k * 4 + 1], parent->m[k * 4 + 2]};
+    longest = spfx_max(longest, spfx_vec3_length(side));
+  }
+  return longest;
+}
+
 bool ses_set_vec3(ses_session *ses, spfx_id object, const char *key, spfx_vec3 value) {
   const float v[3] = {value.x, value.y, value.z};
   return spfx_doc_set_floats(ses->store, ses_at(ses, object), key, v, 3);
@@ -119,13 +128,17 @@ bool ses_create(ses_session *ses, const char *name, ses_item parent, const spfx_
   if (!top && !parent.id.value) return false;
 
   spfx_vec3 place = new_place(ses, pixel);
+  // Rounded to a tenth of a pixel where it lands, and never so coarsely that it leaves the grid.
+  ses_lens lens = ses_lens_edit(ses);
+  float precision = 0.1f / ses_lens_scale(&lens, place);
+  if (ses->view.snap > 0) precision = spfx_min(precision, ses->view.snap * 1e-4f);
   if (above.id) {
     spfx_mat4 world = spfx_world_matrix(ses->edit, above), inverse;
     place = spfx_mat4_inverse(&world, &inverse) ? spfx_mat4_transform_point(&inverse, place)
                                                 : SPFX_VEC3(0, 0, 0);
+    precision /= spfx_max(ses_longest_side(&world), 1e-6f);
   }
-  ses_lens lens = ses_lens_edit(ses);
-  place = ses_tidy(place, 0.1f / ses_lens_scale(&lens, SPFX_VEC3(0, 0, 0)));
+  place = ses_tidy(place, precision);
 
   const char *called = kind ? kind->label : ses_file_stem(ses, info.path);
   if (!kind) { // "stone_small" becomes "Stone small".

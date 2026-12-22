@@ -597,3 +597,47 @@ TEST(a_child_of_a_crooked_parent_follows_in_every_view) {
   }
   rig_end(&r);
 }
+
+// ---- Far from the origin, and on a fine grid ----
+
+TEST(a_new_thing_lands_on_a_fine_grid) {
+  rig r;
+  rig_start(&r, "fine-grid");
+  static const float steps[] = {0.0625f, 0.03125f};
+  for (int i = 0; i < 2; i++) {
+    ses_view_set_snap(r.ses, steps[i]);
+    CHECK(ses_create(r.ses, "sprite", (ses_item){0}, &SPFX_VEC2(406, 290)));
+    ses_item made;
+    CHECK_INT(ses_selection(r.ses, &made, 1), 1);
+    spfx_vec3 at = spfx_world_position(r.ses->edit, made.entity);
+    CHECK(at.x == roundf(6 / UNIT / steps[i]) * steps[i]);
+    CHECK(at.y == roundf(10 / UNIT / steps[i]) * steps[i]);
+    // Below a turned and larger parent it is the same place of the world.
+    CHECK(ses_create(r.ses, "sprite", item_of(TREES), &SPFX_VEC2(406, 290)));
+    CHECK_INT(ses_selection(r.ses, &made, 1), 1);
+    spfx_vec3 child = spfx_world_position(r.ses->edit, made.entity);
+    CHECK_VEC3(child, at.x, at.y, 0, 1e-5);
+  }
+  rig_end(&r);
+}
+
+TEST(a_new_thing_lands_under_the_pointer_in_a_large_parent_and_far_away) {
+  rig r;
+  rig_start_with(&r, "drop-far",
+                 "\n[entity." TREES "]\nname = \"Huge\"\ntransform.scale = [1000.0, 1000.0, 1000.0]\n");
+  ses_item made;
+  CHECK(ses_create(r.ses, "empty", item_of(TREES), &SPFX_VEC2(413, 283)));
+  CHECK_INT(ses_selection(r.ses, &made, 1), 1);
+  spfx_vec2 pixel = seen(&r, spfx_world_position(r.ses->edit, made.entity));
+  CHECK_NEAR(pixel.x, 413, 0.2);
+  CHECK_NEAR(pixel.y, 283, 0.2);
+  // In 3D, how fine a pixel is goes by where the thing lands, not by where the origin happens to be.
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  look_from(&r, SPFX_VEC3(3000, 5, 0.0123f), -30, 90);
+  CHECK(ses_create(r.ses, "empty", (ses_item){0}, &SPFX_VEC2(413, 383)));
+  CHECK_INT(ses_selection(r.ses, &made, 1), 1);
+  pixel = seen(&r, spfx_world_position(r.ses->edit, made.entity));
+  CHECK_NEAR(pixel.x, 413, 0.2);
+  CHECK_NEAR(pixel.y, 383, 0.2);
+  rig_end(&r);
+}

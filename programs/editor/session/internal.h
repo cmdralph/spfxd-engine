@@ -383,6 +383,8 @@ bool ses_write_assets(ses_session *ses, spfx_at at, const char *key, const spfx_
 
 #define SES_FARTHEST 8.0f // Times the camera's distance: further away than that nobody looks.
 
+// The longest of the three sides of a unit of a parent, in the world.
+float ses_longest_side(const spfx_mat4 *parent);
 // Writes a position into a scene without digits that nobody can see. `precision` is a length in its units.
 spfx_vec3 ses_tidy(spfx_vec3 v, float precision);
 bool ses_set_vec3(ses_session *ses, spfx_id object, const char *key, spfx_vec3 value);
