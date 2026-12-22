@@ -85,6 +85,23 @@ static spfx_allocator record_heap(void) {
   return bas_allocator_or_default((spfx_allocator){0});
 }
 
+// The lane of the calling thread: 0 for the owner, -1 for a thread that isn't the job system's.
+static int own_lane(const plt_jobs *jobs) {
+  SDL_ThreadID id = SDL_GetCurrentThreadID();
+  if (id == jobs->owner) return 0;
+  for (int i = 0; i < jobs->workers; i++)
+    if (SDL_GetThreadID(jobs->threads[i]) == id) return i + 1;
+  return -1;
+}
+
+static void run_here(int count, int chunk, plt_loop_fn fn, void *user, int lane) {
+  for (int begin = 0; begin < count;) {
+    int end = count - begin > chunk ? begin + chunk : count;
+    fn(user, begin, end, lane);
+    begin = end;
+  }
+}
+
 // Joins the open loop, if there is one. The order matters: announce first, then check that it's still open,
 // so the owner can't replace the description between the two.
 static void try_loop(plt_jobs *jobs, int lane, unsigned *seen) {
@@ -183,12 +200,15 @@ void plt_jobs_for(plt_jobs *jobs, int count, int chunk, plt_loop_fn fn, void *us
   BAS_ASSERT(!(atomic_load(&jobs->generation) & 1), "A parallel loop can't start another one.");
   if (count <= 0) return;
   chunk = BAS_MAX(chunk, 1);
+  // Both mistakes above are ignored safely in a release build. Sharing the work out would overwrite the loop
+  // being run, or wait for the caller itself, so it's done right here, on the caller's own lane.
+  if (SDL_GetCurrentThreadID() != jobs->owner || (atomic_load(&jobs->generation) & 1)) {
+    int lane = own_lane(jobs);
+    if (lane >= 0) run_here(count, chunk, fn, user, lane);
+    return;
+  }
   if (!jobs->workers || count <= chunk) {
-    for (int begin = 0; begin < count;) {
-      int end = count - begin > chunk ? begin + chunk : count;
-      fn(user, begin, end, 0);
-      begin = end;
-    }
+    run_here(count, chunk, fn, user, 0);
     return;
   }
 
