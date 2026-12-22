@@ -61,11 +61,14 @@ static spfx_ui_surface add_surface(studio *s, spfx_ui_build_fn build, void *user
                                                                .user = user});
 }
 
-// More than a handful of colours, or something went missing.
-static void check_not_empty(const canvas *c, const char *name) {
-  int changes = 0;
+// More than a handful of colours, or something went missing. And no place without a surface: the desktop, or
+// whatever is behind, would show there and take the contrast from the text.
+static void check_covered(const canvas *c, const char *name) {
+  int changes = 0, holes = 0;
   size_t count = (size_t)c->width * (size_t)c->height;
   for (size_t i = 1; i < count; i++) changes += memcmp(c->pixels + i * 4, c->pixels + i * 4 - 4, 4) != 0;
+  for (size_t i = 0; i < count; i++) holes += c->pixels[i * 4 + 3] != 255;
+  if (holes) test_fail(__FILE__, __LINE__, "%s has %d pixels that nothing covers.", name, holes);
   if (changes < 2000) test_fail(__FILE__, __LINE__, "%s is almost empty: %d edges.", name, changes);
 }
 
@@ -107,7 +110,7 @@ static void compare(const studio *s, const canvas *c, const char *name) {
 
 static void finish(const studio *s, canvas *c, const char *name) {
   canvas_read(c);
-  check_not_empty(c, name);
+  check_covered(c, name);
   canvas_save(c, name);
   compare(s, c, name);
   canvas_close(c);

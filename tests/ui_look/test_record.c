@@ -2,6 +2,8 @@
 #include "test.h"
 #include "ui/internal.h"
 
+#include <spfx/ui_widgets.h>
+
 #define BOX(...)      (&(spfx_ui_box){__VA_ARGS__})
 #define GROW_BOTH     .width = SPFX_UI_GROW, .height = SPFX_UI_GROW
 #define SIZE_PT(w, h) .width = SPFX_UI_PT(w), .height = SPFX_UI_PT(h)
@@ -423,6 +425,7 @@ TEST(the_ring_of_a_check_box_keeps_off_its_label_and_its_fill) {
     CHECK_NEAR(ring->rect[2] - square->rect[2], w + (float)on, 0);
     CHECK(ring->rect[2] < quad_of(list, UI_QUAD_GLYPH, on)->rect[0]);
     CHECK_INT(ring->border, (int)w * 4);
+    if (!on) CHECK_COLOR(square->border_color, ui_color(s.ui, SPFX_UI_C_BORDER)); // The ring is its edge now.
   }
   spfx_ui_destroy(s.ui);
 }
@@ -448,6 +451,99 @@ TEST(a_wash_never_hides_a_track_or_text_being_selected) {
   memcpy(hovered, quad_of(settle(&s), UI_QUAD_BOX, 1)->color, 4);
   feed(&s, (spfx_ui_event){.type = SPFX_UI_EVENT_POINTER_DOWN, .x = 50, .y = 45});
   CHECK(memcmp(quad_of(settle(&s), UI_QUAD_BOX, 1)->color, hovered, 4) == 0);
+  spfx_ui_destroy(s.ui);
+}
+
+static void a_link(spfx_ui *ui, void *user) {
+  (void)user;
+  spfx_ui_button(ui, "Why", BOX(.style = SPFX_UI_STYLE_LINK, .offset = {20, 20}));
+}
+
+TEST(a_link_answers_with_the_line_under_its_words) {
+  screen s;
+  open_screen(&s, a_link, NULL, (spfx_ui_surface_desc){.on_demand = true});
+  const ui_draw_list *list = draw(&s);
+  CHECK_INT(count_kind(list, UI_QUAD_BOX), 1); // Nothing but the line.
+  const ui_quad line = *quad_of(list, UI_QUAD_BOX, 0), *word = quad_of(list, UI_QUAD_GLYPH, 0);
+  CHECK_NEAR(line.rect[1], word->rect[3] + 2, 1); // "W" stands on the baseline.
+  CHECK_NEAR(line.rect[3] - line.rect[1], 1, 0);
+  CHECK_COLOR(line.color, ui_color(s.ui, SPFX_UI_C_BORDER));
+  CHECK(quad_of(list, UI_QUAD_BOX, 0) < word); // Letters that reach below it stay whole.
+  spfx_ui_event at = {.type = SPFX_UI_EVENT_POINTER_MOVE, .x = 26, .y = 32};
+  feed(&s, at);
+  list = settle(&s);
+  CHECK_INT(count_kind(list, UI_QUAD_BOX), 1);
+  CHECK_COLOR(quad_of(list, UI_QUAD_BOX, 0)->color, ui_color(s.ui, SPFX_UI_C_ACCENT));
+  at.type = SPFX_UI_EVENT_POINTER_DOWN;
+  feed(&s, at);
+  CHECK_COLOR(quad_of(settle(&s), UI_QUAD_BOX, 0)->color, ui_color(s.ui, SPFX_UI_C_ACCENT));
+  spfx_ui_destroy(s.ui);
+}
+
+static void a_slider(spfx_ui *ui, void *user) {
+  spfx_ui_slider(ui, "slider", user, 0, 1, BOX(.offset = {20, 20}, .width = SPFX_UI_PT(100)));
+}
+
+static void some_tabs(spfx_ui *ui, void *user) {
+  static const char *const titles[] = {"Rules", "Log"};
+  spfx_ui_tabs(ui, "tabs", user, titles, 2, BOX(.offset = {20, 20}));
+}
+
+TEST(the_ring_goes_round_the_part_that_moves) {
+  screen s;
+  double value = 0.5;
+  open_screen(&s, a_slider, &value, (spfx_ui_surface_desc){.on_demand = true});
+  draw(&s);
+  press_tab(&s);
+  const ui_draw_list *list = draw(&s);
+  const ui_quad *ring = &list->quads[list->quad_count - 1];
+  float around = spfx_ui_points(s.ui, SPFX_UI_N_MARK) + 2 * (spfx_ui_points(s.ui, SPFX_UI_N_FOCUS_W) + 1);
+  CHECK_NEAR(ring->rect[2] - ring->rect[0], around, 0);
+  CHECK_NEAR((ring->rect[0] + ring->rect[2]) / 2, 70, 0);
+  CHECK_NEAR(ring->radius[0], around / 2, 0.001);
+  spfx_ui_destroy(s.ui);
+
+  int active = 1;
+  open_screen(&s, some_tabs, &active, (spfx_ui_surface_desc){.on_demand = true});
+  draw(&s);
+  press_tab(&s);
+  list = draw(&s);
+  ring = &list->quads[list->quad_count - 1];
+  CHECK_COLOR(ring->border_color, ui_color(s.ui, SPFX_UI_C_FOCUS_RING));
+  CHECK(ring->rect[0] > 40 && ring->rect[2] < 120); // Not round the first one.
+  CHECK(ring->radius[0] > 0 && ring->radius[3] == 0);
+  CHECK_NEAR(ring->rect[3], 20 + spfx_ui_points(s.ui, SPFX_UI_N_CONTROL_H), 0); // Covers the line.
+  spfx_ui_destroy(s.ui);
+}
+
+static void a_field(spfx_ui *ui, void *user) {
+  (void)user;
+  const spfx_ui_box box = {.flags = SPFX_UI_CLICKABLE | SPFX_UI_FOCUSABLE, SIZE_PT(100, 30)};
+  ui_open(ui, &box, UI_W_FIELD, "field");
+  ui_close(ui);
+}
+
+static void a_button(spfx_ui *ui, void *user) {
+  (void)user;
+  spfx_ui_button(ui, "Keep", NULL);
+}
+
+TEST(a_control_has_one_strong_edge_at_a_time) {
+  screen s;
+  open_screen(&s, a_field, NULL, (spfx_ui_surface_desc){.on_demand = true});
+  draw(&s);
+  feed(&s, (spfx_ui_event){.type = SPFX_UI_EVENT_POINTER_MOVE, .x = 50, .y = 15});
+  CHECK_COLOR(quad_of(settle(&s), UI_QUAD_BOX, 0)->border_color, ui_color(s.ui, SPFX_UI_C_BORDER_FIELD));
+  press_tab(&s);
+  const ui_draw_list *list = settle(&s);
+  CHECK_COLOR(quad_of(list, UI_QUAD_BOX, 0)->border_color, ui_color(s.ui, SPFX_UI_C_BORDER));
+  CHECK_COLOR(quad_of(list, UI_QUAD_BOX, 1)->border_color, ui_color(s.ui, SPFX_UI_C_FOCUS_RING));
+  spfx_ui_destroy(s.ui);
+
+  open_screen(&s, a_button, NULL, (spfx_ui_surface_desc){.on_demand = true});
+  CHECK_COLOR(quad_of(draw(&s), UI_QUAD_BOX, 0)->border_color, ui_color(s.ui, SPFX_UI_C_BORDER_FIELD));
+  press_tab(&s);
+  CHECK_COLOR(quad_of(draw(&s), UI_QUAD_BOX, 0)->border_color, ui_color(s.ui, SPFX_UI_C_BORDER));
   spfx_ui_destroy(s.ui);
 }
 

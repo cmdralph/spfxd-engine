@@ -171,7 +171,7 @@ static void bottom(spfx_ui *ui, screen_page *page) {
 
 static void popups(spfx_ui *ui, screen_page *page) {
   if (page->popup == NO_POPUP) return;
-  const char *name = page->popup == MENU_POPUP ? "things to add" : "delete";
+  const char *name = page->popup == MENU_POPUP ? "things to add" : "close";
   if (!page->opened) spfx_ui_popup_open(ui, name);
   page->opened = true;
   bool dialog = page->popup == DIALOG_POPUP;
@@ -180,16 +180,14 @@ static void popups(spfx_ui *ui, screen_page *page) {
                                .pad_x = SPFX_UI_TOKEN(SPACE_L), .pad_y = SPFX_UI_TOKEN(SPACE_L),
                                .gap = SPFX_UI_TOKEN(SPACE_S))))
     return;
-  spfx_ui_label(ui, dialog ? "Delete the fox and what is in it?" : "Add a thing",
+  spfx_ui_label(ui, dialog ? "Close without saving?" : "Add a thing",
                 BOX(.style = SPFX_UI_STYLE_HEADING, .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP));
-  spfx_ui_label(ui,
-                dialog ? "The lantern and the camera go with it. Undo brings all of them back."
-                       : "It appears in the middle of the view.",
+  spfx_ui_label(ui, dialog ? "The last 4 minutes aren't saved." : "It appears in the middle of the view.",
                 BOX(.style = SPFX_UI_STYLE_MUTED, .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP));
   begin_row(ui, "answers");
   spfx_ui_spacer(ui);
-  spfx_ui_button(ui, "Keep it", NULL);
-  spfx_ui_button(ui, dialog ? "Delete" : "Add sprite", BOX(.style = SPFX_UI_STYLE_PRIMARY));
+  spfx_ui_button(ui, dialog ? "Don't save" : "Not now", NULL);
+  spfx_ui_button(ui, dialog ? "Save" : "Add sprite", BOX(.style = SPFX_UI_STYLE_PRIMARY));
   spfx_ui_end(ui);
   spfx_ui_popup_end(ui);
 }
