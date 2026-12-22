@@ -160,7 +160,7 @@ spfx_subscription spfx_on(spfx_world *w, spfx_event_type type, spfx_entity entit
   wld_events *ev = w->events;
   if (!fn) return none;
   if (!spfx_registry_event(w->registry, type)) {
-    wld_report(w, "world.unknown-event", entity, NULL, 0, "Register its schema before subscribing.",
+    wld_report(w, "world.unknown-subscription", entity, NULL, 0, "Register its schema before subscribing.",
                "Something subscribed to an event type that isn't registered (%u).", (unsigned)type);
     return none;
   }
