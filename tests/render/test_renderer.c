@@ -1,6 +1,7 @@
 // What the renderer does when something is missing: materials that were destroyed, and scene targets that
 // can't be made. It runs on the recording backend, which can fail on demand.
-#include "gfx/recording.c" // NOLINT(bugprone-suspicious-include): as recording.h says.
+#include "gfx/recording.h" // test_gather.c holds its code for this program.
+#include "test.h"
 
 #include "render/render.h"
 

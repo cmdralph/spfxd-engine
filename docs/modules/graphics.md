@@ -121,7 +121,8 @@ Rules, each enforced by the cooker with a plain-English error at the author's li
 Engine resources have reserved names with fixed slots (`spfx_frame`, `spfx_pass`, `spfx_material`,
 `spfx_params`; `spfx_albedo`, `spfx_normal`, `spfx_lights`, `spfx_shadows`; vertex `spfx_bones`). A
 material's own images take slots 4 and up in declaration order. In engine and UI shaders, other resources take
-the lowest free slots in declaration order.
+the lowest free slots in declaration order. Slots go by name, so two resources of one stage that share a name,
+from two modules or namespaces, are refused.
 
 After Slang emits SPIR-V, the cooker finds each resource by name and **patches the set and binding words** to
 SDL's layout (vertex textures set 0, vertex uniforms set 1, fragment textures set 2, fragment uniforms set 3).
