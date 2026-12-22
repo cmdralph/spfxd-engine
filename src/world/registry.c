@@ -59,6 +59,7 @@ typedef struct reg_batch {
   spfx_event_type *events_to; // The new id of every registered event; 0 for one that ends.
   bool moves, changes;        // Ids move. A layout, name or id of something registered changes.
   bool events_move;           // An event gets another id or ends.
+  bool rebinds;               // Data read from a file would end up differently.
 } reg_batch;
 
 static bool batch_make(const spfx_registry *r, const spfx_schema *s, reg_batch *b) {
@@ -155,7 +156,11 @@ static bool batch_place(const spfx_registry *r, reg_batch *b) {
       b->claimed[info->id] = 1;
     }
     const spfx_type_info *old = wld_type_info(r, b->old[i]);
-    if (!old) continue;
+    if (!old) {
+      b->rebinds |= info->was && *info->was; // Files may know it by an earlier name.
+      continue;
+    }
+    b->rebinds |= reg_same_layout(old, info) && !reg_same_binding(old, info);
     b->remap[old->id] = info->id;
     b->moves |= old->id != info->id;
     b->changes |= old->id != info->id || !reg_same_text(old->name, info->name) || !reg_same_layout(old, info);
@@ -302,7 +307,7 @@ static bool add_schema(spfx_registry *r, const spfx_schema *schema, spfx_type *f
     commit_types(r, &b);
     commit_events(r, &b);
     commit_functions(r, &b);
-    r->epoch += b.changes;
+    r->epoch += b.changes || b.rebinds;
     if (first && b.type_count) *first = b.types[0]->info.id;
   } else {
     for (uint32_t i = 0; i < b.type_count; i++) reg_free_type(b.types[i]);

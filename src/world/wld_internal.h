@@ -200,7 +200,8 @@ extern const uint32_t wld_engine_schema_count;
 const spfx_type_info *wld_type_info(const spfx_registry *r, spfx_type type); // NULL if unknown
 void wld_registry_attach(spfx_registry *r, spfx_world *w);                   // Also gives the world a serial.
 void wld_registry_detach(spfx_registry *r, spfx_world *w);
-// Rises whenever an existing type gets another layout, name or id.
+// Rises whenever a prefab bound earlier could be bound differently: an existing type gets another layout,
+// name, id, default or earlier name, or a new type brings earlier names.
 uint32_t wld_registry_layout_epoch(const spfx_registry *r);
 spfx_allocator wld_registry_allocator(const spfx_registry *r);
 

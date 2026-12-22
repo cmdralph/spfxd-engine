@@ -135,11 +135,76 @@ static spfx_type declare_one(spfx_registry *r, const char *name, const char *con
              .name = name, .was = type_was, .fields = &info, .field_count = 1, .defaults = &initial});
 }
 
+// A blob of one entity holding `value` in a type made for the purpose, cooked by a registry of its own.
+static spfx_bytes blob_with(const char *name, const char *field, float value) {
+  spfx_registry *r = spfx_registry_create((spfx_allocator){0}, (spfx_diag_sink){0});
+  spfx_type type = declare_one(r, name, NULL, field, NULL, 0, 0);
+  spfx_world *w = spfx_world_create(&(spfx_world_desc){.registry = r});
+  spfx_add(w, spfx_spawn(w, NULL), type, &value);
+  spfx_bytes blob = spfx_cook(w, (spfx_entity){0}, (spfx_id){9}, (spfx_allocator){0});
+  spfx_world_destroy(w);
+  spfx_registry_destroy(r);
+  return blob;
+}
+
+static float placed_value(core *c, spfx_prefab *prefab, const char *type) {
+  spfx_entity e = spfx_instantiate(c->w, prefab, NULL);
+  const float *value = spfx_get(c->w, e, spfx_type_named(c->w, type));
+  return value ? *value : -1;
+}
+
 static spfx_prefab *load_blob(core *c, spfx_bytes blob) {
   spfx_prefab *prefab = spfx_prefab_load(spfx_world_registry(c->w), blob, core_sink(c));
   spfx_cooked_free((spfx_allocator){0}, blob);
   CHECK(prefab != NULL);
   return prefab;
+}
+
+TEST(a_loaded_prefab_learns_that_a_field_was_renamed) {
+  core c;
+  core_open(&c);
+  spfx_registry *r = spfx_world_registry(c.w);
+  declare_one(r, "patrol", NULL, "pace", NULL, 1, 0);
+  spfx_prefab *prefab = load_blob(&c, blob_with("patrol", "speed", 7));
+  CHECK_NEAR(placed_value(&c, prefab, "patrol"), 1, 0);
+  static const char *const was[] = {"speed", NULL};
+  spfx_world_tick_begin(c.w); // Only what a prefab would read changes, so nothing has to wait.
+  CHECK(declare_one(r, "patrol", NULL, "pace", was, 1, 0) != 0);
+  CHECK_NEAR(placed_value(&c, prefab, "patrol"), 7, 0);
+  spfx_world_tick_end(c.w);
+  spfx_prefab_destroy(prefab);
+  core_close(&c);
+}
+
+TEST(a_loaded_prefab_finds_a_type_that_arrives_under_a_new_name) {
+  core c;
+  core_open(&c);
+  spfx_prefab *prefab = load_blob(&c, blob_with("speedy", "speed", 7));
+  CHECK_NEAR(placed_value(&c, prefab, "fast"), -1, 0);
+  static const char *const was[] = {"speedy", NULL};
+  declare_one(spfx_world_registry(c.w), "fast", was, "speed", NULL, 1, 0);
+  CHECK_NEAR(placed_value(&c, prefab, "fast"), 7, 0);
+  spfx_prefab_destroy(prefab);
+  core_close(&c);
+}
+
+TEST(a_loaded_prefab_takes_changed_defaults_and_transient_flags) {
+  core c;
+  core_open(&c);
+  spfx_registry *r = spfx_world_registry(c.w);
+  declare_one(r, "patrol", NULL, "pace", NULL, 3, 0);
+  spfx_prefab *prefab = load_blob(&c, blob_with("patrol", "speed", 7)); // Has no pace.
+  CHECK_NEAR(placed_value(&c, prefab, "patrol"), 3, 0);
+  declare_one(r, "patrol", NULL, "pace", NULL, 9, 0);
+  CHECK_NEAR(placed_value(&c, prefab, "patrol"), 9, 0);
+  spfx_prefab_destroy(prefab);
+
+  prefab = load_blob(&c, blob_with("patrol", "pace", 7));
+  CHECK_NEAR(placed_value(&c, prefab, "patrol"), 7, 0);
+  declare_one(r, "patrol", NULL, "pace", NULL, 9, SPFX_FIELD_TRANSIENT);
+  CHECK_NEAR(placed_value(&c, prefab, "patrol"), 9, 0);
+  spfx_prefab_destroy(prefab);
+  core_close(&c);
 }
 
 TEST(the_asset_kinds_of_a_prefab_outlive_a_change_of_layout) {

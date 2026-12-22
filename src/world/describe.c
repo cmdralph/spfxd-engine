@@ -365,3 +365,26 @@ bool reg_same_payload(const spfx_event_info *a, const spfx_event_info *b) {
   return a->size == b->size && reg_same_text(a->name, b->name) &&
          same_fields(a->fields, a->field_count, b->fields, b->field_count);
 }
+
+static bool same_names(const char *const *a, const char *const *b) {
+  for (; a && *a && b && *b; a++, b++)
+    if (!reg_same_text(*a, *b)) return false;
+  return !(a && *a) && !(b && *b);
+}
+
+bool reg_same_binding(const spfx_type_info *a, const spfx_type_info *b) {
+  static const unsigned char zero[SPFX_MAX_COMPONENT_SIZE] = {0};
+  const unsigned char *x = a->defaults ? a->defaults : zero, *y = b->defaults ? b->defaults : zero;
+  if (!same_names(a->was, b->was)) return false;
+  for (uint32_t i = 0; i < a->field_count; i++) {
+    const spfx_field_info *f = &a->fields[i], *g = &b->fields[i];
+    // Field by field, because what lies between them means nothing.
+    if (!same_names(f->was, g->was) ||
+        (f->flags & SPFX_FIELD_TRANSIENT) != (g->flags & SPFX_FIELD_TRANSIENT) ||
+        memcmp(x + f->offset, y + f->offset, (size_t)f->size * f->count) != 0)
+      return false;
+    for (uint32_t v = 0; v < f->value_count; v++)
+      if (!same_names(f->values[v].was, g->values[v].was)) return false;
+  }
+  return true;
+}
