@@ -219,7 +219,10 @@ bool sct_function_offered(const spfx_function_info *function, bool *method) {
   if (!usable(function->name) || listed(function->name, *method ? entity_members : globals)) return false;
   for (uint32_t i = 0; i < function->param_count; i++)
     if (function->params[i].count > 1 || function->params[i].kind == SPFX_KIND_RECT) return false;
-  return function->result != SPFX_KIND_RECT;
+  // The reflection says neither how long a text is nor which choices there are, so no game can hand one out.
+  // tests/sheet/test_offered.c compares this with what the runtime binds.
+  return function->result != SPFX_KIND_RECT && function->result != SPFX_KIND_ENUM &&
+         function->result != SPFX_KIND_STRING;
 }
 
 static void put_function(def_writer *w, const spfx_function_info *function) {

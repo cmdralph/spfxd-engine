@@ -46,7 +46,8 @@ TEST(a_window_is_drawn_and_followed) {
     CHECK_INT(info.pixel_width, width);
     CHECK_INT(info.pixel_height, height);
     CHECK_NEAR((float)info.width * info.scale, width, 1);
-    CHECK(!info.focused);
+    // Without a window manager even a window that asks for no focus can get it.
+    CHECK_INT(info.focused, (SDL_GetWindowFlags(p.app->window.handle) & SDL_WINDOW_INPUT_FOCUS) != 0);
     spfx_set_title(p.app, "Test");
     CHECK_STR(SDL_GetWindowTitle(p.app->window.handle), "Test");
     spfx_set_title_bar(p.app, (spfx_color){0.1f, 0.1f, 0.12f, 1}, true);

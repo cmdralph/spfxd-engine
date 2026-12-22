@@ -46,7 +46,7 @@ static inline void rig_on_diag(void *user, const spfx_diag *diag) {
   rig_text(out->path, sizeof(out->path), diag->path);
 }
 
-// How many diagnostics have this code; -1 stands for any severity.
+// How many diagnostics have this code.
 static inline int rig_reports(const rig *r, const char *code) {
   int count = 0;
   for (int i = 0; i < BAS_MIN(r->count, BAS_COUNT(r->diags)); i++) count += !strcmp(r->diags[i].code, code);
@@ -137,6 +137,47 @@ static inline double rig_number(rig *r, spfx_entity e, uint64_t script, const ch
   spfx_script_value value;
   if (!spfx_script_get(r->scripts, e, (spfx_id){script}, field, &value)) return -12345;
   return value.kind == SPFX_KIND_BOOL ? value.as.boolean : value.as.number;
+}
+
+// Loads `body` as the function go(self) of a script of its own on a new entity, and calls it.
+static inline bool rig_run(rig *r, uint64_t id, const char *body, spfx_script_value *result) {
+  char source[8192];
+  snprintf(source, sizeof(source), "local T = {} function T.go(self) %s\nend return T", body);
+  if (!rig_load(r, (payload_desc){.id = id}, source, NULL)) return false;
+  return spfx_script_call(r->scripts, rig_spawn(r, "Tester", id), (spfx_id){id}, "go", NULL, 0, result);
+}
+
+// What scripts printed since the last time, joined by spaces. Fails the test if anything else was reported.
+static inline const char *rig_printed(rig *r, const char *file, int line) {
+  static char text[8192];
+  size_t len = 0;
+  bool other = false;
+  text[0] = 0;
+  for (int i = 0; i < BAS_MIN(r->count, BAS_COUNT(r->diags)); i++) {
+    other = other || strcmp(r->diags[i].code, "script.print") != 0;
+    len += (size_t)snprintf(text + len, sizeof(text) - len, "%s%s", len ? " " : "", r->diags[i].message);
+    if (len >= sizeof(text)) abort();
+  }
+  if (other) rig_quiet_at(r, file, line);
+  r->count = 0;
+  return text;
+}
+#define CHECK_PRINTED(r, expected) CHECK_STR(rig_printed((r), __FILE__, __LINE__), expected)
+
+static inline void rig_set_number(rig *r, spfx_entity e, uint64_t script, const char *field, double number) {
+  spfx_script_value value = {.kind = SPFX_KIND_F64, .as.number = number};
+  if (!spfx_script_set(r->scripts, e, (spfx_id){script}, field, &value))
+    test_fail(__FILE__, __LINE__, "`%s` was not set", field);
+}
+
+static inline void rig_set_entity(rig *r, spfx_entity e, uint64_t script, const char *field, spfx_entity to) {
+  spfx_script_value value = {.kind = SPFX_KIND_ENTITY, .as.entity = to};
+  if (!spfx_script_set(r->scripts, e, (spfx_id){script}, field, &value))
+    test_fail(__FILE__, __LINE__, "`%s` was not set", field);
+}
+
+static inline scr_base *rig_row(rig *r, spfx_entity e, uint64_t script) {
+  return spfx_edit(r->world, e, spfx_scripts_type(r->scripts, (spfx_id){script}));
 }
 
 #define NUMBER_FIELD(field, value)                                                                           \

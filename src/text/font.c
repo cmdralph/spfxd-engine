@@ -240,15 +240,29 @@ hb_font_t *txt_shaper_get(txt_system *txt, txt_style style) {
   return font;
 }
 
+static float capital_height(hb_font_t *font, float ascent, float em) {
+  hb_position_t stated = 0;
+  hb_ot_metrics_get_position(font, HB_OT_METRICS_TAG_CAP_HEIGHT, &stated);
+  float height = (float)stated / 64.0f;
+  if (height > 0 && height <= ascent) return height;
+  hb_codepoint_t glyph = 0;
+  hb_glyph_extents_t box = {0};
+  if (hb_font_get_nominal_glyph(font, 'H', &glyph)) hb_font_get_glyph_extents(font, glyph, &box);
+  height = (float)box.y_bearing / 64.0f;
+  return height > 0 && height <= ascent ? height : 0.7f * em;
+}
+
 txt_metrics txt_metrics_get(txt_system *txt, txt_style style) {
   float em = (float)style.size / 64.0f;
   hb_font_extents_t e = {0};
-  hb_font_get_h_extents(txt_shaper_get(txt, style), &e);
+  hb_font_t *font = txt_shaper_get(txt, style);
+  hb_font_get_h_extents(font, &e);
   txt_metrics m = {(float)e.ascender / 64.0f, (float)-e.descender / 64.0f, (float)e.line_gap / 64.0f};
   // A damaged font may claim anything.
   if (!(m.ascent > 0 && m.ascent <= 4 * em)) m.ascent = 0.8f * em;
   if (!(m.descent >= 0 && m.descent <= 4 * em)) m.descent = 0.2f * em;
   if (!(m.gap >= 0 && m.gap <= 4 * em)) m.gap = 0;
+  m.capitals = capital_height(font, m.ascent, em);
   return m;
 }
 

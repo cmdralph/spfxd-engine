@@ -1,0 +1,52 @@
+spfx = "sheet 1"
+id = "1c7n2k5m0q8y"
+
+[variable.1a7c3e9g5j2k] # reach
+name = "reach"
+value = 0.9
+
+[variable.2b8d4f0h6k3m] # spin
+name = "spin"
+value = 8
+
+# The coin turns.
+[row.3c9e5g1j7m4n]
+
+[do.4d0f6h2k8n5p] # set
+parent = "3c9e5g1j7m4n"
+op = "set"
+target = "self.sprite.frame"
+value = "math.floor(time.now * spin) % 4"
+
+# The fox takes it by touching it. Physics will bring a touch event in a later phase; until then the coin
+# looks for the fox itself.
+[row.5e1g7j3m9p6q]
+
+[variable.6f2h8k4n0q7r] # fox
+parent = "5e1g7j3m9p6q"
+name = "fox"
+type = "entity"
+
+[do.7g3j9m5p1r8s] # set
+parent = "5e1g7j3m9p6q"
+op = "set"
+target = "fox"
+value = "nearest(\"player\", self.position)"
+
+[row.8h4k0n6q2s9t]
+parent = "5e1g7j3m9p6q"
+
+[if.9j5m1p7r3t0v] # test
+parent = "8h4k0n6q2s9t"
+op = "test"
+value = "fox.alive and vector.magnitude(fox.position + vector.create(0, fox.height / 2, 0) - self.position) < reach"
+
+[do.1k6n2q8s4v1w] # add
+parent = "8h4k0n6q2s9t"
+op = "add"
+target = "fox.coins"
+value = "1"
+
+[do.2m7p3r9t5w2x] # destroy
+parent = "8h4k0n6q2s9t"
+op = "destroy"
