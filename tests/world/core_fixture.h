@@ -8,6 +8,11 @@
 
 #include <stdlib.h>
 
+// Release builds record no lines, and then every mistake of a kind counts as the same one. These tests tell
+// mistakes apart by their lines, so they always pass them.
+#undef SPFX_SITE
+#define SPFX_SITE __FILE__, __LINE__
+
 typedef struct core {
   spfx_world *w;
   long long bytes; // Outstanding.
