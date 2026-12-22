@@ -45,9 +45,20 @@ void ui_pointer_lock(spfx_ui *ui, ui_surface *surface, bool locked) {
   if (ui->host.pointer_lock) ui->host.pointer_lock(ui->host.user, surface->handle, locked);
 }
 
+// The innermost box around the pointer that has something to say about it.
+static spfx_ui_cursor wanted_cursor(const ui_surface *s) {
+  const ui_node *n = ui_node_by_id(s, s->active ? s->active : s->under);
+  if (!s->active && s->under_bar) return SPFX_UI_CURSOR_ARROW;
+  for (; n; n = n->parent ? ui_at(s, n->parent) : NULL) {
+    if (n->decl.box.cursor) return (spfx_ui_cursor)n->decl.cursor;
+    if (n->decl.box.flags & SPFX_UI_CLICKABLE)
+      return n->disabled ? SPFX_UI_CURSOR_ARROW : (spfx_ui_cursor)n->decl.cursor;
+  }
+  return SPFX_UI_CURSOR_ARROW;
+}
+
 void ui_show_cursor(spfx_ui *ui, ui_surface *surface) {
-  const ui_node *node = ui_node_by_id(surface, surface->active ? surface->active : surface->hot);
-  spfx_ui_cursor cursor = node ? (spfx_ui_cursor)node->decl.cursor : SPFX_UI_CURSOR_ARROW;
+  spfx_ui_cursor cursor = wanted_cursor(surface);
   if (surface->cursor == cursor) return;
   surface->cursor = cursor;
   if (ui->host.cursor) ui->host.cursor(ui->host.user, surface->handle, cursor);
