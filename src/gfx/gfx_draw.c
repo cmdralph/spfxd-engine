@@ -369,8 +369,11 @@ void gfx_draw(gfx_device *gfx, uint32_t first_index, uint32_t index_count, uint3
   gfx_draw_state *s = &gfx->state;
   uint32_t later[2];
   for (int stage = 0; stage < 2; stage++) {
-    uint32_t declared = (1u << p->textures.count[stage]) - 1;
-    later[stage] = s->texture_dirty[stage] & ~declared;
+    // A gap below the count is not read, so its slot waits for a pipeline that does.
+    uint32_t read = 0;
+    for (uint32_t slot = 0; slot < p->textures.count[stage]; slot++)
+      if (p->textures.kinds[stage][slot] != SPFX_SHADER_TEXTURE_UNUSED) read |= 1u << slot;
+    later[stage] = s->texture_dirty[stage] & ~read;
   }
   if ((s->dirty & GFX_DIRTY_PIPELINE) || s->texture_dirty[0] != later[0] || s->texture_dirty[1] != later[1])
     check_texture_kinds(gfx, p);
@@ -379,7 +382,7 @@ void gfx_draw(gfx_device *gfx, uint32_t first_index, uint32_t index_count, uint3
   s->pipeline_desc = &p->desc;
   gfx->ops->draw(gfx->ctx, s, first_index, index_count, instance_count);
   s->dirty = 0;
-  // Slots this pipeline does not declare stay dirty for the next one that does.
+  // Slots this pipeline does not read stay dirty for the next one that does.
   s->texture_dirty[0] = later[0];
   s->texture_dirty[1] = later[1];
   gfx->counting.draws++;

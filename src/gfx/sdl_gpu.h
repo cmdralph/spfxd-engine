@@ -41,10 +41,15 @@ typedef struct sdl_pipeline {
 
 typedef struct sdl_window {
   SDL_Window *window;
-  sdl_texture image; // This frame's swapchain texture.
+  // What the frame draws into. The engine's own, so that nothing of the frame is in the command buffer that
+  // holds the screen's image: that one can be handed over at any time.
+  sdl_texture *image;
+  SDL_GPUCommandBuffer *showing; // Holds `screen` until it is submitted. NULL when no image is waiting.
+  SDL_GPUTexture *screen;        // This frame's swapchain texture,
+  uint32_t width, height;        // of this size.
+  uint32_t image_width, image_height;
   bool vsync;
   SDL_GPUPresentMode mode, no_wait_mode;
-  uint64_t acquired_frame;
 } sdl_window;
 
 typedef struct sdl_ctx {
@@ -73,17 +78,15 @@ typedef struct sdl_ctx {
   SDL_GPUCopyPass *copy;          // Open while writes follow each other between passes.
   SDL_GPURenderPass *pass;
   bool pass_named;
-  uint32_t bound[2]; // Texture slots bound in this pass, one bit each.
-  // What the frame's shaders see, to set again if the frame has to continue in a second command buffer.
-  uint8_t uniforms[SPFX_SHADER_UNIFORM_SLOTS][SPFX_SHADER_MAX_UNIFORM_BYTES];
-  uint32_t uniform_bytes[SPFX_SHADER_UNIFORM_SLOTS];
+  uint32_t bound[2];               // Texture slots bound in this pass, one bit each.
+  BAS_ARRAY(sdl_window *) showing; // The windows whose image waits to be shown.
 } sdl_ctx;
 
 // Opens a copy pass: the frame's own between render passes, else one of its own that copy_end submits.
 SDL_GPUCopyPass *gfx_sdl_copy_begin(sdl_ctx *ctx);
 bool gfx_sdl_copy_end(sdl_ctx *ctx);
-// Submits what the frame recorded so far, showing its window images, and carries on in a new command buffer.
-bool gfx_sdl_split_frame(sdl_ctx *ctx);
+// Copies the window's image to the screen's and submits that. It shows what was submitted before this call.
+bool gfx_sdl_show(sdl_ctx *ctx, sdl_window *window);
 // Waits until the GPU has nothing left to do. False if the device is lost.
 bool gfx_sdl_idle(sdl_ctx *ctx);
 SDL_GPUTransferBuffer *gfx_sdl_transfer_buffer(sdl_ctx *ctx, SDL_GPUTransferBufferUsage usage,

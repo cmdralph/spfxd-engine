@@ -121,7 +121,8 @@ Rules, each enforced by the cooker with a plain-English error at the author's li
 Engine resources have reserved names with fixed slots (`spfx_frame`, `spfx_pass`, `spfx_material`,
 `spfx_params`; `spfx_albedo`, `spfx_normal`, `spfx_lights`, `spfx_shadows`; vertex `spfx_bones`). A
 material's own images take slots 4 and up in declaration order. In engine and UI shaders, other resources take
-the lowest free slots in declaration order.
+the lowest free slots in declaration order. Slots go by name, so two resources of one stage that share a name,
+from two modules or namespaces, are refused.
 
 After Slang emits SPIR-V, the cooker finds each resource by name and **patches the set and binding words** to
 SDL's layout (vertex textures set 0, vertex uniforms set 1, fragment textures set 2, fragment uniforms set 3).
@@ -304,6 +305,9 @@ visible meshes with shadows. The figures below are estimates until measured.
 - Window images are acquired per frame and sized then; a resize needs no event and no rebuild. Scene targets
   follow the view's size. A minimised or zero-sized window is skipped; the app must then pace itself. The
   first window attached with vsync sets the pace and others never add a wait.
+- When a scene's targets can't be made, the views of that size go without the 3D world, and the renderer tries
+  again about every 60 frames. A destroyed material that is still in use is reported once, and again only after
+  another material is destroyed.
 - A window image cannot be read back or sampled. A screenshot renders that frame into a target and shows it.
 - Pointer events and view functions use the same unit, pixels, including on high-density displays.
 
@@ -365,7 +369,9 @@ or reset a GPU; nothing can prevent that short of not running it.
 
 **SDL GPU.** Vulkan and Metal only, shader formats SPIR-V and MSL. Per-frame data uses SDL's resource cycling:
 cycle on the first write of a frame, never overwrite a range already referenced; render targets are never
-cycled, which would multiply their memory. Vertex and index data live in separate buffers. Uniforms are pushed to both stages. Metal compiles MSL source at load, entry `main0`.
+cycled, which would multiply their memory. A window's image is an engine-owned texture, copied to the swapchain
+image at frame end. The swapchain image is held by a command buffer of its own, so a window can be detached in
+the middle of a frame without handing the other windows' images over early. Vertex and index data live in separate buffers. Uniforms are pushed to both stages. Metal compiles MSL source at load, entry `main0`.
 
 **OpenGL.** gfx creates a hidden window for the context, so it works headless and before the first window;
 all windows use the same attributes and share the context. Functions are loaded with `SDL_GL_GetProcAddress`

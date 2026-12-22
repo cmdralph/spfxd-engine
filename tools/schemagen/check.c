@@ -25,6 +25,7 @@ typedef struct checker {
   gen_context *g;
   name_set identifiers; // Every C identifier the headers make.
   name_set old_names;   // Component names, now and before.
+  name_set functions;   // Registered by name, so a second one would silently replace the first.
   claim component_ids[ENGINE_IDS + 1], event_ids[ENGINE_IDS + 1];
 } checker;
 
@@ -72,18 +73,6 @@ static const char *const keywords[] = {
     "elseif", "end", "function", "in", "local", "nil", "repeat", "then", "until",
     // Macros of the C library and of Windows headers
     "assert", "errno", "far", "near", "offsetof", "stderr", "stdin", "stdout", NULL};
-
-// Names whose spfx_ or SPFX_ form the hand-written headers already use.
-static const char *const engine_names[] = {
-    "allocator",  "api",       "asset",         "author",     "author_kind",   "bytes",
-    "color",      "diag",      "diag_sink",     "event",      "event_fn",      "event_info",
-    "event_type", "field",     "field_info",    "field_meta", "function_info", "id",
-    "image_ref",  "item_meta", "kind",          "mat4",       "material_ref",  "max",
-    "mesh_ref",   "meta",      "printf",        "quat",       "rect",          "registry",
-    "rgb",        "schema",    "script_ref",    "severity",   "site",          "spawn",
-    "spawn_desc", "span",      "static_assert", "str",        "subscription",  "tag",
-    "texture",    "type",      "type_info",     "value_info", "vec2",          "vec3",
-    "vec4",       "version",   "world",         "world_desc", "font_ref",      NULL};
 
 typedef enum name_of {
   NAME_TYPE, // Component, event or enum: becomes spfx_<name>.
@@ -133,7 +122,7 @@ static bool check_name(checker *c, const char *path, gen_pos pos, const char *na
     why = "is reserved for the generated code";
   } else if (of == NAME_FIELD && is_padding_name(name)) {
     why = "is reserved for padding";
-  } else if (of == NAME_TYPE && in_list(engine_names, name)) {
+  } else if (of == NAME_TYPE && in_list(gen_engine_names, name)) {
     why = "is already used by the engine";
   }
   if (why) gen_error(c->g, "schema.name", path, pos, hint, "The name '%s' %s.", name, why);
@@ -142,6 +131,14 @@ static bool check_name(checker *c, const char *path, gen_pos pos, const char *na
 
 // Records a C identifier, reporting it if something else already makes it.
 static bool claim_identifier(checker *c, const gen_schema *s, gen_pos pos, const char *identifier) {
+  // What is made from a name can collide too: a component "doc" would make spfx_doc_add.
+  // The same goes for an enum value or an event that would make SPFX_KEY_DOWN again.
+  if ((strncmp(identifier, "spfx_", 5) == 0 && in_list(gen_engine_names, identifier + 5)) ||
+      (strncmp(identifier, "SPFX_", 5) == 0 && in_list(gen_engine_constants, identifier + 5))) {
+    gen_error(c->g, "schema.name", s->path, pos, "Choose another name.",
+              "This makes the C name %s, which the engine's headers already use.", identifier);
+    return false;
+  }
   const claim *earlier = set_add(&c->identifiers, identifier, s->path, pos.line);
   if (earlier)
     gen_error(c->g, "schema.duplicate", s->path, pos, "Rename one of them.",
@@ -193,11 +190,13 @@ static const char *unfit(gen_kind kind, double value) {
     if (kind == GEN_U32 && (value < 0 || value > UINT32_MAX)) return "does not fit a u32";
   } else if (kind != GEN_F64 && fabs(value) > (double)FLT_MAX) {
     return "does not fit an f32";
+  } else if (kind != GEN_F64 && value != 0 && (float)value == 0) {
+    return "is too small for an f32";
   }
   return NULL;
 }
 
-static void check_numbers(checker *c, const gen_schema *s, const gen_field *f) {
+static void check_numbers(checker *c, const gen_schema *s, const gen_field *f, name_of of) {
   if ((f->has_range || f->has_step) && !is_number(f->kind)) {
     gen_error(c->g, "schema.range", s->path, f->range_pos, "Remove range and step.",
               "Only numbers, vectors, colours and rectangles have a range.");
@@ -219,7 +218,13 @@ static void check_numbers(checker *c, const gen_schema *s, const gen_field *f) {
   if (f->has_step && (unfit(f->kind, f->step) || !(f->step > 0)))
     gen_error(c->g, "schema.range", s->path, f->range_pos, NULL, "step must be a positive %s.",
               f->kind == GEN_I32 || f->kind == GEN_U32 ? "whole number" : "number");
-  if (!is_number(f->kind)) return;
+  // A parameter is always given, so it has no default to check.
+  if (!is_number(f->kind) || of == NAME_PARAM) return;
+  if (f->count && !f->has_default && f->has_range && (f->min > 0 || f->max < 0)) {
+    gen_error(c->g, "schema.range", s->path, f->range_pos, "Widen the range to include 0, or remove range.",
+              "The elements of an array start at zero, so its range must include zero.");
+    return;
+  }
 
   bool scalar = parts_of(f->kind) == 1;
   gen_pos pos = f->has_default ? f->default_pos : f->range_pos;
@@ -322,7 +327,7 @@ static void check_fields(checker *c, const gen_schema *s, gen_item *item, int fi
   }
   for (int i = first; i < item->field_count; i++) {
     check_was(c, &set, s, &item->fields[i].was);
-    check_numbers(c, s, &item->fields[i]);
+    check_numbers(c, s, &item->fields[i], of);
     check_says(c, s, &item->fields[i]);
   }
   set_free(&set);
@@ -399,7 +404,12 @@ static void check_event(checker *c, const gen_schema *s, gen_item *item) {
 }
 
 static void check_function(checker *c, const gen_schema *s, gen_item *item) {
-  check_name(c, s->path, item->pos, item->name, NAME_FUNCTION);
+  if (check_name(c, s->path, item->pos, item->name, NAME_FUNCTION)) {
+    const claim *earlier = set_add(&c->functions, item->name, s->path, item->pos.line);
+    if (earlier)
+      gen_error(c->g, "schema.duplicate", s->path, item->pos, "Rename one of them.",
+                "The function '%s' is already in %s line %d.", item->name, earlier->path, earlier->line);
+  }
   // It is written into C as it is, so nothing but a plain name may pass.
   if (item->c && (!is_identifier(item->c, true) || in_list(keywords, item->c)))
     gen_error(c->g, "schema.name", s->path, item->c_pos, "Give the name of one C function.",
@@ -453,6 +463,7 @@ void gen_check(gen_context *g, gen_schema *schemas, int count) {
   c->g = g;
   set_init(&c->identifiers);
   set_init(&c->old_names);
+  set_init(&c->functions);
   for (int i = 0; i < count; i++) {
     check_file_name(c, &schemas[i]);
     for (int k = 0; k < schemas[i].components.count; k++)
@@ -471,5 +482,6 @@ void gen_check(gen_context *g, gen_schema *schemas, int count) {
   }
   set_free(&c->identifiers);
   set_free(&c->old_names);
+  set_free(&c->functions);
   BAS_DELETE(heap(), c);
 }

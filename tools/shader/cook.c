@@ -52,7 +52,10 @@ static bool check_pair(const cook *c, const shd_unit *vertex, const shd_unit *fr
     for (int k = 0; k < vertex->block_count; k++) {
       if (strcmp(vertex->blocks[k].name, block->name) != 0 || same_members(&vertex->blocks[k], block))
         continue;
-      shd_refuse(&c->sources, block->name, "Give it a struct that no other constant buffer has as a member.",
+      // Also what two modules get that each declare their own buffer of this name, one per stage.
+      shd_refuse(&c->sources, block->name,
+                 "Rename one if they are two buffers. Else give it a struct that no other constant buffer "
+                 "has as a member.",
                  "OpenGL would see the constant buffer \"%s\" differently in the two stages.", block->name);
       return false;
     }
