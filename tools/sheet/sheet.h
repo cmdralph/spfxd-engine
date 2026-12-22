@@ -38,6 +38,8 @@ typedef struct sht_type {
   const spfx_type_info *component; // COMPONENT
   // ENTITY: it can also be the entity that stands for nobody. Luau takes that one for true, unlike nil.
   bool nobody;
+  // ENTITY: a row's own variable, or what comes from one. It's nil for none, and may be despawned.
+  bool gone;
 } sht_type;
 
 typedef struct sht_variable {
@@ -49,6 +51,21 @@ typedef struct sht_variable {
 
 typedef BAS_ARRAY(const char *) sht_name_list;
 
+// A field that a script or sheet declares, by any name it's declared under.
+typedef struct sht_field {
+  const char *name;
+  sht_kind kind; // SHT_ANY if two declare it differently.
+  uint64_t only; // The one that declares it, or 0 if several do.
+} sht_field;
+
+typedef struct sht_fields {
+  BAS_ARRAY(sht_field) items;
+  bas_map by_name;
+  bas_arena arena; // Holds the names.
+  uint64_t key;    // Of the declarations it was made from.
+  int built;       // How often it was made anew.
+} sht_fields;
+
 // Everything a value can refer to, and what was found out while reading values.
 typedef struct sht_names {
   bas_arena *arena; // Holds every string made here.
@@ -57,7 +74,9 @@ typedef struct sht_names {
   size_t component_count;
   const sht_variable *variables; // Rows' own first, then the sheet's.
   sht_name_list row_variables;   // Of any row, for a better message.
-  sht_name_list others;          // Fields of every script and sheet known now.
+  const sht_fields *fields;      // Of every script and sheet in the environment, kept there.
+  sht_fields sheets;             // Of the sheets in the store.
+  spfx_id sheet;                 // This one: what the environment says about its own fields is old.
   bool others_unsure;            // Some may not be known yet, so a missing one isn't an error.
   bool has_dt;                   // The code is inside a function with a `dt`.
   sht_name_list needs;           // Out: components used, in the order of their first use.
@@ -65,6 +84,9 @@ typedef struct sht_names {
   const char *problem, *hint;    // Out: why the last call failed, or a warning if it didn't. Else NULL.
 } sht_names;
 
+// Whether another script or sheet declares a field of this name, and of which kind.
+bool sht_other(const sht_names *names, const char *name, sht_kind *kind);
+void sht_other_names(const sht_names *names, sht_name_list *out);
 // Names of the environment and of the sheets in the store. Free with sht_names_free.
 void sht_names_open(sht_names *names, const spfx_script_env *env, const spfx_store *store, spfx_id sheet,
                     bas_arena *arena);
@@ -117,6 +139,7 @@ typedef enum sht_form {
 
 // How strongly an operator holds its two sides together, as in Luau's own table.
 enum {
+  SHT_OR_BINDS = 1,
   SHT_AND_BINDS = 2,
   SHT_COMPARE_BINDS = 3,
   SHT_ADD_BINDS = 6,
@@ -136,13 +159,21 @@ typedef struct sht_value {
   sht_type type;
   int priority;  // Of the operator at its top, one of SHT_*_BINDS. Anything lower needs brackets there.
   bool constant; // A number, a text, true, false or nil.
+  int said;      // Like priority, of the operator at the top of what was typed.
+  // The test whether there is an entity, where Luau wouldn't tell by itself. Else NULL.
+  const char *there;
+  int there_priority;
+  bool effect; // It calls a function of the schema, so it mustn't be written twice.
+  // Something to call once before the rest: the value is `first` if that is an entity, else `code`.
+  const char *first;
 } sht_value;
 
 // Reads one expression. False, with names->problem, if it is anything else or uses an unknown name.
 bool sht_read_value(sht_names *names, sht_form form, spfx_str text, sht_value *out);
 
 // The text as it has to stand between these quotes, '"' or '`'. With 0 it's only made fit for one line of a
-// comment or message: line breaks and the like become spaces.
+// comment or message: line breaks and the like become spaces. Marks that turn the direction of writing are
+// written as escapes, or left out with 0.
 const char *sht_quote(bas_arena *arena, spfx_str text, char quote);
 
 // ---- vocabulary.c ----
@@ -186,6 +217,9 @@ void sht_ops(spfx_script_env *env, spfx_sheet_role role, const sht_names *names,
 // Whether sheets will know this word later, and what to do until then (hint, may be NULL).
 bool sht_later_word(spfx_sheet_role role, const char *word, const char **hint);
 void sht_vocabulary_free(spfx_script_env *env);
+// Where names.c keeps the fields of the environment's files. It goes when the words do.
+sht_fields *sht_env_fields(spfx_script_env *env);
+void sht_fields_free(sht_fields *fields, spfx_allocator a);
 
 // ---- param.c: what the fields of an object hold ----
 

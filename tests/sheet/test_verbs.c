@@ -37,7 +37,7 @@ TEST(conditions_have_code_and_a_sentence) {
       {"op = 'test'\nvalue = 'open'", "self.open", "open is true"},
       {"op = 'test'\nnot = true\nvalue = 'open'", "not self.open", "open isn't true"},
       {"op = 'test'\nnot = true\nvalue = 'open and score > 1'", "not (self.open and self.score > 1)",
-       "It isn't true that open and score > 1"},
+       "It isn't true that (open and score > 1)"},
       {"op = 'test'\nvalue = 'self.sprite.hidden'", "self.sprite.hidden", "Its sprite is hidden"},
       // An entity variable that is empty holds a nobody, which Luau would take for true.
       {"op = 'test'\nvalue = 'other'", "self.other.alive", "other is there"},

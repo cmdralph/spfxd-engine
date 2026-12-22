@@ -4,9 +4,11 @@
 // Nothing a person typed is ever copied into the output as it is: comments, line breaks and anything that
 // isn't part of one expression can't get through.
 #include "script/luau_shim.h"
-#include "sheet/sheet.h"
+#include "sheet/expression_problems.h"
+#include "sheet/expression_words.h"
 
 using namespace Luau;
+using namespace sht;
 
 namespace {
 
@@ -15,118 +17,12 @@ const int max_depth = 100; // Of brackets and operators in one value.
 // read on a thread of their own, which would be slow for every small number.
 const size_t shallow = 64;
 
-struct wrong {
-  std::string problem, hint;
-};
-
-enum class place { none, writable, read_only, foreign, vector_part };
-
-// One part of a value, printed three ways.
-struct piece {
-  std::string code, typed, words, subject, predicate, owner, field;
-  sht_type type = {};
-  int priority = SHT_WORD_BINDS; // Of the operator at the top. Higher binds stronger.
-  place at = place::none;
-  bool constant = false;
-  std::string part_hint; // For a vector: what to write to set one part of it, without the part's name.
-};
-
 sht_type type_of(sht_kind kind, bool maybe = false) {
   return sht_type{kind, maybe, nullptr, false};
 }
 
-std::string quoted(const std::string &text) {
-  return "`" + text + "`";
-}
-
-std::string did_you_mean(const char *near, const std::string &before = "") {
-  return near ? "Did you mean " + quoted(before + near) + "?" : std::string();
-}
-
-bool has_word(const char *list, const char *word) {
-  return strstr(list, (" " + std::string(word) + " ").c_str());
-}
-
-std::string with_spaces(std::string name) {
-  for (char &c : name)
-    if (c == '_') c = ' ';
-  return name;
-}
-
-std::string possessive(const std::string &thing) {
-  return thing == "this" ? "its" : thing + "'s";
-}
-
-const char *kind_words(sht_kind kind) {
-  switch (kind) {
-  case SHT_NIL: return "nothing";
-  case SHT_NUMBER: return "a number";
-  case SHT_BOOL: return "true or false";
-  case SHT_TEXT: return "a text";
-  case SHT_VECTOR: return "a vector";
-  case SHT_COLOR: return "a color";
-  case SHT_ASSET: return "an asset";
-  case SHT_ENTITY: return "an entity";
-  case SHT_COMPONENT: return "a component";
-  case SHT_ANY: break;
-  }
-  return "a value";
-}
-
-// The words of a field from a phrase such as "{entity} color" or "{entity} sprite is hidden".
-void add_phrase(piece &out, const std::string &thing, const char *phrase) {
-  const std::string start = "{entity} ";
-  std::string rest = phrase;
-  if (rest.compare(0, start.size(), start)) return;
-  rest = rest.substr(start.size());
-  size_t is = rest.compare(0, 3, "is ") ? rest.find(" is ") : 0;
-  if (is == std::string::npos) {
-    out.words = possessive(thing) + " " + rest;
-    return;
-  }
-  out.subject = is ? possessive(thing) + " " + rest.substr(0, is) : thing;
-  out.predicate = rest.substr(is ? is + 4 : 3);
-  out.words = out.subject + " is " + out.predicate;
-}
-
-// A list of names that is freed at the end of the block, also when something is thrown.
-struct known_names {
-  const sht_names *names;
-  sht_name_list list = {};
-  explicit known_names(const sht_names *n) : names(n) {}
-  known_names(const known_names &) = delete;
-  known_names &operator=(const known_names &) = delete;
-  ~known_names() { BAS_ARRAY_FREE(names->env->allocator, &list); }
-
-  void add(const char *name) { sht_name_list_add(names, &list, name); }
-  void add_words(const char *words) {
-    while (*words) {
-      size_t length = strcspn(words, " ");
-      if (length) add(bas_arena_strdup(names->arena, spfx_str{words, length}));
-      words += length + (words[length] == ' ');
-    }
-  }
-  void add_members(bool functions) {
-    size_t count = 0;
-    const sht_member *members = sht_members(&count);
-    for (size_t i = 0; i < count; i++)
-      if (members[i].function == functions) add(members[i].name);
-  }
-  void add_functions(bool methods) {
-    const spfx_function_info *function;
-    for (uint32_t i = 0; (function = spfx_registry_function(names->env->registry, i)); i++) {
-      bool method = false;
-      if (sct_function_offered(function, &method) && method == methods) add(function->name);
-    }
-  }
-  void add_variables(bool locals) {
-    for (const sht_variable *v = names->variables; v; v = v->next)
-      if (locals || !v->local) add(v->name);
-  }
-  std::string hint(const char *name, const std::string &before = "") const {
-    return did_you_mean(sht_nearest(&list, name), before);
-  }
-};
+// Of AstExprBinary's operators, as in Luau's own table.
+const int strengths[AstExprBinary::Op__Count] = {6, 6, 7, 7, 7, 7, 10, 5, 3, 3, 3, 3, 3, 3, 2, 1};
 
 piece plain(const std::string &code, const std::string &typed, sht_type type = {}) {
   piece out;
@@ -141,6 +37,7 @@ struct printer {
   spfx_str source;
   sht_form form;
   int depth = 0;
+  int calls = 0; // Of functions of the schema, so far.
   std::string warning = {}, warning_hint = {};
 
   // ---- Names ----
@@ -207,12 +104,13 @@ struct printer {
   // The code of a thing whose member is used. One that can be nothing is taken to be there, as the person
   // who wrote this had in mind. If it isn't, the running game says so.
   std::string present(const piece &base) const {
-    if (!base.type.maybe) return base.priority < SHT_WORD_BINDS ? "(" + base.code + ")" : base.code;
+    const std::string code = bracketed(base.code, base.priority, SHT_WORD_BINDS);
+    if (!base.type.maybe) return code;
     const char *type = base.type.kind == SHT_COMPONENT
                            ? sct_component_type(names->arena, base.type.component->name)
                        : base.type.kind == SHT_ENTITY ? "Entity"
                                                       : "any";
-    return "(" + base.code + " :: " + type + ")";
+    return "(" + code + " :: " + type + ")";
   }
 
   static bool is_self(AstExpr *expr) {
@@ -254,12 +152,13 @@ struct printer {
 
   // A field that another script or sheet declares.
   piece foreign(const piece &entity, bool self, const char *name, const std::string &typed) {
-    if (!sht_name_list_has(&names->others, name)) {
+    sht_kind kind = SHT_ANY;
+    if (!sht_other(names, name, &kind)) {
       known_names known(names);
       known.add_members(false);
       for (size_t i = 0; i < names->component_count; i++) known.add(names->components[i]);
       if (self) known.add_variables(false);
-      for (int i = 0; i < names->others.count; i++) known.add(names->others.items[i]);
+      sht_other_names(names, &known.list);
       const std::string problem = "Nothing here is called " + quoted(typed) + ".";
       const std::string hint = known.hint(name, entity.typed + ".");
       if (!names->others_unsure)
@@ -276,6 +175,9 @@ struct printer {
     out.owner = present(entity);
     out.field = name;
     out.at = place::foreign;
+    // An entity field of another script is as empty as one of the sheet's own.
+    out.type = type_of(kind);
+    out.type.nobody = kind == SHT_ENTITY;
     return out;
   }
 
@@ -408,6 +310,7 @@ struct printer {
       throw wrong{quoted(base.typed + "." + name) + " needs a colon.",
                   "Write " + quoted(typed + "(...)") + "."};
     if (function) check_count(typed, node->args.size, function->param_count - 1);
+    calls += function != nullptr;
     *result = member ? type_of(member->kind, member->maybe) : sht_type_of(function->result);
     return plain(present(base) + ":" + name, typed);
   }
@@ -422,6 +325,7 @@ struct printer {
                   "Write " + quoted("self:" + std::string(name) + "(...)") + "."};
     if (function) {
       check_count(name, node->args.size, function->param_count);
+      calls++;
       *result = sht_type_of(function->result);
     } else if (!strcmp(name, "nearest")) {
       *result = type_of(SHT_ENTITY, true);
@@ -492,55 +396,120 @@ struct printer {
   }
 
   std::string quote(const AstArray<char> &text, char mark) const {
-    return sht_quote(names->arena, spfx_str{text.data, text.size}, mark);
+    const spfx_str bytes{text.data, text.size};
+    if (!bas_utf8_valid(bytes))
+      throw wrong{"A text here holds bytes that aren't text.",
+                  "Write the letters themselves instead of codes such as \\xff."};
+    return sht_quote(names->arena, bytes, mark);
   }
 
   // A value of which only the truth counts. An entity is true if there is one, whichever way it says so.
   piece condition(AstExpr *expr) {
+    const int before = calls;
     if (AstExprGroup *group = expr->as<AstExprGroup>()) {
-      piece inner = condition(group->expr);
-      piece out = plain("(" + inner.code + ")", "(" + inner.typed + ")", inner.type);
+      piece out = condition(group->expr);
+      out.code = "(" + out.code + ")";
+      out.typed = "(" + out.typed + ")";
+      out.words.clear();
+      out.subject.clear();
+      out.predicate.clear();
+      out.priority = SHT_WORD_BINDS;
       return out;
     }
     if (AstExprBinary *node = expr->as<AstExprBinary>())
-      if (node->op == AstExprBinary::And || node->op == AstExprBinary::Or) return binary(node, true);
+      if (node->op == AstExprBinary::And || node->op == AstExprBinary::Or) {
+        piece out = binary(node, true);
+        out.effect = calls != before;
+        return out;
+      }
     piece out = print(expr);
+    refuse_always_true(out);
     if (out.type.kind != SHT_ENTITY) return out;
     if (!out.words.empty()) {
       out.subject = out.words;
       out.predicate = "there";
     }
-    if (out.type.nobody) {
-      out.code = present(out) + ".alive";
-      out.priority = SHT_WORD_BINDS;
+    if (needs_asking(out.type)) {
+      int priority = 0;
+      out.code = there(out, &priority);
+      out.priority = priority;
       out.type = type_of(SHT_BOOL);
     }
     return out;
   }
 
-  piece binary(AstExprBinary *node, bool as_condition = false) {
-    static const int priorities[AstExprBinary::Op__Count] = {6, 6, 7, 7, 7, 7, 10, 5, 3, 3, 3, 3, 3, 3, 2, 1};
-    bool either = node->op == AstExprBinary::Or;
-    piece left = as_condition || node->op == AstExprBinary::And ? condition(node->left) : print(node->left);
-    piece right = as_condition ? condition(node->right) : print(node->right);
-    if (either && left.type.nobody) { // The left one counts only if there is one.
-      piece out = plain("if " + present(left) + ".alive then " + left.code + " else " + right.code,
-                        left.typed + " or " + right.typed);
-      if (right.type.kind == SHT_ENTITY) out.type = right.type;
-      out.priority = 0;
+  // Luau takes every number, text, vector and color for true, 0 and an empty text included.
+  static void refuse_always_true(const piece &value) {
+    const sht_kind kind = value.type.kind;
+    if (value.type.maybe || kind < SHT_NUMBER || kind > SHT_ASSET || kind == SHT_BOOL) return;
+    const char *than = kind == SHT_NUMBER   ? " > 0"
+                       : kind == SHT_TEXT   ? " ~= \"\""
+                       : kind == SHT_VECTOR ? " ~= vector.zero"
+                       : kind == SHT_COLOR  ? " == color.red"
+                                            : nullptr;
+    throw wrong{quoted(value.typed) + " is " + kind_words(kind) + ", so it doesn't say yes or no.",
+                than ? "Compare it: " + quoted(value.typed + than) + "."
+                     : "Compare it with another image, using == or ~=."};
+  }
+
+  // `a and b`, where b is an entity: nil if there's no such thing, never false, so that `or` can follow.
+  piece entity_if(const piece &when, const piece &entity) const {
+    std::string test = when.code;
+    int priority = 0;
+    if (entity.type.nobody) {
+      if (entity.effect) throw twice(entity);
+      test = bracketed(when.code, when.priority, SHT_AND_BINDS) + " and " + there(entity, &priority);
+    }
+    piece out = plain("if " + test + " then " + entity.code + " else nil",
+                      when.typed + " and " + entity.typed, type_of(SHT_ENTITY, true));
+    out.type.gone = entity.type.gone;
+    out.priority = 0;
+    return out;
+  }
+
+  // `a or b`, where a is an entity that needs asking: a counts only if there is one.
+  piece entity_else(const piece &left, const piece &right) const {
+    sht_type type = {};
+    if (right.type.kind == SHT_ENTITY) type = right.type;
+    if (right.type.kind == SHT_NIL) type = type_of(SHT_ENTITY, true);
+    const std::string typed = left.typed + " or " + right.typed;
+    if (left.effect) {
+      // The whole value of an action can have a line before it, where the call is made once.
+      if (depth != 1 || form != SHT_FORM_VALUE || (right.effect && right.type.kind == SHT_ENTITY))
+        throw twice(left);
+      piece out = plain(right.code, typed, type);
+      out.first = left.code;
+      out.priority = right.priority;
       return out;
     }
+    int priority = 0;
+    piece out =
+        plain("if " + there(left, &priority) + " then " + left.code + " else " + right.code, typed, type);
+    out.priority = 0;
+    return out;
+  }
+
+  piece binary(AstExprBinary *node, bool as_condition = false) {
+    const bool either = node->op == AstExprBinary::Or, both = node->op == AstExprBinary::And;
+    piece left = as_condition || both ? condition(node->left) : print(node->left);
+    piece right = as_condition ? condition(node->right) : print(node->right);
+    if (either && needs_asking(left.type)) return entity_else(left, right);
+    if (both && !as_condition && right.type.kind == SHT_ENTITY) return entity_if(left, right);
     if (node->op == AstExprBinary::CompareEq || node->op == AstExprBinary::CompareNe) {
-      const piece &one = left.type.nobody ? left : right, &other = left.type.nobody ? right : left;
-      if (one.type.nobody && other.type.kind == SHT_NIL) {
-        bool equal = node->op == AstExprBinary::CompareEq;
-        piece out = plain((equal ? "not " : "") + present(one) + ".alive",
+      const piece &one = needs_asking(left.type) ? left : right,
+                  &other = needs_asking(left.type) ? right : left;
+      if (needs_asking(one.type) && other.type.kind == SHT_NIL) {
+        const bool equal = node->op == AstExprBinary::CompareEq;
+        int priority = 0;
+        const std::string test = there(one, &priority);
+        piece out = plain(equal ? "not " + bracketed(test, priority, SHT_NOT_BINDS) : test,
                           left.typed + (equal ? " == " : " ~= ") + right.typed, type_of(SHT_BOOL));
-        out.priority = equal ? SHT_NOT_BINDS : SHT_WORD_BINDS;
+        out.priority = equal ? SHT_NOT_BINDS : priority;
         return out;
       }
     }
     const std::string op = " " + toString(node->op) + " ";
+    const int strength = strengths[node->op];
     const sht_type a = left.type, b = right.type;
     sht_type type = {};
     if (node->op >= AstExprBinary::CompareNe && node->op <= AstExprBinary::CompareGe)
@@ -549,10 +518,18 @@ struct printer {
       type.kind = SHT_TEXT;
     else if (node->op < AstExprBinary::Concat && a.kind == SHT_NUMBER && b.kind == SHT_NUMBER)
       type.kind = SHT_NUMBER;
-    else if (node->op >= AstExprBinary::And && a.kind == b.kind && a.kind != SHT_COMPONENT)
-      type = sht_type{a.kind, a.maybe || b.maybe, nullptr, a.nobody || b.nobody};
-    piece out = plain(left.code + op + right.code, left.typed + op + right.typed, type);
-    out.priority = priorities[node->op];
+    else if (either && a.kind == SHT_ENTITY && b.kind == SHT_NIL)
+      type = type_of(SHT_ENTITY, true);
+    else if ((either || both) && a.kind == b.kind && a.kind != SHT_COMPONENT) {
+      // What `or` gives can only be nil if its right side can.
+      type = b;
+      type.maybe = either ? b.maybe : a.maybe || b.maybe;
+      type.nobody = a.nobody || b.nobody;
+    }
+    piece out = plain(bracketed(left.code, left.priority, strength) + op +
+                          bracketed(right.code, right.priority, strength),
+                      left.typed + op + right.typed, type);
+    out.priority = strength;
     return out;
   }
 
@@ -564,7 +541,7 @@ struct printer {
       inner.code = "(" + inner.code + ")";
       inner.typed = "(" + inner.typed + ")";
     }
-    piece out = plain(sign + inner.code, sign + inner.typed);
+    piece out = plain(sign + bracketed(inner.code, inner.priority, SHT_NOT_BINDS), sign + inner.typed);
     bool number = inner.type.kind == SHT_NUMBER || node->op == AstExprUnary::Op::Len;
     if (node->op == AstExprUnary::Op::Not)
       out.type.kind = SHT_BOOL;
@@ -578,10 +555,21 @@ struct printer {
   piece choice(AstExprIfElse *node) {
     if (!node->hasThen || !node->hasElse || node->conditionLocal) refuse();
     piece a = condition(node->condition), b = print(node->trueExpr), c = print(node->falseExpr);
+    sht_type type = {};
+    const bool entities = (b.type.kind == SHT_ENTITY || b.type.kind == SHT_NIL) &&
+                          (c.type.kind == SHT_ENTITY || c.type.kind == SHT_NIL) &&
+                          (b.type.kind == SHT_ENTITY || c.type.kind == SHT_ENTITY);
+    if (entities) {
+      if (b.type.nobody && can_be_nil(c.type)) b = nil_for_nobody(b);
+      if (c.type.nobody && can_be_nil(b.type)) c = nil_for_nobody(c);
+      type = type_of(SHT_ENTITY, b.type.maybe || c.type.maybe);
+      type.nobody = b.type.nobody || c.type.nobody;
+      type.gone = b.type.gone || c.type.gone;
+    } else if (b.type.kind == c.type.kind && b.type.kind != SHT_COMPONENT) {
+      type = sht_type{b.type.kind, b.type.maybe || c.type.maybe, nullptr, false, false};
+    }
     piece out = plain("if " + a.code + " then " + b.code + " else " + c.code,
-                      "if " + a.typed + " then " + b.typed + " else " + c.typed);
-    if (b.type.kind == c.type.kind && b.type.kind != SHT_COMPONENT)
-      out.type = sht_type{b.type.kind, b.type.maybe || c.type.maybe, nullptr, b.type.nobody || c.type.nobody};
+                      "if " + a.typed + " then " + b.typed + " else " + c.typed, type);
     out.priority = 0;
     return out;
   }
@@ -664,6 +652,13 @@ struct printer {
   }
 
   piece print(AstExpr *expr) {
+    const int before = calls;
+    piece out = print_part(expr);
+    out.effect = calls != before;
+    return out;
+  }
+
+  piece print_part(AstExpr *expr) {
     struct level {
       int &value;
       explicit level(int &v) : value(v) { value++; }
@@ -724,64 +719,28 @@ struct printer {
     }
     out->type = value.type;
     out->priority = value.priority;
+    out->first = keep(value.first);
+    out->effect = value.effect;
+    if (needs_asking(value.type) && !(value.type.gone && value.effect)) {
+      int priority = 0;
+      out->there = keep(there(value, &priority));
+      out->there_priority = priority;
+    }
     out->constant = value.constant;
   }
 };
 
-size_t offset_of(spfx_str text, Position at) {
-  size_t offset = 0;
-  for (unsigned line = 0; line < at.line && offset < text.len; offset++)
-    if (text.ptr[offset] == '\n') line++;
-  return offset + at.column;
-}
-
-// The text's first letter from here on that isn't a space, or its end.
-size_t skip_spaces(spfx_str text, size_t i) {
-  while (i < text.len && strchr(" \t\r\n", text.ptr[i])) i++;
-  return i;
-}
-
-std::string shown(spfx_str text) {
-  std::string start = text.len > 40 ? "This value" : quoted(std::string(text.ptr, text.len));
-  for (char &c : start)
-    if (static_cast<unsigned char>(c) < ' ') c = ' ';
-  return start;
-}
-
-wrong more_than_one(spfx_str text, size_t offset) {
-  if (offset < text.len && text.ptr[offset] == '=')
-    return {shown(text) + " isn't a value.",
-            "To compare, write ==. To change something, use the action `set`."};
-  return {shown(text) + " is more than one value.",
-          "Put an operator such as + or .. between them, or remove one."};
-}
-
-// What the parser found wrong, in the words of someone who writes a value and not a file.
-wrong parse_problem(const ParseNodeResult<AstExpr> &parsed, spfx_str text) {
-  const std::string start = shown(text);
-  if (parsed.errors.empty()) return {start + " isn't one value.", ""};
-  const ParseError &error = parsed.errors.front();
-  const std::string message = error.getMessage();
-  const size_t offset = offset_of(text, error.getLocation().begin);
-  if (message == "Expected end of file") {
-    size_t before = BAS_MIN(offset, text.len); // Of the token it skipped.
-    while (before && strchr(" \t\r\n", text.ptr[before - 1])) before--;
-    return more_than_one(text, before ? before - 1 : 0);
-  }
-  if (offset >= text.len || message.find("<eof>") != std::string::npos)
-    return {start + " isn't finished.", "Something is missing at the end."};
-  return {start + " can't be read. " + sct_sentence(message), ""};
-}
-
 bool fail(sht_names *names, const wrong &error) {
-  names->problem = bas_arena_strdup(names->arena, spfx_str{error.problem.data(), error.problem.size()});
-  names->hint = error.hint.empty()
-                    ? nullptr
-                    : bas_arena_strdup(names->arena, spfx_str{error.hint.data(), error.hint.size()});
+  // A message quotes what was typed, so it is made fit for one line as a comment is.
+  auto keep = [names](const std::string &text) {
+    return sht_quote(names->arena, spfx_str{text.data(), text.size()}, 0);
+  };
+  names->problem = keep(error.problem);
+  names->hint = error.hint.empty() ? nullptr : keep(error.hint);
   return false;
 }
 
-piece read(printer &out, spfx_str text) {
+piece read(printer &out, spfx_str text, int *said) {
   if (text.len > SHT_MAX_VALUE)
     throw wrong{"This value is too long.", "Calculate parts of it into variables first."};
   if (!bas_utf8_valid(text) || (text.len && memchr(text.ptr, 0, text.len)))
@@ -798,6 +757,7 @@ piece read(printer &out, spfx_str text) {
   }
   if (!parsed.errors.empty() || !parsed.root) throw parse_problem(parsed, text);
   out.source = text;
+  if (AstExprBinary *top = parsed.root->as<AstExprBinary>()) *said = strengths[top->op];
   piece value = out.form == SHT_FORM_CONDITION ? out.condition(parsed.root) : out.print(parsed.root);
   if (out.form == SHT_FORM_CALL && !parsed.root->is<AstExprCall>())
     throw wrong{quoted(value.typed) + " doesn't do anything.", "Write a call, such as `print(\"hi\")`."};
@@ -810,7 +770,9 @@ piece read(printer &out, spfx_str text) {
 static bool read_here(sht_names *names, sht_form form, spfx_str text, sht_value *out) {
   try {
     printer from = {names, text, form};
-    from.finish(read(from, text), out);
+    int said = SHT_WORD_BINDS;
+    from.finish(read(from, text, &said), out);
+    out->said = said;
     if (!from.warning.empty()) fail(names, wrong{from.warning, from.warning_hint});
     return true;
   } catch (const wrong &error) {
@@ -824,6 +786,7 @@ bool sht_read_value(sht_names *names, sht_form form, spfx_str text, sht_value *o
   names->problem = names->hint = nullptr;
   // Until the value turns out to be one, it's shown as it was typed.
   *out = sht_value{};
+  out->said = SHT_WORD_BINDS;
   out->typed = sht_quote(names->arena, spfx_str{text.ptr, BAS_MIN(text.len, size_t(SHT_MAX_VALUE))}, 0);
   if (text.len <= shallow) return read_here(names, form, text, out);
   bool ok = false;

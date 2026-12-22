@@ -106,6 +106,7 @@ typedef struct sht_vocabulary {
   uint64_t key; // Hash of the functions it was made from.
   bas_arena arena;
   BAS_ARRAY(sht_verb) verbs;
+  sht_fields fields; // Of the environment's files, for names.c.
 } sht_vocabulary;
 
 static uint64_t hash_text(uint64_t key, const char *text) {
@@ -208,7 +209,7 @@ static void add_functions(spfx_script_env *env, sht_vocabulary *words, spfx_shee
   }
 }
 
-static const sht_vocabulary *vocabulary(spfx_script_env *env) {
+static sht_vocabulary *vocabulary(spfx_script_env *env) {
   uint64_t key = functions_key(env);
   if (env->vocabulary && env->vocabulary->key == key) return env->vocabulary;
   sht_vocabulary_free(env);
@@ -229,9 +230,14 @@ void sht_vocabulary_free(spfx_script_env *env) {
   sht_vocabulary *words = env->vocabulary;
   if (!words) return;
   BAS_ARRAY_FREE(env->allocator, &words->verbs);
+  sht_fields_free(&words->fields, env->allocator);
   bas_arena_free(&words->arena);
   BAS_DELETE(env->allocator, words);
   env->vocabulary = NULL;
+}
+
+sht_fields *sht_env_fields(spfx_script_env *env) {
+  return &vocabulary(env)->fields;
 }
 
 const sht_verb *sht_find_verb(spfx_script_env *env, spfx_sheet_role role, const char *op) {

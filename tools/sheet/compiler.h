@@ -41,6 +41,8 @@ typedef struct sht_compiler {
   bool too_long;
   bool actions_known; // The names below were read.
   sht_name_list input_actions;
+  sct_field_id *ids; // Of the sheet's variables, so that a renamed one is still known.
+  size_t id_count;
 } sht_compiler;
 
 typedef struct sht_sheet {
@@ -61,6 +63,8 @@ const char *sht_nearest_hint(sht_compiler *c, const sht_name_list *list, const c
 const char *sht_shown(sht_compiler *c, const char *text);
 
 sht_id_list sht_children(sht_compiler *c, spfx_at at);
+// What rows.c does to the children of a row, for those of the sheet itself.
+void sht_check_parts(sht_compiler *c, const sht_id_list *all);
 sht_id_list sht_of_kind(sht_compiler *c, const sht_id_list *all, const char *wanted);
 // Refuses a setting nobody would act on: a sheet that ignores part of a row does something else than it says.
 // known ends with NULL; the parameters of verb, which may be NULL, are known too.
