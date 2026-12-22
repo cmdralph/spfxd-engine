@@ -96,8 +96,7 @@ void look_zoom(look *l) {
       l->ui, "Zoom", &percent,
       &(spfx_ui_number_desc){.box = {.tip = "Zoom. Drag, or type a number",
                                      .style = l->classes[LOOK_CELL],
-                                     .width = SPFX_UI_PT(62),
-                                     .text_align = SPFX_UI_END,
+                                     .width = {.kind = SPFX_UI_SIZE_FIT, .min = 30},
                                      .flags = SPFX_UI_TABULAR | (editing ? 0 : SPFX_UI_DISABLED)},
                              .min = 5,
                              .max = 6400,
@@ -107,7 +106,24 @@ void look_zoom(look *l) {
     ses_view_set_zoom(l->ses, (float)percent / 100);
 }
 
+void look_start_with(look *l) {
+  ses_item player = ses_player(l->ses);
+  ses_row row;
+  if (!look_node_id(player) || !ses_row_of(l->ses, player, &row)) return;
+  if (!spfx_ui_button(l->ui, look_text(l, "Start with %s", row.name),
+                      &(spfx_ui_box){.id = "start", .style = SPFX_UI_STYLE_LINK}))
+    return;
+  l->wanted = player;
+  look_ask(l, LOOK_DO_CHOOSE, 0);
+}
+
 // ---- A value that is only tried ----
+
+const char *look_other(look *l, const look_prop *p, const char **word) {
+  const look_tried *c = &l->tried[p->change];
+  *word = p->live ? "was" : "tried";
+  return p->live ? c->before : c->now;
+}
 
 void look_change(look *l, size_t index, bool name) {
   const look_tried *c = &l->tried[index];
@@ -123,7 +139,10 @@ void look_change(look *l, size_t index, bool name) {
     spfx_ui_label(l->ui, c->label, &(spfx_ui_box){.tip = look_text(l, "%s of %s", c->label, c->thing)});
   spfx_ui_label(l->ui, c->before,
                 &(spfx_ui_box){.id = "before", .style = SPFX_UI_STYLE_MUTED, .flags = SPFX_UI_TABULAR});
-  spfx_ui_label(l->ui, "→", &(spfx_ui_box){.style = SPFX_UI_STYLE_MUTED, .role = SPFX_UI_ROLE_HIDDEN});
+  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "to",
+                                     .icon = SPFX_UI_ICON_CHEVRON_RIGHT,
+                                     .style = SPFX_UI_STYLE_MUTED,
+                                     .role = SPFX_UI_ROLE_HIDDEN});
   spfx_ui_label(l->ui, c->now,
                 &(spfx_ui_box){.id = "now", .style = SPFX_UI_STYLE_CHANGED, .flags = SPFX_UI_TABULAR});
   look_space(l);

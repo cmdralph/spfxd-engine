@@ -16,20 +16,22 @@ Common rules are in `../design.md`. This file says only what is different here.
 * The scene fills the window, always. While editing, dragging empty scene pans.
 * **Pill**, bottom middle, 40 high: Outline, Add | Play | grid, zoom. Playing: Pause, Step | Stop | the play time. Play
   and Stop are the same button in the same place, exactly in the middle of the window.
-* **Card**, 288 wide, as high as its content, at most the window minus 32. It opens on selection, 16 beside the thing's
-  outline, on the side with more room, its top level with the thing. If neither side fits, the view pans just enough.
-  Then it stays where it is while the thing moves. Dragging its header moves it, and it opens there from then on, until
+* **Card**, 304 wide, as high as its content, at most the window minus the pill. It opens on selection, 16 beside the
+  thing's outline, on the side with more room, its top level with the thing. A side where it would hide the last jump
+  doesn't count; if none is left it goes to the upper right corner. Then it stays while the thing moves. Dragging its header moves it, and it opens there from then on, until
   a double click on the header sends it back.
   * Header: kind icon, name (click to rename), "..." for the rest.
-  * First the position, then the script's fields, then what was set by hand. "All 23 values" opens the rest in the card.
+  * First the position, then the script's fields. Every other component is one closed line, "Sprite, 4 set". "All 32
+    values" opens everything.
 * **Outline**, a card of 264 at the left, by O or the pill. Choosing something keeps it open. Escape or O closes it.
 * **Add**, a card above the pill with pictures of what can be added. Choose, then click the scene. Escape stops.
 * Several things selected: one card with what they share, beside their common outline.
 
 ## Playing and problems
 
-* The card stays with the selection and shows running values. Its border isn't touched by play.
-* Changes gather in **one bar** above the pill, one line each: "Jump height 2.5 → 3.4", Keep, Discard. From three on it
+* While the game runs the card waits in the upper right corner and shows running values, because the thing it belongs to
+  runs away from it.
+* Changes gather in **one bar** above the pill, one line each: "Jump height 2.5 > 3.4", Keep, Discard. From three on it
   folds to "3 changes", Keep all, Discard all, and opens on click.
 * A problem with a thing shows **at the thing**: a small sign on its outline, with the sentence in a card beside it when
   it is new or clicked. Problems with no place, or off the screen, are counted in the pill. F8 brings each into view.

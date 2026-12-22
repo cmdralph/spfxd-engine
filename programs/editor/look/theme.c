@@ -71,6 +71,10 @@ static void set_classes(look *l) {
   trouble.normal.fill = INK(DANGER_WASH);
   set(l, LOOK_TROUBLE, "look-trouble", trouble);
 
+  spfx_ui_style band = text;
+  band.normal.fill = INK(SURFACE_2);
+  set(l, LOOK_BAND, "look-band", band);
+
   spfx_ui_style name = text;
   name.text_size = SPFX_UI_TOKEN(TEXT_XL);
   name.weight = 600;

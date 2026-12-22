@@ -31,6 +31,7 @@ typedef enum look_class {
   LOOK_ROW_HOVERED, // Lit up because the pointer is on the thing in the scene.
   LOOK_CHANGED,     // A quiet fill behind a value that is only tried.
   LOOK_TROUBLE,     // The same behind a problem.
+  LOOK_BAND,        // Behind the name of a group of rows in a table.
   LOOK_NAME,        // The selected thing's name, where it leads a page.
   LOOK_STRONG,      // A name among other text.
   LOOK_SMALL,       // Muted and small: counts, places, times.
@@ -48,6 +49,7 @@ typedef struct look_prop {
   const void *value;
   bool mixed, set;
   bool tuned;         // Tried while playing and neither kept nor discarded.
+  bool live;          // And that try is what the control shows, because the game still runs.
   size_t change;      // Its place in look.tried.
   const char *before; // What a tuned one was, for people.
 } look_prop;
@@ -252,14 +254,19 @@ bool look_icon_button(look *l, spfx_ui_icon icon, const char *name, look_do what
 void look_transport(look *l, bool all, bool words);
 void look_zoom(look *l);
 void look_history(look *l); // Undo and redo.
+// For when nothing is selected: a link to the thing a person plays.
+void look_start_with(look *l);
 
 // "Jump height 2.5 → 3.4", Keep, Discard.
 void look_change(look *l, size_t index, bool name);
+// The other value of a tried one: what it was while the game runs, what was tried once it stopped.
+const char *look_other(look *l, const look_prop *p, const char **word);
 // What went wrong, where, and the way out.
 void look_problem(look *l, size_t index, bool where);
 
 void look_outline_read(look *l);
 void look_outline(look *l, const spfx_ui_box *box);
+void look_filter(look *l); // The field above it.
 const look_node *look_node_of(const look *l, uint64_t id);
 uint64_t look_node_id(ses_item item);
 // The things that can be added, as a menu at the button built last.
@@ -276,9 +283,10 @@ bool look_chosen_rect(look *l, spfx_rect *out);
 
 // One line of a form: what it is called, its value, and under it what it was if it is only tried.
 void look_form_row(look *l, size_t prop);
-// Every section as a form. `few`: only the position, the scripts and what was set by hand, the rest on
-// request.
+// Every section as a form. `few`: only the position and the scripts, and the other components by name, to be
+// opened.
 void look_form(look *l, bool few);
+void look_section_name(look *l, const look_section *s);
 // The mark before a value that was set by hand; a click takes it back to its default.
 void look_set_mark(look *l, size_t prop);
 

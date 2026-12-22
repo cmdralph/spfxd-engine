@@ -1,0 +1,283 @@
+#include "support.h"
+
+#include <SDL3/SDL.h>
+
+#define SAMPLE "examples/lantern"
+
+// ---- Files ----
+
+static SDL_EnumerationResult copy_entry(void *user, const char *folder, const char *name) {
+  if (!strcmp(name, ".spfx") || !strcmp(name, "export")) return SDL_ENUM_CONTINUE; // Not part of the sample.
+  const char *to = user;
+  char source[1400], target[1400];
+  snprintf(source, sizeof(source), "%s%s", folder, name);
+  snprintf(target, sizeof(target), "%s/%s", to, name);
+  SDL_PathInfo info;
+  if (!SDL_GetPathInfo(source, &info)) return SDL_ENUM_FAILURE;
+  if (info.type != SDL_PATHTYPE_DIRECTORY)
+    return SDL_CopyFile(source, target) ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
+  bool good = SDL_CreateDirectory(target) && SDL_EnumerateDirectory(source, copy_entry, target);
+  return good ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
+}
+
+static const char *output(void) {
+  const char *out = SDL_getenv("SPFX_TEST_OUTPUT");
+  return out ? out : "build/test-output";
+}
+
+// ---- The program ----
+
+static void start(spfx_app *app, void *user) {
+  desk *d = user;
+  CHECK(ses_attach(d->ses, app));
+  CHECK(look_start(d->look, app));
+}
+
+static void event(spfx_app *app, void *user, const spfx_event *e) {
+  (void)app;
+  look_event(((desk *)user)->look, e);
+}
+
+static void frame(spfx_app *app, void *user, float dt) {
+  (void)app;
+  look_frame(((desk *)user)->look, dt);
+}
+
+bool desk_open(desk *d, const char *name, look_way way, look_shade shade, int scale) {
+  *d = (desk){0};
+  static int runs; // A test that is run twice at the same time gets two folders.
+  snprintf(d->base, sizeof(d->base), "%s/editor/%s-%llu-%d", output(), name,
+           (unsigned long long)SDL_GetPerformanceCounter(), runs++);
+  snprintf(d->root, sizeof(d->root), "%s/lantern", d->base);
+  snprintf(d->user, sizeof(d->user), "%s/user", d->base);
+  if (!SDL_CreateDirectory(d->root) || !SDL_CreateDirectory(d->user) ||
+      !SDL_EnumerateDirectory(SAMPLE, copy_entry, d->root)) {
+    test_fail(__FILE__, __LINE__, "the sample can't be copied to %s: %s", d->root, SDL_GetError());
+    return false;
+  }
+  d->ses = ses_open(&(ses_desc){.project = d->root, .user_dir = d->user});
+  if (!d->ses) {
+    test_fail(__FILE__, __LINE__, "the project in %s does not open", d->root);
+    return false;
+  }
+  d->look = look_create(&(look_desc){.session = d->ses, .way = way, .shade = shade});
+  d->app = spfx_app_create(&(spfx_app_desc){.title = "Editor",
+                                            .width = 1440,
+                                            .height = 900,
+                                            .assets = ses_assets(d->ses),
+                                            .scene = "",
+                                            .user = d,
+                                            .start = start,
+                                            .event = event,
+                                            .frame = frame,
+                                            .manual_views = true,
+                                            .hidden = true,
+                                            .scale = (float)scale,
+                                            .diag = ses_diag(d->ses)});
+  if (!d->app) {
+    test_fail(__FILE__, __LINE__, "the app does not start");
+    desk_close(d);
+    return false;
+  }
+  desk_settle(d);
+  return true;
+}
+
+void desk_close(desk *d) {
+  spfx_app_destroy(d->app);
+  look_destroy(d->look);
+  ses_close(d->ses);
+}
+
+void desk_frames(desk *d, int count) {
+  for (int i = 0; i < count; i++) spfx_app_update(d->app, 1.0 / 60);
+}
+
+void desk_settle(desk *d) {
+  uint64_t begun = SDL_GetTicks();
+  // The first pictures are asked for when they're first drawn, so being idle counts only after a while.
+  for (int idle = 0; idle < 20 && SDL_GetTicks() - begun < 30000;) {
+    desk_frames(d, 1);
+    idle = ses_busy(d->ses) && ses_play_state(d->ses) == SES_EDITING ? 0 : idle + 1;
+    SDL_Delay(2);
+  }
+}
+
+// ---- Hands ----
+
+static void send(desk *d, app_event e) {
+  e.mods = d->mods;
+  app_input_take(d->app, &e);
+  desk_frames(d, 1);
+}
+
+void desk_move(desk *d, float x, float y) {
+  float k = spfx_get_window(d->app).scale;
+  spfx_vec2 before = d->pointer;
+  d->pointer = (spfx_vec2){x * k, y * k};
+  send(d, (app_event){.event = {.kind = SPFX_EVENT_POINTER_MOVE,
+                                .position = d->pointer,
+                                .delta = {d->pointer.x - before.x, d->pointer.y - before.y}}});
+}
+
+static void button(desk *d, bool down) {
+  send(d, (app_event){.event = {.kind = down ? SPFX_EVENT_BUTTON_DOWN : SPFX_EVENT_BUTTON_UP,
+                                .button = SPFX_BUTTON_LEFT,
+                                .position = d->pointer},
+                      .clicks = 1});
+}
+
+void desk_down(desk *d) {
+  button(d, true);
+}
+
+void desk_up(desk *d) {
+  button(d, false);
+}
+
+void desk_click(desk *d, float x, float y) {
+  desk_move(d, x, y);
+  desk_down(d);
+  desk_up(d);
+  desk_frames(d, 2);
+}
+
+void desk_drag(desk *d, float x0, float y0, float x1, float y1) {
+  desk_move(d, x0, y0);
+  desk_down(d);
+  for (int i = 1; i <= 8; i++) desk_move(d, x0 + (x1 - x0) * (float)i / 8, y0 + (y1 - y0) * (float)i / 8);
+  desk_up(d);
+  desk_frames(d, 2);
+}
+
+void desk_wheel(desk *d, float x, float y) {
+  send(d, (app_event){.event = {.kind = SPFX_EVENT_WHEEL, .position = d->pointer, .delta = {x, y}}});
+}
+
+static spfx_key key_of(uint32_t key) {
+  for (int k = 1; k < SPFX_KEY_COUNT; k++)
+    if (app_ui_key((spfx_key)k) == key) return (spfx_key)k;
+  return (spfx_key)0;
+}
+
+void desk_key(desk *d, uint8_t mods, uint32_t key) {
+#ifdef __APPLE__
+  if (mods & SPFX_UI_MOD_PRIMARY) mods |= SPFX_UI_MOD_SUPER;
+#else
+  if (mods & SPFX_UI_MOD_PRIMARY) mods |= SPFX_UI_MOD_CTRL;
+#endif
+  spfx_key k = key_of(key);
+  if (!k) {
+    test_fail(__FILE__, __LINE__, "there is no key %u", key);
+    return;
+  }
+  d->mods = mods;
+  send(d, (app_event){.event = {.kind = SPFX_EVENT_KEY_DOWN, .key = k}, .ui_key = key});
+  send(d, (app_event){.event = {.kind = SPFX_EVENT_KEY_UP, .key = k}, .ui_key = key});
+  d->mods = 0;
+  desk_frames(d, 2);
+}
+
+void desk_hold(desk *d, spfx_key key, bool down) {
+  send(d, (app_event){.event = {.kind = down ? SPFX_EVENT_KEY_DOWN : SPFX_EVENT_KEY_UP, .key = key},
+                      .ui_key = app_ui_key(key)});
+}
+
+void desk_type(desk *d, const char *text) {
+  send(d, (app_event){.event = {.kind = SPFX_EVENT_TEXT, .text = text}});
+}
+
+// ---- Eyes ----
+
+static bool rect_of(desk *d, const char *path, spfx_rect *out) {
+  spfx_ui_id id = spfx_ui_find(d->look->ui, d->look->screen, path);
+  *out = spfx_ui_rect_of(d->look->ui, id);
+  return id.id != 0 && out->w > 0 && out->h > 0;
+}
+
+bool desk_has(desk *d, const char *path) {
+  spfx_rect r;
+  return rect_of(d, path, &r);
+}
+
+bool desk_find(desk *d, const char *path, spfx_rect *out) {
+  if (rect_of(d, path, out)) return true;
+  test_fail(__FILE__, __LINE__, "\"%s\" is not on the screen", path);
+  return false;
+}
+
+bool desk_press(desk *d, const char *path) {
+  spfx_rect r;
+  if (!desk_find(d, path, &r)) return false;
+  desk_click(d, r.x + r.w / 2, r.y + r.h / 2);
+  return true;
+}
+
+spfx_vec2 desk_place(desk *d, float x, float y) {
+  spfx_vec2 p = {0};
+  CHECK(ses_view_to_pixel(d->ses, (spfx_vec3){x, y, 0}, &p));
+  float k = spfx_get_window(d->app).scale;
+  return (spfx_vec2){p.x / k, p.y / k};
+}
+
+double desk_number(desk *d, const char *key) {
+  size_t count = ses_properties(d->ses, NULL, 0);
+  spfx_property *all = SDL_calloc(count + 1, sizeof(*all));
+  count = SDL_min(ses_properties(d->ses, all, count), count);
+  double out = (double)NAN;
+  for (size_t i = 0; i < count; i++) {
+    if (strcmp(all[i].key, key)) continue;
+    const void *value = ses_property_get(d->ses, &all[i], NULL);
+    if (value && all[i].info->kind == SPFX_KIND_F64)
+      out = *(const double *)value;
+    else if (value)
+      out = (double)*(const float *)value;
+  }
+  SDL_free(all);
+  if (isnan(out)) test_fail(__FILE__, __LINE__, "there is no number \"%s\"", key);
+  return out;
+}
+
+typedef struct shot {
+  const char *file;
+  int colors;
+  bool done;
+} shot;
+
+static int by_value(const void *a, const void *b) {
+  uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+  return (x > y) - (x < y);
+}
+
+static void take(void *user, const uint8_t *rgba, int width, int height) {
+  shot *s = user;
+  s->done = true;
+  if (!rgba) return;
+  size_t count = (size_t)width * (size_t)height;
+  uint32_t *copy = SDL_malloc(count * 4);
+  memcpy(copy, rgba, count * 4);
+  SDL_Surface *surface = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32, copy, width * 4);
+  CHECK(surface && SDL_SaveBMP(surface, s->file));
+  SDL_DestroySurface(surface);
+  SDL_qsort(copy, count, 4, by_value);
+  for (size_t i = 0; i < count; i++) s->colors += !i || copy[i] != copy[i - 1];
+  SDL_free(copy);
+}
+
+int desk_picture(desk *d, const char *name) {
+  char file[1000];
+  snprintf(file, sizeof(file), "%s/editor/%s.bmp", output(), name);
+  shot s = {.file = file};
+  spfx_app_capture(d->app, take, &s);
+  for (int i = 0; i < 1000 && !s.done; i++) spfx_app_update(d->app, 0);
+  CHECK(s.done);
+  return s.colors;
+}
+
+static void write_out(void *user, const char *bytes, size_t length) {
+  fwrite(bytes, 1, length, user);
+}
+
+void desk_dump(desk *d) {
+  spfx_ui_dump(d->look->ui, d->look->screen, write_out, stderr);
+}

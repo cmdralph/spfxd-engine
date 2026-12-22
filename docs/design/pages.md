@@ -17,7 +17,8 @@ Common rules are in `../design.md`. This file says only what is different here.
 
 * Two halves with one line between them, which drags. Scene 56%, page 44%, the text at most 620 wide.
 * **Left**: the scene, 16:10 or taller. Under it a line with Play, Pause, Step and the zoom. Under that the **index**:
-  everything in the scene in rows of 30, in as many columns as fit, children after their parent. It scrolls alone.
+  everything in the scene in rows of 30, in as many columns as fit, children after their parent. It scrolls alone. More than six
+  parts that are all alike, such as pieces of ground, are one row, "Ground, 12 parts", and links on its own page.
 * **Right**, one page about one thing, read from top to bottom:
   1. Its name in `TEXT_XL`, and what it is in a line: "A sprite with the script player."
   2. **Where it is**: "Stands at [2.8], [1.0]."
@@ -31,11 +32,11 @@ Common rules are in `../design.md`. This file says only what is different here.
 
 ## Playing and problems
 
-* The page keeps its place and its order. On top of it, only when there is something to say:
-  * a problem as a paragraph: what, where, what to do, and the thing's name as a link that goes there;
-  * a change as a sentence: "Jumps 3.4 m high. It was 2.5." with Keep and Discard behind it.
-* These paragraphs push the page down once and are then part of it. While a value is held, nothing above it changes, so
-  the line under the hand stays still. The sentence is added when the value is let go.
+* The page keeps its place and its order. On top of it, only when there is something to say, stands
+  a problem as a paragraph: what, where, what to do, and the thing's name as a link that goes there.
+* A change is said behind the sentence it belongs to, where the eye already is: "Jumps 3.4 m high. It was 2.5 m. Keep
+  Discard". After Stop the sentence is true again: "Jumps 2.5 m high. You tried 3.4 m." It is added when the value is
+  let go, so nothing moves under the hand. How many there are in all stands in the line under the scene.
 
 ## Motion
 

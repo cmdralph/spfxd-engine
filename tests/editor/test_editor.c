@@ -1,0 +1,150 @@
+// One and the same story in each arrangement: choose the fox, change how high it jumps, take that back, play,
+// try a value while the game runs, stop, and keep or discard it.
+#include "support.h"
+
+#define JUMP "script.fox.jump_height"
+
+static const char *const names[LOOK_WAYS] = {"canvas", "bench", "pages"};
+
+// Where a value's control is in each arrangement.
+static const char *control(look_way way) {
+  static const char *const paths[LOOK_WAYS] = {JUMP "/value/Jump height", JUMP "/now/Jump height",
+                                               JUMP "/Jump height"};
+  return paths[way];
+}
+
+static const char *chosen(desk *d) {
+  static char name[64];
+  ses_item item;
+  ses_row row;
+  if (ses_selection(d->ses, &item, 1) != 1 || !ses_row_of(d->ses, item, &row)) return "";
+  snprintf(name, sizeof(name), "%s", row.name);
+  return name;
+}
+
+static void choose_fox(desk *d) {
+  spfx_vec2 fox = desk_place(d, -6, 0.8f);
+  desk_click(d, fox.x, fox.y);
+  CHECK_STR(chosen(d), "Fox");
+  desk_frames(d, 20);
+}
+
+static void type_number(desk *d, const char *path, const char *text) {
+  if (!desk_press(d, path)) return;
+  desk_key(d, SPFX_UI_MOD_PRIMARY, 'a');
+  desk_type(d, text);
+  desk_key(d, 0, SPFX_UI_KEY_ENTER);
+  desk_frames(d, 4);
+}
+
+static void play(desk *d) {
+  desk_key(d, SPFX_UI_MOD_PRIMARY, 'r');
+  for (int i = 0; i < 600 && ses_play_state(d->ses) != SES_PLAYING; i++) desk_frames(d, 1);
+  CHECK_INT(ses_play_state(d->ses), SES_PLAYING);
+  desk_frames(d, 20);
+}
+
+static void stop(desk *d) {
+  desk_key(d, SPFX_UI_MOD_PRIMARY, 'r');
+  desk_frames(d, 10);
+  CHECK_INT(ses_play_state(d->ses), SES_EDITING);
+}
+
+static void hold(desk *d, spfx_key key, int frames) {
+  desk_hold(d, key, true);
+  desk_frames(d, frames);
+  desk_hold(d, key, false);
+}
+
+// Runs to the right and jumps, long enough to land again.
+static void run_and_jump(desk *d) {
+  desk_hold(d, SPFX_KEY_RIGHT, true);
+  desk_frames(d, 12);
+  hold(d, SPFX_KEY_SPACE, 40);
+  desk_frames(d, 40);
+  desk_hold(d, SPFX_KEY_RIGHT, false);
+  desk_frames(d, 20);
+}
+
+static void check_picture(desk *d, const char *what) {
+  char name[64];
+  snprintf(name, sizeof(name), "%s-%s", names[look_get_way(d->look)], what);
+  CHECK(desk_picture(d, name) > 500);
+}
+
+static void story(look_way way) {
+  desk d;
+  if (!desk_open(&d, names[way], way, LOOK_DARK, 1)) return;
+  check_picture(&d, "rest");
+  choose_fox(&d);
+  const double before = desk_number(&d, JUMP);
+  CHECK_NEAR(before, 2.5, 1e-6);
+  check_picture(&d, "chosen");
+
+  type_number(&d, control(way), "3.1");
+  CHECK_NEAR(desk_number(&d, JUMP), 3.1, 1e-6);
+  CHECK(ses_unsaved(d.ses));
+  desk_key(&d, SPFX_UI_MOD_PRIMARY, 'z');
+  CHECK_NEAR(desk_number(&d, JUMP), before, 1e-6);
+  desk_key(&d, SPFX_UI_MOD_PRIMARY | SPFX_UI_MOD_SHIFT, 'z');
+  CHECK_NEAR(desk_number(&d, JUMP), 3.1, 1e-6);
+  desk_key(&d, SPFX_UI_MOD_PRIMARY, 'z');
+
+  // Letters that don't make a number change nothing.
+  type_number(&d, control(way), "high");
+  CHECK_NEAR(desk_number(&d, JUMP), before, 1e-6);
+
+  play(&d);
+  run_and_jump(&d);
+  stop(&d);
+  CHECK_NEAR(desk_number(&d, JUMP), before, 1e-6);
+
+  play(&d);
+  type_number(&d, control(way), "3.4");
+  CHECK_INT(spfx_tune_list(ses_inspector(d.ses), NULL, 0), 1);
+  spfx_vec2 middle = {d.look->scene.x + d.look->scene.w / 2, d.look->scene.y + d.look->scene.h / 2};
+  desk_click(&d, middle.x, middle.y); // The keyboard goes back to the game.
+  run_and_jump(&d);
+  check_picture(&d, "playing");
+  stop(&d);
+  desk_move(&d, middle.x, 60);
+  desk_frames(&d, 30);
+  check_picture(&d, "tried");
+  CHECK_INT(spfx_tune_list(ses_inspector(d.ses), NULL, 0), 1);
+  CHECK_NEAR(desk_number(&d, JUMP), before, 1e-6); // The scene is as it was until the value is kept.
+  desk_close(&d);
+}
+
+TEST(the_story_on_canvas) {
+  story(LOOK_CANVAS);
+}
+
+TEST(the_story_on_the_workbench) {
+  story(LOOK_BENCH);
+}
+
+TEST(the_story_on_pages) {
+  story(LOOK_PAGES);
+}
+
+// The same moment, light and dark, on a plain and on a Retina screen. A person has to look at these.
+TEST(pictures_of_all_three) {
+  for (int way = 0; way < LOOK_WAYS; way++)
+    for (int light = 0; light < 2; light++) {
+      desk d;
+      if (!desk_open(&d, "pictures", (look_way)way, light ? LOOK_LIGHT : LOOK_DARK, 2)) return;
+      check_picture(&d, light ? "light-rest-2x" : "dark-rest-2x");
+      choose_fox(&d);
+      play(&d);
+      run_and_jump(&d);
+      stop(&d);
+      play(&d);
+      type_number(&d, control((look_way)way), "3.4");
+      spfx_ui_focus(d.look->ui, (spfx_ui_id){0});
+      run_and_jump(&d);
+      check_picture(&d, light ? "light-playing-2x" : "dark-playing-2x");
+      stop(&d);
+      check_picture(&d, light ? "light-tried-2x" : "dark-tried-2x");
+      desk_close(&d);
+    }
+}

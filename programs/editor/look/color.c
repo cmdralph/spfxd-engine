@@ -191,8 +191,8 @@ void look_color(look *l, const look_prop *p, look_shape shape) {
   else
     snprintf(text, sizeof(text), "#%02x%02x%02x%02x", byte_of(now.r), byte_of(now.g), byte_of(now.b),
              byte_of(now.a));
-  uint16_t style = shape == LOOK_IN_CELL       ? l->classes[p->tuned ? LOOK_CELL_CHANGED : LOOK_CELL]
-                   : shape == LOOK_IN_SENTENCE ? l->classes[p->tuned ? LOOK_WORD_CHANGED : LOOK_WORD]
+  uint16_t style = shape == LOOK_IN_CELL       ? l->classes[p->live ? LOOK_CELL_CHANGED : LOOK_CELL]
+                   : shape == LOOK_IN_SENTENCE ? l->classes[p->live ? LOOK_WORD_CHANGED : LOOK_WORD]
                                                : 0;
   uint32_t phases = spfx_ui_field(
       l->ui, "number", text, sizeof(text),

@@ -5,7 +5,8 @@ Common rules are in `../design.md`. This file says only what is different here.
 
 ## What changed since the mockup
 
-* It was a tidy Unity with no idea of its own. Its idea is now the **table with two columns, Now and Saved**.
+* It was a tidy Unity with no idea of its own. Its idea is now the **table with two columns, Now and Saved**, which
+  turn into Saved and Tried after Stop, so that the left one is always what the control changes.
 * Strong boxes around every value are gone. The table's lines carry the structure, and a value shows its edge on hover.
 * Key hints in the bars, the second toolbar, the file list and tabs for tools that don't exist yet are gone.
 * It is dense: 12-point text and rows of 22, so that a whole thing fits without scrolling.

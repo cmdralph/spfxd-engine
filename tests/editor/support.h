@@ -1,0 +1,51 @@
+// The editor's screen in a hidden window, used the way a person uses it: with the pointer and the keyboard.
+// Positions are points of a window of 1440 by 900.
+#ifndef TEST_EDITOR_SUPPORT_H
+#define TEST_EDITOR_SUPPORT_H
+
+#include "test.h"
+
+#include "app/app.h"
+#include "look/parts.h"
+
+typedef struct desk {
+  char base[700], root[800], user[800];
+  ses_session *ses;
+  look *look;
+  spfx_app *app;
+  spfx_vec2 pointer;
+  uint8_t mods;
+} desk;
+
+// Copies examples/lantern into a fresh folder and opens it. `scale` 2 draws twice the pixels, as a Retina
+// screen does. False, failing the test, if it doesn't open. The test ends with desk_close.
+bool desk_open(desk *d, const char *name, look_way way, look_shade shade, int scale);
+void desk_close(desk *d);
+void desk_frames(desk *d, int count);
+void desk_settle(desk *d); // Until pictures and models are there and nothing moves.
+
+void desk_move(desk *d, float x, float y);
+void desk_down(desk *d);
+void desk_up(desk *d);
+void desk_click(desk *d, float x, float y);
+void desk_drag(desk *d, float x0, float y0, float x1, float y1); // In several moves.
+void desk_wheel(desk *d, float x, float y);
+void desk_key(desk *d, uint8_t mods, uint32_t key); // SPFX_UI_KEY_*, or a character.
+void desk_hold(desk *d, spfx_key key, bool down);   // For the game.
+void desk_type(desk *d, const char *text);          // Into the field that has the focus.
+
+// The box with this path (spfx_ui_find), in points. False, failing the test, if there is none on the screen.
+bool desk_find(desk *d, const char *path, spfx_rect *out);
+bool desk_has(desk *d, const char *path);
+bool desk_press(desk *d, const char *path); // Clicks its middle.
+// A place in the scene, in points.
+spfx_vec2 desk_place(desk *d, float x, float y);
+// The number a property of the selected thing has, by its key. NAN, failing the test, if it has none.
+double desk_number(desk *d, const char *key);
+
+// Saves what is on the screen as <SPFX_TEST_OUTPUT>/editor/<name>.bmp and returns how many colours it has,
+// which is few if something went missing.
+int desk_picture(desk *d, const char *name);
+void desk_dump(desk *d); // Every box, to stderr.
+
+#endif

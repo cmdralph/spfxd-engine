@@ -75,8 +75,8 @@ static void put_number(const spfx_field_info *info, unsigned char *value, int pa
 }
 
 static uint16_t class_of(const look *l, const look_prop *p, look_shape shape) {
-  if (shape == LOOK_IN_CELL) return l->classes[p->tuned ? LOOK_CELL_CHANGED : LOOK_CELL];
-  if (shape == LOOK_IN_SENTENCE) return l->classes[p->tuned ? LOOK_WORD_CHANGED : LOOK_WORD];
+  if (shape == LOOK_IN_CELL) return l->classes[p->live ? LOOK_CELL_CHANGED : LOOK_CELL];
+  if (shape == LOOK_IN_SENTENCE) return l->classes[p->live ? LOOK_WORD_CHANGED : LOOK_WORD];
   return SPFX_UI_STYLE_DEFAULT;
 }
 
@@ -170,10 +170,6 @@ static void file_of(look *l, const look_prop *p, look_shape shape) {
     names[fits++] = look_text(l, "%s", file_name(files[i].path));
   }
   if (now.value && !index) index = -1; // It names a file that is gone.
-  spfx_texture picture = ses_picture(l->ses, now);
-  if (picture.id)
-    spfx_ui_image(l->ui, "", picture, (spfx_rect){0},
-                  &(spfx_ui_box){.width = LOOK_TOKEN(MARK), .height = LOOK_TOKEN(MARK)});
   if (spfx_ui_combo(l->ui, p->p.label, &index, names, (int)fits,
                     &(spfx_ui_box){.style = class_of(l, p, shape),
                                    .width = width_of(shape),

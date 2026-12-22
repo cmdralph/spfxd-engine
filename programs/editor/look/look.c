@@ -77,6 +77,7 @@ bool look_start(look *l, spfx_app *app) {
   l->app = app;
   l->ui = spfx_app_ui(app);
   if (!l->ui) return false;
+  spfx_app_ui_system_prefs(app, &l->prefs);
   look_theme(l);
   l->screen = spfx_app_ui_screen(app, &(spfx_ui_surface_desc){.on_demand = true, .build = build, .user = l});
   return l->screen.id != 0;
@@ -95,6 +96,18 @@ static bool same_rect(spfx_rect a, spfx_rect b) {
   return fabsf(a.x - b.x) + fabsf(a.y - b.y) + fabsf(a.w - b.w) + fabsf(a.h - b.h) < 0.01f;
 }
 
+// What the person chose in their system. It can change while the editor runs.
+static void follow_system(look *l) {
+  spfx_ui_prefs now = l->prefs;
+  spfx_app_ui_system_prefs(l->app, &now);
+  bool same = now.dark == l->prefs.dark && now.high_contrast == l->prefs.high_contrast &&
+              now.reduced_motion == l->prefs.reduced_motion && now.accent.r == l->prefs.accent.r &&
+              now.accent.g == l->prefs.accent.g && now.accent.b == l->prefs.accent.b &&
+              now.accent.a == l->prefs.accent.a;
+  l->prefs = now;
+  l->stale_theme |= !same;
+}
+
 static void name_window(look *l) {
   char title[256];
   snprintf(title, sizeof(title), "%s%s — %s", ses_scene_name(l->ses), ses_unsaved(l->ses) ? " (unsaved)" : "",
@@ -111,6 +124,7 @@ void look_frame(look *l, float dt) {
   ses_play before = ses_play_state(l->ses);
   ses_update(l->ses, dt);
   look_text_reset(l);
+  follow_system(l);
   if (l->stale_theme) {
     look_theme(l);
     l->stale_theme = false;

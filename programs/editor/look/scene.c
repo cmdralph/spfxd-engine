@@ -115,6 +115,10 @@ typedef struct trail {
 } trail;
 
 typedef struct overlay { // Everything in points, measured before it is drawn.
+  ses_marker *markers;   // Lights, cameras: they show nothing themselves.
+  size_t marker_count;
+  float marker_size;
+  uint64_t lit;
   ses_outline_shape *shapes;
   size_t shape_count;
   trail runs[2];
@@ -142,6 +146,47 @@ static void read_trail(look *l, int run, trail *out, float k) {
   *out = (trail){points, kept};
 }
 
+// Something with a picture in it, such as a lantern with a flame, is seen without a mark, and the mark would
+// hide it.
+static bool shows_itself(const look *l, ses_item item) {
+  const look_node *n = look_node_of(l, look_node_id(item));
+  for (uint32_t i = 0; n && i < n->count; i++) {
+    ses_kind kind = l->nodes[n->first + i].row.kind;
+    if (kind == SES_KIND_SPRITE || kind == SES_KIND_MESH) return true;
+  }
+  return false;
+}
+
+static void read_markers(look *l, overlay *o, float k) {
+  size_t count = ses_view_markers(l->ses, NULL, 0);
+  o->markers = look_keep(l, (count + 1) * sizeof(*o->markers));
+  size_t got = ses_view_markers(l->ses, o->markers, count);
+  if (got < count) count = got;
+  o->marker_size = spfx_ui_points(l->ui, SPFX_UI_N_MARK) - 2;
+  o->lit = look_node_id(ses_hovered(l->ses));
+  for (size_t i = 0; i < count; i++) {
+    ses_marker m = o->markers[i];
+    if (shows_itself(l, m.item) && look_node_id(m.item) != o->lit) continue;
+    m.pixel = to_points(m.pixel, k);
+    o->markers[o->marker_count++] = m;
+  }
+}
+
+static void read_shapes(look *l, overlay *o, float k) {
+  size_t count = ses_view_shapes(l->ses, NULL, 0);
+  o->shapes = look_keep(l, (count + 1) * sizeof(*o->shapes));
+  size_t got = ses_view_shapes(l->ses, o->shapes, count);
+  if (got < count) count = got;
+  for (size_t i = 0; i < count; i++) {
+    ses_outline_shape s = o->shapes[i];
+    // The sky is always under the pointer. Lines around it would come and go at the edges of the view.
+    bool backdrop = s.bounds.w >= l->scene.w * k * 0.7f && !s.selected;
+    if (backdrop) continue;
+    for (int c = 0; c < 4; c++) s.corner[c] = to_points(s.corner[c], k);
+    o->shapes[o->shape_count++] = s;
+  }
+}
+
 static overlay *read_overlay(look *l) {
   float k = pixels_per_point(l);
   overlay *o = look_keep(l, sizeof(*o));
@@ -149,12 +194,8 @@ static overlay *read_overlay(look *l) {
   read_trail(l, 0, &o->runs[0], k);
   read_trail(l, 1, &o->runs[1], k);
   if (l->play == SES_PLAYING || l->play == SES_STARTING) return o;
-  o->shape_count = ses_view_shapes(l->ses, NULL, 0);
-  o->shapes = look_keep(l, (o->shape_count + 1) * sizeof(*o->shapes));
-  size_t got = ses_view_shapes(l->ses, o->shapes, o->shape_count);
-  if (got < o->shape_count) o->shape_count = got;
-  for (size_t i = 0; i < o->shape_count; i++)
-    for (int c = 0; c < 4; c++) o->shapes[i].corner[c] = to_points(o->shapes[i].corner[c], k);
+  read_markers(l, o, k);
+  read_shapes(l, o, k);
   if (!o->playing && ses_view_axes(l->ses, &o->origin, o->ends)) {
     o->axes = true;
     o->deep = ses_view_get_mode(l->ses) == SES_VIEW_3D;
@@ -177,11 +218,24 @@ static void draw_outline(spfx_ui_draw *draw, const spfx_vec2 corner[4], float wi
 
 static void draw_trail(spfx_ui_draw *draw, const trail *t, bool newest) {
   if (t->count < 2) return;
-  spfx_color line = spfx_ui_draw_color(draw, newest ? SPFX_UI_C_ACCENT_FILL : SPFX_UI_C_OVERLAY);
+  spfx_color line = spfx_ui_draw_color(draw, SPFX_UI_C_OVERLAY); // No accent stands out on every sky.
   spfx_color edge = spfx_ui_draw_color(draw, SPFX_UI_C_OVERLAY_EDGE);
   edge.a = 1; // The pieces of a curve overlap, and would show as dots.
   if (newest) spfx_ui_draw_path(draw, t->points, t->count, 4.5f, edge, 0, 0);
   spfx_ui_draw_path(draw, t->points, t->count, newest ? 2.5f : 1.5f, line, newest ? 0 : 2, newest ? 0 : 5);
+}
+
+// A dark disc keeps it readable on a bright sky as well as on a dark one.
+static void draw_marker(spfx_ui_draw *draw, const ses_marker *m, float size, bool lit) {
+  spfx_color disc = spfx_ui_draw_color(draw, SPFX_UI_C_OVERLAY_EDGE),
+             sign = spfx_ui_draw_color(draw, SPFX_UI_C_OVERLAY);
+  disc.a = lit ? 0.9f : 0.5f;
+  if (!m->active) sign.a = 0.5f;
+  float r = size * 0.75f;
+  spfx_ui_draw_rect(draw, (spfx_rect){m->pixel.x - r, m->pixel.y - r, 2 * r, 2 * r}, disc, r, lit ? 1.5f : 0,
+                    sign);
+  spfx_ui_draw_icon(draw, look_kind_icon(m->kind), (spfx_vec2){m->pixel.x - size / 2, m->pixel.y - size / 2},
+                    size, sign);
 }
 
 static void draw_axis(spfx_ui_draw *draw, spfx_vec2 from, spfx_vec2 to, spfx_color color) {
@@ -203,6 +257,8 @@ static void draw_overlay(spfx_ui_draw *draw, spfx_rect r, void *user) {
   const overlay *o = user;
   draw_trail(draw, &o->runs[1], false);
   draw_trail(draw, &o->runs[0], true);
+  for (size_t i = 0; i < o->marker_count; i++)
+    draw_marker(draw, &o->markers[i], o->marker_size, look_node_id(o->markers[i].item) == o->lit);
   for (int selected = 0; selected < 2; selected++)
     for (size_t i = 0; i < o->shape_count; i++)
       if (o->shapes[i].selected == (selected != 0))

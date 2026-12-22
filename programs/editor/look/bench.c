@@ -4,7 +4,8 @@
 
 #include <stdio.h>
 
-#define KEEP_W 22.0f // The check mark beside a saved value.
+#define BAR_ROOM 10.0f // For the scroll bar, which would cover the check marks.
+#define KEEP_W   22.0f // The check mark beside a saved value.
 
 // ---- Top ----
 
@@ -72,8 +73,7 @@ static void outline(look *l) {
                                       .pad_x = LOOK_TOKEN(SPACE_S),
                                       .width = SPFX_UI_GROW,
                                       .height = LOOK_TOKEN(BAR_H)});
-  spfx_ui_field(l->ui, "Filter", l->filter, sizeof(l->filter),
-                &(spfx_ui_field_desc){.box = {.width = SPFX_UI_GROW}, .placeholder = "Filter by name"});
+  look_filter(l);
   if (look_icon_button(l, SPFX_UI_ICON_PLUS, "Add something", LOOK_DO_NONE, false))
     spfx_ui_popup_open(l->ui, "add");
   look_add_menu(l, "add");
@@ -89,7 +89,7 @@ static void outline(look *l) {
 // ---- Right: the table ----
 
 typedef struct columns {
-  float label, saved;
+  float label, other;
 } columns;
 
 static columns columns_of(const look *l) {
@@ -101,34 +101,38 @@ static void line(look *l) {
   spfx_ui_separator(l->ui);
 }
 
-static void saved_cell(look *l, const look_prop *p, float width) {
-  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "saved",
+static void other_cell(look *l, const look_prop *p, float width) {
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "other",
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,
                                       .width = SPFX_UI_PT(width),
                                       .height = SPFX_UI_GROW});
-  if (l->play != SES_EDITING || p->tuned) {
-    if (p->tuned) {
-      const look_tried *c = &l->tried[p->change];
-      if (spfx_ui_button(l->ui, c->before,
-                         &(spfx_ui_box){.id = "back",
-                                        .label = look_text(l, "Go back to %s", c->before),
-                                        .tip = "Go back to the saved value",
-                                        .style = l->classes[LOOK_CELL],
-                                        .width = SPFX_UI_GROW}))
-        look_ask(l, LOOK_DO_DISCARD, p->change);
-      if (spfx_ui_button(l->ui, NULL,
-                         &(spfx_ui_box){.id = "keep",
-                                        .label = look_text(l, "Keep %s", c->now),
-                                        .tip = c->cannot_keep ? c->cannot_keep : "Keep the new value",
-                                        .icon = SPFX_UI_ICON_CHECK,
-                                        .style = SPFX_UI_STYLE_QUIET,
-                                        .pad_x = SPFX_UI_PT(2),
-                                        .width = SPFX_UI_PT(KEEP_W),
-                                        .text_align = SPFX_UI_CENTER,
-                                        .flags = c->cannot_keep ? SPFX_UI_DISABLED : 0}))
-        look_ask(l, LOOK_DO_KEEP, p->change);
-    }
+  if (p->tuned) {
+    const look_tried *c = &l->tried[p->change];
+    const char *word, *other = look_other(l, p, &word);
+    if (spfx_ui_button(
+            l->ui, other,
+            &(spfx_ui_box){.id = "back",
+                           .label = look_text(l, "Go back to %s", c->before),
+                           .tip = p->live ? "Go back to the saved value" : "Forget the tried value",
+                           .style = l->classes[p->live ? LOOK_CELL : LOOK_CELL_CHANGED],
+                           .text_align = SPFX_UI_START,
+                           .pad_x = LOOK_TOKEN(SPACE_S),
+                           .width = SPFX_UI_PT(width - KEEP_W - BAR_ROOM)}))
+      look_ask(l, LOOK_DO_DISCARD, p->change);
+    if (spfx_ui_button(
+            l->ui, NULL,
+            &(spfx_ui_box){.id = "keep",
+                           .label = look_text(l, "Keep %s", c->now),
+                           .tip = c->cannot_keep ? c->cannot_keep : look_text(l, "Keep %s", c->now),
+                           .icon = SPFX_UI_ICON_CHECK,
+                           .style = SPFX_UI_STYLE_QUIET,
+                           .pad_x = SPFX_UI_PT(2),
+                           .width = SPFX_UI_PT(KEEP_W),
+                           .text_align = SPFX_UI_CENTER,
+                           .flags = c->cannot_keep ? SPFX_UI_DISABLED : 0}))
+      look_ask(l, LOOK_DO_KEEP, p->change);
+    look_gap(l, BAR_ROOM);
   }
   spfx_ui_end(l->ui);
 }
@@ -154,7 +158,7 @@ static void table_row(look *l, size_t prop, columns c) {
       &(spfx_ui_box){.id = "now", .layout = SPFX_UI_ROW, .align = SPFX_UI_CENTER, .width = SPFX_UI_GROW});
   look_value(l, p, LOOK_IN_CELL);
   spfx_ui_end(l->ui);
-  saved_cell(l, p, c.saved);
+  other_cell(l, p, c.other);
   spfx_ui_end(l->ui);
   line(l);
 }
@@ -188,18 +192,21 @@ static void head(look *l, columns c) {
                                       .align = SPFX_UI_CENTER,
                                       .width = SPFX_UI_GROW,
                                       .height = LOOK_TOKEN(ROW_H)});
-  bool two = l->play != SES_EDITING || l->tried_count;
+  bool playing = l->play != SES_EDITING;
   spfx_ui_leaf(l->ui,
                &(spfx_ui_box){.id = "label", .width = SPFX_UI_PT(c.label), .role = SPFX_UI_ROLE_HIDDEN});
   spfx_ui_label(
-      l->ui, two ? "Now" : "Value",
+      l->ui, playing ? "Now" : "Saved",
       &(spfx_ui_box){
           .id = "now", .style = l->classes[LOOK_SMALL], .pad_x = LOOK_TOKEN(SPACE_S), .width = SPFX_UI_GROW});
-  spfx_ui_label(l->ui, two ? "Saved" : "",
-                &(spfx_ui_box){.id = "saved",
+  spfx_ui_label(l->ui,
+                playing          ? "Saved"
+                : l->tried_count ? "Tried"
+                                 : "",
+                &(spfx_ui_box){.id = "other",
                                .style = l->classes[LOOK_SMALL],
                                .pad_x = LOOK_TOKEN(SPACE_S),
-                               .width = SPFX_UI_PT(c.saved)});
+                               .width = SPFX_UI_PT(c.other)});
   spfx_ui_end(l->ui);
   line(l);
 }
@@ -215,13 +222,17 @@ static void properties(look *l) {
   spfx_ui_begin(l->ui,
                 &(spfx_ui_box){
                     .id = "table", .flags = SPFX_UI_SCROLL_Y, .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
-  if (!l->chosen_count)
+  if (!l->chosen_count) {
+    spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "nothing",
+                                        .width = SPFX_UI_GROW,
+                                        .gap = LOOK_TOKEN(SPACE_S),
+                                        .pad_x = SPFX_UI_PT(14),
+                                        .pad_y = LOOK_TOKEN(SPACE_M)});
     spfx_ui_label(l->ui, "Choose something in the scene or in the outline to see its values.",
-                  &(spfx_ui_box){.style = SPFX_UI_STYLE_MUTED,
-                                 .flags = SPFX_UI_WRAP,
-                                 .width = SPFX_UI_GROW,
-                                 .pad_x = LOOK_TOKEN(SPACE_M),
-                                 .pad_y = LOOK_TOKEN(SPACE_M)});
+                  &(spfx_ui_box){.style = SPFX_UI_STYLE_MUTED, .flags = SPFX_UI_WRAP, .width = SPFX_UI_GROW});
+    look_start_with(l);
+    spfx_ui_end(l->ui);
+  }
   for (size_t i = 0; i < l->section_count; i++) {
     const look_section *s = &l->sections[i];
     spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "section",
@@ -229,13 +240,7 @@ static void properties(look *l) {
                                         .label = s->name,
                                         .role = SPFX_UI_ROLE_GROUP,
                                         .width = SPFX_UI_GROW});
-    spfx_ui_label(l->ui, s->name,
-                  &(spfx_ui_box){.id = "name",
-                                 .role = SPFX_UI_ROLE_HEADING,
-                                 .style = l->classes[LOOK_STRONG],
-                                 .width = SPFX_UI_GROW,
-                                 .height = SPFX_UI_PT(28),
-                                 .pad_x = SPFX_UI_PT(14)});
+    look_section_name(l, s);
     line(l);
     for (size_t p = s->first; p < s->first + s->count; p++) table_row(l, p, c);
     spfx_ui_end(l->ui);
@@ -277,6 +282,10 @@ static void strip(look *l) {
                 &(spfx_ui_box){.id = "what",
                                .style = unseen ? l->classes[LOOK_ALARM] : SPFX_UI_STYLE_MUTED,
                                .width = SPFX_UI_GROW});
+  for (size_t i = 0; latest && i < l->problem_count; i++)
+    if (&l->problems[i] == latest && latest->fix && l->play == SES_EDITING && !l->strip_open &&
+        spfx_ui_button(l->ui, latest->fix, &(spfx_ui_box){.id = "fix"}))
+      look_ask(l, LOOK_DO_FIX, i);
   if (l->trouble_count > 1)
     spfx_ui_label(l->ui, look_text(l, "%zu problems", l->trouble_count),
                   &(spfx_ui_box){.id = "count", .style = l->classes[LOOK_SMALL]});

@@ -159,10 +159,16 @@ static void choose(void *user, const uint64_t *nodes, int64_t count, spfx_ui_sel
   }
 }
 
+typedef struct lit_shape {
+  float corner, before; // `before`: the icon left of the name belongs to it.
+} lit_shape;
+
 static void draw_lit(spfx_ui_draw *draw, spfx_rect r, void *user) {
-  const float *corner = user;
+  const lit_shape *shape = user;
+  r.x -= shape->before;
+  r.w += shape->before;
   spfx_color wash = spfx_ui_draw_color(draw, SPFX_UI_C_HOVER);
-  spfx_ui_draw_rect(draw, r, wash, *corner, 0, wash);
+  spfx_ui_draw_rect(draw, r, wash, shape->corner, 0, wash);
 }
 
 void look_outline(look *l, const spfx_ui_box *box) {
@@ -178,8 +184,8 @@ void look_outline(look *l, const spfx_ui_box *box) {
     for (size_t i = 1; i < l->node_count; i++)
       if (l->nodes[i].visible && l->nodes[i].count) spfx_ui_tree_set_open(l->tree, l->nodes[i].id, true);
   uint64_t lit = look_node_id(ses_hovered(l->ses));
-  float *corner = look_keep(l, sizeof(*corner));
-  *corner = spfx_ui_points(l->ui, SPFX_UI_N_RADIUS_S);
+  lit_shape *shape = look_keep(l, sizeof(*shape));
+  *shape = (lit_shape){spfx_ui_points(l->ui, SPFX_UI_N_RADIUS_S), spfx_ui_points(l->ui, SPFX_UI_N_MARK) + 8};
   ses_item under = {0};
   spfx_ui_tree_begin(l->ui, "Outline", l->tree, &model, box);
   spfx_ui_tree_row row;
@@ -199,7 +205,7 @@ void look_outline(look *l, const spfx_ui_box *box) {
                                  .width = SPFX_UI_GROW,
                                  .style = made || !n->row.active ? SPFX_UI_STYLE_MUTED : 0,
                                  .draw = lit == n->id && !row.selected ? draw_lit : NULL,
-                                 .draw_user = corner});
+                                 .draw_user = shape});
     if (n->row.problems)
       spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "problem",
                                          .icon = SPFX_UI_ICON_PROBLEM,
@@ -213,4 +219,12 @@ void look_outline(look *l, const spfx_ui_box *box) {
   uint64_t now = look_node_id(under);
   if (now || l->lit_by_list) ses_set_hovered(l->ses, under);
   l->lit_by_list = now != 0;
+}
+
+void look_filter(look *l) {
+  uint32_t phases =
+      spfx_ui_field(l->ui, "Filter", l->filter, sizeof(l->filter),
+                    &(spfx_ui_field_desc){.box = {.width = SPFX_UI_GROW}, .placeholder = "Filter by name"});
+  // What matches was found before this field was built, so it takes another pass to show it.
+  if (phases & (SPFX_UI_EDIT_CHANGED | SPFX_UI_EDIT_CANCELLED)) spfx_ui_invalidate(l->ui, l->screen);
 }

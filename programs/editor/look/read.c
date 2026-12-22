@@ -82,6 +82,16 @@ spfx_ui_icon look_kind_icon(ses_kind kind) {
   return icons[kind];
 }
 
+// As the controls show it: three decimals at most, and none that say nothing.
+static const char *short_number(look *l, double number) {
+  char text[352];
+  int length = snprintf(text, sizeof(text), "%.3f", number);
+  while (length > 0 && text[length - 1] == '0') length--;
+  if (length > 0 && text[length - 1] == '.') length--;
+  text[length] = 0;
+  return look_text(l, "%s", strcmp(text, "-0") ? text : "0");
+}
+
 const char *look_readable(look *l, const spfx_property *p, const char *text) {
   if (!text) return "";
   if (p->info->kind == SPFX_KIND_BOOL) return strcmp(text, "true") ? "off" : "on";
@@ -97,17 +107,17 @@ const char *look_readable(look *l, const spfx_property *p, const char *text) {
       if (text[i] == '/' || text[i] == ' ') slash = text + i + 1;
     return length ? look_text(l, "%.*s", (int)(length - (size_t)(slash - text)), slash) : "nothing";
   }
-  char *out = (char *)look_text(l, "%.*s", (int)length, text);
-  bool number = p->info->kind != SPFX_KIND_STRING && p->info->kind != SPFX_KIND_COLOR;
-  size_t n = 0;
-  for (size_t i = 0; number && i <= length; i++) { // "2.0" reads as "2".
-    if (out[i] == '.' && out[i + 1] == '0' && (out[i + 2] == 0 || out[i + 2] == ',')) {
-      i++;
-      continue;
-    }
-    out[n++] = out[i];
+  if (p->info->kind == SPFX_KIND_STRING || p->info->kind == SPFX_KIND_COLOR)
+    return look_text(l, "%.*s", (int)length, text);
+  const char *out = "", *end = text + length;
+  while (text < end) { // One number, or several with commas between them.
+    char *after;
+    double number = strtod(text, &after);
+    if (after == text) return look_text(l, "%.*s", (int)(end - text), text);
+    out = look_text(l, "%s%s%s", out, out[0] ? ", " : "", short_number(l, number));
+    for (text = after; text < end && (*text == ',' || *text == ' ' || *text == ']');) text++;
   }
-  return number && p->unit ? look_text(l, "%s %s", out, p->unit) : out;
+  return p->unit ? look_text(l, "%s %s", out, p->unit) : out;
 }
 
 const char *look_formatted(look *l, const spfx_property *p, const void *value) {
@@ -200,6 +210,7 @@ static void fill(look *l, look_prop *out, const spfx_property *p) {
     out->before = l->tried[out->change].before;
   else
     out->tuned = false;
+  out->live = out->tuned && l->play != SES_EDITING;
 }
 
 static void read_properties(look *l) {
