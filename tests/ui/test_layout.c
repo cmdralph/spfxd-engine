@@ -288,6 +288,61 @@ TEST(a_wrapping_row_lines_up_its_text) {
   ui_fixture_close(&f);
 }
 
+// Fields, numbers and combos draw their value themselves, in the middle of the box, and declare no text.
+static const ui_widget self_drawn[] = {UI_W_FIELD, UI_W_NUMBER, UI_W_COMBO};
+
+static void build_values(spfx_ui *ui, void *user) {
+  float size = *(float *)user;
+  spfx_ui_begin(
+      ui, UI_BOX(.id = "sentence", .width = SPFX_UI_GROW, .layout = SPFX_UI_ROW, .flags = SPFX_UI_WRAP));
+  spfx_ui_leaf(ui, UI_BOX(.id = "words", .text = "jumps", .text_size = 13));
+  spfx_ui_leaf(ui, UI_BOX(.id = "like", .text = "0", .text_size = size)); // As tall as the values.
+  for (int i = 0; i < BAS_COUNT(self_drawn); i++) {
+    ui_open(ui,
+            UI_BOX(.key = (uint64_t)i + 1, .label = "Value", .text_size = size, .width = SPFX_UI_PT(40),
+                   .height = SPFX_UI_TOKEN(CONTROL_H)),
+            self_drawn[i], NULL);
+    ui_close(ui);
+  }
+  spfx_ui_end(ui);
+}
+
+TEST(values_in_a_sentence_stand_on_its_baseline) {
+  for (float size = 9; size <= 20; size += 11) {
+    ui_fixture f;
+    ui_fixture_open(&f, 400, 200, build_values, &size);
+    ui_step(&f);
+    double base = baseline_of(&f, "words");
+    ui_node *like = ui_node_by_id(ui_inner(&f), ui_id_at(&f, "like").id);
+    txt_size line = txt_layout_size(ui_text_of(f.ui, ui_inner(&f), like));
+    for (int i = 0; i < BAS_COUNT(self_drawn); i++) {
+      char path[16];
+      snprintf(path, sizeof(path), "Value#%d", i);
+      spfx_rect r = ui_rect_at(&f, path);
+      CHECK_NEAR(r.y + (r.h - line.height) / 2 + line.ascent, base, 1.01);
+    }
+    ui_fixture_close(&f);
+  }
+}
+
+TEST(values_make_room_for_larger_text) {
+  ui_fixture f;
+  float size = 13;
+  ui_fixture_open(&f, 400, 400, build_values, &size);
+  ui_step(&f);
+  CHECK_NEAR(ui_rect_at(&f, "Value").h, 26, 0.01);
+  spfx_ui_set_prefs(f.ui, &(spfx_ui_prefs){.text_scale = 3});
+  ui_step(&f);
+  float line = ui_rect_at(&f, "like").h;
+  CHECK(line > 40);
+  for (int i = 0; i < BAS_COUNT(self_drawn); i++) {
+    char path[16];
+    snprintf(path, sizeof(path), "Value#%d", i);
+    CHECK(ui_rect_at(&f, path).h >= line - 0.01f);
+  }
+  ui_fixture_close(&f);
+}
+
 static void build_glued(spfx_ui *ui, void *user) {
   bool glue = *(bool *)user;
   spfx_ui_begin(ui, UI_BOX(.id = "row", .width = SPFX_UI_GROW, .gap = SPFX_UI_PT(5), .layout = SPFX_UI_ROW,

@@ -9,21 +9,18 @@ float ui_text_points(const spfx_ui *ui, const ui_node *node) {
   return BAS_MIN(BAS_MAX(size * scale, 1.0f), 1000.0f);
 }
 
-const txt_layout *ui_text_of(spfx_ui *ui, const ui_surface *surface, ui_node *node) {
+static txt_layout_desc describe(const spfx_ui *ui, const ui_surface *surface, const ui_node *node,
+                                const char *text) {
   const spfx_ui_box *box = &node->decl.box;
-  if (!box->text) return NULL;
-  if (node->text && node->text_frame == ui->frame) return node->text;
   const spfx_ui_style *style = ui_style_of(ui, node);
   bool mono = box->flags & SPFX_UI_MONOSPACE;
   float points = ui_text_points(ui, node);
   uint32_t flags = TXT_ELLIPSIS;
-  if (box->flags & SPFX_UI_WRAP) flags |= TXT_WRAP;
   if (mono) flags |= TXT_MONOSPACE;
   if (box->flags & SPFX_UI_TABULAR) flags |= TXT_TABULAR;
   if (box->flags & SPFX_UI_SHOW_CONTROLS) flags |= TXT_SHOW_CONTROLS;
-  bool spaced = box->flags & SPFX_UI_WRAP; // A single line keeps the font's height, which rows are made for.
-  txt_layout_desc desc = {
-      .text = bas_str(box->text),
+  return (txt_layout_desc){
+      .text = bas_str(text),
       .font = {style->font ? style->font
                : mono      ? ui->theme.mono_font
                            : ui->theme.font},
@@ -31,13 +28,38 @@ const txt_layout *ui_text_of(spfx_ui *ui, const ui_surface *surface, ui_node *no
       .points = points,
       .weight = style->weight,
       .flags = flags,
-      .max_width = node->text_limit,
-      .max_lines = node->text_lines,
-      .line_height = spaced ? ui->theme.line_spacing * points * surface->scale : 0,
   };
+}
+
+const txt_layout *ui_text_of(spfx_ui *ui, const ui_surface *surface, ui_node *node) {
+  const spfx_ui_box *box = &node->decl.box;
+  if (!box->text) return NULL;
+  if (node->text && node->text_frame == ui->frame) return node->text;
+  txt_layout_desc desc = describe(ui, surface, node, box->text);
+  desc.max_width = node->text_limit;
+  desc.max_lines = node->text_lines;
+  if (box->flags & SPFX_UI_WRAP) { // A single line keeps the font's height, which rows are made for.
+    desc.flags |= TXT_WRAP;
+    desc.line_height = ui->theme.line_spacing * desc.px;
+  }
   node->text = txt_layout_get(ui->text, &desc);
   node->text_frame = ui->frame;
   return node->text;
+}
+
+static bool draws_value(const ui_node *node) {
+  uint8_t widget = node->decl.widget;
+  return !node->decl.box.text && (widget == UI_W_FIELD || widget == UI_W_NUMBER || widget == UI_W_COMBO);
+}
+
+// Without any text there is still a line to measure, so the value may change without moving anything.
+static txt_size value_size(spfx_ui *ui, const ui_surface *surface, const ui_node *node) {
+  txt_layout_desc desc = describe(ui, surface, node, "");
+  return txt_layout_size(txt_layout_get(ui->text, &desc));
+}
+
+double ui_value_height(spfx_ui *ui, const ui_surface *surface, const ui_node *node) {
+  return draws_value(node) ? (double)value_size(ui, surface, node).line_height / (double)surface->scale : 0;
 }
 
 static void limit(ui_node *node, float width, int lines) {
@@ -99,10 +121,15 @@ static bool in_middle(const ui_node *node) {
 }
 
 double ui_text_base(spfx_ui *ui, const ui_surface *surface, ui_node *node, double height) {
+  double scale = (double)surface->scale;
+  if (draws_value(node)) { // In the middle of the whole box, whatever its padding.
+    txt_size line = value_size(ui, surface, node);
+    return (height - (double)line.line_height / scale) / 2 + (double)line.ascent / scale;
+  }
   const txt_layout *text = ui_text_of(ui, surface, node);
   if (!text) return -1;
   txt_size size = txt_layout_size(text);
-  double scale = (double)surface->scale, room = height - node->pad[UI_Y][0] - node->pad[UI_Y][1];
+  double room = height - node->pad[UI_Y][0] - node->pad[UI_Y][1];
   double top = in_middle(node) ? (room - (double)size.height / scale) / 2 : 0;
   return node->pad[UI_Y][0] + top + (double)size.ascent / scale;
 }
