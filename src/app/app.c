@@ -125,17 +125,6 @@ static bool open_scripts(spfx_app *app) {
   return app->scripts != NULL;
 }
 
-static void want_first_scene(spfx_app *app) {
-  const char *scene = app->desc.scene;
-  if (scene) {
-    app->scenes.missing = !spfx_load_scene(app, scene);
-  } else if (app->settings.start_scene.value) {
-    app->scenes.wanted = app->settings.start_scene;
-    app->scenes.waiting = true;
-    ast_preload(app->assets, &app->scenes.wanted, 1);
-  }
-}
-
 spfx_app *spfx_app_create(const spfx_app_desc *desc) {
   spfx_allocator allocator = bas_allocator_or_default(desc->allocator);
   spfx_app *app = BAS_NEW(allocator, spfx_app);
@@ -153,13 +142,13 @@ spfx_app *spfx_app_create(const spfx_app_desc *desc) {
   int workers = desc->workers < 0 ? 0 : desc->workers ? desc->workers : PLT_JOBS_AUTO;
   app->jobs = plt_jobs_create(allocator, workers);
   bool ok = make_world(app) && (desc->headless || open_graphics(app)) && open_assets(app);
-  if (ok) app_settings_find(app);
+  if (ok) app_settings_find(app, APP_SETTINGS_WAIT_MS);
   ok = ok && app_window_open(app) && open_renderer(app) && open_scripts(app);
   if (!ok) {
     spfx_app_destroy(app);
     return NULL;
   }
-  want_first_scene(app);
+  app_scenes_first(app);
   // What is there already is put in place at once, so that a program with everything at hand starts complete.
   // Anything else arrives during updates.
   if (app->gfx) app->in_frame = gfx_frame_begin(app->gfx);

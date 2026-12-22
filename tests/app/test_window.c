@@ -84,6 +84,19 @@ TEST(a_window_is_drawn_while_the_system_holds_the_loop) {
   }
 }
 
+TEST(a_window_dragged_by_its_edge_tells_the_game_its_size) {
+  graphics_test g = {0};
+  play p;
+  if (!graphics_next(&g) || !open_window(&p, &g)) return;
+  SDL_SetWindowSize(p.app->window.handle, 220, 240);
+  SDL_SyncWindow(p.app->window.handle);
+  app_update_held_up(p.app); // While the edge is held.
+  CHECK_INT(p.events[SPFX_EVENT_WINDOW_RESIZED], 1);
+  for (int i = 0; i < 10; i++) spfx_app_update(p.app, 0);
+  CHECK_INT(p.events[SPFX_EVENT_WINDOW_RESIZED], 1);
+  play_close(&p);
+}
+
 static char typed[64];
 static spfx_event last;
 

@@ -4,10 +4,10 @@
 
 #include <spfx/app_ui.h>
 
-// Builds more UI after the game's own, in the same surface as spfx_app_ui_screen, which is made if the game
-// has none and may still be set by the game before or after. There's one overlay; another takes its place,
-// and NULL removes it, also from inside a build. Meanwhile the surface is built at every update of the UI, so
-// that live values stay right. Boxes at the top need ids the game doesn't use.
-void app_ui_overlay(spfx_app *app, spfx_ui_build_fn build, void *user);
+// Puts a surface of its own over the game's: `prefs` is its look, copied, and NULL means the UI context's. It
+// is drawn last and gets input first, and what it doesn't take reaches the game's UI and the game. Keys go to
+// a box of the overlay while one has the focus. There's one overlay; another takes its place, and NULL
+// removes it, also from inside a build. It's built at every update of the UI, so that live values stay right.
+void app_ui_overlay(spfx_app *app, spfx_ui_build_fn build, void *user, const spfx_ui_prefs *prefs);
 
 #endif

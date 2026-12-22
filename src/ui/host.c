@@ -49,6 +49,7 @@ void ui_pointer_lock(spfx_ui *ui, ui_surface *surface, bool locked) {
 static spfx_ui_cursor wanted_cursor(const ui_surface *s) {
   const ui_node *n = ui_node_by_id(s, s->active ? s->active : s->under);
   if (!s->active && s->under_bar) return SPFX_UI_CURSOR_ARROW;
+  if (!n) n = ui_node_by_id(s, s->through);
   for (; n; n = n->parent ? ui_at(s, n->parent) : NULL) {
     if (n->decl.box.cursor) return (spfx_ui_cursor)n->decl.cursor;
     if (n->decl.box.flags & SPFX_UI_CLICKABLE)

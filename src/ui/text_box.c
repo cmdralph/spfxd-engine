@@ -5,7 +5,7 @@ float ui_text_points(const spfx_ui *ui, const ui_node *node) {
   float size = node->decl.box.text_size;
   if (!(size > 0)) size = ui_points(ui, ui_style_of(ui, node)->text_size);
   if (!(size > 0)) size = spfx_ui_points(ui, SPFX_UI_N_TEXT_M);
-  float scale = ui->prefs.text_scale > 0 ? ui->prefs.text_scale : 1;
+  float scale = ui->scheme->prefs.text_scale > 0 ? ui->scheme->prefs.text_scale : 1;
   return BAS_MIN(BAS_MAX(size * scale, 1.0f), 1000.0f);
 }
 
@@ -22,8 +22,8 @@ static txt_layout_desc describe(const spfx_ui *ui, const ui_surface *surface, co
   return (txt_layout_desc){
       .text = bas_str(text),
       .font = {style->font ? style->font
-               : mono      ? ui->theme.mono_font
-                           : ui->theme.font},
+               : mono      ? ui->scheme->theme.mono_font
+                           : ui->scheme->theme.font},
       .px = points * surface->scale,
       .points = points,
       .weight = style->weight,
@@ -40,7 +40,7 @@ const txt_layout *ui_text_of(spfx_ui *ui, const ui_surface *surface, ui_node *no
   desc.max_lines = node->text_lines;
   if (box->flags & SPFX_UI_WRAP) { // A single line keeps the font's height, which rows are made for.
     desc.flags |= TXT_WRAP;
-    desc.line_height = ui->theme.line_spacing * desc.px;
+    desc.line_height = ui->scheme->theme.line_spacing * desc.px;
   }
   node->text = txt_layout_get(ui->text, &desc);
   node->text_frame = ui->frame;
@@ -168,7 +168,8 @@ void ui_content_of(spfx_ui *ui, const ui_surface *surface, ui_node *node, spfx_r
 double ui_row_height(const spfx_ui *ui, const ui_surface *surface, spfx_ui_size height) {
   if (height.kind != SPFX_UI_SIZE_PT && height.kind != SPFX_UI_SIZE_TOKEN) height = SPFX_UI_TOKEN(ROW_H);
   double points = (double)ui_points(ui, height), scale = (double)surface->scale;
-  if (height.kind == SPFX_UI_SIZE_TOKEN && ui->prefs.text_scale > 0)
-    points = BAS_MAX(points, (double)(spfx_ui_points(ui, SPFX_UI_N_TEXT_M) * ui->prefs.text_scale) * 1.5);
+  if (height.kind == SPFX_UI_SIZE_TOKEN && ui->scheme->prefs.text_scale > 0)
+    points =
+        BAS_MAX(points, (double)(spfx_ui_points(ui, SPFX_UI_N_TEXT_M) * ui->scheme->prefs.text_scale) * 1.5);
   return BAS_MAX(floor(points * scale + 0.5), 1.0) / scale;
 }

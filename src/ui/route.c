@@ -119,6 +119,7 @@ static bool route_press(spfx_ui *ui, ui_surface *s, const ui_event *ev) {
   s->gliding = false;
   s->focus_visible = false;
   if (!ev->taken) {
+    if (!s->game_drag) s->through = ui_through(s, s->pointer);
     s->game_drag = true;
     if (s->desc.on_demand)
       ui_focus_set(s, 0); // In a tool, what lies behind the interface is a place to work in, with its keys.

@@ -228,16 +228,17 @@ static bool has_field(const spfx_type_info *type, const char *name) {
   return false;
 }
 
-// Says which lines of a component nothing reads. They stay in the file.
+// Says which lines of a component nothing reads, or whether the one that names `only` is among them. They
+// stay in the file.
 static void report_unknown(const imp_scene *s, spfx_id object, const char *component,
-                           const spfx_type_info *type) {
+                           const spfx_type_info *type, const char *only) {
   size_t count;
   const char **keys = keys_of(s, object, &count);
   for (size_t i = 0; i < count; i++) {
     char other[MOST_COMPONENT];
     if (!component_of(keys[i], other) || strcmp(other, component)) continue;
     const char *field = field_part(keys[i], component);
-    if (field && !has_field(type, field))
+    if (field && (!only || !strcmp(field, only)) && !has_field(type, field))
       note(s, SPFX_WARNING, object, "import.scene-unknown-field",
            "has \"%s\", which this build does not know; it is kept in the file", keys[i]);
   }
@@ -265,8 +266,9 @@ static void apply_component(const imp_scene *s, spfx_id object, spfx_entity e, c
   }
   bool added = !spfx_has(s->world, e, id);
   if (added) spfx_add(s->world, e, id, NULL);
-  write_fields(s, object, e, type, component, added ? NULL : only);
-  if (!only) report_unknown(s, object, component, type);
+  if (added) only = NULL;
+  write_fields(s, object, e, type, component, only);
+  report_unknown(s, object, component, type, only);
 }
 
 // The type of the script in one slot, or zero with the reason reported.
@@ -344,7 +346,7 @@ static void apply_scripts(const imp_scene *s, spfx_id object, spfx_entity e, con
       only = field_part(changed, slots[k]);
     }
     write_fields(s, object, e, type, slots[k], only);
-    if (!changed) report_unknown(s, object, slots[k], type);
+    report_unknown(s, object, slots[k], type, only);
   }
 }
 

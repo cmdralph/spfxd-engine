@@ -144,6 +144,12 @@ static void take_pad(spfx_app *app, const SDL_Event *e) {
   app->stale = true;
 }
 
+void app_window_follow(spfx_app *app) {
+  if (!app_window_refresh(app)) return;
+  app_ui_resize(app);
+  take_kind(app, SPFX_EVENT_WINDOW_RESIZED, NULL);
+}
+
 void app_events_take(spfx_app *app) {
   if (app->desc.headless) return;
   app->pumping = true;
@@ -167,9 +173,6 @@ void app_events_take(spfx_app *app) {
       take_pad(app, &e);
   }
   app_prefs_refresh(app);
-  if (app_window_refresh(app)) {
-    app_ui_resize(app);
-    take_kind(app, SPFX_EVENT_WINDOW_RESIZED, NULL);
-  }
+  app_window_follow(app);
   if (close) take_kind(app, SPFX_EVENT_CLOSE_REQUESTED, NULL);
 }
