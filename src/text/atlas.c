@@ -170,7 +170,11 @@ static outcome draw_outline(txt_system *txt, txt_glyph_entry *entry) {
 }
 
 static uint64_t hash_key(const txt_glyph_key *key) {
-  uint64_t hash = bas_hash(key, sizeof(*key), 0);
+  // Asked for every letter in every frame. Equal hashes only cost a second comparison.
+  uint64_t words[2];
+  _Static_assert(sizeof(*key) == sizeof(words), "the whole key is hashed");
+  memcpy(words, key, sizeof(words));
+  uint64_t hash = (words[0] ^ words[0] >> 32) * 0x9e3779b97f4a7c15u + words[1] * 0xd6e8feb86659fd93u;
   return hash ? hash : 1;
 }
 

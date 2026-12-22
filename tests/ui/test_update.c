@@ -69,6 +69,46 @@ TEST(other_surfaces_build_every_update_and_draw_only_what_changed) {
   ui_fixture_close(&f);
 }
 
+typedef struct shared {
+  spfx_ui_surface shown_in;
+  int data, shown;
+  bool change;
+} shared;
+
+static void build_reader(spfx_ui *ui, void *user) {
+  shared *d = user;
+  d->shown = d->data;
+  spfx_ui_leaf(ui, UI_BOX(.id = "data"));
+}
+
+static void build_writer(spfx_ui *ui, void *user) {
+  shared *d = user;
+  if (!d->change) return;
+  d->change = false;
+  d->data++;
+  spfx_ui_invalidate(ui, d->shown_in);
+}
+
+TEST(a_surface_changed_by_a_later_one_asks_for_another_update) {
+  ui_fixture f;
+  shared d = {.data = 1};
+  ui_fixture_open_with(
+      &f, &(spfx_ui_desc){0},
+      &(spfx_ui_surface_desc){
+          .width = 100, .height = 100, .on_demand = true, .build = build_reader, .user = &d});
+  d.shown_in = f.surface;
+  spfx_ui_surface writer = spfx_ui_surface_create(
+      f.ui, &(spfx_ui_surface_desc){
+                .width = 100, .height = 100, .on_demand = true, .build = build_writer, .user = &d});
+  CHECK(ui_step(&f).wake_after_ns == SPFX_UI_SLEEP);
+  d.change = true;
+  spfx_ui_invalidate(f.ui, writer);
+  CHECK_INT(ui_step(&f).wake_after_ns, 0); // The reader had its turn before the data changed.
+  CHECK(ui_step(&f).wake_after_ns == SPFX_UI_SLEEP);
+  CHECK_INT(d.shown, 2);
+  ui_fixture_close(&f);
+}
+
 TEST(invalidating_inside_a_build_runs_one_more_pass) {
   ui_fixture f;
   screen s = {.invalidate_once = true};
