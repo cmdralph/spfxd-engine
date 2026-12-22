@@ -264,6 +264,9 @@ void wld_events_hold(spfx_world *w); // Marks WLD_AWAIT on dying entities that q
 void wld_events_forget(spfx_world *w, spfx_entity e);      // Ends subscriptions on a reclaimed entity.
 void wld_events_clear(spfx_world *w);                      // Drops queued events and keeps subscriptions.
 void wld_events_drop(spfx_world *w, spfx_event_type type); // Drops queued events of a type that changed.
+// Gives events other ids: to[old] is the new one, 0 ending its subscriptions. Queued events of an ended type
+// must have been dropped. Never during delivery.
+void wld_events_rekey(spfx_world *w, const spfx_event_type *to);
 
 // ---- convert.c ----
 

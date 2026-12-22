@@ -56,7 +56,9 @@ typedef struct reg_batch {
   uint32_t function_count;
   uint8_t *matched, *claimed; // By type id: replaced by this batch; wanted by this batch.
   spfx_type *remap;           // The new id of every registered type.
+  spfx_event_type *events_to; // The new id of every registered event; 0 for one that ends.
   bool moves, changes;        // Ids move. A layout, name or id of something registered changes.
+  bool events_move;           // An event gets another id or ends.
 } reg_batch;
 
 static bool batch_make(const spfx_registry *r, const spfx_schema *s, reg_batch *b) {
@@ -69,7 +71,8 @@ static bool batch_make(const spfx_registry *r, const spfx_schema *s, reg_batch *
   b->matched = BAS_ARENA_ARRAY(&b->arena, uint8_t, SPFX_MAX_TYPES);
   b->claimed = BAS_ARENA_ARRAY(&b->arena, uint8_t, SPFX_MAX_TYPES);
   b->remap = BAS_ARENA_ARRAY(&b->arena, spfx_type, SPFX_MAX_TYPES);
-  for (uint32_t i = 0; i < SPFX_MAX_TYPES; i++) b->remap[i] = (spfx_type)i;
+  b->events_to = BAS_ARENA_ARRAY(&b->arena, spfx_event_type, SPFX_MAX_TYPES);
+  for (uint32_t i = 0; i < SPFX_MAX_TYPES; i++) b->remap[i] = b->events_to[i] = (spfx_type)i;
   for (; b->type_count < s->type_count; b->type_count++)
     if (!(b->types[b->type_count] = reg_make_type(r->allocator, r->diag, &s->types[b->type_count])))
       return false;
@@ -169,13 +172,26 @@ static bool batch_place(const spfx_registry *r, reg_batch *b) {
   return true;
 }
 
+// Events are matched by name, as types are. One whose id is taken by an event of another name ends.
+static void batch_match_events(const spfx_registry *r, reg_batch *b) {
+  for (int k = 0; k < r->events.count; k++) {
+    const reg_event *old = r->events.items[k];
+    if (!old) continue;
+    for (uint32_t i = 0; i < b->event_count; i++)
+      if (b->events[i]->info.id == k) b->events_to[k] = 0;
+    for (uint32_t i = 0; i < b->event_count; i++)
+      if (reg_same_text(old->info.name, b->events[i]->info.name)) b->events_to[k] = b->events[i]->info.id;
+    b->events_move |= b->events_to[k] != k;
+  }
+}
+
 static bool batch_check_events(const spfx_registry *r, reg_batch *b) {
   for (uint32_t i = 0; i < b->event_count; i++) {
     const spfx_event_info *info = &b->events[i]->info;
     for (int k = 0; k < r->events.count; k++) {
       const reg_event *old = r->events.items[k];
       if (!old || (old->info.id != info->id && !reg_same_text(old->info.name, info->name))) continue;
-      if (reg_same_event(&old->info, info)) continue;
+      if (old->info.id == info->id && reg_same_payload(&old->info, info)) continue;
       if (r->engine_ready && old->info.id < REG_FIRST_PROJECT)
         return reg_fail(r->diag, "Choose another name.",
                         "The event \"%s\" can't be registered: its name or id belongs to the engine.",
@@ -183,6 +199,7 @@ static bool batch_check_events(const spfx_registry *r, reg_batch *b) {
       b->changes = true;
     }
   }
+  batch_match_events(r, b);
   return true;
 }
 
@@ -224,20 +241,29 @@ static void commit_types(spfx_registry *r, reg_batch *b) {
   if (replaces || b->moves) names_rebuild(r);
 }
 
-static void drop_events(spfx_registry *r, spfx_event_type type) {
-  for (spfx_world *w = r->worlds; w; w = w->next_in_registry) wld_events_drop(w, type);
-}
-
+// Queued events go if what they hold no longer fits, and subscriptions follow their event or end with it.
 static void commit_events(spfx_registry *r, reg_batch *b) {
-  for (uint32_t i = 0; i < b->event_count; i++) {
-    reg_event *made = b->events[i];
-    for (int k = 0; k < r->events.count; k++) {
-      reg_event *old = r->events.items[k];
-      if (!old || (old->info.id != made->info.id && !reg_same_text(old->info.name, made->info.name)))
-        continue;
-      if (!reg_same_event(&old->info, &made->info)) drop_events(r, old->info.id);
+  for (int k = 0; k < r->events.count; k++) {
+    reg_event *old = r->events.items[k];
+    if (!old) continue;
+    spfx_event_type to = b->events_to[k];
+    bool keeps = to != 0;
+    for (uint32_t i = 0; keeps && i < b->event_count; i++)
+      if (b->events[i]->info.id == to) keeps = reg_same_payload(&old->info, &b->events[i]->info);
+    for (spfx_world *w = r->worlds; !keeps && w; w = w->next_in_registry)
+      wld_events_drop(w, (spfx_event_type)k);
+  }
+  for (spfx_world *w = r->worlds; b->events_move && w; w = w->next_in_registry)
+    wld_events_rekey(w, b->events_to);
+  for (int k = 0; k < r->events.count; k++) {
+    reg_event *old = r->events.items[k];
+    if (!old) continue;
+    for (uint32_t i = 0; i < b->event_count; i++) {
+      const spfx_event_info *made = &b->events[i]->info;
+      if (made->id != k && !reg_same_text(made->name, old->info.name)) continue;
       reg_free_event(old);
       r->events.items[k] = NULL;
+      break;
     }
   }
   for (uint32_t i = 0; i < b->event_count; i++) {

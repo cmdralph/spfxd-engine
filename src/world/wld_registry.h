@@ -36,7 +36,7 @@ void reg_free_function(reg_function *f);
 
 bool reg_same_text(const char *a, const char *b);
 bool reg_same_layout(const spfx_type_info *a, const spfx_type_info *b);
-// Name, id, size and fields.
-bool reg_same_event(const spfx_event_info *a, const spfx_event_info *b);
+// Whether a handler of one can read the other. The ids may differ.
+bool reg_same_payload(const spfx_event_info *a, const spfx_event_info *b);
 
 #endif

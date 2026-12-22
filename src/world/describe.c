@@ -361,7 +361,7 @@ static bool same_fields(const spfx_field_info *a, uint32_t a_count, const spfx_f
 bool reg_same_layout(const spfx_type_info *a, const spfx_type_info *b) {
   return a->size == b->size && same_fields(a->fields, a->field_count, b->fields, b->field_count);
 }
-bool reg_same_event(const spfx_event_info *a, const spfx_event_info *b) {
-  return a->id == b->id && a->size == b->size && reg_same_text(a->name, b->name) &&
+bool reg_same_payload(const spfx_event_info *a, const spfx_event_info *b) {
+  return a->size == b->size && reg_same_text(a->name, b->name) &&
          same_fields(a->fields, a->field_count, b->fields, b->field_count);
 }

@@ -4,6 +4,110 @@
 #include "world/cooked_fixture.h"
 #include "world/core_fixture.h"
 
+// ---- Events whose ids move ----
+
+typedef struct blow {
+  spfx_entity entity;
+  uint32_t amount, reserved_;
+} blow;
+
+static const spfx_field_info blow_fields[] = {
+    {.name = "entity", .kind = SPFX_KIND_ENTITY},
+    {.name = "amount", .kind = SPFX_KIND_U32, .offset = 8},
+};
+
+static spfx_event_info blow_event(spfx_event_type id, const char *name) {
+  return (spfx_event_info){
+      .id = id, .name = name, .size = sizeof(blow), .field_count = 2, .fields = blow_fields};
+}
+static spfx_event_info bare_event(spfx_event_type id, const char *name) {
+  return (spfx_event_info){.id = id, .name = name, .size = 8, .field_count = 1, .fields = blow_fields};
+}
+
+static bool add_events(core *c, const spfx_event_info *events, uint32_t count) {
+  return spfx_registry_add(spfx_world_registry(c->w), &(spfx_schema){.events = events, .event_count = count});
+}
+
+typedef struct tally {
+  int calls;
+  uint32_t sum;
+} tally;
+
+static void add_up(spfx_world *w, const void *payload, void *user) {
+  (void)w;
+  tally *t = user;
+  t->calls++;
+  t->sum += ((const blow *)payload)->amount;
+}
+
+static void count_only(spfx_world *w, const void *payload, void *user) {
+  (void)w, (void)payload;
+  ++*(int *)user;
+}
+
+TEST(subscriptions_follow_their_event_to_its_new_id) {
+  core c;
+  core_open(&c);
+  spfx_event_info before = blow_event(128, "hit");
+  CHECK(add_events(&c, &before, 1));
+  spfx_entity e = spfx_spawn(c.w, NULL);
+  tally any = {0}, own = {0};
+  spfx_subscription first = spfx_on(c.w, 128, (spfx_entity){0}, add_up, &any);
+  spfx_subscription mine = spfx_on(c.w, 128, e, add_up, &own);
+  blow sent = {.entity = e, .amount = 5};
+  spfx_send(c.w, 128, &sent); // Waits for a tick while the ids move.
+
+  const spfx_event_info after[] = {bare_event(128, "alarm"), blow_event(129, "hit")};
+  CHECK(add_events(&c, after, 2));
+  int alarms = 0;
+  spfx_on(c.w, 128, (spfx_entity){0}, count_only, &alarms);
+  spfx_send(c.w, 128, &e);
+  core_tick(&c);
+  CHECK_INT(any.calls, 1);
+  CHECK_INT(any.sum, 5);
+  CHECK_INT(own.calls, 1);
+  CHECK_INT(alarms, 1);
+
+  spfx_send(c.w, 129, &sent);
+  core_tick(&c);
+  CHECK_INT(any.sum, 10);
+  CHECK_INT(own.sum, 10);
+  CHECK_INT(spfx_on(c.w, 129, (spfx_entity){0}, add_up, &any).id, first.id);
+  CHECK_INT(spfx_on(c.w, 129, e, add_up, &own).id, mine.id);
+  spfx_off(c.w, first);
+  spfx_off(c.w, mine);
+  spfx_send(c.w, 129, &sent);
+  core_tick(&c);
+  CHECK_INT(any.calls, 2);
+  CHECK_INT(own.calls, 2);
+  CHECK_INT(c.told, 0);
+  core_close(&c);
+}
+
+TEST(subscriptions_end_when_another_event_takes_their_id) {
+  core c;
+  core_open(&c);
+  spfx_event_info door = blow_event(128, "door"), quake = bare_event(128, "quake");
+  CHECK(add_events(&c, &door, 1));
+  spfx_entity e = spfx_spawn(c.w, NULL);
+  int calls = 0;
+  spfx_subscription any = spfx_on(c.w, 128, (spfx_entity){0}, count_only, &calls);
+  spfx_on(c.w, 128, e, count_only, &calls);
+  blow sent = {.entity = e};
+  spfx_send(c.w, 128, &sent);
+  CHECK(add_events(&c, &quake, 1));
+  CHECK(spfx_on(c.w, 128, (spfx_entity){0}, count_only, &calls).id != any.id);
+  spfx_off_all(c.w);
+  CHECK(add_events(&c, &door, 1));
+  spfx_on(c.w, 128, e, count_only, &calls);
+  CHECK(add_events(&c, &quake, 1));
+  spfx_send(c.w, 128, &e);
+  core_tick(&c);
+  CHECK_INT(calls, 0);
+  CHECK_INT(c.told, 0);
+  core_close(&c);
+}
+
 // ---- Declaring ----
 
 TEST(a_changed_copy_of_a_registered_type_can_be_declared) {
