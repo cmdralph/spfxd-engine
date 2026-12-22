@@ -30,7 +30,7 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 | Renderer: lit and unlit sprites, meshes, cut-out materials, lights, several views, editor grid | done; checked pixel by pixel on Metal and OpenGL |
 | Script tools: declared fields, type checks in plain words, compiling | done |
 | Event sheets: rows as sentences, compiled to Luau people can read | done; compiled sheets are played in the runtime in tests; words for touch, sound and tweens say "not yet" |
-| Project folders: finding files, saving safely, cooking with a cache, packs, changes by other programs | done |
+| Project folders: finding files, saving safely, cooking with a cache, packs, changes by other programs | done, faults of a review fixed; IDs survive copies, renames and reopening |
 | Importers for images, glTF models, materials, settings and scenes; worlds that follow every edit | done; no prefabs, skinning or animation yet |
 | Opening a project with its scripts and event sheets known everywhere | done |
 | Interface: layout, text input, controls, lists, trees, menus, light, dark and high contrast themes | done, faults of a review fixed; drawing 2,000 boxes takes 1.0 ms at best and 1.5 ms in the middle on a busy machine (goal 1); remembering each letter's place in the atlas is next |
@@ -73,3 +73,9 @@ Found in the script runtime:
 * A script's `frame` may call an engine function that changes the world if that function returns a value, because
   reflection doesn't mark such functions. None of the engine's own is affected.
 * Messages of the world name a script by its ID, which reads badly.
+
+Found in project folders, both rare:
+
+* A file was moved without its sidecar, and another program edits the old sidecar just before the editor saves the
+  move: that edit is lost.
+* A crash between writing a moved sidecar and removing the old one leaves two files with one ID. `spfx check` says so.
