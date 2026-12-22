@@ -120,18 +120,22 @@ static bool in_middle(const ui_node *node) {
   return !(node->decl.box.flags & SPFX_UI_WRAP) && !node->first_child;
 }
 
-double ui_text_base(spfx_ui *ui, const ui_surface *surface, ui_node *node, double height) {
-  double scale = (double)surface->scale;
+bool ui_text_base(spfx_ui *ui, const ui_surface *surface, ui_node *node, double height) {
+  double scale = (double)surface->scale, top;
+  txt_size size;
   if (draws_value(node)) { // In the middle of the whole box, whatever its padding.
-    txt_size line = value_size(ui, surface, node);
-    return (height - (double)line.line_height / scale) / 2 + (double)line.ascent / scale;
+    size = value_size(ui, surface, node);
+    top = (height - (double)size.line_height / scale) / 2;
+  } else {
+    const txt_layout *text = ui_text_of(ui, surface, node);
+    if (!text) return false;
+    size = txt_layout_size(text);
+    double room = height - node->pad[UI_Y][0] - node->pad[UI_Y][1];
+    top = node->pad[UI_Y][0] + (in_middle(node) ? (room - (double)size.height / scale) / 2 : 0);
   }
-  const txt_layout *text = ui_text_of(ui, surface, node);
-  if (!text) return -1;
-  txt_size size = txt_layout_size(text);
-  double room = height - node->pad[UI_Y][0] - node->pad[UI_Y][1];
-  double top = in_middle(node) ? (room - (double)size.height / scale) / 2 : 0;
-  return node->pad[UI_Y][0] + top + (double)size.ascent / scale;
+  node->base = BAS_MAX(top + (double)size.ascent / scale, 0.0);
+  node->capitals = (double)size.capitals / scale;
+  return true;
 }
 
 void ui_content_of(spfx_ui *ui, const ui_surface *surface, ui_node *node, spfx_rect *icon, spfx_rect *text) {

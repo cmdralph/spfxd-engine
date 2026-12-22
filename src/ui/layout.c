@@ -58,15 +58,13 @@ typedef struct flow_line {
   ui_node *end;         // The first child of the next line, or NULL.
   double width, height; // Of this one.
   double base;          // Its text baseline below its top; negative: none.
+  double middle;        // Where boxes without text have theirs: half way up the tallest capitals.
 } flow_line;
-
-static bool on_baseline(const ui_node *row, const ui_node *c) {
-  return row->decl.box.align == SPFX_UI_START && c->base >= 0;
-}
 
 // The line that begins with `first`. Heights are the ones the children want.
 static flow_line line_from(const ui_surface *s, const ui_node *n, ui_node *first) {
-  double room = inner_size(n, UI_X) + 0.01, above = -1, below = 0;
+  double room = inner_size(n, UI_X) + 0.01, scale = (double)s->scale;
+  double above = -1, below = 0, capitals = 0, tallest = 0; // The last: of the boxes without text.
   flow_line line = {0};
   ui_node *c = first;
   for (; c; c = next_of(s, c)) {
@@ -77,17 +75,33 @@ static flow_line line_from(const ui_surface *s, const ui_node *n, ui_node *first
       line.width += n->gap;
     }
     line.width += c->size[UI_X];
-    if (on_baseline(n, c)) {
+    if (n->decl.box.align == SPFX_UI_START && c->base >= 0) {
       above = BAS_MAX(above, c->base);
       below = BAS_MAX(below, c->fit[UI_Y] - c->base);
+      capitals = BAS_MAX(capitals, c->capitals);
     } else {
-      line.height = BAS_MAX(line.height, c->fit[UI_Y]);
+      tallest = BAS_MAX(tallest, c->fit[UI_Y]);
     }
   }
   line.end = c;
+  line.height = tallest;
   line.base = above;
-  if (above >= 0) line.height = BAS_MAX(line.height, above + below);
+  line.middle = tallest / 2;
+  if (above < 0) return line;
+  // On a whole pixel, so that text and icons are rounded from the same place.
+  line.base = ceil(BAS_MAX(above, (tallest + capitals) / 2) * scale - 0.01) / scale;
+  line.middle = line.base - capitals / 2;
+  line.height = line.base + BAS_MAX(below, (tallest - capitals) / 2);
   return line;
+}
+
+// How far below the top of its line a child begins.
+static double line_offset(const ui_node *n, const flow_line *line, const ui_node *c) {
+  double free = line->height - c->size[UI_Y];
+  if (n->decl.box.align != SPFX_UI_START) return lead(n->decl.box.align, free);
+  if (c->base >= 0) return line->base - c->base;
+  // One that grows is as high as the line, and has nowhere else to go.
+  return BAS_MAX(BAS_MIN(line->middle - c->size[UI_Y] / 2, free), 0.0);
 }
 
 // ---- Wanted sizes, children first ----
@@ -121,10 +135,11 @@ static double natural_size(const solver *v, ui_node *n, double *text_least) {
   return BAS_MAX(sum, own);
 }
 
-// The baseline of the first text in a box, wherever its own layout puts that.
-static double baseline(const solver *v, ui_node *n) {
-  double own = ui_text_base(v->ui, v->s, n, n->fit[UI_Y]);
-  if (own >= 0 || n->decl.box.text) return own;
+// Finds the baseline of the first text in a box, wherever its own layout puts that.
+static void find_base(const solver *v, ui_node *n) {
+  n->base = -1;
+  n->capitals = 0;
+  if (ui_text_base(v->ui, v->s, n, n->fit[UI_Y])) return;
   double room = n->fit[UI_Y] - n->pad[UI_Y][0] - n->pad[UI_Y][1], at = n->pad[UI_Y][0];
   uint8_t layout = n->decl.box.layout;
   for (const ui_node *c = first_of(v->s, n); c; c = next_of(v->s, c)) {
@@ -132,11 +147,12 @@ static double baseline(const solver *v, ui_node *n) {
       double free = room - c->fit[UI_Y];
       if (layout == SPFX_UI_ROW && !flows(n)) at += lead(n->decl.box.align, free);
       if (layout == SPFX_UI_STACK) at += free * (c->decl.box.anchor / 3) / 2 + (double)c->decl.box.offset.y;
-      return at + c->base;
+      n->base = BAS_MAX(at + c->base, 0.0);
+      n->capitals = c->capitals;
+      return;
     }
     if (layout == SPFX_UI_COLUMN) at += c->fit[UI_Y] + n->gap;
   }
-  return -1;
 }
 
 static void want(const solver *v, ui_node *n) {
@@ -177,7 +193,7 @@ static void want(const solver *v, ui_node *n) {
   n->least[axis] = size.kind != SPFX_UI_SIZE_FIT
                        ? n->fit[axis]
                        : BAS_MIN(n->fit[axis], bound(n, axis, text ? least + pads : 0));
-  if (axis == UI_Y) n->base = baseline(v, n);
+  if (axis == UI_Y) find_base(v, n);
 }
 
 // ---- Given sizes, parents first ----
@@ -337,9 +353,8 @@ static void place_children(const ui_surface *s, ui_node *n, const double *origin
       flow_line line = line_from(s, n, c);
       double x = origin[UI_X] + lead(b->justify, room[UI_X] - line.width);
       for (; c != line.end; c = next_of(s, c)) {
-        double down = on_baseline(n, c) ? line.base - c->base : lead(b->align, line.height - c->size[UI_Y]);
         c->pos[UI_X] = x;
-        c->pos[UI_Y] = top + down;
+        c->pos[UI_Y] = top + line_offset(n, &line, c);
         x += c->size[UI_X] + gap_after(s, n, c);
       }
       top += line.height + n->gap;
