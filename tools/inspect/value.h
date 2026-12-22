@@ -14,14 +14,15 @@ static inline size_t ins_field_bytes(const spfx_field_info *info) {
   return (size_t)info->size * (info->count ? info->count : 1);
 }
 
-// What references in the text stand for. A zeroed struct, or NULL, resolves assets by their ID alone and
-// refuses references to entities.
+// What references in the text stand for. A zeroed struct resolves assets by their ID alone and refuses
+// references to entities; NULL does the same and also takes handles back, as spfx_property_parse does.
 typedef struct ins_resolve {
   // The asset meant. NULL: ref->asset, or for a part of a file the ID derived from its name. False refuses.
   bool (*asset)(void *user, const spfx_ref *ref, spfx_id *out);
   // The entity meant by "#id". False refuses; true with a zero entity is allowed.
   bool (*entity)(void *user, const spfx_ref *ref, spfx_entity *out);
   void *user;
+  bool live; // Accept "live:<handle>": only for text that never left this program.
 } ins_resolve;
 
 // Reads TOML value text into a field (ins_field_bytes at out). A list may be shorter than the field, and the
