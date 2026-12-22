@@ -34,7 +34,8 @@ spfx_scripts *spfx_scripts_create(spfx_world *world, const spfx_scripts_desc *gi
   SCR_ATOMS(SCR_ATOM_MAKE)
 #undef SCR_ATOM_MAKE
 
-  scr_heap_init(&scripts->heap, allocator, desc.memory_limit ? desc.memory_limit : (size_t)64 << 20);
+  scr_heap_init(&scripts->heap, allocator, desc.memory_limit ? desc.memory_limit : (size_t)64 << 20,
+                &scripts->limits.next_check);
   if (scr_vm_open(scripts)) return scripts;
   spfx_scripts_destroy(scripts);
   return NULL;
@@ -88,23 +89,16 @@ spfx_type spfx_scripts_type(const spfx_scripts *scripts, spfx_id script) {
 uint32_t spfx_scripts_restart(spfx_scripts *scripts, spfx_id script) {
   scr_module *module = scr_module_find(scripts, script);
   if (!module || scr_is_busy(scripts, "spfx_scripts_restart")) return 0;
-  uint32_t count = 0;
-  for (int i = 0; i < module->instances.count; i++) {
-    scr_instance *instance = module->instances.items[i];
-    if (scr_instance_gone(scripts, instance)) continue;
-    scr_tasks_cancel(scripts, instance);
-    if (instance->started)
-      ((scr_base *)spfx_edit_at(scripts->world, instance->entity, module->type, NULL, 0))->started = false;
-    instance->started = instance->warned = false;
-    count++;
-  }
+  uint32_t count = scr_instances_restart(scripts, module, false);
   scr_tasks_sweep(scripts);
   return count;
 }
 
 void spfx_scripts_resume(spfx_scripts *scripts, spfx_id script) {
   scr_module *module = scr_module_find(scripts, script);
-  if (module) module->stopped = false;
+  if (!module || !module->stopped) return;
+  module->stopped = false;
+  scr_instances_restart(scripts, module, true);
 }
 
 // ---- Fields ----

@@ -79,7 +79,7 @@ static int make_state(lua_State *L) {
 // The script was taken off and put back, or the world was loaded over it: the same row, but a new beginning.
 static void begin_anew(spfx_scripts *scripts, scr_instance *instance) {
   scr_tasks_cancel(scripts, instance);
-  instance->started = instance->warned = false;
+  instance->started = instance->warned = instance->cut_short = false;
   inst_state state = {.code = instance->module->code, .ref = LUA_NOREF};
   if (!scr_protect(scripts, make_state, &state)) return;
   lua_unref(scripts->L, instance->state_ref);
@@ -117,6 +117,7 @@ void scr_instances_sync(spfx_scripts *scripts, scr_module *module) {
       if (instance->started && !((const scr_base *)instance->row)->started) begin_anew(scripts, instance);
       BAS_PUSH(scripts->allocator, &module->walk, instance);
     }
+  module->synced = module->walk.count;
   if (same && module->walk.count == module->instances.count) return;
   for (int i = 0; i < module->instances.count; i++)
     if (module->instances.items[i]->seen != stamp) drop_instance(scripts, module->instances.items[i]);
@@ -151,7 +152,7 @@ scr_instance *scr_instance_of(spfx_scripts *scripts, scr_module *module, spfx_en
   if (!instance) {
     instance = make_instance(scripts, module, entity);
     if (instance)
-      BAS_PUSH(scripts->allocator, &module->instances, instance); // The next sync puts it in order.
+      BAS_PUSH(scripts->allocator, &module->instances, instance); // The next sync finds its row and place.
   } else if (instance->started && !row->started) {
     begin_anew(scripts, instance);
   }
@@ -196,4 +197,18 @@ void scr_instance_start(spfx_scripts *scripts, scr_instance *instance) {
   inst_start start = {.instance = instance};
   if (scr_protect(scripts, make_start, &start) && scr_task_run(scripts, start.task, NULL, 1) == SCR_DONE)
     scr_task_finish(scripts, start.task);
+}
+
+uint32_t scr_instances_restart(spfx_scripts *scripts, scr_module *module, bool only_cut_short) {
+  uint32_t count = 0;
+  for (int i = 0; i < module->instances.count; i++) {
+    scr_instance *instance = module->instances.items[i];
+    if ((only_cut_short && !instance->cut_short) || scr_instance_gone(scripts, instance)) continue;
+    scr_tasks_cancel(scripts, instance);
+    if (instance->started)
+      ((scr_base *)spfx_edit_at(scripts->world, instance->entity, module->type, NULL, 0))->started = false;
+    instance->started = instance->warned = instance->cut_short = false;
+    count++;
+  }
+  return count;
 }

@@ -1,5 +1,5 @@
 // The environment: the current text and declared fields of every script, and the names they can use.
-#include "script/shim.h"
+#include "sheet/sheet.h"
 
 #include "script/script.h"
 
@@ -32,6 +32,7 @@ void spfx_script_env_destroy(spfx_script_env *env) {
   for (int i = 0; i < env->files.count; i++) free_file(env, env->files.items[i]);
   BAS_ARRAY_FREE(env->allocator, &env->files);
   sct_checker_destroy(env->checker);
+  sht_vocabulary_free(env);
   BAS_DELETE(env->allocator, env);
 }
 

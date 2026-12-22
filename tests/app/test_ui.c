@@ -272,3 +272,44 @@ TEST(frames_hear_of_the_time_that_went_by_between_them) {
   CHECK_NEAR(p.frame_seconds, 0.11, 1e-5);
   play_close(&p);
 }
+
+// ---- What the person chose in their system ----
+// Passed in by hand: a test must neither change the system's settings nor depend on them.
+
+TEST(the_systems_choices_are_merged_kept_and_wake_a_tool_once) {
+  graphics_test g = {0};
+  if (!graphics_next(&g)) return;
+  play p;
+  spfx_app_desc desc = play_prepare(&p);
+  desc.headless = false;
+  desc.hidden = desc.on_demand = true;
+  desc.tick = NULL;
+  desc.scene = "";
+  desc.graphics = g.graphics;
+  play_start(&p, &desc);
+  if (!p.app) return;
+  spfx_ui_prefs prefs = {.dark = true, .accent = {1, 1, 1, 1}, .zoom = 1.5f, .text_scale = 2, .density = 1};
+  spfx_app_ui_system_prefs(p.app, &prefs);
+  CHECK(!prefs.dark && !prefs.high_contrast && !prefs.reduced_motion);
+  CHECK_NEAR(prefs.accent.a, 0, 0);
+  CHECK(prefs.zoom == 1.5f && prefs.text_scale == 2 && prefs.density == 1);
+
+  // A hidden program doesn't ask, whatever it's told.
+  p.app->system.changed = true;
+  for (int i = 0; i < 10; i++) spfx_app_update(p.app, 0.05);
+  spfx_app_ui_system_prefs(p.app, &prefs);
+  CHECK(!prefs.dark && prefs.accent.a == 0);
+
+  const app_prefs chosen = {.dark = true, .reduced_motion = true, .accent = {0.2f, 0.4f, 0.6f, 1}};
+  uint64_t before = p.app->pictures;
+  for (int i = 0; i < 10; i++) {
+    app_prefs_take(p.app, &chosen); // Nothing new after the first time.
+    spfx_app_update(p.app, 0.05);
+  }
+  CHECK_INT(p.app->pictures - before, 1);
+  spfx_app_ui_system_prefs(p.app, &prefs);
+  CHECK(prefs.dark && !prefs.high_contrast && prefs.reduced_motion);
+  CHECK_NEAR(prefs.accent.b, 0.6, 1e-6);
+  CHECK(prefs.zoom == 1.5f && prefs.text_scale == 2 && prefs.density == 1);
+  play_close(&p);
+}

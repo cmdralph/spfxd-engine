@@ -228,7 +228,7 @@ static void report_missing(spfx_scripts *scripts, lua_State *L, spfx_entity enti
     scr_report_dead(scripts, L, entity, field);
     return;
   }
-  scr_report(scripts, L, SPFX_ERROR, "script.no-component", "Check it first: `if entity.name_of_it then`.",
+  scr_report(scripts, L, SPFX_ERROR, "script.no-component", "Check it first, as in `if entity.sprite then`.",
              "You used `%s` of `%s`, but \"%s\" does not have it any more.", field, b->name,
              spfx_entity_name(scripts->world, entity));
 }
@@ -441,6 +441,12 @@ void scr_check_world(lua_State *L) {
               "The world can't be used here: this line runs while the file loads, before there is a scene.");
 }
 
+void scr_check_not_in_frame(lua_State *L, const char *prefix, const char *name) {
+  if (scr_of(L)->phase == SCR_FRAMING)
+    scr_raise(L, "script.not-in-frame", "Do it in `tick`, or in a sequence.",
+              "`%s%s` can't be used in `frame`, which only changes how things look.", prefix, name);
+}
+
 void scr_bind_open(lua_State *L) {
   static const scr_access self = {
       .type = "Self", .get = self_get, .set = self_set, .call = self_call, .equal = true};
@@ -476,6 +482,7 @@ int scr_call_function(lua_State *L, uint32_t index, int first) {
   spfx_scripts *scripts = scr_of(L);
   scr_check_world(L);
   const spfx_function_info *info = spfx_registry_function(scripts->registry, index);
+  if (info->result == SPFX_KIND_NONE) scr_check_not_in_frame(L, "", info->name); // An action, not a question.
   _Alignas(16) uint8_t args[SPFX_MAX_COMPONENT_SIZE], result[16] = {0};
   memset(args, 0, info->size);
   for (uint32_t i = 0; i < info->param_count; i++) {

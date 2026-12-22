@@ -25,9 +25,12 @@ void test_fail(const char *file, int line, const char *format, ...) {
 
 int main(int argc, char **argv) {
   int ran = 0, failed = 0;
+  // On GitHub nobody can look at a crash with a debugger, so the output has to say which test it was.
+  bool names = getenv("CI") != NULL;
   for (test_case *t = first; t; t = t->next) {
     if (argc > 1 && !strstr(t->name, argv[1])) continue;
     int before = failures;
+    if (names) fprintf(stderr, "%s\n", t->name);
     t->run();
     ran++;
     if (failures > before) {

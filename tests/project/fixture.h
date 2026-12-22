@@ -29,6 +29,7 @@ typedef struct fixture {
 
 static inline void fixture_hear(void *user, const spfx_diag *diag) {
   fixture *f = user;
+  if (diag->code && !strcmp(diag->code, "gfx.software-driver")) return; // Tells about the computer.
   size_t used = strlen(f->said);
   snprintf(f->said + used, sizeof(f->said) - used, " %s ", diag->code ? diag->code : "?");
   if (getenv("SPFX_TEST_SAY"))

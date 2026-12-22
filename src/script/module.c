@@ -221,6 +221,11 @@ static int load_chunk(lua_State *L) {
   char name[LUA_IDSIZE + 1];
   snprintf(name, sizeof(name), "=%s", code->blob.path);
   work->refused = luau_load(thread, name, (const char *)code->blob.code.ptr, code->blob.code.len, 0) != 0;
+  if (work->refused && !strcmp(lua_tostring(thread, -1), "not enough memory")) {
+    scr_of(L)->collector.after_oom = true;
+    lua_xmove(thread, L, 1);
+    lua_error(L);
+  }
   return 0;
 }
 
@@ -274,15 +279,12 @@ static int read_exports(lua_State *L) {
 
   lua_newtable(L);
   int state = lua_gettop(L);
-  int type = lua_rawgetfield(L, exports, "fields");
-  if (type == LUA_TTABLE) {
+  if (code->fields_ref != LUA_NOREF) { // Whatever the file did with the table afterwards.
+    lua_getref(L, code->fields_ref);
     int fields = lua_gettop(L);
     for (int at = 0; (at = lua_rawiter(L, fields, at)) >= 0; lua_settop(L, fields))
       if (lua_type(L, -2) == LUA_TSTRING && scr_is_marker(L, lua_gettop(L)))
         read_marker(L, work, lua_tostring(L, -2), state);
-  } else if (type != LUA_TNIL) {
-    scr_raise(L, "script.bad-file", "Write `Player.fields = spfx.fields { ... }`.",
-              "`fields` has to be a table.");
   }
   lua_settop(L, state);
   code->state_ref = lua_ref(L, -1);
@@ -350,7 +352,7 @@ static bool run_file(spfx_scripts *scripts, load_work *work) {
 scr_code *scr_code_load(spfx_scripts *scripts, spfx_bytes payload, uint8_t memory_category) {
   scr_code *code = BAS_NEW(scripts->allocator, scr_code);
   code->exports_ref = code->start_ref = code->tick_ref = code->frame_ref = LUA_NOREF;
-  code->env_ref = code->state_ref = code->snapshot_ref = LUA_NOREF;
+  code->env_ref = code->fields_ref = code->state_ref = code->snapshot_ref = LUA_NOREF;
   bas_arena_init(&code->memory, scripts->allocator, 4096);
   code->size = payload.len;
   code->bytes = bas_alloc(scripts->allocator, payload.len + 1);
@@ -376,8 +378,8 @@ scr_code *scr_code_load(spfx_scripts *scripts, spfx_bytes payload, uint8_t memor
 // ---- Life ----
 
 void scr_code_free(spfx_scripts *scripts, scr_code *code) {
-  const int refs[] = {code->exports_ref, code->start_ref, code->tick_ref,    code->frame_ref,
-                      code->env_ref,     code->state_ref, code->snapshot_ref};
+  const int refs[] = {code->exports_ref, code->start_ref,  code->tick_ref,  code->frame_ref,
+                      code->env_ref,     code->fields_ref, code->state_ref, code->snapshot_ref};
   for (int i = 0; scripts->L && i < BAS_COUNT(refs); i++)
     if (refs[i] != LUA_NOREF) lua_unref(scripts->L, refs[i]);
   scr_binding_free(&code->binding);

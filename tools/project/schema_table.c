@@ -2,6 +2,7 @@
 // come from the generated descriptions, so they cannot drift from what the world holds.
 #include "document/model.h"
 #include "import/import.h"
+#include "sheet/sheet.h"
 
 #include <spfx/meta.h>
 #include <spfx/script_component.h>
@@ -16,8 +17,7 @@ typedef struct known_field {
   double min, max;      // Both zero: unlimited.
 } known_field;
 
-// The fields of everything that is not a component. Event sheets are not listed: the words of their rows
-// belong to the script module, whose rules join here.
+// The fields of everything that is not a component. Those of event sheets are in tools/sheet/doc_schema.c.
 static const known_field FIELDS[] = {
     {"project", "", "name", SPFX_DOC_FIELD_STRING, NULL, 0, 0},
     {"project", "", "engine", SPFX_DOC_FIELD_STRING, NULL, 0, 0},
@@ -228,6 +228,7 @@ static bool field_rule(void *user, const char *doc_type, const char *kind, const
     }
     return script_field(key, out);
   }
+  if (!strcmp(doc_type, "sheet")) return sht_doc_field(kind, key, out);
   for (int i = 0; i < BAS_COUNT(FIELDS); i++) {
     const known_field *f = &FIELDS[i];
     if (strcmp(f->type, doc_type) || strcmp(f->kind, kind) || strcmp(f->key, key)) continue;
