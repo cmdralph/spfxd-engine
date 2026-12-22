@@ -279,6 +279,15 @@ typedef struct ses_outline_shape {
 // Outlines to draw over the scene for selected and hovered things.
 size_t ses_view_shapes(ses_session *ses, ses_outline_shape *out, size_t max);
 
+typedef struct ses_thing_shape {
+  ses_item item;
+  spfx_rect bounds; // In window pixels. It may reach beyond the view.
+} ses_thing_shape;
+
+// Every sprite and model that is at least partly in the view, backdrops included, in the order of the scene.
+// Writes at most `max` and returns how many there are. While the game runs there are none.
+size_t ses_view_things(ses_session *ses, ses_thing_shape *out, size_t max);
+
 typedef struct ses_marker {
   ses_item item;
   ses_kind kind;
