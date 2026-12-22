@@ -253,6 +253,35 @@ TEST(reload_tells_listeners_only_the_difference) {
   fixture_stop(&f);
 }
 
+// The first line may be what was wrong. Listeners follow all the same, so what they built is right again.
+TEST(reload_mends_the_first_line) {
+  static const struct {
+    const char *text;
+    spfx_doc_state state;
+  } bad[] = {
+      {"spfx = \"scene 99\"\nid = \"2f5kznwj47ta\"\n" E(A) "name = \"a\"\n", SPFX_DOC_NEWER},
+      {"spfx = 'scene 1' # Mine.\nid = \"2f5kznwj47ta\"\n" E(A) "name = \"a\n", SPFX_DOC_DAMAGED},
+  };
+  for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+    fixture f;
+    spfx_id doc = open_base(&f, bad[i].text);
+    CHECK_INT(spfx_store_state(f.store, doc), bad[i].state);
+    heard h = {.only_disk = true};
+    CHECK(spfx_store_listen(f.store, hear, &h) != 0);
+    CHECK_INT(reload(&f, doc, BASE), 0);
+    CHECK_INT(f.reports, 0);
+    CHECK_TEXT(&f, doc, BASE);
+    CHECK_INT(spfx_store_state(f.store, doc), SPFX_DOC_OK);
+    CHECK(!spfx_store_dirty(f.store, doc));
+    CHECK(h.only_disk);
+    CHECK_INT(h.ends, 1);
+    CHECK(strstr(h.keys, "1:spfx ") != NULL);
+    CHECK(strstr(h.keys, "1:light.range ") != NULL); // And everything else that is new.
+    CHECK(spfx_doc_set(f.store, AT(doc, A), "light.range", "7.0"));
+    fixture_stop(&f);
+  }
+}
+
 // Whatever changed on the two sides, the result is a file that reads back as itself.
 TEST(reload_merges_random_files) {
   fixture f;
