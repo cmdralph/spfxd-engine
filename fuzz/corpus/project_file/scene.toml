@@ -1,0 +1,57 @@
+spfx = "scene 1"
+id = "2f5kznwj47ta"
+
+[entity.59zt24mnpzx4] # Camera
+name = "Camera"
+transform.position = [0.0, 2.0, 10.0]
+camera.projection = "orthographic"
+camera.height = 11.25
+
+[entity.1hy43kwjrp1x] # Lights
+name = "Lights"
+
+[entity.5a7z3dj8fssz] # Sun
+name = "Sun"
+parent = "1hy43kwjrp1x"
+transform.rotation = [-50.0, 30.0, 0.0]
+light.kind = "sun"
+light.color = "#fff1d6"
+environment.ambient = "#303648"
+
+[entity.1awsh8vhtpre] # Torch
+name = "Torch"
+parent = "1hy43kwjrp1x"
+transform.position = [4.0, 1.5, 0.5]
+light.color = "#ff9a3c"
+light.range = 6.0
+
+[entity.25b9ee0zbgj0] # Player
+name = "Player"
+transform.position = [-6.0, 1.0, 0.0]
+sprite.image = "@7e6szaeavsnt art/hero.png"
+rigid_body_2d = {}
+box_collider_2d.size = [0.8, 1.6]
+# Slightly floaty on purpose, see the playtest notes.
+script.player.source = "@5th82f7ag3bc scripts/player.luau"
+script.player.speed = 6.5
+script.player.jump_height = 2.25
+script.rules.source = "@01hygcpwpq5e sheets/rules.sheet.toml"
+
+[entity.2tqm83xssss6] # Statue
+name = "Statue"
+transform.position = [8.0, 0.0, -2.0]
+transform.scale = [1.5, 1.5, 1.5]
+mesh.mesh = "@1h15g5e4g7x0:mesh/Body models/knight.glb"
+mesh.materials = ["@1fv4dk79q9g8 materials/stone.material.toml"]
+
+[entity.7s3c4dwa7n36] # Coin
+prefab = "@777zxyyk596n prefabs/coin.prefab.toml"
+transform.position = [-2.0, 2.0, 0.0]
+
+[entity.096q14dr9gpq] # Big coin
+name = "Big coin"
+prefab = "@777zxyyk596n prefabs/coin.prefab.toml"
+transform.position = [3.0, 3.5, 0.0]
+script.coin.value = 5
+inside.2penecfseczp.light.color = "#ff8800" # Glow
+inside.2penecfseczp.light.range = 4.0 # Glow
