@@ -9,7 +9,7 @@ label = "Camera"
 doc = "What the player sees. It looks along the entity's -Z."
 
 [component.camera.fields]
-projection = { type = "projection" }
+projection = { type = "projection", doc = "Whether distant things look smaller.", says = "Its view is {}" }
 fov = { type = "f32", unit = "deg", default = 60, range = [1, 170], doc = "Vertical field of view (perspective).", says = "Sees {} from top to bottom" }
 height = { type = "f32", unit = "m", default = 10, range = [0.001, 100000], sheet = "{entity} view height", doc = "Visible height (orthographic).", says = "Shows {} from top to bottom" }
 near_plane = { type = "f32", unit = "m", default = 0.1, range = [0.001, 1000], says = "Starts to see at {}" }

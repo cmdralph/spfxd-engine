@@ -11,7 +11,7 @@ label = "Light"
 doc = "Lights meshes and lit sprites. It points along the entity's -Z."
 
 [component.light.fields]
-kind = { type = "light_kind", label = "Type", sheet = "{entity} light type" }
+kind = { type = "light_kind", label = "Type", sheet = "{entity} light type", doc = "Shines from a point in all directions, from a point in a cone, or from far away like the sun.", says = "Is a light of the type {}" }
 color = { type = "color", default = [1, 1, 1, 1], net = true, sheet = "{entity} light color", says = "Shines in {}" }
 # A non-zero default on a number needs a range without zero. `was` renames stored data.
 energy = { type = "f32", default = 1, range = [0.001, 100], step = 0.1, was = ["intensity"], net = "smooth", sheet = "{entity} brightness", doc = "To switch the light off, hide it.", says = "Shines with a strength of {}" }
