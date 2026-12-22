@@ -57,6 +57,9 @@ typedef struct wld_pose {
   spfx_vec3 prev_position, prev_scale;
   spfx_quat prev_rotation;
   wld_affine world, render;
+  const char *wrote_path; // Who last wrote the transform, for diagnostics.
+  int wrote_line;
+  uint32_t framed; // Index in world->framed while WLD_FRAME_EDIT.
 } wld_pose;
 
 typedef struct wld_entity_page {
@@ -106,7 +109,8 @@ struct spfx_world {
   uint32_t flush_count; // Never zero. Stale cursors notice a flush.
   uint32_t born;        // Entities spawned since the last flush.
   float alpha;
-  bas_slots slots; // Entities, the dying included.
+  bool render_ready; // transform.c: the drawn matrices match this frame.
+  bas_slots slots;   // Entities, the dying included.
   BAS_ARRAY(wld_entity_page *) entities;
   uint32_t first_root, last_root;
   BAS_ARRAY(uint32_t) graveyard, dirty, moved, snapped, framed; // slots
@@ -177,11 +181,14 @@ void wld_report(const spfx_world *w, const char *code, spfx_entity entity, const
 // The same, every time. For what happens once per request, such as a reload or a load.
 void wld_report_always(const spfx_world *w, const char *code, spfx_entity entity, const char *file, int line,
                        const char *hint, const char *format, ...) SPFX_PRINTF(7, 8);
+// Replaces a C site with the current author's, if there is one. The path stays valid as long as the world,
+// even when the code that made the call is unloaded.
+void wld_site(const spfx_world *w, const char **file, int *line);
 // Who is acting, to begin a message with: "coins.c:31", "player.luau:12" or "Something".
-typedef struct wld_site {
+typedef struct wld_site_label {
   char text[64];
-} wld_site;
-wld_site wld_site_text(const spfx_world *w, const char *file, int line);
+} wld_site_label;
+wld_site_label wld_site_text(const spfx_world *w, const char *file, int line);
 void wld_despawn_note(spfx_world *w, uint32_t slot, const char *file, int line); // For later messages.
 void wld_dead_write(const spfx_world *w, spfx_entity e, const char *file, int line, const char *doing);
 
