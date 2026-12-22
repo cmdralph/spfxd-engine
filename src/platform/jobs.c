@@ -79,6 +79,12 @@ static void work_on_loop(plt_jobs *jobs, int lane) {
   }
 }
 
+// Job records come from the C heap: any thread may queue a job, and the program's own allocator need not be
+// safe to call from more than one.
+static spfx_allocator record_heap(void) {
+  return bas_allocator_or_default((spfx_allocator){0});
+}
+
 // Joins the open loop, if there is one. The order matters: announce first, then check that it's still open,
 // so the owner can't replace the description between the two.
 static void try_loop(plt_jobs *jobs, int lane, unsigned *seen) {
@@ -206,8 +212,8 @@ void plt_jobs_for(plt_jobs *jobs, int count, int chunk, plt_loop_fn fn, void *us
 }
 
 void plt_jobs_background(plt_jobs *jobs, void (*work)(void *), void (*done)(void *), void *user) {
+  job *j = BAS_NEW(record_heap(), job);
   SDL_LockMutex(jobs->mutex);
-  job *j = BAS_NEW(jobs->allocator, job);
   *j = (job){NULL, work, done, user};
   push(&jobs->waiting, j);
   jobs->background++;
@@ -231,8 +237,8 @@ int plt_jobs_pump(plt_jobs *jobs, double budget_ms) {
     if (!j) return delivered;
     if (run) j->work(j->user);
     if (j->done) j->done(j->user);
+    BAS_DELETE(record_heap(), j);
     SDL_LockMutex(jobs->mutex);
-    BAS_DELETE(jobs->allocator, j);
     jobs->background--;
     SDL_UnlockMutex(jobs->mutex);
     delivered++;
