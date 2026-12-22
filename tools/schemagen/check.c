@@ -132,7 +132,9 @@ static bool check_name(checker *c, const char *path, gen_pos pos, const char *na
 // Records a C identifier, reporting it if something else already makes it.
 static bool claim_identifier(checker *c, const gen_schema *s, gen_pos pos, const char *identifier) {
   // What is made from a name can collide too: a component "doc" would make spfx_doc_add.
-  if (strncmp(identifier, "spfx_", 5) == 0 && in_list(gen_engine_names, identifier + 5)) {
+  // The same goes for an enum value or an event that would make SPFX_KEY_DOWN again.
+  if ((strncmp(identifier, "spfx_", 5) == 0 && in_list(gen_engine_names, identifier + 5)) ||
+      (strncmp(identifier, "SPFX_", 5) == 0 && in_list(gen_engine_constants, identifier + 5))) {
     gen_error(c->g, "schema.name", s->path, pos, "Choose another name.",
               "This makes the C name %s, which the engine's headers already use.", identifier);
     return false;

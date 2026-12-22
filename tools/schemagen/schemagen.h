@@ -154,8 +154,9 @@ void gen_check(gen_context *g, gen_schema *schemas, int count);
 // True when the header needs nothing from world.h, because world.h includes it.
 bool gen_is_bare(const gen_schema *s);
 
-// names.c: what the hand-written headers already use after spfx_. NULL ends the list.
+// names.c: what the hand-written headers already use after spfx_ and after SPFX_. NULL ends each list.
 extern const char *const gen_engine_names[];
+extern const char *const gen_engine_constants[];
 
 // ---- Writing text ----
 

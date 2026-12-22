@@ -105,6 +105,77 @@ TEST(names_of_the_hand_written_headers_are_refused) {
   bas_arena_free(&arena);
 }
 
+// Looks for one name in all that a run says, not only in the first diagnostic.
+typedef struct search {
+  const char *wanted, *value;
+  bool found;
+} search;
+
+static void look_for(void *user, const spfx_diag *d) {
+  search *s = user;
+  // A value that no schema can spell, such as a C keyword, can't make the constant either.
+  s->found |= strstr(d->message, s->wanted) != NULL || strstr(d->message, s->value) != NULL;
+}
+
+// SPFX_EVENT_A_B comes from an event a_b, and SPFX_A_B_C from the enum a with b_c or the enum a_b with c.
+static void check_constant(bas_arena *arena, const char *file, const char *constant) {
+  char lower[128];
+  snprintf(lower, sizeof(lower), "%s", constant);
+  SDL_strlwr(lower);
+  bool event = strncmp(lower, "event_", 6) == 0;
+  for (char *cut = strchr(lower, '_'); cut; cut = event ? NULL : strchr(cut + 1, '_')) {
+    *cut = 0;
+    const char *text =
+        event ? gen_printf(arena, "schema = 1\n[event.%s]\nid = 1\n", cut + 1)
+              : gen_printf(arena, "schema = 1\n[enum.%s]\nvalues = [{ name = \"%s\" }]\n", lower, cut + 1);
+    search s = {gen_printf(arena, "SPFX_%s", constant), gen_printf(arena, "'%s'", cut + 1), false};
+    gen_input input = {"one.toml", text, strlen(text)};
+    gen_outputs outputs;
+    gen_generate(arena, &input, 1, (spfx_diag_sink){look_for, &s}, &outputs);
+    if (!s.found)
+      test_fail(__FILE__, __LINE__, "add \"%s\" to tools/schemagen/names.c (%s uses SPFX_%s)", constant, file,
+                constant);
+    *cut = '_';
+  }
+}
+
+// An enum value becomes SPFX_<ENUM>_<VALUE> and an event SPFX_EVENT_<NAME>, so those are names as well.
+TEST(constants_of_the_hand_written_headers_are_refused) {
+  bas_arena arena = new_arena();
+  int headers = 0, constants = 0;
+  char **files = SDL_GlobDirectory("include/spfx", "*.h", 0, &headers);
+  for (int i = 0; i < headers; i++) {
+    size_t size = 0;
+    char *text = SDL_LoadFile(gen_printf(&arena, "include/spfx/%s", files[i]), &size);
+    if (!text || strncmp(text, GEN_MARK, strlen(GEN_MARK)) == 0) {
+      SDL_free(text);
+      continue;
+    }
+    for (const char *p = text; *p;) {
+      if (p[0] == '/' && p[1] == '/') {
+        while (*p && *p != '\n') p++;
+        continue;
+      }
+      size_t word = 0;
+      while (SDL_isalnum((unsigned char)p[word]) || p[word] == '_') word++;
+      if (word > 5 && strncmp(p, "SPFX_", 5) == 0 && p[word - 1] != '_') {
+        const char *name = bas_arena_strdup(&arena, (spfx_str){p + 5, word - 5});
+        size_t n = strlen(name);
+        // Include guards are not listed: a header written by hand is never replaced anyway.
+        if (strchr(name, '_') && strcmp(name + n - 2, "_H") != 0) {
+          constants++;
+          check_constant(&arena, files[i], name);
+        }
+      }
+      p += word ? word : 1;
+    }
+    SDL_free(text);
+  }
+  CHECK(constants > 400);
+  SDL_free(files);
+  bas_arena_free(&arena);
+}
+
 // ---- Files of a schema that is gone ----
 
 TEST(files_of_a_removed_schema_are_reported) {
