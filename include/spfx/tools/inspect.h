@@ -40,6 +40,7 @@ typedef struct spfx_property {
   const char *label;           // "Jump height". Never NULL.
   const char *key;             // The field key in documents: "script.player.jump_height".
   const char *doc, *unit;      // NULL: none.
+  const char *says;            // A sentence with the value in it: "Jumps {} high". NULL: none.
   const char *const *choices;  // ENUM: a label for each of info->values.
   double min, max, step;       // All zero: unlimited.
 } spfx_property;
