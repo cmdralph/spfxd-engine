@@ -485,6 +485,39 @@ TEST(gl_survives_other_code_taking_the_context) {
   CHECK_INT(h.count, 0);
 }
 
+// Other code may take the context away at any point between two calls, not only between frames.
+TEST(gl_takes_the_context_back_inside_a_frame) {
+  heard h;
+  gfx_device *gfx = open_gl(&h);
+  if (!gfx) return;
+  scene s = make_scene(gfx);
+  CHECK(gfx_frame_begin(gfx)); // Leaves the target red, so that a lost clear would show.
+  gfx_pass_begin(gfx, &(gfx_pass_desc){.color = s.target, .clear_color = {1, 0, 0, 1}, .name = "target"});
+  gfx_pass_end(gfx);
+  CHECK(gfx_frame_end(gfx));
+
+  CHECK(gfx_frame_begin(gfx));
+  SDL_GL_MakeCurrent(NULL, NULL);
+  gfx_pass_begin(gfx, &(gfx_pass_desc){.color = s.target, .clear_color = {0, 1, 0, 1}, .name = "target"});
+  SDL_GL_MakeCurrent(NULL, NULL);
+  bind_quad(gfx, &s);
+  SDL_GL_MakeCurrent(NULL, NULL);
+  gfx_viewport(gfx, 0, 0, SIZE, SIZE / 2);
+  SDL_GL_MakeCurrent(NULL, NULL);
+  gfx_scissor(gfx, 0, 0, SIZE / 2, SIZE);
+  SDL_GL_MakeCurrent(NULL, NULL);
+  draw_quad(gfx, 0, 0, 1, 1, blue); // Sets uniforms, then draws.
+  SDL_GL_MakeCurrent(NULL, NULL);
+  gfx_pass_end(gfx);
+  gfx_readback ticket = gfx_readback_request(gfx, s.target);
+  CHECK(gfx_frame_end(gfx));
+  const uint8_t *pixels = read_back(gfx, ticket);
+  CHECK(pixels && rgb(pixels, SIZE, 9, 9) == 0x0000ff);
+  CHECK(pixels && rgb(pixels, SIZE, 50, 50) == 0x00ff00);
+  gfx_destroy(gfx);
+  CHECK_INT(h.count, 0);
+}
+
 TEST(gl_refuses_a_window_without_opengl) {
   heard h;
   gfx_device *gfx = open_gl(&h);
