@@ -232,7 +232,7 @@ static void check_all_drawn(desk *d, const char *when) {
 TEST(sprites_and_models_are_in_the_picture_at_any_time) {
   for (int way = 0; way < LOOK_WAYS; way++) {
     desk d;
-    if (!desk_open(&d, "both", (look_way)way, LOOK_DARK, 1)) return;
+    if (!desk_open_uncooked(&d, "both", (look_way)way)) return;
     desk_move(&d, d.look->scene.x + 4, d.look->scene.y + 4);
     desk_check_drawn(&d, "first", "Well", SPFX_VEC2(-8.5f, 0.2f), SPFX_VEC2(-7.5f, 0.8f));
     check_all_drawn(&d, "at rest");
@@ -451,5 +451,48 @@ TEST(another_arrangement_shows_the_same_stretch) {
   desk_key(&d, SPFX_UI_MOD_PRIMARY, 'r');
   desk_until(&d, SES_EDITING);
   check_same_stretch(&d);
+  desk_close(&d);
+}
+
+// An outline that ends where the view ends is left open there: the thing goes on.
+TEST(an_outline_is_open_where_the_view_ends) {
+  const spfx_rect view = {100, 50, 800, 600};
+  bool side[4];
+  const spfx_vec2 inside[4] = {{200, 100}, {300, 100}, {300, 200}, {200, 200}};
+  look_sides(inside, view, side);
+  CHECK(side[0] && side[1] && side[2] && side[3]);
+  const spfx_vec2 half_out[4] = {{100, 100}, {300, 100}, {300, 650}, {100, 650}};
+  look_sides(half_out, view, side);
+  CHECK(side[0] && side[1] && !side[2] && !side[3]);
+  const spfx_vec2 everything[4] = {{100, 50}, {900, 50}, {900, 650}, {100, 650}};
+  look_sides(everything, view, side);
+  CHECK(!side[0] && !side[1] && !side[2] && !side[3]);
+}
+
+// In 3D, a model that is larger than the view, as the ground under a player is.
+TEST(a_model_that_goes_on_outside_can_be_seen_to_be_chosen) {
+  desk d;
+  if (!desk_open(&d, "ground", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  select_only(&d, "Well");
+  desk_press(&d, "all");
+  size_t count = ses_properties(d.ses, NULL, 0);
+  spfx_property *all = look_grow(NULL, count, sizeof(*all));
+  ses_properties(d.ses, all, count);
+  const spfx_vec3 flat = {14, 0.1f, 30};
+  for (size_t i = 0; i < count; i++)
+    if (!strcmp(all[i].key, "transform.scale")) CHECK(ses_property_set(d.ses, &all[i], &flat, SES_EDIT_DONE));
+  free(all);
+  ses_view_set_mode(d.ses, SES_VIEW_3D);
+  desk_frames(&d, 30);
+  static const char *const names[] = {"ground-canvas", "ground-bench", "ground-pages"};
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    look_set_way(d.look, (look_way)way);
+    desk_frames(&d, 30);
+    ses_outline_shape shapes[4]; // Also of what is under the pointer.
+    size_t got = ses_view_shapes(d.ses, shapes, 4), chosen = 0;
+    for (size_t i = 0; i < got && i < 4; i++) chosen += shapes[i].selected;
+    CHECK_INT(chosen, 1);
+    desk_picture(&d, names[way]);
+  }
   desk_close(&d);
 }

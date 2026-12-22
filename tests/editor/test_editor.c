@@ -126,26 +126,38 @@ TEST(the_story_on_pages) {
   story(LOOK_PAGES);
 }
 
-// The same moment, light and dark, on a plain and on a Retina screen. A person has to look at these.
-TEST(pictures_of_all_three) {
+static void pictures(desk *d, const char *moment) {
   for (int way = 0; way < LOOK_WAYS; way++)
     for (int light = 0; light < 2; light++) {
-      desk d;
-      if (!desk_open(&d, "pictures", (look_way)way, light ? LOOK_LIGHT : LOOK_DARK, 2)) return;
-      check_picture(&d, light ? "light-rest-2x" : "dark-rest-2x");
-      choose_fox(&d);
-      play(&d);
-      run_and_jump(&d);
-      stop(&d);
-      play(&d);
-      type_number(&d, control((look_way)way), "3.4");
-      spfx_ui_focus(d.look->ui, (spfx_ui_id){0});
-      run_and_jump(&d);
-      check_picture(&d, light ? "light-playing-2x" : "dark-playing-2x");
-      stop(&d);
-      check_picture(&d, light ? "light-tried-2x" : "dark-tried-2x");
-      desk_close(&d);
+      look_set_way(d->look, (look_way)way);
+      look_set_shade(d->look, light ? LOOK_LIGHT : LOOK_DARK);
+      desk_frames(d, 12);
+      char what[40];
+      snprintf(what, sizeof(what), "%s-%s-2x", light ? "light" : "dark", moment);
+      check_picture(d, what);
     }
+}
+
+// The same moments of one session in all three, light and dark, on a Retina screen. A person has to look at
+// these.
+TEST(pictures_of_all_three) {
+  desk d;
+  if (!desk_open(&d, "pictures", LOOK_CANVAS, LOOK_DARK, 2)) return;
+  pictures(&d, "rest");
+  look_set_way(d.look, LOOK_CANVAS);
+  desk_frames(&d, 12);
+  choose_fox(&d);
+  play(&d);
+  run_and_jump(&d);
+  stop(&d);
+  play(&d);
+  type_number(&d, control(LOOK_CANVAS), "3.4");
+  spfx_ui_focus(d.look->ui, (spfx_ui_id){0});
+  run_and_jump(&d);
+  pictures(&d, "playing");
+  stop(&d);
+  pictures(&d, "tried");
+  desk_close(&d);
 }
 
 // Scrolls what holds the control until it can be reached.

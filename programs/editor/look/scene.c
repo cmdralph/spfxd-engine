@@ -220,11 +220,39 @@ static overlay *read_overlay(look *l) {
   return o;
 }
 
-static void draw_outline(spfx_ui_draw *draw, const spfx_vec2 corner[4], float width) {
-  spfx_vec2 round[5];
-  for (int i = 0; i < 5; i++) round[i] = corner[i % 4];
-  spfx_ui_draw_path(draw, round, 5, width + 2, spfx_ui_draw_color(draw, SPFX_UI_C_OVERLAY_EDGE), 0, 0);
-  spfx_ui_draw_path(draw, round, 5, width, spfx_ui_draw_color(draw, SPFX_UI_C_OVERLAY), 0, 0);
+static bool on_edge(float a, float b, float low, float high) {
+  return (fabsf(a - low) < 1 && fabsf(b - low) < 1) || (fabsf(a - high) < 1 && fabsf(b - high) < 1);
+}
+
+void look_sides(const spfx_vec2 corner[4], spfx_rect view, bool side[4]) {
+  for (int i = 0; i < 4; i++) {
+    spfx_vec2 a = corner[i], b = corner[(i + 1) % 4];
+    side[i] = !on_edge(a.x, b.x, view.x, view.x + view.w) && !on_edge(a.y, b.y, view.y, view.y + view.h);
+  }
+}
+
+static void draw_outline(spfx_ui_draw *draw, const spfx_vec2 corner[4], float width, spfx_rect view) {
+  bool side[4];
+  look_sides(corner, view, side);
+  if (side[0] + side[1] + side[2] + side[3] == 1) return; // One line across the picture outlines nothing.
+  int first = 0; // Behind a side that is left out, so that what is drawn is one line.
+  for (int i = 0; i < 4; i++)
+    if (!side[i]) first = i + 1;
+  spfx_vec2 path[5];
+  for (int pass = 0; pass < 2; pass++) {
+    float wide = pass ? width : width + 2;
+    spfx_color color = spfx_ui_draw_color(draw, pass ? SPFX_UI_C_OVERLAY : SPFX_UI_C_OVERLAY_EDGE);
+    int count = 0;
+    for (int i = 0; i < 4; i++) {
+      int s = (first + i) % 4;
+      if (side[s] && !count) path[count++] = corner[s];
+      if (side[s]) path[count++] = corner[(s + 1) % 4];
+      if (count && (!side[s] || i == 3)) {
+        spfx_ui_draw_path(draw, path, count, wide, color, 0, 0);
+        count = 0;
+      }
+    }
+  }
 }
 
 static void draw_trail(spfx_ui_draw *draw, const trail *t, bool newest) {
@@ -273,7 +301,7 @@ static void draw_overlay(spfx_ui_draw *draw, spfx_rect r, void *user) {
   for (int selected = 0; selected < 2; selected++)
     for (size_t i = 0; i < o->shape_count; i++)
       if (o->shapes[i].selected == (selected != 0))
-        draw_outline(draw, o->shapes[i].corner, selected ? 1.5f : 1);
+        draw_outline(draw, o->shapes[i].corner, selected ? 1.5f : 1, r);
   if (o->axes) {
     static const spfx_ui_color colors[] = {SPFX_UI_C_AXIS_X, SPFX_UI_C_AXIS_Y, SPFX_UI_C_AXIS_Z};
     for (int i = 0; i < (o->deep ? 3 : 2); i++)

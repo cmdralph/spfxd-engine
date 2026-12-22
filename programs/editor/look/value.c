@@ -171,12 +171,13 @@ static void file_of(look *l, const look_prop *p, look_shape shape) {
     files[fits] = files[i];
     names[fits++] = look_text(l, "%s", file_name(files[i].path));
   }
-  if (now.value && !index) index = -1; // It names a file that is gone.
-  if (spfx_ui_combo(l->ui, p->p.label, &index, names, (int)fits,
-                    &(spfx_ui_box){.style = class_of(l, p, shape),
-                                   .width = width_of(shape),
-                                   .flags = p->mixed ? SPFX_UI_MIXED : 0}) &&
-      index >= 0)
+  bool listed = !now.value || index;
+  // A file that is gone, or a part of one: not in the list, so there is nothing to choose between.
+  if (!listed) look_plain_value(l, "something the list has no name for", NULL);
+  if (listed && spfx_ui_combo(l->ui, p->p.label, &index, names, (int)fits,
+                              &(spfx_ui_box){.style = class_of(l, p, shape),
+                                             .width = width_of(shape),
+                                             .flags = p->mixed ? SPFX_UI_MIXED : 0}))
     ses_property_set(l->ses, &p->p, &files[index].id, SES_EDIT_DONE);
   free(names);
   free(files);
@@ -214,7 +215,8 @@ static void other_thing(look *l, const look_prop *p) {
 void look_value(look *l, const look_prop *p, look_shape shape) {
   if (!p->value) return;
   if (p->p.info->count > 1) { // Lists can't be changed here yet, so they don't look as if they could.
-    look_plain_value(l, look_formatted(l, &p->p, p->value), NULL);
+    const char *text = look_formatted(l, &p->p, p->value);
+    look_plain_value(l, text[strspn(text, "\", ")] ? text : "None", NULL); // Only quotes: all are empty.
     return;
   }
   switch (p->p.info->kind) {

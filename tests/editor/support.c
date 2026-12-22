@@ -3,10 +3,27 @@
 #include "session/internal.h"
 
 #include <SDL3/SDL.h>
+#include <stdio.h>
 
 #define SAMPLE "examples/lantern"
 
 // ---- Files ----
+
+// SDL's own copying and saving wait until the disk has everything, which takes longer than the tests.
+static bool put_file(const char *path, const void *data, size_t size) {
+  FILE *file = data ? fopen(path, "wb") : NULL;
+  if (!file) return false;
+  bool good = fwrite(data, 1, size, file) == size;
+  return !fclose(file) && good;
+}
+
+static bool copy_file(const char *from, const char *to) {
+  size_t size = 0;
+  void *data = SDL_LoadFile(from, &size);
+  bool good = put_file(to, data, size);
+  SDL_free(data);
+  return good;
+}
 
 static SDL_EnumerationResult copy_entry(void *user, const char *folder, const char *name) {
   if (!strcmp(name, ".spfx") || !strcmp(name, "export")) return SDL_ENUM_CONTINUE; // Not part of the sample.
@@ -17,7 +34,7 @@ static SDL_EnumerationResult copy_entry(void *user, const char *folder, const ch
   SDL_PathInfo info;
   if (!SDL_GetPathInfo(source, &info)) return SDL_ENUM_FAILURE;
   if (info.type != SDL_PATHTYPE_DIRECTORY)
-    return SDL_CopyFile(source, target) ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
+    return copy_file(source, target) ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
   bool good = SDL_CreateDirectory(target) && SDL_EnumerateDirectory(source, copy_entry, target);
   return good ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
 }
@@ -76,11 +93,16 @@ static bool open_there(desk *d, look_way way, look_shade shade) {
 }
 
 static bool copy_and_open(desk *d, const char *name, look_way way, look_shade shade) {
-  static int runs; // A test that is run twice at the same time gets two folders.
+  static int runs;                     // A test that is run twice at the same time gets two folders.
+  static char cooked[sizeof(d->user)]; // What was made of the pictures and models serves every test.
   snprintf(d->base, sizeof(d->base), "%s/editor/%s-%llu-%d", output(), name,
            (unsigned long long)SDL_GetPerformanceCounter(), runs++);
   snprintf(d->root, sizeof(d->root), "%s/lantern", d->base);
-  snprintf(d->user, sizeof(d->user), "%s/user", d->base);
+  if (!cooked[0]) snprintf(cooked, sizeof(cooked), "%s-cooked", d->base);
+  if (d->uncooked)
+    snprintf(d->user, sizeof(d->user), "%s/user", d->base);
+  else
+    snprintf(d->user, sizeof(d->user), "%s", cooked);
   if (!SDL_CreateDirectory(d->root) || !SDL_CreateDirectory(d->user) ||
       !SDL_EnumerateDirectory(SAMPLE, copy_entry, d->root)) {
     test_fail(__FILE__, __LINE__, "the sample can't be copied to %s: %s", d->root, SDL_GetError());
@@ -97,6 +119,11 @@ bool desk_open_on(desk *d, const char *name, look_way way, look_shade shade, int
                   spfx_graphics graphics) {
   *d = (desk){.width = 1440, .height = 900, .scale = scale, .graphics = graphics};
   return copy_and_open(d, name, way, shade);
+}
+
+bool desk_open_uncooked(desk *d, const char *name, look_way way) {
+  *d = (desk){.width = 1440, .height = 900, .scale = 1, .uncooked = true};
+  return copy_and_open(d, name, way, LOOK_DARK);
 }
 
 bool desk_open_sized(desk *d, const char *name, look_way way, int width, int height) {
@@ -308,7 +335,12 @@ static void take(void *user, const uint8_t *rgba, int width, int height) {
   // SDL writes from it only, though it asks for memory it could change.
   SDL_Surface *surface =
       SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32, (void *)(uintptr_t)rgba, width * 4);
-  CHECK(surface && SDL_SaveBMP(surface, s->file));
+  SDL_IOStream *memory = SDL_IOFromDynamicMem();
+  CHECK(surface && memory && SDL_SaveBMP_IO(surface, memory, false));
+  const void *bytes =
+      SDL_GetPointerProperty(SDL_GetIOProperties(memory), SDL_PROP_IOSTREAM_DYNAMIC_MEMORY_POINTER, NULL);
+  CHECK(put_file(s->file, bytes, (size_t)SDL_max(SDL_GetIOSize(memory), 0)));
+  SDL_CloseIO(memory);
   SDL_DestroySurface(surface);
   s->colors = count_colors(rgba, (size_t)width * (size_t)height);
 }

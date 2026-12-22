@@ -286,6 +286,9 @@ void look_scene(look *l, const spfx_ui_box *box);
 // Where a falling thing is caught, it is lifted onto the ground within one step, and that bends the end of
 // its path. This moves such points to where the path meets the ground.
 void look_land(spfx_vec2 *points, int count);
+// Which sides of an outline to draw. Those along the edge of the view are left out, because the thing goes on
+// outside; around everything there would be a frame that means nothing.
+void look_sides(const spfx_vec2 corner[4], spfx_rect view, bool side[4]);
 void look_scene_event(look *l, const spfx_event *event);
 spfx_rect look_scene_pixels(const look *l);
 // The part of the scene the selected things cover, in points. False: nothing is selected or it isn't in view.

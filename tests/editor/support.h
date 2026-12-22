@@ -16,6 +16,7 @@ typedef struct desk {
   spfx_vec2 pointer;
   uint8_t mods;
   int scale, width, height;
+  bool uncooked;
   spfx_graphics graphics;
 } desk;
 
@@ -24,6 +25,8 @@ typedef struct desk {
 bool desk_open(desk *d, const char *name, look_way way, look_shade shade, int scale);
 bool desk_open_on(desk *d, const char *name, look_way way, look_shade shade, int scale,
                   spfx_graphics graphics);
+// As on a computer that has never opened this project: nothing is cooked yet. Dark.
+bool desk_open_uncooked(desk *d, const char *name, look_way way);
 // In a window of another size, light.
 bool desk_open_sized(desk *d, const char *name, look_way way, int width, int height);
 // Closes everything and opens the same folder once more, as on the next day.
