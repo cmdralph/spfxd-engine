@@ -92,7 +92,9 @@ jobs:
           loader=$(find "$(cygpath "$RUNNER_TEMP")/loader" -path '*x64*' -name vulkan-1.dll | head -1)
           mkdir -p build/dev/bin
           cp "$mesa"/opengl32.dll "$mesa"/libgallium_wgl.dll "$loader" build/dev/bin/
-          echo "VK_DRIVER_FILES=$(cygpath -w "$mesa/lvp_icd.x86_64.json")" >> "$GITHUB_ENV"
+          # The loader ignores VK_DRIVER_FILES for programs with administrator rights, which everything here has.
+          reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' //v "$(cygpath -w "$mesa/lvp_icd.x86_64.json")" \
+            //t REG_DWORD //d 0 //f
           echo "GALLIUM_DRIVER=llvmpipe" >> "$GITHUB_ENV"
 
       - name: Build and test
