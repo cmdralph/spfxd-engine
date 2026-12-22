@@ -201,6 +201,13 @@ answer for that cluster and language; the built-in face; a missing-glyph box. An
 | Linux | fontconfig, loaded at run time; absent means built-in and added fonts only | its `sans-serif` |
 | Web | none | built-in |
 
+Asking the system for a face can take milliseconds, so a frame spends at most 8 ms on it (`TXT_SYSTEM_FONT_MS`), and
+then finishes only the question under way. Letters still waiting show as boxes for a moment, and their layout is
+**pending**. The next update carries on where this one stopped: `spfx_ui_update` asks to be called again at once and
+builds every surface anew, so the letters come without any input, also where a tool draws only on demand. When
+nothing is pending, it sleeps again. Answers are remembered, so this happens once for each new script. A single slow
+question can still make a frame longer than 8 ms.
+
 Font files are memory-mapped, never read whole (the macOS emoji font is 192 MB). If FreeType cannot use the face
 the system offers, the provider is asked for the next one. PingFang stores its outlines in Apple's `hvgl`
 table, which FreeType reads through `libhvf`, linked weakly and present from macOS 15.4; older systems get the

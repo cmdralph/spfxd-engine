@@ -5,7 +5,8 @@
 static const char *const gen_labels_projection[] = {"Perspective", "Orthographic (2D)"};
 
 static const spfx_field_meta gen_fields_camera[] = {
-  {.value_labels = gen_labels_projection},
+  {.doc = "Whether distant things look smaller.", .says = "Its view is {}",
+   .value_labels = gen_labels_projection},
   {.doc = "Vertical field of view (perspective).", .unit = "deg", .says = "Sees {} from top to bottom",
    .min = 1.0, .max = 170.0},
   {.doc = "Visible height (orthographic).", .unit = "m", .says = "Shows {} from top to bottom",

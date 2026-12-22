@@ -14,6 +14,7 @@ include(SpfxDeps)
 include(SpfxSources)
 include(SpfxEmbed)
 include(SpfxShaders)
+include(SpfxLicenses)
 
 enable_testing()
 
@@ -23,8 +24,12 @@ endforeach()
 
 add_subdirectory(src)
 add_subdirectory(tools)
+spfx_licenses(spfx_tools) # What every copy of a game, and of the tools, must carry.
 add_subdirectory(programs)
 add_subdirectory(examples)
 add_subdirectory(tests)
+if(TARGET test_cli) # It runs the finished spfx, like the tests of the commands.
+  add_dependencies(test_cli program_spfx)
+endif()
 add_subdirectory(fuzz)
 add_subdirectory(bench)
