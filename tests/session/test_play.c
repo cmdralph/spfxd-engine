@@ -271,6 +271,61 @@ TEST(values_changed_in_the_game_are_kept_or_discarded) {
 
 // ---- Trails ----
 
+static void push(rig *r, const spfx_entity *things, int count) {
+  for (int i = 0; i < count; i++)
+    if (things[i].id) spfx_transform_edit(spfx_app_world(r->app), things[i])->position.x += 0.5f;
+}
+
+static size_t trail_length(rig *r, spfx_entity thing) {
+  ses_select_item(r->ses, (ses_item){.entity = thing}, SES_SELECT_ONLY);
+  return ses_view_trail(r->ses, 0, NULL, 0);
+}
+
+TEST(things_made_late_in_a_game_still_get_a_trail) {
+  rig r;
+  start(&r, "trail-late");
+  play(&r);
+  spfx_world *world = spfx_app_world(r.app);
+  static spfx_entity bullet[1100];
+  for (int i = 0; i < 1100; i++) bullet[i] = spfx_spawn(world, &(spfx_spawn_desc){.name = "Bullet"});
+  rig_frames(&r, 2);
+  push(&r, bullet, 1100);
+  rig_frames(&r, 2);
+  for (int i = 0; i < 1100; i++) spfx_despawn(world, bullet[i]);
+  rig_frames(&r, 2);
+  spfx_entity boss = spfx_spawn(world, &(spfx_spawn_desc){.name = "Boss"});
+  for (int i = 0; i < 30; i++) {
+    push(&r, &boss, 1);
+    rig_frames(&r, 1);
+  }
+  CHECK(trail_length(&r, boss) > 20);
+  rig_end(&r);
+}
+
+TEST(trails_stay_with_their_things_in_a_crowd) {
+  rig r;
+  start(&r, "trail-crowd");
+  play(&r);
+  spfx_world *world = spfx_app_world(r.app);
+  static spfx_entity thing[1500];
+  for (int i = 0; i < 1500; i++) thing[i] = spfx_spawn(world, &(spfx_spawn_desc){.name = "Sheep"});
+  rig_frames(&r, 2);
+  for (int i = 0; i < 20; i++) {
+    push(&r, thing, 1500);
+    rig_frames(&r, 1);
+    if (i == 10) { // What comes and goes early in the tree changes the place of everything after it.
+      spfx_despawn(world, thing[0]);
+      thing[0] = (spfx_entity){0};
+      spfx_spawn(world, &(spfx_spawn_desc){.name = "Lamb"});
+    }
+  }
+  size_t length = trail_length(&r, thing[1]);
+  CHECK(length >= 18);
+  CHECK_INT(trail_length(&r, thing[900]), length);
+  CHECK_INT(trail_length(&r, thing[1499]), 0); // There is no room for all of them.
+  rig_end(&r);
+}
+
 TEST(trails_show_this_play_and_the_last) {
   rig r;
   start(&r, "trail");

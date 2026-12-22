@@ -232,7 +232,7 @@ typedef struct ses_trail {
     spfx_vec3 at;
   } *points; // NULL until it moves.
 } ses_trail;
-typedef SES_LIST(ses_trail) ses_trails;
+typedef SES_LIST(ses_trail) ses_trails; // Sorted by what they follow: the lasting ID, else the entity.
 
 typedef struct ses_game {
   ses_play state;
