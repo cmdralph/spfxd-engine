@@ -234,7 +234,7 @@ void spfx_ui_draw_path(spfx_ui_draw *draw, const spfx_vec2 *points, int count, f
       push_line(draw, (float[4]){a.x, a.y, b.x, b.y}, w, color);
     } else if (piece > 0) {
       float dx = (b.x - a.x) / piece, dy = (b.y - a.y) / piece;
-      for (int k = 0; (float)k * period - phase <= piece; k++) {
+      for (int k = 0; (float)k * period - phase < piece; k++) {
         float start = (float)k * period - phase, from = BAS_MAX(start, 0.0f), to = BAS_MIN(start + on, piece);
         if (to >= from)
           push_line(draw, (float[4]){a.x + dx * from, a.y + dy * from, a.x + dx * to, a.y + dy * to}, w,
@@ -368,8 +368,7 @@ static void draw_checkbox(spfx_ui_draw *draw, const ui_node *node, spfx_rect at,
   }
   spfx_ui_draw_rect(draw, at, square.fill, spfx_ui_points(ui, SPFX_UI_N_RADIUS_S),
                     ui_points(ui, field->border_width), square.border);
-  if (on)
-    ui_draw_icon(draw, mixed ? SPFX_UI_ICON_DASH : SPFX_UI_ICON_CHECK, at, square.text);
+  if (on) ui_draw_icon(draw, mixed ? SPFX_UI_ICON_DASH : SPFX_UI_ICON_CHECK, at, square.text);
 }
 
 // ---- One box ----
