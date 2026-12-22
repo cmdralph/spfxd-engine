@@ -2,6 +2,7 @@
 // a folder beside the app's place and moved there at the end, so a failure leaves what was there before.
 #include "document/store.h"
 #include "export/codesign.h"
+#include "export/licenses.h"
 #include "export/macho.h"
 #include "export/plist.h"
 #include "os/os.h"
@@ -21,8 +22,9 @@
 #define MAX_PACK   ((size_t)2 << 30)
 #define MAX_PLIST  ((size_t)1 << 20)
 // Room left in a file name of 255 bytes for ".app" and the suffix of the folder it is built in.
-#define MAX_NAME  200
-#define PACK_PATH "Resources/game.spfxpack"
+#define MAX_NAME      200
+#define PACK_PATH     "Resources/game.spfxpack"
+#define LICENSES_PATH "Resources/Licenses.txt"
 
 typedef struct builder {
   spfx_project *project;
@@ -198,18 +200,23 @@ static void discard(builder *b, const char *path) {
 static bool sign_and_write(builder *b, const tls_os_data *player, const tls_os_data *pack) {
   const char *plist = exp_plist_write(
       &b->arena, &(exp_plist){.name = b->name, .executable = b->executable, .identifier = b->identifier});
-  exp_sign_file file = {.path = SPFX_STR(PACK_PATH), .data = {pack->bytes, pack->size}};
+  // The player in the app is made of other people's work too, and their licences go with every copy.
+  const exp_sign_file files[] = {
+      {.path = SPFX_STR(PACK_PATH), .data = {pack->bytes, pack->size}},
+      {.path = SPFX_STR(LICENSES_PATH), .data = {exp_licenses_runtime, exp_licenses_runtime_size}},
+  };
   exp_sign_desc desc = {.identifier = b->identifier,
                         .executable = {player->bytes, player->size},
                         .info_plist = {(const uint8_t *)plist, strlen(plist)},
-                        .files = &file,
-                        .file_count = 1,
+                        .files = files,
+                        .file_count = BAS_COUNT(files),
                         .allocator = b->allocator,
                         .diag = b->store->context.diag};
   exp_sign_result signature;
   if (!exp_codesign_adhoc(&desc, &signature)) return false;
   const char *program = bas_arena_printf(&b->arena, "MacOS/%s", b->executable);
   bool done = put_file(b, b->partial, "Info.plist", plist, strlen(plist)) &&
+              put_file(b, b->partial, LICENSES_PATH, exp_licenses_runtime, exp_licenses_runtime_size) &&
               put_file(b, b->partial, program, signature.executable, signature.executable_size) &&
               make_executable(b, bas_arena_printf(&b->arena, "%s/Contents/%s", b->partial, program)) &&
               put_file(b, b->partial, "_CodeSignature/CodeResources", signature.code_resources,
