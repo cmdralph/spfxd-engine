@@ -2,6 +2,8 @@
 // boxes with each other instead of with numbers.
 #include "ui_fixture.h"
 
+#include <spfx/ui_widgets.h>
+
 static void run(ui_fixture *f, float width, float height, float scale, spfx_ui_build_fn build) {
   ui_fixture_open_with(
       f, &(spfx_ui_desc){0},
@@ -544,6 +546,59 @@ TEST(rows_grow_with_larger_text) {
   CHECK(ui_rect_at(&f, "row").h > 40);
   CHECK(ui_row_height(f.ui, ui_inner(&f), (spfx_ui_size){0}) >= (double)ui_rect_at(&f, "row").h);
   ui_fixture_close(&f);
+}
+
+static void build_text_bars(spfx_ui *ui, void *user) {
+  (void)user;
+  static const char *const titles[] = {"Scene", "Game"};
+  static const spfx_ui_menu_item items[] = {{.command = 1, .label = "Open"},
+                                            {.command = 2, .label = "Close"}};
+  static const spfx_ui_menu_item menus[] = {{.label = "File", .items = items, .count = 2}};
+  int active = 0;
+  spfx_ui_begin(ui, UI_BOX(.id = "all", .layout = SPFX_UI_COLUMN, .align = SPFX_UI_START));
+  spfx_ui_leaf(ui, UI_BOX(.id = "row", .text = "Row", .height = SPFX_UI_TOKEN(ROW_H)));
+  spfx_ui_menu_bar(ui, menus, 1);
+  spfx_ui_tabs(ui, "Views", &active, titles, 2, NULL);
+  spfx_ui_begin(ui, UI_BOX(.id = "tools", .layout = SPFX_UI_ROW, .height = SPFX_UI_TOKEN(CONTROL_H),
+                           .pad_y = SPFX_UI_PT(4)));
+  spfx_ui_button(ui, "Play", NULL);
+  spfx_ui_end(ui);
+  spfx_ui_begin(ui, UI_BOX(.id = "list", .height = SPFX_UI_TOKEN(ROW_H), .flags = SPFX_UI_SCROLL_Y));
+  spfx_ui_leaf(ui, UI_BOX(.id = "long", .height = SPFX_UI_PT(200)));
+  spfx_ui_end(ui);
+  spfx_ui_end(ui);
+}
+
+TEST(bars_and_items_that_hold_text_in_other_boxes_grow_with_it) {
+  static const float scales[] = {1, 2};
+  for (int round = 0; round < 2; round++) {
+    ui_fixture f;
+    run(&f, 400, 400, 1, build_text_bars);
+    spfx_ui_set_prefs(f.ui, &(spfx_ui_prefs){.text_scale = scales[round]});
+    ui_step(&f);
+    ui_surface *s = ui_inner(&f);
+    float least = ui_rect_at(&f, "all/row").h;
+    CHECK(round ? least > 30 : least == 26);
+    int seen[UI_W_COUNT] = {0};
+    for (int i = 0; i < s->order.count; i++) { // Open the menu.
+      const ui_node *n = ui_at(s, s->order.items[i]);
+      if (n->decl.widget == UI_W_MENU_ITEM) ui_click(&f, n->rect.x + 5, n->rect.y + 5);
+    }
+    ui_step(&f);
+    ui_step(&f);
+    for (int i = 0; i < s->order.count; i++) {
+      const ui_node *n = ui_at(s, s->order.items[i]);
+      ui_widget w = (ui_widget)n->decl.widget;
+      if (w != UI_W_MENU_BAR && w != UI_W_MENU_ITEM && w != UI_W_TABS && w != UI_W_TAB && w != UI_W_BUTTON)
+        continue;
+      CHECK(n->rect.h >= least - 0.01f && n->rect.h <= least + 1);
+      seen[w]++;
+    }
+    CHECK(seen[UI_W_MENU_BAR] == 1 && seen[UI_W_MENU_ITEM] >= 2 && seen[UI_W_TABS] == 1);
+    CHECK_NEAR(ui_rect_at(&f, "all/tools").h, least, 0.01); // Its padding gives way first.
+    CHECK_NEAR(ui_rect_at(&f, "all/list").h, 26, 0.01);     // What scrolls has no need to grow.
+    ui_fixture_close(&f);
+  }
 }
 
 static void build_icon_buttons(spfx_ui *ui, void *user) {

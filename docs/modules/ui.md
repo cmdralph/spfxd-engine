@@ -159,6 +159,12 @@ One focus per surface, shown as a ring only after keyboard or gamepad use.
 
 * A click focuses fields, lists, trees and anything inside a focus scope. A click on a button elsewhere does not
   take focus (the macOS manner), so clicking a HUD button does not steal the game's keys.
+* A press that no box of a surface takes goes to what lies below: the scene, the game or another surface. The
+  surface then gives up its focus, whatever holds it, so the arrow keys steer the game again after a click on it.
+  A press on an empty spot inside a panel leaves the focus of its sliders and lists alone. A menu that should keep
+  its focus after any click needs a ground that takes the pointer.
+* While keys or a gamepad lead, a resting pointer paints no hover, so only what the keys chose looks chosen. Its
+  first real movement, press or scroll brings the hover back.
 * Focus otherwise comes from `AUTOFOCUS`, `spfx_ui_focus`, or Tab. Tab follows tree order.
 * Arrows and d-pad pick the candidate in that direction with the smallest `along + 2 * across` distance inside
   the innermost focus scope, falling back to the parent scope. `spfx_ui_nav_override` fixes the rare wrong one.
@@ -276,7 +282,8 @@ visibly, so source cannot lie about its order. Gutter marks show errors and brea
   never take focus.
 * **Drag and drop** (Phase 2): a copied payload of type, id and text. Files from the system arrive as a payload
   and are untrusted paths.
-* **Windows**: each is a surface; fonts, theme and atlas are shared.
+* **Windows**: each is a surface; fonts, style classes and atlas are shared. A surface uses the context's theme and
+  preferences unless it has its own, so a tool's panel can lie over a game's interface without changing its look.
 * **Title bar**: the system's own. SDL's hit test cannot declare a maximise button, so a custom bar would lose
   Windows snap layouts, and each system's window manners would need imitating. The title carries the document
   name and a changed mark.

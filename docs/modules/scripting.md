@@ -120,10 +120,9 @@ starting choice. If the intersection fails, `self.entity` and the `run` function
 * A dead entity is reported once and reads give zero values; writes do nothing (world rules). An unset entity
   field is the none entity: `alive` is false.
 * **The none entity counts as true**, as everything but `nil` and `false` does in Luau, and so does a despawned
-  one. Write `if self.target.alive then`, never `if self.target then`; sheets ask it in every condition. What
-  can be `nil` (`find`, `nearest`, `parent`) needs `if found and found.alive then` once it was kept over a wait.
-* A component named like a function or property of every entity (`find`, `name`) is reached through
-  `spfx.need`; `entity.find` is the function. A test compares the names with those the checker uses.
+  one. Write `if self.target.alive then`, never `if self.target then`; the checker warns about the latter, and
+  sheets ask it in every condition. What can be `nil` (`find`, `nearest`, `parent`) needs
+  `if found and found.alive then` once it was kept over a wait.
 * `entity:get("value")` and `entity:set` reach a variable declared by any script or sheet on that entity.
   `script_of(entity, Guard)` returns its instance, typed, or `nil`.
 
@@ -260,9 +259,10 @@ such as `string.rep`, `table.concat` or `table.sort` with the default order have
 bounded only by the memory limit.
 
 **Memory.** Our own allocator, pooling Luau's 16 KiB and 32 KiB pages, with a limit (64 MiB) on what is in
-use. Nothing can be collected inside an allocation, so one that passes the limit is granted, up to twice the
-limit, and everything is collected at the next safepoint. What is still over the limit then, or more than twice
-the limit at once, is a Luau error naming the script that holds most (memory categories per module).
+use. Nothing can be collected inside an allocation, so one that passes the limit is granted and everything is
+collected at the next safepoint. What is still over the limit then is a Luau error naming the script that holds
+most (memory categories per module). Twice the limit (128 MiB) is a hard wall in the allocator, which also
+counts pages kept for reuse and both copies of a block that grows.
 
 **Collection.** Automatic collection is off. After each frame it is stepped for at most 1 ms; a cycle starts
 when the heap is 1.5 times its size after the last one (at least 4 MiB). If scripts allocate faster than

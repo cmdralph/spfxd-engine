@@ -316,6 +316,50 @@ struct translator {
   }
 };
 
+// Finds entities used as conditions. Only nil and false are false in Luau, so an entity field that isn't set
+// and an entity that is gone both count as true. Values that can be nil are fine: they have another type.
+struct condition_finder : AstVisitor {
+  const Module &module;
+  std::vector<AstExpr *> found;
+  explicit condition_finder(const Module &checked) : module(checked) {}
+
+  void look(AstExpr *condition) {
+    AstExpr *expr = sct_plain(condition);
+    AstExprBinary *both = expr->as<AstExprBinary>();
+    if (both && (both->op == AstExprBinary::And || both->op == AstExprBinary::Or)) {
+      look(both->right); // visit() looks at the left one.
+      return;
+    }
+    const TypeId *type = module.astTypes.find(expr);
+    const ExternType *known = type ? get<ExternType>(follow(*type)) : nullptr;
+    if (known && known->name == "Entity") found.push_back(expr);
+  }
+  bool visit(AstStatIf *node) override {
+    look(node->condition);
+    return true;
+  }
+  bool visit(AstStatWhile *node) override {
+    look(node->condition);
+    return true;
+  }
+  bool visit(AstStatRepeat *node) override {
+    look(node->condition);
+    return true;
+  }
+  bool visit(AstExprIfElse *node) override {
+    look(node->condition);
+    return true;
+  }
+  bool visit(AstExprBinary *node) override {
+    if (node->op == AstExprBinary::And || node->op == AstExprBinary::Or) look(node->left);
+    return true;
+  }
+  bool visit(AstExprUnary *node) override {
+    if (node->op == AstExprUnary::Op::Not) look(node->expr);
+    return true;
+  }
+};
+
 // The runtime's sandbox doesn't have these.
 void remove_names(GlobalTypes &globals) {
   static const char *const gone[] = {"getfenv",    "setfenv", "newproxy", "gcinfo", "collectgarbage",
@@ -438,6 +482,17 @@ static size_t run(sct_checker *checker, const sct_source *source, const sct_repo
     out.report(SPFX_ERROR, problem.code, error.location,
                problem.hint.empty() ? nullptr : problem.hint.c_str(), problem.message);
     count++;
+  }
+  if (parsed && parsed->root && words.module) {
+    condition_finder conditions(*words.module);
+    parsed->root->visit(&conditions);
+    for (AstExpr *entity : conditions.found) {
+      std::string value = words.text_at(entity->location);
+      bool simple = !value.empty() && value.find('(') == std::string::npos;
+      out.report(SPFX_WARNING, "script.always-true", entity->location,
+                 simple ? ("Write `" + value + ".alive`.").c_str() : "Ask for its `alive`.",
+                 (simple ? "`" + value + "`" : "This") + " counts as true even if there is no entity.");
+    }
   }
   return count;
 }

@@ -11,8 +11,9 @@ static int page_class(size_t size) {
 }
 
 void scr_heap_init(scr_heap *heap, spfx_allocator base, size_t limit, uint64_t *next_check) {
+  size_t reserve = BAS_MIN(SCR_RESERVE, limit); // Together never more than twice the limit.
   *heap = (scr_heap){
-      .base = base, .limit = limit, .burst = limit, .next_check = next_check, .reserve = SCR_RESERVE};
+      .base = base, .limit = limit, .burst = limit - reserve, .next_check = next_check, .reserve = reserve};
 }
 
 void scr_heap_free(scr_heap *heap) {
@@ -46,16 +47,19 @@ static void give(scr_heap *heap, void *ptr, size_t size) {
   heap->free_count[c]++;
 }
 
-// Whether this many more bytes may be taken. Nothing can be collected here, inside an allocation, so going
-// over the limit is allowed for as long as it takes to reach a place where it can.
-static bool may_grow(scr_heap *heap, size_t by) {
-  size_t limit = heap->limit + (heap->reserve_open ? heap->reserve : 0);
-  if (heap->used <= limit && by <= limit - heap->used) return true;
-  size_t beyond = heap->used > limit ? heap->used - limit : 0,
-         room = heap->used > limit ? 0 : limit - heap->used;
-  if (beyond > heap->burst || by - room > heap->burst - beyond) return false;
-  heap->over = true;
-  *heap->next_check = 0;
+// Whether a block may become this large. Nothing can be collected here, inside an allocation, so going over
+// the limit is allowed until there is a place where it can. The wall behind it holds in any case: a block
+// that grows may exist twice for a moment, and pages kept for reuse are given up first.
+static bool may_grow(scr_heap *heap, size_t old_size, size_t new_size) {
+  size_t own = heap->reserve_open ? heap->reserve : 0;
+  size_t wall = heap->limit + heap->burst + own;
+  if (heap->used > wall || new_size > wall - heap->used) return false;
+  size_t kept = heap->free_count[0] * page_sizes[0] + heap->free_count[1] * page_sizes[1];
+  if (kept > wall - heap->used - new_size) scr_heap_free(heap);
+  if (heap->used + (new_size - old_size) > heap->limit + own) {
+    heap->over = true;
+    *heap->next_check = 0;
+  }
   return true;
 }
 
@@ -67,7 +71,7 @@ void *scr_heap_alloc(void *user, void *ptr, size_t old_size, size_t new_size) {
     heap->used -= old_size;
     return NULL;
   }
-  if (new_size > old_size && !may_grow(heap, new_size - old_size)) return NULL;
+  if (new_size > old_size && !may_grow(heap, old_size, new_size)) return NULL;
   void *out;
   if (ptr && page_class(old_size) < 0 && page_class(new_size) < 0) {
     out = heap->base.fn(heap->base.user, ptr, old_size, new_size);

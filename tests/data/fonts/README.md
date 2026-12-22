@@ -1,8 +1,11 @@
 # Test fonts
 
 Small fonts for the tests of `src/text`, copied unchanged from the test data of HarfBuzz 15 except for some file
-names. The `Roboto-Variable` file is under the Apache License 2.0 (`assets/fonts/Roboto-LICENSE.txt`); all others are under
-the SIL Open Font License 1.1 (`OFL.txt`).
+names. All are under the SIL Open Font License 1.1 (`OFL.txt`).
+
+Three of the subsets carry no licence entry any more. Their projects (googlefonts/noto-emoji, notofonts/devanagari and
+googlefonts/roboto-classic) publish them under that licence, checked on 22 December 2026. Earlier versions of Roboto
+were under the Apache License 2.0, which is in `assets/fonts/Roboto-LICENSE.txt`.
 
 | File | What it's for | Copyright |
 |---|---|---|

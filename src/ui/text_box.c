@@ -79,6 +79,7 @@ static void icon_size(const spfx_ui *ui, const ui_node *node, double *side, doub
 }
 
 double ui_text_width(spfx_ui *ui, const ui_surface *surface, ui_node *node) {
+  if (!node->decl.box.text && !node->decl.box.icon) return 0;
   double side, space;
   icon_size(ui, node, &side, &space);
   limit(node, 0, 0);
@@ -89,6 +90,8 @@ double ui_text_width(spfx_ui *ui, const ui_surface *surface, ui_node *node) {
 }
 
 double ui_text_height(spfx_ui *ui, const ui_surface *surface, ui_node *node, double width, double *least) {
+  *least = 0;
+  if (!node->decl.box.text && !node->decl.box.icon) return 0;
   double side, space, scale = (double)surface->scale;
   icon_size(ui, node, &side, &space);
   *least = side;

@@ -39,9 +39,33 @@
   X(stop)                                                                                                    \
   X(position)                                                                                                \
   X(x)                                                                                                       \
-  X(y) X(z) X(rotation) X(angle) X(scale) X(name) X(alive) X(active) X(parent) X(has) X(add) X(remove)       \
-      X(despawn) X(find) X(children) X(world_position) X(teleport) X(get) X(set) X(next) X(now) X(tick)      \
-          X(step) X(r) X(g) X(b) X(a)
+  X(y)                                                                                                       \
+  X(z)                                                                                                       \
+  X(rotation)                                                                                                \
+  X(angle)                                                                                                   \
+  X(scale)                                                                                                   \
+  X(name)                                                                                                    \
+  X(alive)                                                                                                   \
+  X(active)                                                                                                  \
+  X(parent)                                                                                                  \
+  X(has)                                                                                                     \
+  X(add)                                                                                                     \
+  X(remove)                                                                                                  \
+  X(despawn)                                                                                                 \
+  X(find)                                                                                                    \
+  X(children)                                                                                                \
+  X(world_position)                                                                                          \
+  X(teleport)                                                                                                \
+  X(get)                                                                                                     \
+  X(set)                                                                                                     \
+  X(next)                                                                                                    \
+  X(now)                                                                                                     \
+  X(tick)                                                                                                    \
+  X(step)                                                                                                    \
+  X(r)                                                                                                       \
+  X(g)                                                                                                       \
+  X(b)                                                                                                       \
+  X(a)
 #define SCR_ATOM_ENUM(name) SCR_ATOM_##name,
 enum { SCR_ATOMS(SCR_ATOM_ENUM) SCR_ATOM_COUNT };
 
@@ -112,7 +136,8 @@ typedef struct scr_heap {
   spfx_allocator base;
   size_t used, peak, limit; // What Luau holds. Pooled pages do not count.
   // How far beyond the limit a script may go for a moment. Then `over` is set, and at its next safepoint
-  // everything is collected: only what is still in use then counts as too much.
+  // everything is collected: only what is still in use then counts as too much. Limit, burst and reserve are
+  // twice the limit together, and nothing gets past that.
   size_t burst;
   bool over;
   uint64_t *next_check;  // Set to 0 along with `over`.

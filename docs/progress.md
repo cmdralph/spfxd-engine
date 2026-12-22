@@ -4,6 +4,9 @@ Updated with every commit that finishes something. Newest facts replace older on
 
 ## Now: Phase 1, prototype
 
+Every test program passes on macOS, and on GitHub's Linux and Windows machines with software graphics drivers. On
+Windows they also pass with the address sanitizer. No real graphics card but Apple's has been tried yet.
+
 | Part | State |
 |---|---|
 | Build, pinned dependencies, shared cache | done; OpenGL and Vulkan draw on Linux and Windows with software drivers; GitHub's Macs can only test Metal, because Apple's software OpenGL loses triangles (`verified.md`) |
@@ -11,35 +14,35 @@ Updated with every commit that finishes something. Newest facts replace older on
 | Sharp text | proven against CoreText (`verified.md`) |
 | IME | composition and commit proven; a real Japanese input method is untested |
 | `src/base`, job system | done, tested |
-| Image import, macOS signing | done, tested on macOS |
+| Image import, macOS signing | done |
 | Module designs and shared headers | fixed (`docs/modules/`, `include/spfx/`) |
-| File access for tools (safe paths, atomic writes, watching) | done, tested on macOS |
-| Schema generator: headers, reflection and descriptions from `schema/*.toml` | done, tested on macOS |
-| World: components, entities, tree, transforms, events, cooked scenes | done, tested on macOS; speed not yet measured on a quiet machine |
-| Engine shaders cooked to SPIR-V, Metal, GLSL and ESSL, built into the library | done, tested on macOS |
-| Assets: images, meshes, materials, scenes and scripts by ID, hot replacement, pack reader | done, tested on macOS |
-| Project files: IDs, references, reading and writing without losing a byte | done, tested on macOS |
+| File access for tools (safe paths, atomic writes, watching) | done |
+| Schema generator: headers, reflection and descriptions from `schema/*.toml` | done |
+| World: components, entities, tree, transforms, events, cooked scenes | done; speed not yet measured on a quiet machine |
+| Engine shaders cooked to SPIR-V, Metal, GLSL and ESSL, built into the library | done |
+| Assets: images, meshes, materials, scenes and scripts by ID, hot replacement, pack reader | done |
+| Project files: IDs, references, reading and writing without losing a byte | done |
 | Edits, undo, comparing and reloading project files | done; thousands of random edits undo to identical bytes |
-| Graphics on Metal and OpenGL 4.1 | done; the same conformance tests pass exactly on both, on macOS |
-| Graphics on Vulkan and OpenGL ES | done; every drawing test passes on Linux with software drivers; no real graphics card tried yet |
-| Text: shaping, mixed directions, wrapping, fallback fonts, glyph atlas | done, tested on macOS; the Windows and Linux font code hasn't run yet |
+| Graphics on Metal and OpenGL 4.1 | done; the same conformance tests pass exactly on both |
+| Graphics on Vulkan and OpenGL ES | done; every drawing test passes with software drivers |
+| Text: shaping, mixed directions, wrapping, fallback fonts, glyph atlas | done; review fixes for fallback fonts and the atlas are being checked |
 | Choosing the graphics backend | done; prefers a real graphics card with OpenGL over software Vulkan, tested only with a stand-in |
-| Renderer: lit and unlit sprites, meshes, cut-out materials, lights, several views, editor grid | done; checked pixel by pixel on Metal and OpenGL, on macOS |
-| Script tools: declared fields, type checks in plain words, compiling | done, tested on macOS |
+| Renderer: lit and unlit sprites, meshes, cut-out materials, lights, several views, editor grid | done; checked pixel by pixel on Metal and OpenGL |
+| Script tools: declared fields, type checks in plain words, compiling | done |
 | Event sheets: rows as sentences, compiled to Luau people can read | done; compiled sheets are played in the runtime in tests; words for touch, sound and tweens say "not yet" |
-| Project folders: finding files, saving safely, cooking with a cache, packs, changes by other programs | done, tested on macOS |
-| Importers for images, glTF models, materials, settings and scenes; worlds that follow every edit | done, tested on macOS; no prefabs, skinning or animation yet |
-| Opening a project with its scripts and event sheets known everywhere | done, tested on macOS |
-| Interface: layout, text input, controls, lists, trees, menus, light, dark and high contrast themes | done, tested on Metal and OpenGL on macOS, faults of a review being fixed; drawing 2,000 boxes takes 2 to 3 ms on a busy machine, the goal is 1 ms |
+| Project folders: finding files, saving safely, cooking with a cache, packs, changes by other programs | done |
+| Importers for images, glTF models, materials, settings and scenes; worlds that follow every edit | done; no prefabs, skinning or animation yet |
+| Opening a project with its scripts and event sheets known everywhere | done |
+| Interface: layout, text input, controls, lists, trees, menus, light, dark and high contrast themes | done, faults of a review fixed; drawing 2,000 boxes takes 1.0 ms at best and 1.5 ms in the middle on a busy machine (goal 1); remembering each letter's place in the atlas is next |
 | App loop: window, input, scenes, scripts, views, capture, drawing only on demand, tool overlays with their own look | done, tested hidden on Metal and OpenGL; no visible window, gamepad or input method tried yet |
 | Live tuning: F1 panel in C programs, values survive restarts and can be kept in the project | done, tested in a hidden running app on Metal and OpenGL |
-| Script runtime: sandbox, time and memory limits, bindings, fixed order of callbacks, reload | done, tested on macOS; faults from a review are being fixed; sequences and speed not yet tested |
-| Commands, the `spfx` program and macOS export | done; a new project checks, packs, exports and runs; tests pass on Linux; exporting for macOS from Windows stops with a reason until exports can be zip files |
+| Script runtime: sandbox, limits for steps, time and memory (64 MiB, never beyond 128), bindings, sequences, reload | done, faults of a review fixed; 10,000 scripted objects tick in 1.7 ms on a busy machine (goal 2) |
+| Commands, the `spfx` program and macOS export | done; a new project checks, packs, exports and runs; exporting for macOS from Windows stops with a reason until exports can be zip files |
 | Editor logic: scenes, selection, properties, playing, tuning, viewport tools, problems with fixes | done, tested without a window; how it feels is for the design owner to judge |
 | Sample project | runs, checks, packs and exports, with smooth edges and its final light |
 | Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; controls approved, art for the sample drawn; three directions in the engine |
-| Benchmarks: `./dev bench`, results in `benchmarks.md` | run on a busy M5; a changed script is live in 77 ms (goal 100); moving 50,000 entities takes twice its goal and an empty game uses 101 of 80 MB: both being worked on |
-| Editor screen in three directions | first round runs in the engine; the 3D mesh is missing in the editor, being fixed |
+| Benchmarks: `./dev bench`, results in `benchmarks.md` | run on a busy M5; a changed script is live in 77 ms (goal 100); moving 50,000 entities takes twice its goal and an empty game uses 101 of 80 MB (`benchmarks.md` says why): both being worked on |
+| Editor screen in three directions | running in the engine, with the lit fox and the 3D well together; in their second round |
 
 ## Needs a person to check
 
@@ -52,3 +55,21 @@ Updated with every commit that finishes something. Newest facts replace older on
 * Whether variables of event sheets get a unit and a range, so they can be tuned like script fields. It adds four
   optional keys to the project format. Recommended: yes, together with the approval of the format.
 * The project format as a whole, and the git merge driver, before anything depends on them.
+
+## Open points for later phases
+
+Found while building the sample:
+
+* A sprite can't repeat its picture, so the ground is 12 copies. A layer can't follow the camera at its own pace
+  without a script.
+* A scene can't hold prefabs yet, so the coins are copies.
+* Event sheets have no "any", "for each" or "where" and no tweens. Scripts can't listen to events.
+* New art gets its ID when the editor or a command first refers to it. A C programmer needs a command for that.
+* `spfx check` reports mistakes in scripts and sheets, `spfx_project_check` doesn't. One call should do both.
+* Half of the time to reload a script is a fixed wait of 30 ms for the file to stop changing.
+
+Found in the script runtime:
+
+* A script's `frame` may call an engine function that changes the world if that function returns a value, because
+  reflection doesn't mark such functions. None of the engine's own is affected.
+* Messages of the world name a script by its ID, which reads badly.
