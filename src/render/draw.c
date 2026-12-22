@@ -32,6 +32,9 @@ typedef struct view {
   item_run behind, front, world, meshes; // Layers below 0, the other layers, world sprites.
   gfx_slice fill;                        // The background, if the target isn't cleared.
   bool lit_layers;
+  double scale; // Pixels per point.
+  bool has_grid;
+  rnd_gpu_grid grid;
 } view;
 
 static bool all_finite(const void *floats, size_t bytes) {
@@ -476,8 +479,10 @@ static void draw_meshes(view *v) {
 }
 
 // The 3D world in linear light, as large as the visible part of the view.
-static void draw_scene(view *v, const rnd_scene_target *scene) {
-  gfx_pass_begin(v->gfx, &(gfx_pass_desc){.color = scene->color, .depth = scene->depth, .name = "scene"});
+static void draw_scene(view *v, const rnd_scene_target *scene, bool keep_depth) {
+  gfx_pass_begin(
+      v->gfx, &(gfx_pass_desc){
+                  .color = scene->color, .depth = scene->depth, .keep_depth = keep_depth, .name = "scene"});
   gfx_set_uniforms(v->gfx, SPFX_SLOT_FRAME, &v->frame, sizeof(v->frame));
   set_pass(v, &v->matrices.view_proj, 0, 0, false);
   draw_meshes(v);
@@ -486,13 +491,37 @@ static void draw_scene(view *v, const rnd_scene_target *scene) {
 }
 
 // For what covers the visible part of the view and needs no camera.
-static void set_cover_pass(view *v) {
-  rnd_gpu_pass pass = {
-      .viewport = {(float)v->clip_x, (float)v->clip_y, (float)v->clip_width, (float)v->clip_height},
-      .mode = {1, 1, 0, 0}};
+static void set_cover_pass(view *v, int32_t x, int32_t y, bool canvas) {
+  float on = canvas ? 1.0f : 0.0f;
+  rnd_gpu_pass pass = {.viewport = {(float)x, (float)y, (float)v->clip_width, (float)v->clip_height},
+                       .mode = {on, on, 0, 0}};
   spfx_mat4 identity = spfx_mat4_identity();
   memcpy(pass.view_proj, identity.m, sizeof(pass.view_proj));
   gfx_set_uniforms(v->gfx, SPFX_SLOT_PASS, &pass, sizeof(pass));
+}
+
+static void draw_grid(view *v, gfx_pipeline pipeline) {
+  gfx_set_uniforms(v->gfx, SPFX_SLOT_PARAMS, &v->grid, sizeof(v->grid));
+  bind_quad(v, pipeline);
+  draw(v, 0, 6, 1);
+}
+
+// The ground's grid where the scene doesn't hide it. It has a target of its own, because lines blended into
+// the scene's linear light would look stronger over things than over the background.
+static void draw_overlay(view *v, gfx_texture overlay, const rnd_scene_target *scene) {
+  gfx_pass_begin(
+      v->gfx,
+      &(gfx_pass_desc){.color = overlay, .depth = scene->depth, .depth_load = GFX_LOAD_KEEP, .name = "grid"});
+  set_cover_pass(v, 0, 0, false);
+  draw_grid(v, v->r->scene_grid);
+  gfx_pass_end(v->gfx);
+}
+
+// Lays a target as large as the visible part over the canvas.
+static void lay_over(view *v, gfx_texture image) {
+  bind_quad(v, v->canvas->composite);
+  gfx_set_texture(v->gfx, GFX_FRAGMENT, 0, image, (gfx_sampler){0});
+  draw(v, 0, 6, 1);
 }
 
 static void set_layer_pass(view *v) {
@@ -508,25 +537,27 @@ static void begin_canvas(view *v) {
                                           .name = "canvas"});
 }
 
-static void draw_canvas(view *v, const rnd_scene_target *scene) {
+static void draw_canvas(view *v, const rnd_scene_target *scene, gfx_texture overlay) {
+  bool flat = v->list->camera.orthographic;
   begin_canvas(v);
   gfx_viewport(v->gfx, v->clip_x, v->clip_y, v->clip_width, v->clip_height);
   gfx_scissor(v->gfx, v->clip_x, v->clip_y, v->clip_width, v->clip_height);
   gfx_set_uniforms(v->gfx, SPFX_SLOT_FRAME, &v->frame, sizeof(v->frame));
+  set_cover_pass(v, v->clip_x, v->clip_y, true);
   if (v->fill.buffer.id) {
-    set_cover_pass(v);
     bind_quad(v, v->canvas->sprite);
     bind_image(v, v->r->white, (gfx_sampler){.linear = true});
     gfx_set_vertices(v->gfx, 1, v->fill);
     draw(v, 0, 6, 1);
   }
+  if (v->has_grid && flat) draw_grid(v, v->canvas->grid);
   set_layer_pass(v);
   draw_sprites(v, &v->behind, v->canvas->sprite);
-  if (scene) {
-    set_cover_pass(v);
-    bind_quad(v, v->canvas->composite);
-    gfx_set_texture(v->gfx, GFX_FRAGMENT, 0, scene->color, (gfx_sampler){0});
-    draw(v, 0, 6, 1);
+  if (scene || (v->has_grid && !flat)) {
+    set_cover_pass(v, v->clip_x, v->clip_y, true);
+    if (scene) lay_over(v, scene->color);
+    if (overlay.id) lay_over(v, overlay);
+    if (v->has_grid && !flat && !scene) draw_grid(v, v->canvas->grid);
     set_layer_pass(v);
   }
   draw_sprites(v, &v->front, v->canvas->sprite);
@@ -571,12 +602,29 @@ static void prepare_frame(view *v) {
   };
 }
 
+static void prepare_grid(view *v) {
+  rnd_grid_view seen = {.matrices = &v->matrices,
+                        .width = v->width,
+                        .height = v->height,
+                        .skip_x = (double)v->clip_x - v->x,
+                        .skip_y = (double)v->clip_y - v->y,
+                        .visible_width = v->clip_width,
+                        .visible_height = v->clip_height,
+                        .scale = v->scale};
+  spfx_color c = v->list->environment.grid;
+  c = (spfx_color){unit(c.r), unit(c.g), unit(c.b), unit(c.a)};
+  v->has_grid = rnd_grid_make(&seen, c, v->list->camera.orthographic, &v->grid);
+}
+
 static void draw_view(view *v) {
   prepare_frame(v);
+  prepare_grid(v);
   sort_sprites(v);
   sort_meshes(v);
-  const rnd_scene_target *scene = NULL;
+  rnd_scene_target *scene = NULL;
+  gfx_texture overlay = {0};
   if (v->world.count || v->meshes.count) scene = rnd_scene_acquire(v->r, v->clip_width, v->clip_height);
+  if (scene && v->has_grid && !v->list->camera.orthographic) overlay = rnd_scene_overlay(v->r, scene);
   prepare_lights(v, scene != NULL);
 
   stream_run(v, &v->behind, sizeof(rnd_gpu_sprite), copy_sprites);
@@ -586,15 +634,21 @@ static void draw_view(view *v) {
     stream_run(v, &v->meshes, sizeof(rnd_gpu_mesh), copy_meshes);
   }
   if (!v->clear) stream_fill(v);
-  if (scene) draw_scene(v, scene);
-  draw_canvas(v, scene);
+  if (scene) draw_scene(v, scene, overlay.id != 0);
+  if (overlay.id) draw_overlay(v, overlay, scene);
+  draw_canvas(v, scene, overlay);
 }
 
 void rnd_draw(rnd_renderer *r, rnd_list *list, const rnd_target *target) {
   gfx_texture_desc info;
   if (gfx_lost(r->gfx) || !gfx_texture_info(r->gfx, target->texture, &info)) return;
   uint64_t start = SDL_GetTicksNS();
-  view v = {.r = r, .gfx = r->gfx, .list = list, .target = target->texture, .clear = target->clear};
+  view v = {.r = r,
+            .gfx = r->gfx,
+            .list = list,
+            .target = target->texture,
+            .clear = target->clear,
+            .scale = target->scale > 0.0f && isfinite(target->scale) ? (double)target->scale : 1.0};
   v.canvas = rnd_canvas_for(r, info.format);
   if (v.canvas && place(&v, target, &info)) {
     bas_arena_mark mark = bas_arena_save(&r->arena);

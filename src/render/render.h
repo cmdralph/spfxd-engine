@@ -35,6 +35,7 @@ typedef struct rnd_target {
   int32_t x, y;
   uint32_t width, height; // The view rectangle.
   bool clear;             // First use of this texture in this frame.
+  float scale;            // Pixels per point, for the width of lines. 0 is 1.
 } rnd_target;
 
 // Creates the engine's shaders and pipelines. NULL after filing a diagnostic.
