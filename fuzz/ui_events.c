@@ -256,11 +256,14 @@ static void change(spfx_ui *ui, spfx_ui_surface surface, program *p) {
                                            .text_scale = (float)(value >> 5) / 2,
                                            .zoom = (float)(value >> 3 & 3)});
   } else {
+    const spfx_ui_prefs own = {
+        .density = (spfx_ui_density)(value & 3), .text_scale = 1.5f, .zoom = (float)(value >> 6)};
     spfx_ui_surface_set(ui, surface,
                         &(spfx_ui_surface_desc){.width = (float)value * 2,
                                                 .height = (float)next(p),
                                                 .scale = (float)(value & 7) / 2,
-                                                .on_demand = value & 8});
+                                                .on_demand = value & 8,
+                                                .prefs = value & 16 ? &own : NULL});
   }
   spfx_ui_invalidate(ui, surface);
 }

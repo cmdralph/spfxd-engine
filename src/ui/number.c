@@ -486,7 +486,7 @@ bool ui_slider_handle(const spfx_ui *ui, const ui_node *node, spfx_rect *out) {
 static void slider_paint(spfx_ui_draw *draw, const ui_node *n) {
   spfx_ui *ui = draw->ui;
   spfx_rect r = n->rect, handle;
-  bool outlined = ui->prefs.high_contrast, has_handle = ui_slider_handle(ui, n, &handle);
+  bool outlined = ui->scheme->prefs.high_contrast, has_handle = ui_slider_handle(ui, n, &handle);
   float middle = r.y + r.h / 2;
   spfx_color filled = ui_color(ui, n->disabled ? SPFX_UI_C_TEXT_DISABLED
                                    : outlined  ? SPFX_UI_C_ACCENT_FILL

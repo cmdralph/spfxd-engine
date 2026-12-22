@@ -78,8 +78,10 @@ TEST(any_accent_can_be_read) {
                                              .accent = SPFX_UI_RGBA(accents[i])});
       double least = strong ? 7 : 4.5;
       for (int s = 0; s < BAS_COUNT(surfaces); s++)
-        check(ui->colors, SPFX_UI_C_ACCENT, ui->colors[surfaces[s]], least, color_names[surfaces[s]]);
-      check(ui->colors, SPFX_UI_C_ON_ACCENT, ui->colors[SPFX_UI_C_ACCENT_FILL], least, "ACCENT_FILL");
+        check(ui->scheme->colors, SPFX_UI_C_ACCENT, ui->scheme->colors[surfaces[s]], least,
+              color_names[surfaces[s]]);
+      check(ui->scheme->colors, SPFX_UI_C_ON_ACCENT, ui->scheme->colors[SPFX_UI_C_ACCENT_FILL], least,
+            "ACCENT_FILL");
     }
   }
   // The usual blue keeps white text, and yellow stays yellow with black text.
@@ -98,7 +100,7 @@ TEST(preferences_come_and_go) {
   spfx_ui_theme_default(&theme);
   spfx_ui_set_prefs(ui, &(spfx_ui_prefs){.dark = true, .accent = SPFX_UI_RGBA(0xE0383EFF)});
   spfx_ui_set_prefs(ui, &(spfx_ui_prefs){.dark = true});
-  CHECK(memcmp(ui->colors, theme.color[SPFX_UI_DARK], sizeof(ui->colors)) == 0);
+  CHECK(memcmp(ui->scheme->colors, theme.color[SPFX_UI_DARK], sizeof(ui->scheme->colors)) == 0);
   theme.color[SPFX_UI_DARK][SPFX_UI_C_TEXT] = (spfx_color){0.5f, 0.25f, 0.125f, 1};
   spfx_ui_set_theme(ui, &theme);
   CHECK_NEAR(ui_color(ui, SPFX_UI_C_TEXT).g, 0.25, 0);
