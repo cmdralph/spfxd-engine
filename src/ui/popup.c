@@ -98,20 +98,42 @@ static void tip_drop(spfx_ui *ui, void *state) {
   BAS_DELETE(ui->allocator, (ui_tip *)state);
 }
 
+// A tooltip keeps clear of the window's edges, which other popups may touch.
+static void tip_placed(spfx_ui *ui, ui_surface *s, ui_node *n) {
+  const ui_node *layer = ui_at(s, n->parent); // Its padding is the safe area.
+  float margin = spfx_ui_points(ui, UI_S);
+  float from[2], to[2];
+  for (int axis = 0; axis < 2; axis++) {
+    from[axis] = (float)layer->pad[axis][0] + margin;
+    to[axis] = (float)(layer->size[axis] - layer->pad[axis][1]) - margin;
+  }
+  spfx_rect r = n->rect, a = n->decl.anchor;
+  // Pushed up off the bottom it would lie on its own box, so it goes above that instead.
+  if (r.y + r.h > to[UI_Y] && a.y - r.h >= from[UI_Y]) r.y = a.y - r.h;
+  r.x = BAS_MAX(BAS_MIN(r.x, to[UI_X] - r.w), from[UI_X]);
+  r.y = BAS_MAX(BAS_MIN(r.y, to[UI_Y] - r.h), from[UI_Y]);
+  n->rect.x = floorf(r.x * s->scale) / s->scale;
+  n->rect.y = floorf(r.y * s->scale) / s->scale;
+}
+
 static void tip_box(spfx_ui *ui, const ui_node *about) {
+  float room = ui->building->size.x - 2 * spfx_ui_points(ui, UI_S);
   spfx_ui_box box = {
+      .id = "tip",
+      .label = about->decl.box.tip,
       .text = about->decl.box.tip,
       .text_size = spfx_ui_points(ui, SPFX_UI_N_TEXT_S),
       .flags = SPFX_UI_WRAP | SPFX_UI_PASSTHROUGH,
-      .width = {.kind = SPFX_UI_SIZE_FIT, .max = UI_TIP_W},
+      .width = {.kind = SPFX_UI_SIZE_FIT, .max = BAS_MAX(BAS_MIN(room, UI_TIP_W), 1.0f)},
       .pad_x = UI_TOKEN_SIZE(UI_S),
       .pad_y = UI_TOKEN_SIZE(UI_XS),
   };
-  ui_node *n = ui_open(ui, &box, UI_W_TOOLTIP, "tip");
+  ui_node *n = ui_open(ui, &box, UI_W_TOOLTIP, about->decl.box.tip);
   if (n->id) {
     spfx_rect r = about->rect;
     n->decl.place = UI_PLACE_BELOW; // Above it when there's no room.
     n->decl.anchor = (spfx_rect){r.x, r.y - UI_TIP_GAP, r.w, r.h + 2 * UI_TIP_GAP};
+    n->decl.placed = tip_placed;
   }
   ui_close(ui);
 }

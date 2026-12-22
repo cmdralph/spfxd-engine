@@ -145,7 +145,9 @@ static void inspector(spfx_ui *ui, screen_page *page) {
   spfx_ui_button(ui, "Keep", BOX(.style = SPFX_UI_STYLE_PRIMARY));
   spfx_ui_button(ui, "Discard", BOX(.style = SPFX_UI_STYLE_QUIET));
   spfx_ui_spacer(ui);
-  spfx_ui_button(ui, "Delete", BOX(.style = SPFX_UI_STYLE_DANGER, .icon = SPFX_UI_ICON_TRASH));
+  spfx_ui_button(ui, "Delete",
+                 BOX(.style = SPFX_UI_STYLE_DANGER, .icon = SPFX_UI_ICON_TRASH,
+                     .tip = "Takes the fox out of the scene. Undo brings it back."));
   spfx_ui_end(ui);
   spfx_ui_end(ui);
 }
@@ -169,7 +171,7 @@ static void bottom(spfx_ui *ui, screen_page *page) {
 
 static void popups(spfx_ui *ui, screen_page *page) {
   if (page->popup == NO_POPUP) return;
-  const char *name = page->popup == MENU_POPUP ? "things to add" : "delete";
+  const char *name = page->popup == MENU_POPUP ? "things to add" : "close";
   if (!page->opened) spfx_ui_popup_open(ui, name);
   page->opened = true;
   bool dialog = page->popup == DIALOG_POPUP;
@@ -178,16 +180,14 @@ static void popups(spfx_ui *ui, screen_page *page) {
                                .pad_x = SPFX_UI_TOKEN(SPACE_L), .pad_y = SPFX_UI_TOKEN(SPACE_L),
                                .gap = SPFX_UI_TOKEN(SPACE_S))))
     return;
-  spfx_ui_label(ui, dialog ? "Delete the fox and what is in it?" : "Add a thing",
+  spfx_ui_label(ui, dialog ? "Close without saving?" : "Add a thing",
                 BOX(.style = SPFX_UI_STYLE_HEADING, .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP));
-  spfx_ui_label(ui,
-                dialog ? "The lantern and the camera go with it. Undo brings all of them back."
-                       : "It appears in the middle of the view.",
+  spfx_ui_label(ui, dialog ? "The last 4 minutes aren’t saved." : "It appears in the middle of the view.",
                 BOX(.style = SPFX_UI_STYLE_MUTED, .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP));
   begin_row(ui, "answers");
   spfx_ui_spacer(ui);
-  spfx_ui_button(ui, "Keep it", NULL);
-  spfx_ui_button(ui, dialog ? "Delete" : "Add sprite", BOX(.style = SPFX_UI_STYLE_PRIMARY));
+  spfx_ui_button(ui, dialog ? "Don’t save" : "Not now", NULL);
+  spfx_ui_button(ui, dialog ? "Save" : "Add sprite", BOX(.style = SPFX_UI_STYLE_PRIMARY));
   spfx_ui_end(ui);
   spfx_ui_popup_end(ui);
 }
@@ -201,7 +201,9 @@ void build_screen_page(spfx_ui *ui, void *user) {
   static const spfx_ui_menu_item menus[] = {{.label = "File", .items = file, .count = BAS_COUNT(file)},
                                             {.label = "Edit", .items = file, .count = BAS_COUNT(file)},
                                             {.label = "View", .items = file, .count = BAS_COUNT(file)}};
-  spfx_ui_begin(ui, BOX(.id = "window", FILL));
+  uint16_t window =
+      spfx_ui_style_set(ui, "window", &(spfx_ui_style){.normal = {.fill = {.token = SPFX_UI_C_SURFACE_0}}});
+  spfx_ui_begin(ui, BOX(.id = "window", .style = window, FILL));
   spfx_ui_menu_bar(ui, menus, BAS_COUNT(menus));
   spfx_ui_separator(ui);
   spfx_ui_begin(ui, BOX(.id = "middle", .layout = SPFX_UI_ROW, FILL));

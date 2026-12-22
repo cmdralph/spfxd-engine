@@ -123,7 +123,8 @@ static double natural_size(const solver *v, ui_node *n, double *text_least) {
 
 // The baseline of the first text in a box, wherever its own layout puts that.
 static double baseline(const solver *v, ui_node *n) {
-  if (n->decl.box.text) return ui_text_base(v->ui, v->s, n, n->fit[UI_Y]);
+  double own = ui_text_base(v->ui, v->s, n, n->fit[UI_Y]);
+  if (own >= 0 || n->decl.box.text) return own;
   double room = n->fit[UI_Y] - n->pad[UI_Y][0] - n->pad[UI_Y][1], at = n->pad[UI_Y][0];
   uint8_t layout = n->decl.box.layout;
   for (const ui_node *c = first_of(v->s, n); c; c = next_of(v->s, c)) {
@@ -142,23 +143,29 @@ static void want(const solver *v, ui_node *n) {
   const spfx_ui_box *b = &n->decl.box;
   int axis = v->axis;
   spfx_ui_size pad = axis == UI_X ? b->pad_x : b->pad_y, size = size_of(n, axis);
-  if (pad.kind != SPFX_UI_SIZE_PT && pad.kind != SPFX_UI_SIZE_TOKEN) {
+  bool styled = pad.kind != SPFX_UI_SIZE_PT && pad.kind != SPFX_UI_SIZE_TOKEN;
+  if (styled) {
     const spfx_ui_style *style = ui_style_of(v->ui, n);
     pad = axis == UI_X ? style->pad_x : style->pad_y;
   }
   double points = (double)ui_points(v->ui, pad);
-  n->pad[axis][0] = points + n->safe[axis][0];
+  double before = points;
+  // An icon is lighter than text, so with equal room on both sides it looks too far in.
+  if (styled && axis == UI_X && n->decl.widget == UI_W_BUTTON && b->icon && b->text)
+    before = BAS_MIN(points, (double)spfx_ui_points(v->ui, SPFX_UI_N_SPACE_S));
+  n->pad[axis][0] = before + n->safe[axis][0];
   n->pad[axis][1] = points + n->safe[axis][1];
   n->gap = (double)ui_points(v->ui, b->gap);
   double pads = n->pad[axis][0] + n->pad[axis][1], least = 0;
-  double natural = natural_size(v, n, &least) + pads;
+  double value = axis == UI_Y ? ui_value_height(v->ui, v->s, n) : 0;
+  double natural = BAS_MAX(natural_size(v, n, &least), value) + pads;
   switch (size.kind) {
   case SPFX_UI_SIZE_PT: n->fit[axis] = (double)size.value; break;
   case SPFX_UI_SIZE_TOKEN: {
-    double value = (double)ui_points(v->ui, size);
+    double wanted = (double)ui_points(v->ui, size);
     // Controls and rows make room for larger text.
     bool grows = axis == UI_Y && (size.token == SPFX_UI_N_ROW_H || size.token == SPFX_UI_N_CONTROL_H);
-    n->fit[axis] = grows && b->text ? BAS_MAX(value, natural) : value;
+    n->fit[axis] = grows && (b->text || value > 0) ? BAS_MAX(wanted, natural) : wanted;
     break;
   }
   case SPFX_UI_SIZE_GROW:
