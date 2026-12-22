@@ -24,6 +24,13 @@ TEST(mac_ui_faces_load_in_every_weight) {
   fixture_close(&f);
 }
 
+TEST(mac_monospace_has_a_bold) {
+  txt_os_fonts os = txt_os_fonts_create((spfx_allocator){0});
+  txt_face_ref regular = {0}, bold = {0};
+  CHECK(os.ui_face(os.user, true, 400, &regular) && os.ui_face(os.user, true, 700, &bold));
+  CHECK(strcmp(regular.postscript_name, bold.postscript_name) != 0);
+}
+
 static bool all_boxes(fixture *f, const char *text) {
   size_t clusters = 0;
   spfx_str s = {text, strlen(text)};
@@ -50,6 +57,26 @@ TEST(mac_falls_back_for_other_scripts) {
   CHECK(!all_boxes(&f, "\uD55C\uAD6D\uC5B4"));
   CHECK(!all_boxes(&f, "\u0E44\u0E17\u0E22"));
   fixture_close(&f);
+}
+
+TEST(mac_offers_other_faces_when_the_first_cannot_be_used) {
+  txt_os_fonts os = txt_os_fonts_create((spfx_allocator){0});
+  uint32_t kanji = 0x65E5;
+  txt_face_ref faces[3] = {0};
+  int count = 0;
+  while (count < BAS_COUNT(faces)) {
+    txt_face_request request = {
+        .code_points = &kanji, .count = 1, .language = "ja", .weight = 400, .attempt = count};
+    if (!os.fallback_face(os.user, &request, &faces[count])) break;
+    CHECK(faces[count].path[0] == '/' && faces[count].postscript_name[0]);
+    for (int i = 0; i < count; i++)
+      CHECK(strcmp(faces[i].postscript_name, faces[count].postscript_name) != 0);
+    count++;
+  }
+  CHECK(count >= 2);
+  uint32_t unassigned = 0x0378;
+  txt_face_request nothing = {.code_points = &unassigned, .count = 1, .language = "en", .weight = 400};
+  CHECK(!os.fallback_face(os.user, &nothing, &faces[0]));
 }
 
 TEST(mac_draws_emoji_as_boxes) {

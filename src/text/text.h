@@ -96,6 +96,9 @@ typedef struct txt_layout_desc {
   float max_width;      // Pixels; 0: no limit.
   int max_lines;        // 0: no limit.
   const char *language; // NULL: the system's.
+  // Pixels from one baseline to the next, rounded to whole ones; 0: the font's. The difference is split
+  // evenly above and below each line, so lines may also overlap. Negative or not finite counts as 0.
+  float line_height;
 } txt_layout_desc;
 
 // Shapes, orders and breaks the text, or returns the cached layout of an equal description. Owned by the
@@ -157,6 +160,16 @@ typedef struct txt_glyph {
 // many there are.
 int txt_layout_glyphs(txt_system *txt, const txt_layout *layout, float x, float y, txt_glyph *out,
                       int capacity);
+
+// Writes a picture of `w` by `h` texels, row by row without gaps, into memory that starts out clear. It must
+// not call the text system.
+typedef void (*txt_fill_fn)(void *user, int w, int h, uint8_t *coverage);
+// Finds the picture stored under this key and size, or makes room and has `fill` draw it. The keys belong to
+// src/ui. Sets the source rectangle of `out` and its w and h, one pixel per texel; x and y are 0. Like a
+// glyph, it can start the atlas over (see `epoch`) and is drawn again after that. False, with `out` cleared,
+// if the size is zero or too large even for an empty atlas.
+bool txt_atlas_picture(txt_system *txt, uint64_t key, int w, int h, txt_fill_fn fill, void *user,
+                       txt_glyph *out);
 
 typedef struct txt_atlas {
   const uint8_t *pixels; // One byte of coverage per texel, width * height.

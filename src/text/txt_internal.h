@@ -129,8 +129,8 @@ typedef struct txt_placed_glyph {
 // Everything that decides how a text looks, apart from its bytes. Compared as memory, so it starts cleared.
 typedef struct txt_key {
   uint32_t text_len, flags, generation;
-  float scale; // From the size glyphs are made at to the size they are shown at.
-  float max_width;
+  float scale;                  // From the size glyphs are made at to the size they are shown at.
+  float max_width, line_height; // Line height 0: the font's.
   int32_t max_lines;
   uint16_t face, weight, points, size;
   uint32_t over; // The text was longer than allowed.
@@ -177,6 +177,8 @@ typedef struct txt_build {
 
 // ---- Atlas (atlas.c) ----
 
+// A picture of the UI's has a style of size 0, which no glyph has, with its width and height as face and
+// weight. Its own key is split over `glyph` and `phase`.
 typedef struct txt_glyph_key {
   txt_style style;
   uint32_t glyph, phase;
