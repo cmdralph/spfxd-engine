@@ -244,6 +244,12 @@ static int no_image(lua_State *L) {
 static int fields(lua_State *L) {
   luaL_checktype(L, 1, LUA_TTABLE);
   lua_settop(L, 1);
+  scr_code *loading = scr_of(L)->loading;
+  if (!loading) return 1;
+  if (loading->fields_ref != LUA_NOREF)
+    scr_raise(L, "script.bad-file", "Put all fields into one table.",
+              "`spfx.fields` can be used once in a file.");
+  loading->fields_ref = lua_ref(L, 1);
   return 1;
 }
 

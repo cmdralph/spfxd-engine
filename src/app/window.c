@@ -31,6 +31,15 @@ static bool refused(spfx_app *app) {
 
 bool app_window_open(spfx_app *app) {
   app_window *w = &app->window;
+  float scale = app->desc.scale != 0 ? app->desc.scale : 1;
+  if (!(scale >= APP_LEAST_SCALE && scale <= APP_MOST_SCALE)) {
+    bas_report(app->diag,
+               (spfx_diag){.severity = SPFX_ERROR,
+                           .code = "app.bad-scale",
+                           .hint = "Use 1 for an ordinary screen and 2 for a sharp one."},
+               "The scale must lie between %g and %g.", (double)APP_LEAST_SCALE, (double)APP_MOST_SCALE);
+    return false;
+  }
   w->nominal_width = app->desc.width > 0 ? app->desc.width : app->settings.width;
   w->nominal_height = app->desc.height > 0 ? app->desc.height : app->settings.height;
   if (app->desc.headless) return true;
@@ -38,9 +47,13 @@ bool app_window_open(spfx_app *app) {
     // Drawn into a picture of its own: the system gives hidden windows nothing to draw into, and this looks
     // the same on every screen.
     int most = (int)gfx_get_caps(app->gfx)->max_texture_size;
-    int width = BAS_MIN(w->nominal_width, most), height = BAS_MIN(w->nominal_height, most);
-    w->info = (spfx_window_info){
-        .width = width, .height = height, .pixel_width = width, .pixel_height = height, .scale = 1};
+    int width = (int)BAS_MIN((float)w->nominal_width * scale + 0.5f, (float)most);
+    int height = (int)BAS_MIN((float)w->nominal_height * scale + 0.5f, (float)most);
+    w->info = (spfx_window_info){.width = (int)((float)width / scale + 0.5f),
+                                 .height = (int)((float)height / scale + 0.5f),
+                                 .pixel_width = width,
+                                 .pixel_height = height,
+                                 .scale = scale};
     w->visible = true;
     return true;
   }
@@ -61,6 +74,7 @@ bool app_window_open(spfx_app *app) {
   w->watched = SDL_AddEventWatch(on_event, app);
   SDL_ShowWindow(w->handle);
   app_window_refresh(app);
+  app_prefs_open(app);
   // A computer without gamepad support still runs games.
   SDL_InitSubSystem(SDL_INIT_GAMEPAD);
   return true;
@@ -68,6 +82,7 @@ bool app_window_open(spfx_app *app) {
 
 void app_window_close(spfx_app *app) {
   app_window *w = &app->window;
+  app_prefs_close(app);
   if (w->watched) SDL_RemoveEventWatch(on_event, app);
   for (int i = 0; i < BAS_COUNT(w->cursors); i++)
     if (w->cursors[i]) SDL_DestroyCursor(w->cursors[i]);

@@ -101,16 +101,15 @@ TEST(a_missing_asset_is_reported_once_and_can_still_come) {
   end(&t);
 }
 
-TEST(a_source_that_fails_is_reported_with_the_asset) {
+// The source has said why, so a second message would only hide the first.
+TEST(a_source_that_fails_is_left_to_say_why) {
   fixture t;
   begin(&t);
   fake_put(t.source, 3, SPFX_LOAD_FAILED, (blob){0});
   const ast_material *material = ast_get_material(t.assets, ID(3));
   ast_update(t.assets, false);
   ast_update(t.assets, false);
-  CHECK_INT(t.said.count, 1);
-  CHECK_STR(t.said.code, "asset.failed");
-  CHECK_INT(t.said.asset.value, 3);
+  CHECK_INT(t.said.count, 0);
   CHECK(material->state == AST_FAILED);
   end(&t);
 }
@@ -196,7 +195,7 @@ TEST(preload_follows_needs_even_in_circles) {
   ast_update(t.assets, false);
   CHECK(ast_preload(t.assets, first, 2));
   CHECK(ast_get_image(t.assets, ID(4))->state == AST_FAILED);
-  CHECK_INT(t.said.count, 1);
+  CHECK_INT(t.said.count, 0);
   end(&t);
 }
 
@@ -450,6 +449,34 @@ TEST(a_scene_keeps_the_fields_of_types_that_come_after_it) {
   spfx_registry_destroy(registry);
   spfx_cooked_free((spfx_allocator){0}, cooked);
   fake_destroy(source);
+}
+
+TEST(needs_that_could_not_be_loaded_are_listed) {
+  fixture t;
+  begin(&t);
+  uint64_t scene[] = {2, 3, 4, 5, 6};
+  fake_put(t.source, 1, SPFX_LOAD_READY, make_blob(SPFX_BLOB_SCENE, 1, scene, 5, "x", 1));
+  fake_put(t.source, 2, SPFX_LOAD_FAILED, (blob){0});
+  fake_put(t.source, 3, SPFX_LOAD_READY, material_blob(3, 7)); // Its picture, 7, isn't known.
+  fake_put(t.source, 4, SPFX_LOAD_PENDING, (blob){0});
+  fake_put(t.source, 5, SPFX_LOAD_READY, make_blob(SPFX_BLOB_SCRIPT, 99, NULL, 0, "a", 1)); // Damaged.
+  fake_put(t.source, 6, SPFX_LOAD_READY, make_blob(SPFX_BLOB_SCRIPT, 6, NULL, 0, "a", 1));
+  spfx_id found[8] = {0};
+  CHECK_INT(ast_list_needs(t.assets, ID(1), SPFX_BLOB_NONE, found, 8), 0); // Loading isn't failing.
+  ast_update(t.assets, true);
+  CHECK_INT(ast_list_needs(t.assets, ID(1), SPFX_BLOB_NONE, found, 8), 3);
+  CHECK_INT(found[0].value + found[1].value + found[2].value, 2 + 5 + 7);
+  CHECK_INT(t.said.count, 2); // The unknown one and the damaged one. The source spoke for the other.
+  fake_put(t.source, 2, SPFX_LOAD_READY, make_blob(SPFX_BLOB_SCRIPT, 2, NULL, 0, "b", 1));
+  fake_announce(t.source, 2);
+  ast_update(t.assets, true);
+  CHECK_INT(ast_list_needs(t.assets, ID(1), SPFX_BLOB_NONE, NULL, 0), 2);
+  // A new version that fails takes nothing away.
+  fake_put(t.source, 2, SPFX_LOAD_FAILED, (blob){0});
+  fake_announce(t.source, 2);
+  ast_update(t.assets, true);
+  CHECK_INT(ast_list_needs(t.assets, ID(1), SPFX_BLOB_NONE, NULL, 0), 2);
+  end(&t);
 }
 
 TEST(needs_are_listed_by_type_once_each) {

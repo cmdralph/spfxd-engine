@@ -16,6 +16,7 @@
 typedef struct options {
   const char *capture;
   int ticks;
+  bool scaled;
 } options;
 
 // ---- The command line ----
@@ -61,10 +62,19 @@ static bool read_options(int argc, char **argv, spfx_app_desc *desc, options *ou
       if (!*value || *end || ticks < 0 || ticks > 100000000)
         return refuse(desc, arg, "Give a number of ticks, such as --ticks=60.");
       out->ticks = (int)ticks;
+    } else if ((value = value_of(arg, "--scale="))) {
+      char *end;
+      double scale = strtod(value, &end);
+      if (!*value || *end || !(scale >= (double)APP_LEAST_SCALE && scale <= (double)APP_MOST_SCALE))
+        return refuse(desc, arg, "Give a number from 0.5 to 4, such as --scale=2.");
+      desc->scale = (float)scale;
+      out->scaled = true;
     }
   }
   if (out->ticks >= 0 && !out->capture)
     return refuse(desc, "--ticks", "It says when --capture=FILE.bmp takes its picture, so give both.");
+  if (out->scaled && !out->capture)
+    return refuse(desc, "--scale", "It's for the picture that --capture=FILE.bmp takes, so give both.");
   if (out->ticks < 0) out->ticks = 1;
   return true;
 }
@@ -119,7 +129,17 @@ static int run_capture(spfx_app *app, const options *o) {
   do {
     app->stale = true;
     app_update(app, 0, false);
-  } while (app->arriving && SDL_GetTicks() - start < CAPTURE_WAIT_MS);
+  } while ((app->arriving || app->scenes.waiting) && SDL_GetTicks() - start < CAPTURE_WAIT_MS);
+
+  if (!app->scenes.started || app->scenes.waiting)
+    bas_report(app->diag,
+               (spfx_diag){.severity = SPFX_ERROR,
+                           .code = "app.scene-late",
+                           .hint = "Try again once the project has been imported.",
+                           .asset = app->scenes.wanted},
+               "The scene took too long to load, so there is no picture of it.");
+  // Whatever else is wrong has been reported. A picture without part of the scene could pass for the result.
+  if (!app_scenes_complete(app)) return 1;
 
   shot s = {.diag = app->diag, .path = o->capture};
   spfx_app_capture(app, save_shot, &s);

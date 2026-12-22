@@ -4,7 +4,6 @@
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 
-#define PACK_NAME  "game.spfxpack"
 #define PACK_ALIGN 16u
 
 SPFX_STATIC_ASSERT(sizeof(spfx_pack_header) == 24, "spfx_pack_header layout");
@@ -245,13 +244,17 @@ static const spfx_asset_source *read_pack(const char *path, SDL_IOStream *file, 
   return NULL;
 }
 
+const char *ast_pack_folder(void) {
+  // SDL gives the Resources folder of a macOS app, else the program's own.
+  const char *folder = SDL_GetBasePath();
+  return folder ? folder : "";
+}
+
 const spfx_asset_source *ast_pack_open(const char *path, spfx_allocator allocator, spfx_diag_sink diag) {
   allocator = bas_allocator_or_default(allocator);
   char *beside = NULL;
   if (!path) {
-    // SDL gives the Resources folder of a macOS app, else the program's own.
-    const char *folder = SDL_GetBasePath();
-    if (SDL_asprintf(&beside, "%s%s", folder ? folder : "", PACK_NAME) < 0) return NULL;
+    if (SDL_asprintf(&beside, "%s%s", ast_pack_folder(), AST_PACK_NAME) < 0) return NULL;
     path = beside;
   }
   const spfx_asset_source *source = NULL;

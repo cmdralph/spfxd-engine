@@ -11,6 +11,7 @@ projects. Read `docs/architecture.md` before changing anything, and `docs/progre
 ./dev test [regex]   run the tests whose names match
 ./dev asan           everything again with address and undefined-behaviour sanitizers
 ./dev tsan [regex]   the same with the thread sanitizer
+./dev bench [regex]  measure the promised speeds in a release build, one after another
 ./dev schema         regenerate the code that comes from schema/*.toml
 ./dev fmt            format changed files
 ```

@@ -46,7 +46,8 @@ TEST(a_window_is_drawn_and_followed) {
     CHECK_INT(info.pixel_width, width);
     CHECK_INT(info.pixel_height, height);
     CHECK_NEAR((float)info.width * info.scale, width, 1);
-    CHECK(!info.focused);
+    // Without a window manager even a window that asks for no focus can get it.
+    CHECK_INT(info.focused, (SDL_GetWindowFlags(p.app->window.handle) & SDL_WINDOW_INPUT_FOCUS) != 0);
     spfx_set_title(p.app, "Test");
     CHECK_STR(SDL_GetWindowTitle(p.app->window.handle), "Test");
     spfx_set_title_bar(p.app, (spfx_color){0.1f, 0.1f, 0.12f, 1}, true);
@@ -162,6 +163,38 @@ TEST(a_sleeping_window_wakes_for_a_redraw_from_elsewhere) {
   SDL_FlushEvent(SDL_EVENT_USER);
   spfx_app_redraw(p.app);
   CHECK(!SDL_HasEvent(SDL_EVENT_USER));
+  play_close(&p);
+}
+
+TEST(a_window_looks_again_when_the_system_changed) {
+  graphics_test g = {0};
+  play p;
+  if (!graphics_next(&g) || !open_window(&p, &g)) return;
+  // No system answers with an accent like this, so it shows when the answer came.
+  const app_prefs marked = {.accent = {0.1f, 0.2f, 0.3f, 0.5f}};
+  app_prefs_take(p.app, &marked);
+  spfx_app_update(p.app, 0);
+  spfx_ui_prefs prefs = {0};
+  spfx_app_ui_system_prefs(p.app, &prefs);
+  CHECK_NEAR(prefs.accent.a, 0.5, 0);
+  SDL_PushEvent(&(SDL_Event){.type = SDL_EVENT_SYSTEM_THEME_CHANGED});
+  spfx_app_update(p.app, 0);
+  spfx_app_ui_system_prefs(p.app, &prefs);
+#ifdef __APPLE__
+  CHECK_NEAR(prefs.accent.a, 1, 0);
+#else
+  CHECK(prefs.accent.a == 0 || prefs.accent.a == 1);
+#endif
+  CHECK(prefs.dark == (SDL_GetSystemTheme() == SDL_SYSTEM_THEME_DARK));
+
+  app_prefs_take(p.app, &marked);
+  push(&p, (SDL_Event){.type = SDL_EVENT_WINDOW_FOCUS_GAINED});
+  spfx_app_update(p.app, 0);
+  spfx_app_ui_system_prefs(p.app, &prefs);
+  CHECK(prefs.accent.a == 0 || prefs.accent.a == 1);
+
+  void *watch = app_system_watch(&p.app->system.changed);
+  if (watch) app_system_unwatch(watch);
   play_close(&p);
 }
 

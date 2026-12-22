@@ -29,9 +29,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Linux and Windows draw on Mesa's software drivers, macOS on its own virtual graphics card.
+          # Linux and Windows draw on Mesa's software drivers, macOS on its own virtual graphics card. That one has
+          # no OpenGL, and Apple's software replacement loses large triangles (docs/verified.md), so OpenGL on macOS
+          # is only tested on real Macs.
           - { name: Linux, os: ubuntu-24.04, gpu: "vulkan,gl,es", video: offscreen }
-          - { name: macOS, os: macos-15, gpu: "metal,gl", video: cocoa }
+          - { name: macOS, os: macos-15, gpu: metal, video: cocoa }
           - { name: Windows, os: windows-2025, gpu: "vulkan,gl", video: windows }
     defaults:
       run:
