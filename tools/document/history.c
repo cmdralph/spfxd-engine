@@ -395,10 +395,34 @@ static void push_step(spfx_store *store) {
   }
 }
 
+// Whether every object the open step wrote lines into still reads back as it is in memory. Reports the first
+// that would not.
+static bool step_reads_back(spfx_store *store) {
+  bas_map seen;
+  bas_map_init(&seen, store->allocator);
+  bool good = true;
+  for (int i = 0; i < store->open.changes.count && good; i++) {
+    const spfx_doc_edit *edit = &store->open.changes.items[i].edit;
+    if (edit->kind != SPFX_DOC_EDIT_SET && edit->kind != SPFX_DOC_EDIT_MOVE) continue;
+    uint64_t key = bas_hash_u64(edit->at.doc.value) ^ edit->at.object.value;
+    key += !key;
+    if (bas_map_get(&seen, key, NULL)) continue;
+    bas_map_set(&seen, key, 1);
+    const doc_file *file = doc_file_find(store, edit->at.doc);
+    const doc_object *object = file ? doc_find(file->tree, edit->at.object) : NULL;
+    good = !object || doc_object_reads_back(&store->context, file->tree, object);
+    if (!good)
+      doc_store_report(store, SPFX_ERROR, "document.edit-refused", edit->at, NULL,
+                       "Nothing was changed, because the file would not read back as it is shown.");
+  }
+  bas_map_free(&seen);
+  return good;
+}
+
 bool spfx_doc_commit(spfx_store *store) {
   if (!store->depth || !doc_store_enter(store)) return false;
   if (--store->depth) return !store->failed;
-  bool failed = store->failed;
+  bool failed = store->failed || !step_reads_back(store);
   store->failed = false;
   if (failed) {
     roll_back(store);
@@ -461,13 +485,36 @@ static bool still_valid(const spfx_store *store, const doc_changes *made, int *c
     const spfx_doc_edit *edit = &made->items[i].edit;
     const doc_file *file = doc_file_find(store, edit->at.doc);
     const doc_object *object = file ? doc_find(file->tree, edit->at.object) : NULL;
-    if (!object || edit->kind != SPFX_DOC_EDIT_SET || !edit->after || doc_entry_find(object, edit->key) < 0)
-      continue;
-    if (doc_key_conflict(object, edit->key) < 0 && doc_object_fits(object)) continue;
+    if (!object || (edit->kind != SPFX_DOC_EDIT_SET && edit->kind != SPFX_DOC_EDIT_MOVE)) continue;
+    if (doc_object_fits(object) && doc_object_reads_back(&store->context, file->tree, object)) continue;
     *culprit = i;
     return false;
   }
   return true;
+}
+
+// Children that come to a parent the step brought back, or that the step's lines name, have to leave it again
+// the other way, so the moves join the step: undo goes through it from the end, redo from the start.
+static void adopt_in_step(spfx_store *store, doc_step *step, doc_changes *made, bool undo,
+                          spfx_doc_origin origin) {
+  int replayed = made->count;
+  for (int i = 0; i < replayed; i++) {
+    spfx_id doc = made->items[i].edit.at.doc;
+    if (i + 1 < replayed && made->items[i + 1].edit.at.doc.value == doc.value) continue;
+    int first = made->count;
+    doc_store_adopt(store, doc, origin, made);
+    for (int j = first; j < made->count; j++) {
+      spfx_doc_edit move = undo ? doc_edit_inverse(&made->items[j].edit) : made->items[j].edit;
+      doc_change change = doc_change_copy(store->allocator, &move);
+      change.earlier = -1;
+      BAS_PUSH(store->allocator, &step->changes, change);
+      if (!undo) continue;
+      memmove(step->changes.items + 1, step->changes.items,
+              sizeof(change) * (size_t)(step->changes.count - 1));
+      step->changes.items[0] = change;
+    }
+  }
+  if (made->count > replayed) measure(store, step);
 }
 
 static bool step_back_or_forth(spfx_store *store, spfx_id focus, bool undo) {
@@ -511,6 +558,7 @@ static bool step_back_or_forth(spfx_store *store, spfx_id focus, bool undo) {
       report_stale(store, step, &made.items[culprit].edit, undo, "something added since stands in its way");
     }
   }
+  if (!stale) adopt_in_step(store, step, &made, undo, origin);
   if (stale) {
     take_back(store, &made, origin);
     drop_step(store, index);

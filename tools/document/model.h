@@ -169,8 +169,13 @@ spfx_str doc_group_at(const doc_object *object, int index);
 bool doc_key_in_group(spfx_str key, spfx_str group);
 // Appends "key = " as it is spelled inside a group, or outside any if group is empty.
 void doc_key_add_lead(doc_text *out, spfx_str key, spfx_str group);
-// Index of an entry that cannot stand beside key because one is a table holding the other, or -1.
-int doc_key_conflict(const doc_object *object, const char *key);
+// Index, from `from` on, of an entry that cannot stand beside key because one is a table holding the other,
+// or -1. key may be a group, "[window]".
+int doc_key_conflict(const doc_object *object, const char *key, int from);
+// The deepest group of the object that key lies in, or empty: where its line belongs.
+spfx_str doc_group_home(const doc_object *object, spfx_str key);
+// Whether a group line already says that this table, or one inside it, is there.
+bool doc_group_holds(const doc_object *object, const char *component, size_t length);
 
 // ---- Schema ----
 

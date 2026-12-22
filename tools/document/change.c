@@ -131,8 +131,16 @@ static bool set_marker(spfx_store *store, spfx_at at, const char *key, size_t le
   if (present != (index >= 0)) {
     spfx_doc_edit edit = {.kind = SPFX_DOC_EDIT_SET, .at = at, .key = name.ptr};
     if (present) edit.after = "{}";
-    if (!present) edit.before = doc_entry_text(&object->entries.items[index]);
-    done = make(store, &edit);
+    bas_arena scratch;
+    bas_arena_init(&scratch, store->allocator, 512);
+    spfx_doc_edit carry;
+    if (!present && doc_edit_carry(object, index, length, at, &scratch, &carry)) done = make(store, &carry);
+    if (!present) {
+      index = doc_component_marker(object, key, length);
+      edit.before = doc_entry_text(&object->entries.items[index]);
+    }
+    done = done && make(store, &edit);
+    bas_arena_free(&scratch);
   }
   doc_text_free(&name);
   return done;
@@ -174,7 +182,9 @@ static bool set_field(spfx_store *store, spfx_at at, const char *key, const char
   if (!value || is_default) {
     bool last = component && fields_of(object, key, component) == (now ? 1 : 0);
     // Setting a default still says that the component is wanted.
-    if (last && (now || value) && !set_marker(store, at, key, component, true)) return false;
+    if (last && (now || value) && !doc_group_holds(object, key, component) &&
+        !set_marker(store, at, key, component, true))
+      return false;
     if (!now) return true;
     // The marker may have moved the entry.
     now = doc_entry_text(&object->entries.items[doc_entry_find(object, key)]);
@@ -337,10 +347,13 @@ bool spfx_doc_remove_component(spfx_store *store, spfx_at at, const char *compon
   doc_object *object = enter(store, at, "Remove", component);
   if (!object) return false;
   bool done = check_component(store, at, component);
-  size_t length = done ? strlen(component) : 0;
+  // It may be a key the document handed out, which goes with the first line removed.
+  doc_text name = {store->allocator};
+  if (done) doc_text_add(&name, bas_str(component));
+  size_t length = name.len;
   for (int i = object->entries.count - 1; i >= 0 && done; i--) {
     const doc_entry *entry = &object->entries.items[i];
-    if (entry->key.len < length || memcmp(entry->key.ptr, component, length) != 0 ||
+    if (entry->key.len < length || memcmp(entry->key.ptr, name.ptr, length) != 0 ||
         (entry->key.len > length && entry->key.ptr[length] != '.'))
       continue;
     done = make(store, &(spfx_doc_edit){.kind = SPFX_DOC_EDIT_SET,
@@ -348,6 +361,7 @@ bool spfx_doc_remove_component(spfx_store *store, spfx_at at, const char *compon
                                         .key = entry->key.ptr,
                                         .before = doc_entry_text(entry)});
   }
+  doc_text_free(&name);
   return leave(store, done);
 }
 
@@ -431,26 +445,37 @@ size_t spfx_doc_apply(spfx_store *store, const spfx_doc_edit *edits, size_t coun
   bool entered = doc_store_enter(store), fits = true;
   if (entered) spfx_doc_begin(store, label ? label : "Apply changes");
   char why[DOC_WHY_SIZE];
+  // The caller's strings may be the document's own, which the first edits free.
+  doc_changes own = {0};
+  for (size_t i = 0; i < count && entered; i++)
+    BAS_PUSH(store->allocator, &own, doc_change_copy(store->allocator, &edits[i]));
   for (size_t i = 0; i < count && entered; i++) {
-    if (doc_store_edit(store, &edits[i], DOC_THEIRS, SPFX_DOC_ORIGIN_EDIT, NULL, why) != DOC_REFUSED)
+    if (doc_store_edit(store, &own.items[i].edit, DOC_THEIRS, SPFX_DOC_ORIGIN_EDIT, NULL, why) != DOC_REFUSED)
       continue;
     if (refused && refusals < capacity) refused[refusals] = i;
     refusals++;
+  }
+  for (int i = 0; i < own.count; i++) {
+    spfx_id doc = own.items[i].edit.at.doc;
+    if (i + 1 == own.count || own.items[i + 1].edit.at.doc.value != doc.value)
+      doc_store_adopt(store, doc, SPFX_DOC_ORIGIN_EDIT, NULL);
   }
   // A field may stand beside its component's own line until every edit is in.
   bas_map seen;
   bas_map_init(&seen, store->allocator);
   for (size_t i = count; i > 0 && entered; i--)
-    doc_store_settle(store, &seen, &edits[i - 1], SPFX_DOC_ORIGIN_EDIT, NULL);
+    doc_store_settle(store, &seen, &own.items[i - 1].edit, SPFX_DOC_ORIGIN_EDIT, NULL);
   bas_map_free(&seen);
   for (size_t i = 0; i < count && fits && entered; i++) {
-    const doc_file *file = doc_file_find(store, edits[i].at.doc);
-    const doc_object *object = file && !file->tree->script ? doc_find(file->tree, edits[i].at.object) : NULL;
+    spfx_at at = own.items[i].edit.at;
+    const doc_file *file = doc_file_find(store, at.doc);
+    const doc_object *object = file && !file->tree->script ? doc_find(file->tree, at.object) : NULL;
     if (!object || doc_object_fits(object)) continue;
     fits = false;
-    doc_store_report(store, SPFX_ERROR, "document.too-big", edits[i].at, "Split it into several objects.",
+    doc_store_report(store, SPFX_ERROR, "document.too-big", at, "Split it into several objects.",
                      "These changes would make an object larger than a file may hold.");
   }
+  doc_changes_free(store->allocator, &own);
   if (entered && leave(store, fits)) return refusals;
   for (size_t i = 0; refused && i < BAS_MIN(count, capacity); i++) refused[i] = i;
   return count;

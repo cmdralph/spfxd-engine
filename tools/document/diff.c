@@ -8,13 +8,15 @@ typedef struct differ {
   doc_tree *copy;
   const doc_tree *target;
   doc_changes *out;
+  bool failed; // An edit was refused, so the list is not the whole difference.
 } differ;
 
 static void emit(differ *d, const spfx_doc_edit *edit) {
   doc_change change;
   char why[DOC_WHY_SIZE];
   doc_outcome outcome = doc_edit_make(d->context, d->copy, edit, DOC_EXACT, &change, why);
-  BAS_ASSERT(outcome != DOC_REFUSED, why);
+  // What a file contains must never end the program, and no edit may be left out in silence.
+  if (outcome == DOC_REFUSED) d->failed = true;
   if (outcome == DOC_MADE) BAS_PUSH(d->copy->allocator, d->out, change);
 }
 
@@ -156,7 +158,12 @@ static void diff_fields(differ *d, const doc_object *target) {
       all_kept = all_kept && keep[i];
       regroup = regroup || strcmp(group_of(now, positions[i]), group_of(target, i)) != 0;
     }
-    for (int i = 0; i < now->entries.count; i++) grouped = grouped || now->entries.items[i].key.ptr[0] == '[';
+    for (int i = 0; i < now->entries.count; i++) {
+      const char *key = now->entries.items[i].key.ptr;
+      grouped = grouped || key[0] == '[';
+      // A group line can only go once the lines below it have.
+      regroup = regroup || (key[0] == '[' && doc_entry_find(target, key) < 0);
+    }
     regroup = regroup || (grouped && !all_kept);
   }
   if (regroup) {
@@ -167,15 +174,18 @@ static void diff_fields(differ *d, const doc_object *target) {
       int at = positions[i] < 0 ? -1 : doc_entry_find(now, entry->key.ptr);
       if (at >= 0 && keep[i] && same_line(&now->entries.items[at], entry)) continue;
       // A table and a field inside it can't stand together, except for a component's own line.
-      for (int clash = at < 0 ? doc_key_conflict(now, entry->key.ptr) : -1; clash >= 0;
-           clash = doc_key_conflict(now, entry->key.ptr)) {
+      for (int clash = at < 0 ? doc_key_conflict(now, entry->key.ptr, 0) : -1; clash >= 0;) {
         const doc_entry *other = &now->entries.items[clash];
-        if (doc_is_marker_pair(entry->key.ptr, doc_entry_text(entry), other->key.ptr, doc_entry_text(other)))
-          break;
+        if (doc_is_marker_pair(entry->key.ptr, doc_entry_text(entry), other->key.ptr,
+                               doc_entry_text(other))) {
+          clash = doc_key_conflict(now, entry->key.ptr, clash + 1);
+          continue;
+        }
         doc_text key = {a};
         doc_text_add(&key, other->key);
         set_line(d, target, -1, key.ptr, false);
         doc_text_free(&key);
+        clash = doc_key_conflict(now, entry->key.ptr, 0);
       }
       set_line(d, target, i, entry->key.ptr, !keep[i]);
     }
@@ -288,8 +298,8 @@ static void place_children(differ *d, const doc_object *target) {
   BAS_FREE_ARRAY(a, keep, count);
 }
 
-void doc_tree_diff(const doc_context *context, doc_tree *copy, const doc_tree *target, doc_changes *out) {
-  differ d = {context, copy, target, out};
+bool doc_tree_diff(const doc_context *context, doc_tree *copy, const doc_tree *target, doc_changes *out) {
+  differ d = {context, copy, target, out, false};
   if (!copy->script) {
     // An object that became another kind is a new one that happens to have the same ID.
     for (const doc_object *t = &target->root; t; t = doc_next(t)) {
@@ -312,6 +322,59 @@ void doc_tree_diff(const doc_context *context, doc_tree *copy, const doc_tree *t
     if (!doc_find(target, o->id)) BAS_PUSH(copy->allocator, &gone, o->id);
   for (int i = gone.count - 1; i >= 0; i--) remove_object(&d, gone.items[i]);
   BAS_ARRAY_FREE(copy->allocator, &gone);
+  return !d.failed;
+}
+
+// ---- Reading back ----
+
+static bool same_entries(const doc_object *a, const doc_object *b) {
+  if (a->entries.count != b->entries.count) return false;
+  for (int i = 0; i < a->entries.count; i++) {
+    const doc_entry *x = &a->entries.items[i], *y = &b->entries.items[i];
+    if (!bas_str_eq(x->key, y->key) || !x->value.ptr != !y->value.ptr ||
+        (x->value.ptr && !bas_str_eq(x->value, y->value)))
+      return false;
+  }
+  return true;
+}
+
+bool doc_object_reads_back(const doc_context *context, const doc_tree *tree, const doc_object *object) {
+  if (tree->script) return true;
+  doc_context quiet = *context;
+  quiet.quiet = true;
+  doc_text text = {tree->allocator};
+  doc_object_write(object, &text);
+  bool same = false;
+  if (object == &tree->root) {
+    doc_tree *again = doc_parse(&quiet, tree->path, tree->id, text.ptr, text.len);
+    same = again && again->state == SPFX_DOC_OK && same_entries(object, &again->root);
+    doc_tree_free(again);
+  } else {
+    char why[DOC_WHY_SIZE];
+    doc_object *again = doc_object_parse(&quiet, tree, (spfx_str){text.ptr, text.len}, why);
+    same = again && same_entries(object, again);
+    doc_object_free(tree, again);
+  }
+  doc_text_free(&text);
+  return same;
+}
+
+bool doc_tree_reads_back(const doc_context *context, const doc_tree *tree) {
+  if (tree->script) return true;
+  doc_context quiet = *context;
+  quiet.quiet = true;
+  doc_text text = {tree->allocator};
+  doc_tree_write(tree, &text);
+  doc_tree *again = doc_parse(&quiet, tree->path, tree->id, text.ptr, text.len);
+  bool same = again && again->state == SPFX_DOC_OK;
+  const doc_object *a = &tree->root, *b = same ? &again->root : NULL;
+  for (; same && a && b; a = doc_next(a), b = doc_next(b))
+    same = a->id.value == b->id.value && (!a->parent || a->parent->id.value == b->parent->id.value) &&
+           same_entries(a, b);
+  same = same && !a && !b;
+  doc_tree_free(again);
+  doc_text_free(&text);
+  return same;
 }
 
 // ---- The public calls ----
@@ -333,9 +396,17 @@ bool spfx_doc_diff(spfx_store *store, spfx_id doc, const void *text, size_t size
   doc_context quiet = store->context;
   quiet.quiet = true;
   doc_tree *copy = doc_tree_borrow(file->tree);
-  doc_tree_diff(&quiet, copy, target, &owner->changes);
+  bool whole = doc_tree_diff(&quiet, copy, target, &owner->changes);
   doc_tree_free(copy);
   doc_tree_free(target);
+  if (!whole) {
+    doc_store_report(store, SPFX_ERROR, "document.diff-failed", (spfx_at){doc, {0}},
+                     "Open the file as it is instead.",
+                     "The difference to this text can't be written as a list of changes.");
+    doc_changes_free(a, &owner->changes);
+    BAS_DELETE(a, owner);
+    return false;
+  }
   out->owner = owner;
   out->count = owner->count = (size_t)owner->changes.count;
   if (out->count) out->items = BAS_NEW_ARRAY(a, spfx_doc_edit, out->count);

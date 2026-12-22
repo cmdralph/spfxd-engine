@@ -159,6 +159,14 @@ target returns.
 An edit whose result already holds counts as applied. The previous-sibling anchor is advisory: if it is
 gone the object goes last. Removing a subtree is a list of removes, leaves first.
 
+**What is reported done reads back.** A field's line always stands where it reads as that field: below the
+deepest `[group]` that holds its key, or before any. A new group line goes where it takes no line into it, a
+group line only goes once nothing stands below it, and a `light = {}` line that makes way for a field hands
+it its comments. An object whose `parent` line names an object that has just come moves below it, and undo
+moves it back. At the end of a step every object written to is read again from its own lines; if that does
+not give the same fields, the step is rolled back and reported. Reload checks the whole document this way and
+otherwise keeps what it had, with the unsaved work.
+
 A **step** is a named list of edits: the unit of undo, journal and history. An edit made outside
 `spfx_begin` is its own step; nested begins join the outer one. Within a step the first "before" of a field
 is kept, so a drag of a thousand moves is one undo; `spfx_cancel` (Escape) restores it. Steps with the same
@@ -313,7 +321,7 @@ export, and on quit (a setting turns this off); the library never saves by itsel
 **Outside changes.** The new text becomes the document, and the unsaved edits, `diff(last saved, current)`,
 are applied to it again. A refused one is a conflict: the unsaved value stays (a removed object you had
 edited is put back), shown with the disk value and a "use disk" button. It waits while a step is open. A
-removed file drops a clean document; one with unsaved edits is kept as missing and is not recreated without
+text whose own ID can no longer be read is refused like a damaged one. A removed file drops a clean document; one with unsaved edits is kept as missing and is not recreated without
 asking. Listeners get the difference as ordinary edits marked as from disk, so editing a scene in vim updates
 the running game, per field. `revert` throws unsaved edits away as
 an ordinary, undoable step.
@@ -511,7 +519,9 @@ The sheet file layout is fixed here (`row`, `if`, `do`, `variable` blocks, order
 
 * **Format:** golden files; load then write is identical for hand-formatted input; a fuzz target checks the
   scanner and tomlc17 agree on keys and values for every file both accept.
-* **Edits:** random edits, then undo all, gives identical bytes; redo too; write, load, compare trees.
+* **Edits:** random edits, then undo all, gives identical bytes; redo too; write, load, compare trees. Over
+  random files with groups and dotted keys, everything that edits, diffs, merges, undo and redo report done
+  reads back as the same tree (`SPFX_TEST_SEEDS` runs more seeds).
 * **Rule:** one test per cell of the tables in sections 5 and 6; `diff(a, b)` applied to `a` equals `b`.
 * **Crash:** a file layer that fails or stops after every operation and cuts every write; recovery matches
   section 10. Also `kill -9` of a real process in a loop.
