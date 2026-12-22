@@ -4,7 +4,8 @@
 
 static const spfx_field_meta gen_fields_script[] = {
   {0},
-  {.doc = "Keep the script's data but do not run it.", .sheet = "{entity} script is off"},
+  {.doc = "Keep the script's data but do not run it.", .says = "Its script is off: {}",
+   .sheet = "{entity} script is off"},
   {0},
 };
 

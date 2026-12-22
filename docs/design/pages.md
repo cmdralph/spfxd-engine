@@ -21,11 +21,12 @@ Common rules are in `../design.md`. This file says only what is different here.
 * **Right**, one page about one thing, read from top to bottom:
   1. Its name in `TEXT_XL`, and what it is in a line: "A sprite with the script player."
   2. **Where it is**: "Stands at [2.8], [1.0]."
-  3. **What it does**: the script's fields as sentences. "Runs at [6] m/s." "Jumps [2.5] m high."
+  3. **What it does**: the script's fields as sentences. "Runs at [6 m/s]." "Jumps [2.5 m] high."
   4. **How it looks**, the same way, only what was set by hand.
   5. "Everything else" opens the remaining values as aligned label and value.
-* A sentence comes from the field's `says` pattern. Without one the line is "Label [value] unit", with values on one
-  edge. A page may mix both and must still look deliberate.
+* A sentence comes from the field's `says` pattern, which has neither unit nor full stop: the value brings its unit.
+  Without a pattern the line is "Label [value]", with values on one edge. A page may mix both and must still look
+  deliberate.
 * Nothing selected: the page is about the scene. Several things: "3 coins", with what they share.
 
 ## Playing and problems
