@@ -386,6 +386,45 @@ TEST(a_game_draws_no_marks_so_they_stay_behind) {
 
 // ---- What is dragged stays under the pointer ----
 
+// Takes a mark beside its middle and pulls it in small steps. It keeps that place under the pointer.
+static void pull_a_mark(rig *r, spfx_vec2 off) {
+  spfx_vec2 middle = seen(r, world_of(r, SUN));
+  spfx_vec2 at = spfx_vec2_add(middle, off);
+  press(r, at.x, at.y);
+  CHECK_STR(only_selected(r), "Sun");
+  for (int i = 1; i <= 30; i++) {
+    move(r, at.x + (float)i * 2, at.y + (float)i);
+    spfx_vec2 now = seen(r, world_of(r, SUN));
+    // Nothing moves before the press counts as a drag, and nothing jumps when it does.
+    float x = i < 2 ? 0 : (float)i * 2, y = i < 2 ? 0 : (float)i;
+    CHECK_NEAR(now.x, middle.x + x, 0.3);
+    CHECK_NEAR(now.y, middle.y + y, 0.3);
+  }
+  release(r, at.x + 60, at.y + 30);
+  CHECK(ses_undo(r->ses));
+}
+
+TEST(a_mark_taken_beside_its_middle_does_not_jump) {
+  rig r;
+  rig_start(&r, "mark-drag");
+  r.ses->view.pose = (ses_pose){.zoom = 1, .distance = 10};
+  r.ses->view.pose.center = SPFX_VEC2(0, 4); // So that the sun is well inside.
+  pull_a_mark(&r, SPFX_VEC2(10, 10));
+  // On the grid, a move of less than half a step moves nothing, however far off the middle it was taken.
+  ses_view_set_snap(r.ses, 1);
+  spfx_vec2 middle = seen(&r, world_of(&r, SUN));
+  drag(&r, middle.x + 11, middle.y, middle.x + 17, middle.y);
+  CHECK_VEC3(world_of(&r, SUN), 0, 6, 0, 0);
+  ses_view_set_snap(r.ses, 0);
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  look_from(&r, SPFX_VEC3(0, 6, 12), 0, 0); // On the plane of the screen.
+  pull_a_mark(&r, SPFX_VEC2(-9, 8));
+  look_from(&r, SPFX_VEC3(0, 16, 12), -40, 10); // Along the ground.
+  pull_a_mark(&r, SPFX_VEC2(10, -10));
+  CHECK_NEAR(world_of(&r, SUN).y, 6, 1e-6);
+  rig_end(&r);
+}
+
 // Pulls a thing in small steps from a pixel towards another. At every step the place that was taken is under
 // the pointer, or the thing waits; it is never further away than one can see, and never goes back.
 static void pull_far(rig *r, const char *object, spfx_vec2 from, spfx_vec2 by, int steps) {
@@ -442,5 +481,119 @@ TEST(the_ground_does_not_throw_things_to_the_horizon) {
   spfx_vec2 middle = seen(&r, SPFX_VEC3(0, 0.1f, 0));
   CHECK_STR(under_pointer(&r, middle.x, middle.y), "Knight");
   pull_far(&r, FOX, middle, SPFX_VEC2(0, -0.75f), 400); // Over the horizon.
+  rig_end(&r);
+}
+
+// Looking down, but at a thing as high as the eye: its ground is seen edge on, where a pixel is miles.
+TEST(a_thing_as_high_as_the_eye_does_not_leap_along_the_ground) {
+  rig r;
+  rig_start_with(&r, "eye-level",
+                 "\n[entity." SUN "]\nname = \"Sun\"\nlight.kind = \"sun\"\n"
+                 "transform.position = [0.0, 3.7, -10.0]\n"
+                 "\n[entity." FOX "]\nname = \"Tower\"\nmesh.mesh = \"@" KNIGHT " models/knight.glb\"\n"
+                 "transform.position = [3.0, 0.0, -2.0]\n");
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  r.ses->view.pose = (ses_pose){.zoom = 1, .distance = 10, .pitch = -22};
+  float eye = ses_lens_edit(r.ses).position.y;
+  spfx_vec2 at = seen(&r, world_of(&r, SUN));
+  press(&r, at.x, at.y);
+  for (int i = 5; i <= 20; i++) {
+    move(&r, at.x, at.y + (float)i);
+    spfx_vec3 now = world_of(&r, SUN);
+    CHECK_NEAR(seen(&r, now).y, at.y + (float)i, 0.3);
+    CHECK_NEAR(now.z, -10, 2);
+  }
+  CHECK(ses_view_cancel(r.ses));
+  // A tall thing is taken near its top, at the height of the eye. Its foot is well below, so it stays on the
+  // ground.
+  ses_body body;
+  ses_lens lens = ses_lens_edit(r.ses);
+  CHECK(ses_body_of(r.ses, r.ses->edit, ses_entity(r.ses, item_of(FOX)), &lens, &body));
+  float top = body.centre.y + body.half[1].y;
+  select_only(&r, FOX);
+  spfx_property p;
+  CHECK(property_of(&r, "transform.scale", &p));
+  CHECK(ses_property_set(r.ses, &p, &SPFX_VEC3(1, (eye + 0.03f) / top, 1), SES_EDIT_DONE));
+  at = seen(&r, SPFX_VEC3(3, eye - 0.05f, -2 + body.half[2].z));
+  CHECK_STR(under_pointer(&r, at.x, at.y), "Tower");
+  spfx_vec2 foot = seen(&r, SPFX_VEC3(3, 0, -2));
+  press(&r, at.x, at.y);
+  for (int i = 3; i <= 40; i++) {
+    move(&r, at.x + (float)i, at.y + (float)i);
+    spfx_vec3 now = world_of(&r, FOX);
+    CHECK_NEAR(now.y, 0, 1e-6);
+    spfx_vec2 pixel = seen(&r, now); // The foot goes as far on the screen as the pointer does.
+    CHECK_NEAR(pixel.x, foot.x + (float)i, 0.3);
+    CHECK_NEAR(pixel.y, foot.y + (float)i, 0.3);
+  }
+  release(&r, at.x + 40, at.y + 40);
+  rig_end(&r);
+}
+
+// Drags from a place on a thing in small steps and checks that the place stays under the pointer, and so that
+// each step moves the thing by as much as the pointer went.
+static void follows(rig *r, const char *object, spfx_vec3 grabbed, spfx_vec2 from, spfx_vec2 by) {
+  spfx_vec3 start = world_of(r, object);
+  press(r, from.x, from.y);
+  for (int i = 1; i <= 40; i++) {
+    spfx_vec2 to = spfx_vec2_add(from, spfx_vec2_scale(by, (float)i));
+    move(r, to.x, to.y);
+    spfx_vec3 moved = spfx_vec3_sub(world_of(r, object), start);
+    spfx_vec2 now = seen(r, spfx_vec3_add(grabbed, moved));
+    if (i * spfx_vec2_length(by) <= 4) now = to; // Not yet a drag.
+    CHECK_NEAR(now.x, to.x, 0.3);
+    CHECK_NEAR(now.y, to.y, 0.3);
+  }
+  CHECK_FRESH(r, "a drag in progress");
+  CHECK(ses_view_cancel(r->ses));
+}
+
+TEST(a_child_of_a_crooked_parent_follows_in_every_view) {
+  rig r;
+  rig_start_with(&r, "crooked",
+                 "\n[entity." TREES "]\nname = \"Trees\"\ntransform.position = [1.0, 0.5, -0.5]\n"
+                 "transform.rotation = [10.0, 35.0, 25.0]\ntransform.scale = [2.5, 0.5, 1.5]\n"
+                 "\n[entity." OAK "]\nname = \"Oak\"\nparent = \"" TREES "\"\n"
+                 "transform.position = [0.5, 0.0, 0.0]\nmesh.mesh = \"@" KNIGHT " models/knight.glb\"\n");
+  ses_view_show_axes(r.ses, true);
+  for (int view = 0; view < 3; view++) { // Flat, along the ground, and on the plane of the screen.
+    ses_view_set_mode(r.ses, view ? SES_VIEW_3D : SES_VIEW_2D);
+    if (view)
+      r.ses->view.pose = (ses_pose){.zoom = 1, .distance = 10, .pitch = view == 1 ? -40.0f : -8.0f, .yaw = 20};
+    else
+      r.ses->view.pose = (ses_pose){.zoom = 3, .distance = 10};
+    ses_select_none(r.ses);
+    ses_body body;
+    ses_lens lens = ses_lens_edit(r.ses);
+    CHECK(ses_body_of(r.ses, r.ses->edit, ses_entity(r.ses, item_of(OAK)), &lens, &body));
+    spfx_vec2 at = seen(&r, body.centre);
+    spfx_vec3 grabbed;
+    CHECK(ses_pick(r.ses, at, &grabbed).id != 0);
+    follows(&r, OAK, grabbed, at, SPFX_VEC2(2, 1));
+    // And by each handle that points anywhere.
+    select_only(&r, OAK);
+    spfx_vec2 origin, ends[3];
+    CHECK(ses_view_axes(r.ses, &origin, ends));
+    for (int k = 0; k < (view ? 3 : 2); k++) {
+      spfx_vec2 along = spfx_vec2_sub(ends[k], origin);
+      float length = spfx_vec2_length(along);
+      if (length < 30) continue;
+      spfx_vec2 grab = spfx_vec2_add(origin, spfx_vec2_scale(along, 0.8f));
+      CHECK_INT(move(&r, grab.x, grab.y), SES_GRAB_AXIS_X + k);
+      spfx_vec3 axis = SPFX_VEC3(k == 0, k == 1, k == 2), place = world_of(&r, OAK);
+      // The place on the handle's line that is seen under the pointer.
+      float lo = 0, hi = 4;
+      for (int n = 0; n < 40; n++) {
+        float mid = (lo + hi) / 2;
+        spfx_vec2 there = seen(&r, spfx_vec3_add(place, spfx_vec3_scale(axis, mid)));
+        if (spfx_vec2_length(spfx_vec2_sub(there, origin)) < spfx_vec2_length(spfx_vec2_sub(grab, origin)))
+          lo = mid;
+        else
+          hi = mid;
+      }
+      follows(&r, OAK, spfx_vec3_add(place, spfx_vec3_scale(axis, lo)), grab,
+              spfx_vec2_scale(along, 1 / length));
+    }
+  }
   rig_end(&r);
 }

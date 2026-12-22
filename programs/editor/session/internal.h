@@ -208,6 +208,7 @@ typedef struct ses_held { // What the pointer holds in the viewport.
   ses_item item;    // The one pressed.
   bool on_click;    // It was selected already, so only a click without a drag changes the selection.
   spfx_vec3 anchor; // The place in the world that was grabbed.
+  spfx_vec2 off;    // How far from a mark's middle it was taken, in pixels.
   spfx_vec3 normal; // Of the plane it is dragged on.
   spfx_vec3 origin; // Where the thing that was grabbed stood.
   bool layer;       // It is seen the way 2D layers are.
