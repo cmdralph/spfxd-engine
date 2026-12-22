@@ -182,11 +182,11 @@ static void popups(spfx_ui *ui, screen_page *page) {
     return;
   spfx_ui_label(ui, dialog ? "Close without saving?" : "Add a thing",
                 BOX(.style = SPFX_UI_STYLE_HEADING, .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP));
-  spfx_ui_label(ui, dialog ? "The last 4 minutes aren't saved." : "It appears in the middle of the view.",
+  spfx_ui_label(ui, dialog ? "The last 4 minutes aren’t saved." : "It appears in the middle of the view.",
                 BOX(.style = SPFX_UI_STYLE_MUTED, .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP));
   begin_row(ui, "answers");
   spfx_ui_spacer(ui);
-  spfx_ui_button(ui, dialog ? "Don't save" : "Not now", NULL);
+  spfx_ui_button(ui, dialog ? "Don’t save" : "Not now", NULL);
   spfx_ui_button(ui, dialog ? "Save" : "Add sprite", BOX(.style = SPFX_UI_STYLE_PRIMARY));
   spfx_ui_end(ui);
   spfx_ui_popup_end(ui);
