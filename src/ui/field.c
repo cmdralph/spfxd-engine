@@ -416,8 +416,15 @@ ui_line_view ui_line_look(spfx_ui *ui, const ui_line *line) {
 // The caret in points, relative to the top left of the text.
 static spfx_rect caret_rect(const ui_surface *s, const txt_layout *layout, const ui_line_view *view) {
   spfx_rect c = txt_layout_caret(layout, (txt_pos){(uint32_t)view->caret, view->trailing});
-  // Centred on the gap between the letters; at the very start it reaches into the padding.
-  return (spfx_rect){c.x / s->scale - UI_CARET_W / 2, c.y / s->scale, UI_CARET_W, c.h / s->scale};
+  float x = c.x / s->scale - UI_CARET_W / 2; // Centred on the gap between the letters.
+  if (!view->caret) { // Before the first letter it would touch it, so it stands a little into the padding.
+    float width = txt_layout_size(layout).width;
+    if (c.x <= 0.5f)
+      x -= UI_CARET_START;
+    else if (c.x >= width - 0.5f) // Right to left.
+      x += UI_CARET_START;
+  }
+  return (spfx_rect){x, c.y / s->scale, UI_CARET_W, c.h / s->scale};
 }
 
 void ui_line_follow(spfx_ui *ui, ui_surface *s, const ui_node *node, ui_line *line, const ui_line_view *view,
@@ -472,8 +479,10 @@ void ui_line_paint(spfx_ui_draw *draw, const ui_node *node, const ui_line *line,
   spfx_ui_color text = node->disabled ? SPFX_UI_C_TEXT_DISABLED : SPFX_UI_C_TEXT;
   spfx_color color =
       node->disabled ? ui_color(ui, text) : ui_ink(ui, ui_style_of(ui, node)->normal.text, SPFX_UI_C_TEXT);
-  // Long text stops at the padding; the caret before the first letter stands just outside it.
-  ui_clip(draw, (spfx_rect){area.x - UI_CARET_W, area.y, area.w + UI_CARET_W, area.h});
+  // Long text stops at the padding; the caret may stand just outside it.
+  uint16_t outer[4];
+  memcpy(outer, draw->clip, sizeof(outer));
+  ui_clip(draw, area);
   if (focused)
     highlight(draw, layout, origin, view->select_from, view->select_to, 0, ui_color(ui, SPFX_UI_C_SELECTION));
   ui_draw_layout(draw, layout, origin, color);
@@ -484,6 +493,9 @@ void ui_line_paint(spfx_ui_draw *draw, const ui_node *node, const ui_line *line,
     c.x += origin.x;
     c.y += origin.y;
     spfx_color accent = ui_color(ui, SPFX_UI_C_ACCENT);
+    float reach = UI_CARET_W / 2 + UI_CARET_START;
+    memcpy(draw->clip, outer, sizeof(outer));
+    ui_clip(draw, (spfx_rect){area.x - reach, area.y, area.w + 2 * reach, area.h});
     spfx_ui_draw_rect(draw, c, accent, 0, 0, accent);
   }
 }

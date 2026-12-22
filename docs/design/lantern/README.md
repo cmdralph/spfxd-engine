@@ -41,11 +41,12 @@ whole scene is made for.
 ## Light and camera
 
 * Ambient light in 2D `#74769E`, on models `#595E82`. Both are cold, and dark enough for the lantern to matter.
-* The lantern: a point light, `#FFCE8F`, reaching 8 m. It sits on the flame, 0.44 m in front of the fox's middle and 0.4 m
-  above its paws, and **1.1 m towards the camera**. Without that it lights no front of anything.
-* Its brightness is set by eye: the fox keeps its orange and doesn't turn yellow, the grass under it is the brightest
-  green in the picture, and the arch is dark at 8 m and warm at 2.
+* The lantern is one point light, `#FFCE8F`. It sits on the flame, 0.44 m in front of the fox's middle and 0.4 m above
+  its paws, and **1.1 m towards the camera**. Without that it lights no front of anything. Its energy and reach are set
+  in the engine, once the fall-off of lamps is settled.
+* What to look for: the fox keeps its orange and doesn't turn yellow, the grass under it is the brightest green in the
+  picture (about `#9CBF80`, `#7A996D` at 1.6 m and `#4E6756` at 4 m), and the arch is dark at 8 m and warm at 2.
+* The scene looks the same standing still and running: the energy saved in the light equals the script's brightness.
 * The view is 9 m high. The ground line lies 2.6 m below its middle.
 
-`make.py` draws all of it again. The pictures here were judged in a stand-in for the engine; the numbers for the lights
-are where to start, not results.
+`make.py` draws all of it again. The colours to look for come from a stand-in for the engine.

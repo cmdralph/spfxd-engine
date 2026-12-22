@@ -3,6 +3,7 @@
 #include "document/model.h"
 #include "import/cook.h"
 
+#include <SDL3/SDL.h>
 #include <stdio.h>
 
 static const spfx_allocator heap = {0}; // For what worker threads also use.
@@ -25,6 +26,11 @@ void prj_event(spfx_project *project, spfx_project_event_type type, spfx_id asse
   }
   spfx_project_event event = {type, asset};
   BAS_PUSH(project->allocator, &project->events, event);
+}
+
+static uint64_t milliseconds(void *user) {
+  (void)user;
+  return SDL_GetTicks();
 }
 
 bool spfx_project_next_event(spfx_project *project, spfx_project_event *out) {
@@ -86,7 +92,8 @@ bool prj_create_on(const char *root, const char *name, spfx_diag_sink diag, cons
   if (status == TLS_OS_OK) status = TLS_OS_EXISTS;
   if (status != TLS_OS_NOT_FOUND) return create_failed(diag, root, PRJ_FILE, status);
 
-  static const char *const folders[] = {"scenes", "prefabs", "sheets", "materials", "art", "models", "scripts"};
+  static const char *const folders[] = {"scenes", "prefabs", "sheets", "materials",
+                                        "art",    "models",  "scripts"};
   for (int i = 0; i < BAS_COUNT(folders); i++) {
     status = os->make_folders(os->user, root, folders[i]);
     if (status != TLS_OS_OK) return create_failed(diag, root, folders[i], status);
@@ -206,8 +213,8 @@ spfx_project *prj_open_on(const spfx_project_desc *desc, const tls_os *os) {
   }
   if (ok) {
     project->schema = desc->schema;
-    project->store =
-        spfx_store_create(&(spfx_store_desc){.allocator = a, .schema = desc->schema, .diag = project->diag});
+    project->store = spfx_store_create(&(spfx_store_desc){
+        .allocator = a, .schema = desc->schema, .diag = project->diag, .now = milliseconds});
     ok = project->store != NULL;
   }
   if (ok) {
@@ -383,9 +390,10 @@ bool prj_load(spfx_project *project, spfx_id asset) {
   tls_os_status status =
       project->os.read_file(project->os.user, project->root, path, PRJ_MAX_TEXT, project->allocator, &text);
   if (status != TLS_OS_OK) {
-    bas_report(project->diag,
-               (spfx_diag){.severity = SPFX_ERROR, .code = "project.unreadable", .path = path, .asset = asset},
-               "This file can't be read: %s.", tls_os_explain(status));
+    bas_report(
+        project->diag,
+        (spfx_diag){.severity = SPFX_ERROR, .code = "project.unreadable", .path = path, .asset = asset},
+        "This file can't be read: %s.", tls_os_explain(status));
     return false;
   }
   bool ok = load_text(project, file, path, &text);

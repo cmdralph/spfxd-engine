@@ -30,6 +30,19 @@ void spfx_ui_popup_open(spfx_ui *ui, const char *name) {
   ui_popup_show(ui, id, UI_PLACE_BELOW, ui->last, last ? last->rect : (spfx_rect){0});
 }
 
+// The layer's padding, on top of the safe area, is what everything floating keeps from the window's edges.
+static void keep_off_edges(ui_surface *s, const ui_node *floating) {
+  ui_node *layer = ui_at(s, floating->parent);
+  layer->decl.box.pad_x = layer->decl.box.pad_y = UI_TOKEN_SIZE(UI_XS);
+}
+
+float ui_popup_room(const spfx_ui *ui, const ui_surface *s, int axis) {
+  spfx_rect safe = s->desc.safe_area; // Pixels; zero means all of it.
+  float room = axis == UI_X ? s->size.x : s->size.y;
+  if (safe.w > 0 && safe.h > 0) room = (axis == UI_X ? safe.w : safe.h) / s->scale;
+  return BAS_MAX(room - 2 * spfx_ui_points(ui, UI_XS), 1.0f);
+}
+
 bool ui_popup_box(spfx_ui *ui, const char *name, const spfx_ui_box *given, ui_widget widget) {
   if (!ui->building || ui->ignored) return false;
   ui_surface *s = ui->building;
@@ -42,8 +55,7 @@ bool ui_popup_box(spfx_ui *ui, const char *name, const spfx_ui_box *given, ui_wi
     box.pad_x = UI_TOKEN_SIZE(UI_XS);
   if (box.pad_y.kind != SPFX_UI_SIZE_PT && box.pad_y.kind != SPFX_UI_SIZE_TOKEN)
     box.pad_y = UI_TOKEN_SIZE(UI_XS);
-  float wide = BAS_MAX(s->size.x - UI_SCREEN_MARGIN, 1.0f);
-  float high = BAS_MAX(s->size.y - UI_SCREEN_MARGIN, 1.0f);
+  float wide = ui_popup_room(ui, s, UI_X), high = ui_popup_room(ui, s, UI_Y);
   if (!(box.width.max > 0) || box.width.max > wide) box.width.max = wide;
   if (!(box.height.max > 0) || box.height.max > high) box.height.max = high;
   ui_node *n = ui_open(ui, &box, widget, name);
@@ -51,6 +63,7 @@ bool ui_popup_box(spfx_ui *ui, const char *name, const spfx_ui_box *given, ui_wi
     ui_close(ui);
     return false;
   }
+  keep_off_edges(s, n);
   ui_popup *p = &s->popups[at];
   p->modal = box.flags & SPFX_UI_MODAL;
   n->decl.place = p->modal ? (uint8_t)UI_PLACE_CENTER : p->place;
@@ -98,10 +111,10 @@ static void tip_drop(spfx_ui *ui, void *state) {
   BAS_DELETE(ui->allocator, (ui_tip *)state);
 }
 
-// A tooltip keeps clear of the window's edges, which other popups may touch.
+// A tooltip keeps further from the window's edges than other popups do.
 static void tip_placed(spfx_ui *ui, ui_surface *s, ui_node *n) {
-  const ui_node *layer = ui_at(s, n->parent); // Its padding is the safe area.
-  float margin = spfx_ui_points(ui, UI_S);
+  const ui_node *layer = ui_at(s, n->parent);                          // Its padding is the safe area.
+  float margin = spfx_ui_points(ui, UI_S) - spfx_ui_points(ui, UI_XS); // The padding has the rest.
   float from[2], to[2];
   for (int axis = 0; axis < 2; axis++) {
     from[axis] = (float)layer->pad[axis][0] + margin;
@@ -117,7 +130,8 @@ static void tip_placed(spfx_ui *ui, ui_surface *s, ui_node *n) {
 }
 
 static void tip_box(spfx_ui *ui, const ui_node *about) {
-  float room = ui->building->size.x - 2 * spfx_ui_points(ui, UI_S);
+  float more = spfx_ui_points(ui, UI_S) - spfx_ui_points(ui, UI_XS);
+  float room = ui_popup_room(ui, ui->building, UI_X) - 2 * more;
   spfx_ui_box box = {
       .id = "tip",
       .label = about->decl.box.tip,
@@ -130,6 +144,7 @@ static void tip_box(spfx_ui *ui, const ui_node *about) {
   };
   ui_node *n = ui_open(ui, &box, UI_W_TOOLTIP, about->decl.box.tip);
   if (n->id) {
+    keep_off_edges(ui->building, n);
     spfx_rect r = about->rect;
     n->decl.place = UI_PLACE_BELOW; // Above it when there's no room.
     n->decl.anchor = (spfx_rect){r.x, r.y - UI_TIP_GAP, r.w, r.h + 2 * UI_TIP_GAP};
