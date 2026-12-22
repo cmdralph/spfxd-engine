@@ -407,6 +407,26 @@ TEST(rows_grow_with_larger_text) {
   ui_fixture_close(&f);
 }
 
+static void build_lines(spfx_ui *ui, void *user) {
+  (void)user;
+  spfx_ui_leaf(ui, UI_BOX(.id = "one", .text = "One line", .text_size = 10));
+  spfx_ui_leaf(ui, UI_BOX(.id = "many", .text = "a\nb\nc", .text_size = 10, .flags = SPFX_UI_WRAP));
+}
+
+TEST(the_theme_spaces_the_lines_of_a_paragraph) {
+  ui_fixture f;
+  run(&f, 200, 300, 1, build_lines);
+  float one = ui_rect_at(&f, "one").h;
+  spfx_ui_theme theme;
+  spfx_ui_theme_default(&theme);
+  theme.line_spacing = 3;
+  spfx_ui_set_theme(f.ui, &theme);
+  ui_step(&f);
+  CHECK_NEAR(ui_rect_at(&f, "many").h, 90, 0.01);
+  CHECK_NEAR(ui_rect_at(&f, "one").h, one, 0.01);
+  ui_fixture_close(&f);
+}
+
 TEST(zoom_leaves_fewer_points) {
   ui_fixture f;
   run(&f, 400, 200, 2, build_thirds);

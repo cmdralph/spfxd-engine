@@ -21,6 +21,7 @@ const txt_layout *ui_text_of(spfx_ui *ui, const ui_surface *surface, ui_node *no
   if (mono) flags |= TXT_MONOSPACE;
   if (box->flags & SPFX_UI_TABULAR) flags |= TXT_TABULAR;
   if (box->flags & SPFX_UI_SHOW_CONTROLS) flags |= TXT_SHOW_CONTROLS;
+  bool spaced = box->flags & SPFX_UI_WRAP; // A single line keeps the font's height, which rows are made for.
   txt_layout_desc desc = {
       .text = bas_str(box->text),
       .font = {style->font ? style->font
@@ -32,6 +33,7 @@ const txt_layout *ui_text_of(spfx_ui *ui, const ui_surface *surface, ui_node *no
       .flags = flags,
       .max_width = node->text_limit,
       .max_lines = node->text_lines,
+      .line_height = spaced ? ui->theme.line_spacing * points * surface->scale : 0,
   };
   node->text = txt_layout_get(ui->text, &desc);
   node->text_frame = ui->frame;
