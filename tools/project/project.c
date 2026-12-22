@@ -194,6 +194,7 @@ spfx_project *prj_open_on(const spfx_project_desc *desc, const tls_os *os) {
   bas_arena_init(&project->names, a, 1024);
   bas_map_init(&project->by_id, a);
   bas_map_init(&project->edited, a);
+  bas_map_init(&project->touched, a);
   bas_arena_init(&project->stray_names, a, 1024);
   tls_path_set_init(&project->hints, a);
   project->user_dir = find_user_dir(project, desc->user_dir);
@@ -204,6 +205,7 @@ spfx_project *prj_open_on(const spfx_project_desc *desc, const tls_os *os) {
     ok = read_project_id(project);
   }
   if (ok) {
+    project->schema = desc->schema;
     project->store =
         spfx_store_create(&(spfx_store_desc){.allocator = a, .schema = desc->schema, .diag = project->diag});
     ok = project->store != NULL;
@@ -249,6 +251,7 @@ void spfx_project_close(spfx_project *project) {
   BAS_ARRAY_FREE(a, &project->attachments);
   bas_map_free(&project->by_id);
   bas_map_free(&project->edited);
+  bas_map_free(&project->touched);
   tls_path_set_free(&project->hints);
   BAS_ARRAY_FREE(a, &project->strays);
   bas_arena_free(&project->stray_names);
@@ -262,7 +265,7 @@ void spfx_project_update(spfx_project *project) {
   prj_outside_update(project);
   size_t documents = spfx_store_documents(project->store, NULL, 0);
   if (documents != project->documents) prj_adopt_documents(project, false);
-  prj_flush_edits(project);
+  prj_flush_changes(project);
   cok_update(project->cook);
   for (int i = 0; i < project->attachments.count; i++) {
     prj_attachment attachment = project->attachments.items[i];

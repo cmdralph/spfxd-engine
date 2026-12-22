@@ -104,6 +104,7 @@ prj_file *prj_file_add(spfx_project *project, const char *path, const char *type
   bas_map_set(&project->by_id, id.value, (uintptr_t)file);
   sort_files(project);
   project->revision++;
+  project->files_changed = true;
   return file;
 }
 
@@ -546,7 +547,7 @@ static void tell(spfx_project *project, prj_file *file) {
   } else if (news == PRJ_TOUCHED) {
     prj_event(project, SPFX_PROJECT_RELOADED, file->id);
   }
-  cok_touch(project->cook, file->id);
+  bas_map_set(&project->touched, file->id.value, 1);
 }
 
 void prj_sync(spfx_project *project, const char *const *paths, int count) {
@@ -562,7 +563,7 @@ void prj_sync(spfx_project *project, const char *const *paths, int count) {
     settle(project);
     sort_files(project);
     project->revision++;
-    cok_files_changed(project->cook);
+    project->files_changed = true;
   }
   // Telling may add hints but never files, so the list stays as it is.
   for (int i = 0; i < project->files.count; i++) tell(project, project->files.items[i]);

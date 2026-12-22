@@ -80,6 +80,8 @@ typedef struct prj_attachment {
   const void *key; // Any address of its own.
   void *data;
   void (*updated)(spfx_project *project, void *data); // At the end of every update.
+  // After edits and outside changes were taken in and before anything is cooked, if any came.
+  void (*changed)(spfx_project *project, void *data);
   // Before the project is closed: imports are over, the store is still there. The last attached goes first.
   void (*closing)(spfx_project *project, void *data);
 } prj_attachment;
@@ -94,7 +96,8 @@ struct spfx_project {
   bool read_only;
   spfx_id id; // Of project.toml.
   spfx_store *store;
-  const spfx_doc_schema *schema; // Only if it is ours to destroy.
+  const spfx_doc_schema *schema; // May be NULL.
+  // Set if the schema is ours to destroy.
   void (*destroy_schema)(const spfx_doc_schema *schema);
   plt_jobs *jobs;
   bas_arena names; // Of types.
@@ -117,6 +120,9 @@ struct spfx_project {
   uint32_t listener;
   bas_map edited; // Document ID to itself.
   bool edits_over; // The step they belong to has ended.
+  // What changed since the parts of the tools and the cook pipeline were last told.
+  bas_map touched;    // File ID to itself: its content.
+  bool files_changed; // Files came, went or were renamed.
 
   BAS_ARRAY(spfx_project_event) events;
   int events_first;
@@ -210,8 +216,8 @@ void prj_outside_stop(spfx_project *project);
 void prj_outside_update(spfx_project *project);
 // Hears every edit. user is the project.
 void prj_edit_listener(void *user, const spfx_doc_edit *edit, spfx_doc_origin origin);
-// Tells the cook pipeline about edits made to documents since the last time.
-void prj_flush_edits(spfx_project *project);
+// Passes on everything that changed since the last time. Called wherever a cook may start.
+void prj_flush_changes(spfx_project *project);
 
 typedef enum prj_take {
   PRJ_TAKE_SAME = 0, // Nothing new.

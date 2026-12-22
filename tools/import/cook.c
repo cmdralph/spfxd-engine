@@ -564,6 +564,7 @@ static void count_one(spfx_project *project, cok_result *result, void *user) {
 }
 
 bool cok_cook_all(spfx_project *project, const spfx_cook_target *target, size_t *cooked, size_t *failed) {
+  prj_flush_changes(project);
   cook_count count = {0};
   for (int i = 0; i < project->files.count; i++) {
     const prj_file *file = project->files.items[i];
