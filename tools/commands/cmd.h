@@ -53,6 +53,10 @@ int cmd_param_count(const spfx_command *command);
 bool cmd_run(spfx_commands *commands, const spfx_command_context *context, spfx_store *store, int argc,
              const char *const *argv);
 
+// The asset a path or "@id" names, loaded if it is a document, also one that is not saved yet. Zero if
+// there is none.
+spfx_id cmd_find_asset(spfx_call *call, const char *text);
+
 // ---- The built-in commands ----
 
 // ---- scene.c ----

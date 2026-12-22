@@ -99,14 +99,13 @@ static const char *quoted(spfx_call *call, const char *text) {
 
 // The reference to the file at a path, or to a part of it written "path:part". NULL if there is no file.
 static const char *reference_to(spfx_call *call, const char *text) {
-  spfx_project *project = spfx_call_project(call);
-  if (!project) return NULL;
-  spfx_ref ref = {.asset = spfx_project_find(project, text)};
+  if (!spfx_call_project(call) || *text == '@') return NULL;
+  spfx_ref ref = {.asset = cmd_find_asset(call, text)};
   const char *path = text;
   const char *colon = strrchr(text, ':');
   if (!ref.asset.value && colon && strlen(colon + 1) < sizeof(ref.part)) {
     path = bas_arena_strdup(&call->arena, (spfx_str){text, (size_t)(colon - text)});
-    ref.asset = spfx_project_find(project, path);
+    ref.asset = cmd_find_asset(call, path);
     snprintf(ref.part, sizeof(ref.part), "%s", colon + 1);
   }
   if (!ref.asset.value) return NULL;

@@ -1,5 +1,6 @@
 // The registry, and everything between a command line and a command's run function.
 #include "commands/cmd.h"
+#include "os/os.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -187,8 +188,7 @@ static const char *project_path(spfx_call *call, const char *text) {
   return path;
 }
 
-// The asset a path or "@id" names, loaded if it is a document. Zero if there is none.
-static spfx_id find_asset(spfx_call *call, const char *text) {
+spfx_id cmd_find_asset(spfx_call *call, const char *text) {
   spfx_project *project = call->context->project;
   spfx_ref ref;
   if (*text == '@') {
@@ -200,7 +200,13 @@ static spfx_id find_asset(spfx_call *call, const char *text) {
     return ref.asset;
   }
   const char *path = project_path(call, text);
-  if (project) return spfx_project_find(project, path);
+  if (project) {
+    spfx_id found = spfx_project_find(project, path);
+    if (found.value) return found;
+  }
+  // A document made but not saved yet is no file.
+  char normal[TLS_PATH_MAX + 1];
+  if (!tls_path_normalise(bas_str(path), normal)) path = normal;
   size_t count = spfx_store_documents(call->store, NULL, 0);
   spfx_id *documents = BAS_ARENA_ARRAY(&call->arena, spfx_id, count);
   spfx_store_documents(call->store, documents, count);
@@ -242,7 +248,7 @@ static bool resolve(spfx_call *call) {
     spfx_param_type type = command->params[i].type;
     const char *text = call->text[i];
     if (!text || (type != SPFX_PARAM_DOC && type != SPFX_PARAM_ASSET)) continue;
-    call->id[i] = find_asset(call, text);
+    call->id[i] = cmd_find_asset(call, text);
     if (!call->id[i].value) {
       return cmd_fail(call->store, "command.no-file",
                       "Paths start at the project's folder, such as scenes/level1.scene.toml.",

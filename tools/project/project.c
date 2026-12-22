@@ -292,7 +292,8 @@ void spfx_project_close(spfx_project *project) {
 void spfx_project_update(spfx_project *project) {
   prj_outside_update(project);
   size_t documents = spfx_store_documents(project->store, NULL, 0);
-  if (documents != project->documents) prj_adopt_documents(project, false);
+  // A finished step may have made a document or taken one back.
+  if (documents != project->documents || project->edits_over) prj_adopt_documents(project, false);
   prj_flush_changes(project);
   cok_update(project->cook);
   for (int i = 0; i < project->attachments.count; i++) {

@@ -91,6 +91,7 @@ typedef struct prj_file {
   bool suspect;                // The last look at it found mistakes that may not have been reported yet.
   bool stranger_said;          // Someone wanted it although it isn't ours, and was told so.
   bool conflicted;             // The text on disk holds values that the next save overwrites.
+  bool unborn;                 // Its document was made here and never written: it goes if the document does.
   prj_news news;
   uint32_t sweep; // The last sync that covered it.
 } prj_file;
@@ -359,8 +360,12 @@ bool prj_drop_document(spfx_project *project, prj_file *file);
 
 // ---- Saving (save.c, manifest.c) ----
 
-// Gives documents made in the store a place among the files. False if one has a path that can't be used,
-// with a diagnostic if report is set.
+// Why a new document can't be saved at a normal path, or NULL. doc is the new one, zero before it is made.
+// Whoever makes a document asks this first, and the save asks it again when it takes the document in.
+const char *prj_new_path_fault(const spfx_project *project, const char *path, spfx_id doc);
+// Gives documents made in the store a place among the files, and takes it from those that were taken back
+// before they were ever written. False if one has a path that can't be used, with a diagnostic if report is
+// set.
 bool prj_adopt_documents(spfx_project *project, bool report);
 
 typedef struct prj_manifest_item {
