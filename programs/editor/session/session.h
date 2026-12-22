@@ -335,12 +335,15 @@ size_t ses_view_things(ses_session *ses, ses_thing_shape *out, size_t max);
 typedef struct ses_marker {
   ses_item item;
   ses_kind kind;
-  spfx_vec2 pixel; // Its place, in window pixels.
-  bool active;     // False: switched off, itself or through a parent.
+  spfx_vec2 pixel;  // Its place, in window pixels.
+  bool active;      // False: switched off, itself or through a parent.
+  bool seen_inside; // A light with a picture in it, such as a lantern with a flame. An icon would hide that,
+                    // so draw it only to point the light out: a click there takes what is seen.
 } ses_marker;
 
-// Where to draw the icons of lights, cameras and other things that show nothing themselves. A click on one
-// selects it. Groups have none, and while the game runs there are none.
+// Where to draw the icons of lights, cameras and empty things, which show nothing themselves. A click on one
+// selects it. Groups have none, nor have the surroundings, which are everywhere. While the game runs there
+// are none.
 size_t ses_view_markers(ses_session *ses, ses_marker *out, size_t max);
 // The selection rectangle being drawn. False: none.
 bool ses_view_box(const ses_session *ses, spfx_rect *out);

@@ -89,13 +89,21 @@ bool ses_marked(ses_session *ses, spfx_world *world, spfx_entity entity, ses_bod
   ses_kind kind = ses_kind_of(ses, entity);
   // In a game, things that show nothing are nobody's business, except for the lights and cameras.
   bool running = ses_running(ses);
-  if (kind != SES_KIND_LIGHT && kind != SES_KIND_CAMERA &&
-      (running || (kind != SES_KIND_EMPTY && kind != SES_KIND_ENVIRONMENT)))
-    return false;
+  if (kind != SES_KIND_LIGHT && kind != SES_KIND_CAMERA && (running || kind != SES_KIND_EMPTY)) return false;
   if (running && !spfx_active(world, entity)) return false;
   spfx_mat4 m = spfx_render_matrix(world, entity);
   *out = (ses_body){.centre = column(&m, 3)};
   return true;
+}
+
+// Whether a light is seen by a picture in it.
+static bool seen_inside(const ses_session *ses, const spfx_world *world, spfx_entity entity) {
+  if (ses_kind_of(ses, entity) != SES_KIND_LIGHT) return false;
+  for (spfx_entity e = spfx_first_child(world, entity); e.id; e = spfx_next_sibling(world, e)) {
+    ses_kind kind = ses_kind_of(ses, e);
+    if ((kind == SES_KIND_SPRITE || kind == SES_KIND_MESH) && spfx_active(world, e)) return true;
+  }
+  return false;
 }
 
 // ---- Picking ----
@@ -240,16 +248,17 @@ static void try_type(search *s, spfx_type type) {
     }
 }
 
-static void try_marks(search *s, spfx_entity parent) {
+// `drawn`: only marks with an icon.
+static void try_marks(search *s, spfx_entity parent, bool drawn) {
   for (spfx_entity e = spfx_first_child(s->world, parent); e.id; e = spfx_next_sibling(s->world, e)) {
     ses_body body;
     hit h = {.entity = e, .world = true};
-    if (ses_marked(s->ses, s->world, e, &body) &&
+    if (ses_marked(s->ses, s->world, e, &body) && !(drawn && seen_inside(s->ses, s->world, e)) &&
         hits(s->ses, &body, s->lens, s->layers, s->pixel, 0, &h.distance, &h.point)) {
       h.sequence = spfx_tree_order(s->world, e);
       if (!s->best.entity.id || nearer(&h, &s->best)) s->best = h;
     }
-    try_marks(s, e);
+    try_marks(s, e, drawn);
   }
 }
 
@@ -258,17 +267,16 @@ spfx_entity ses_pick(ses_session *ses, spfx_vec2 pixel, spfx_vec3 *point) {
   if (!world || !in_view(ses, pixel)) return (spfx_entity){0};
   ses_lens lens = ses_lens_now(ses), layers = ses_lens_of_layers(&lens);
   search s = {.ses = ses, .world = world, .lens = &lens, .layers = &layers, .pixel = pixel};
-  // Icons are drawn over the scene, so they are in front for the pointer too. A running game draws none, and
-  // there what has only a mark comes last.
-  bool icons = !ses_running(ses);
-  if (icons) try_marks(&s, (spfx_entity){0});
+  // Icons are drawn over the scene, so they are in front for the pointer too. What has a mark but no icon
+  // comes last, and in a running game nothing has one.
+  if (!ses_running(ses)) try_marks(&s, (spfx_entity){0}, true);
   // Exactly under the pointer first, then almost.
   for (int pass = 0; pass < 2 && !s.best.entity.id; pass++) {
     s.slop = pass == 1 ? ses->view.feel.pick_slop * ses->view.scale : 0;
     try_type(&s, SPFX_TYPE_SPRITE);
     try_type(&s, SPFX_TYPE_MESH);
   }
-  if (!icons && !s.best.entity.id) try_marks(&s, (spfx_entity){0});
+  if (!s.best.entity.id) try_marks(&s, (spfx_entity){0}, false);
   if (point) *point = s.best.point;
   return s.best.entity;
 }
@@ -517,8 +525,11 @@ static void add_markers(marking *m, spfx_entity parent) {
     if (ses_marked(m->ses, world, e, &body) && ses_lens_to_pixel(&m->lens, body.centre, &p) &&
         in_view(m->ses, p)) {
       if (m->count < m->max)
-        m->out[m->count] =
-            (ses_marker){ses_item_of(m->ses, e), ses_kind_of(m->ses, e), p, spfx_active(world, e)};
+        m->out[m->count] = (ses_marker){.item = ses_item_of(m->ses, e),
+                                        .kind = ses_kind_of(m->ses, e),
+                                        .pixel = p,
+                                        .active = spfx_active(world, e),
+                                        .seen_inside = seen_inside(m->ses, world, e)};
       m->count++;
     }
     add_markers(m, e);

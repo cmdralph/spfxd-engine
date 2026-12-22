@@ -156,17 +156,6 @@ static void read_trail(look *l, int run, trail *out, float k) {
   *out = (trail){points, kept};
 }
 
-// Something with a picture in it, such as a lantern with a flame, is seen without a mark, and the mark would
-// hide it.
-static bool shows_itself(const look *l, ses_item item) {
-  const look_node *n = look_node_of(l, look_node_id(item));
-  for (uint32_t i = 0; n && i < n->count; i++) {
-    ses_kind kind = l->nodes[n->first + i].row.kind;
-    if (kind == SES_KIND_SPRITE || kind == SES_KIND_MESH) return true;
-  }
-  return false;
-}
-
 static void read_markers(look *l, overlay *o, float k) {
   size_t count = ses_view_markers(l->ses, NULL, 0);
   o->markers = look_keep(l, (count + 1) * sizeof(*o->markers));
@@ -176,8 +165,7 @@ static void read_markers(look *l, overlay *o, float k) {
   o->lit = look_node_id(ses_hovered(l->ses));
   for (size_t i = 0; i < count; i++) {
     ses_marker m = o->markers[i];
-    if (m.kind == SES_KIND_ENVIRONMENT) continue; // It is everywhere, so a mark at one place would lie.
-    if (shows_itself(l, m.item) && look_node_id(m.item) != o->lit) continue;
+    if (m.seen_inside && look_node_id(m.item) != o->lit) continue;
     m.pixel = to_points(m.pixel, k);
     o->markers[o->marker_count++] = m;
   }

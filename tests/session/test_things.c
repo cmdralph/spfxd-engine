@@ -336,6 +336,40 @@ TEST(a_mark_lies_in_front_of_what_is_drawn_under_it) {
   rig_end(&r);
 }
 
+TEST(a_light_that_is_seen_by_what_is_in_it_has_no_mark_in_front) {
+  rig r;
+  rig_start_with(&r, "mark-lantern",
+                 "\n[entity." FOX "]\nname = \"Fox\"\nsprite.size = [1.0, 1.0]\n"
+                 "\n[entity." SUN "]\nname = \"Lantern\"\nparent = \"" FOX "\"\nlight.kind = \"point\"\n"
+                 "transform.position = [0.25, 0.0, 0.0]\n"
+                 "\n[entity." ELM "]\nname = \"Flame\"\nparent = \"" SUN "\"\nsprite.size = [0.1, 0.1]\n");
+  r.ses->view.pose = (ses_pose){.zoom = 1, .distance = 10};
+  ses_marker m = {0};
+  CHECK_INT(ses_view_markers(r.ses, &m, 1), 1);
+  CHECK(m.seen_inside);
+  CHECK_STR(under_pointer(&r, 408, 300), "Flame");
+  CHECK_STR(under_pointer(&r, 402, 300), "Fox"); // Within the reach of the mark that isn't drawn.
+  // Without its flame nobody would see where the light is.
+  spfx_set_active(r.ses->edit, ses_entity(r.ses, item_of(ELM)), false);
+  CHECK_INT(ses_view_markers(r.ses, &m, 1), 1);
+  CHECK(!m.seen_inside);
+  CHECK_STR(under_pointer(&r, 402, 300), "Lantern");
+  rig_end(&r);
+}
+
+TEST(surroundings_are_everywhere_so_nothing_marks_them) {
+  rig r;
+  rig_start_with(&r, "mark-night",
+                 "\n[entity." SUN "]\nname = \"Night\"\nenvironment.ambient_2d = \"#808080\"\n"
+                 "\n[entity." FOX "]\nname = \"Fox\"\nsprite.size = [1.0, 1.0]\n");
+  r.ses->view.pose = (ses_pose){.zoom = 1, .distance = 10};
+  CHECK_INT(ses_view_markers(r.ses, NULL, 0), 0);
+  CHECK_STR(under_pointer(&r, 400, 300), "Fox");
+  drag(&r, 300, 200, 500, 400); // A rectangle around both.
+  CHECK_STR(only_selected(&r), "Fox");
+  rig_end(&r);
+}
+
 TEST(a_mark_is_no_backdrop_even_with_one_inside) {
   rig r;
   rig_start_with(&r, "mark-sky",
