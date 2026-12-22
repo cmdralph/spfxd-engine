@@ -232,7 +232,7 @@ Nothing is ever lost by opening a file: what cannot be understood is kept or lef
 | newer format number | read-only | never |
 | unknown type, component or field | kept, shown greyed, editable around | byte for byte |
 | wrong value type or range | the default is used, the line kept, a diagnostic | as written |
-| repeated or missing object ID | that block gets an ID, with a notice | on next save |
+| repeated or missing object ID | that block gets an ID derived from the document's, so a reload shows no change; with a notice | on next save |
 | missing parent or a cycle | shown at top level, lines kept, a diagnostic | as written |
 | reference to nothing | kept, resolves to none, listed by check with a fix | as written |
 | over a limit (section 15) | refused with the limit named | never |
@@ -434,8 +434,9 @@ spfx set scenes/level1.scene.toml Lights/Torch transform.position "[4.0, 2.0, 0.
 * Opening a project runs nothing from it. C modules need trust stored in user settings, asked again when the
   module list changes. Git is never run by the engine on its own.
 * Journal, cache, index and trash are in the user folder.
-* Limits: TOML file 64 MiB; block 1 MiB; 16,384 items per array, bracket nesting 30, 10 parts per key
-  (tomlc17); prefab depth 6; image side 16,384 px; source asset 1 GiB.
+* Limits: TOML file 64 MiB; block 1 MiB; 1,024 fields per object or inline table (the parser compares every
+  pair); 16,384 items per array, bracket nesting 30, 10 parts per key (tomlc17); prefab depth 6; image side
+  16,384 px; source asset 1 GiB.
 
 ## 16. Failure cases
 

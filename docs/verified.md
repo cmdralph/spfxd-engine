@@ -29,7 +29,9 @@ Each entry was tested or read in the pinned source on the date shown. Anything n
   1 ms on later launches, because macOS caches it per program. Eight in parallel took 0.35 s. So keep shader
   variants few and create them in parallel.
 * SDL's Metal backend needs the `cocoa` video driver; `offscreen` finds no GPU backend. No visible window is needed.
-* `slangc` warns that SPIR-V 1.0 is old (E50011). The output is correct.
+* `slangc` warns that SPIR-V 1.0 is old (E50011). The output is correct. Called as a library, the warning is
+  switched off with the value `"50011"`; `"E50011"` does nothing.
+* Slang as a library: about 0.7 s to load, 0.5 s for the first shader, 20 ms for each later one (busy machine).
 
 ## Text on a real Mac (22 December 2026)
 
@@ -55,6 +57,21 @@ Each entry was tested or read in the pinned source on the date shown. Anything n
   barely helped.
 * Box3D 0.1.0 has no general continuous collision between moving bodies, and its mesh shapes are static only.
   Locked to a plane it handled 2D correctly at about 6× the cost of Box2D.
+
+## Signing macOS programs without Apple's tools (22 December 2026, macOS 27.3)
+
+* Our signer's output passes `codesign --verify --deep --strict` and runs on Apple silicon. It has only run on macOS.
+* Code directory 0x20400 with SHA-256, pages of 16 KB for arm64 and 4 KB for x86_64. The signature starts on a
+  16-byte boundary and `__LINKEDIT` ends exactly where the file ends.
+* Hash slots: 1 `Info.plist`, 2 requirements, 3 `CodeResources`, 5 entitlements as XML, 7 as DER. `CodeResources`
+  needs only `files2`, `rules` and `rules2`.
+* Plain files directly in `Contents/` or `Contents/MacOS/` can't be signed. Game data belongs in `Resources/`.
+* `UNVERIFIED`: macOS is said to kill a signed program whose file was overwritten in place. Write a new file.
+
+## Building on Windows (22 December 2026)
+
+* Visual Studio 2026's C++ headers refuse Clang older than 22. GitHub's Windows image has LLVM 20 on its path, so
+  the build uses the Clang that ships inside Visual Studio.
 
 ## Everything else (22 December 2026)
 

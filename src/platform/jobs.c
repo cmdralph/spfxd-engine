@@ -3,7 +3,13 @@
 #include <SDL3/SDL.h>
 #include <stdatomic.h>
 
-enum { MAX_WORKERS = 31, SPINS = 2000 };
+enum {
+  MAX_WORKERS = 31,
+  SPINS = 2000,
+  // Parsers of scripts and models follow their input deep. Systems give a thread as little as 512 KB, and
+  // this is only reserved until it's used.
+  WORKER_STACK = 4 << 20
+};
 
 typedef struct job {
   struct job *next;
@@ -127,6 +133,18 @@ static int SDLCALL worker_main(void *data) {
   }
 }
 
+// NULL if the system has no thread left.
+static SDL_Thread *start_worker(worker_start *start) {
+  SDL_PropertiesID props = SDL_CreateProperties();
+  SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER, (void *)worker_main);
+  SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_USERDATA_POINTER, start);
+  SDL_SetStringProperty(props, SDL_PROP_THREAD_CREATE_NAME_STRING, "spfx worker");
+  SDL_SetNumberProperty(props, SDL_PROP_THREAD_CREATE_STACKSIZE_NUMBER, WORKER_STACK);
+  SDL_Thread *thread = SDL_CreateThreadWithProperties(props);
+  SDL_DestroyProperties(props);
+  return thread;
+}
+
 plt_jobs *plt_jobs_create(spfx_allocator a, int workers) {
   a = bas_allocator_or_default(a);
   plt_jobs *jobs = BAS_NEW(a, plt_jobs);
@@ -143,7 +161,7 @@ plt_jobs *plt_jobs_create(spfx_allocator a, int workers) {
   for (int i = 0; i < workers; i++) {
     int slot = jobs->workers;
     jobs->starts[slot] = (worker_start){jobs, slot + 1};
-    jobs->threads[slot] = SDL_CreateThread(worker_main, "spfx worker", &jobs->starts[slot]);
+    jobs->threads[slot] = start_worker(&jobs->starts[slot]);
     if (jobs->threads[slot]) jobs->workers++;
   }
   SDL_UnlockMutex(jobs->mutex);

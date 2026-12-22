@@ -1,0 +1,8 @@
+spfx = "scene 1"
+id = "2f5kznwj47ta"
+[entity.25b9ee0zbgj0]
+<<<<<<< ours
+a = 1
+=======
+a = 2
+>>>>>>> theirs

@@ -18,6 +18,7 @@ extern "C" {
 #define SPFX_MESH_LAYOUT     0x0000000200000001ull
 #define SPFX_MATERIAL_LAYOUT 0x0000000300000001ull
 #define SPFX_SETTINGS_LAYOUT 0x0000000400000001ull
+#define SPFX_SCENE_LAYOUT    0x0000000500000001ull // the payload is what spfx_cook returns
 
 // ---- Images ----
 
