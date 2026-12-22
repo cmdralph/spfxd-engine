@@ -26,11 +26,6 @@
 #include <spfx/script.h>
 #include <spfx/script_blob.h>
 
-// The dependency's settings give both the C++ linkage specifier, which C cannot parse.
-#ifndef __cplusplus
-#undef LUA_API
-#undef LUACODE_API
-#endif
 #include "lua.h"
 #include "lualib.h"
 
