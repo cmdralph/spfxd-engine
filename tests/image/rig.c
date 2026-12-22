@@ -1,17 +1,18 @@
 #include "rig.h"
 
+#include "gpu_backends.h"
+
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 
 #define MAX_BACKENDS  4
 #define MAX_RESOURCES 256
 
-// Devices are kept for the whole program: making one compiles every shader.
+// Devices are kept for the whole program: making one compiles every shader, and the pictures of all of them
+// are compared after each test.
 typedef struct device {
-  const char *name;
-  gfx_device *gfx;
+  gpu_test gpu; // Holds what the device itself reports and allocates.
   rnd_renderer *renderer;
-  long long allocations;
   rig *current;
 } device;
 
@@ -21,82 +22,41 @@ static gfx_texture textures[MAX_RESOURCES];
 static gfx_buffer buffers[MAX_RESOURCES];
 static int texture_count, buffer_count;
 
-static void *count_allocations(void *user, void *ptr, size_t old_size, size_t new_size) {
-  device *d = user;
-  (void)old_size;
-  if (!new_size) {
-    free(ptr);
-    return NULL;
-  }
-  d->allocations++;
-  return realloc(ptr, new_size);
-}
-
+// What the renderer reports, warnings included.
 static void on_diag(void *user, const spfx_diag *diag) {
   device *d = user;
-  rig *t = d->current;
-  if (!t || t->reports >= t->expected)
-    test_fail(__FILE__, __LINE__, "%s: unexpected report %s: %s", d->name, diag->code ? diag->code : "",
-              diag->message);
-  if (!t) return;
-  t->reports++;
-  snprintf(t->code, sizeof(t->code), "%s", diag->code ? diag->code : "");
-}
-
-// SPFX_GPU_TESTS names the backends to test, separated by commas; "none" skips them. Unset: every backend
-// this system supports, and each of them must start.
-static bool is_wanted(const char *name, bool usual) {
-  const char *list = getenv("SPFX_GPU_TESTS");
-  if (!list || !list[0]) return usual;
-  size_t length = strlen(name);
-  for (const char *at = list; at; at = strchr(at, ',')) {
-    at += *at == ',';
-    if (strncmp(at, name, length) == 0 && (at[length] == ',' || !at[length])) return true;
+  if (!d->current) {
+    test_fail(__FILE__, __LINE__, "%s: %s", d->gpu.name, diag->message);
+    return;
   }
-  return false;
+  d->current->reports++;
+  snprintf(d->current->code, sizeof(d->current->code), "%s", diag->code);
 }
 
 static void close_devices(void) {
   for (int i = 0; i < device_count; i++) {
     rnd_destroy(devices[i].renderer);
-    gfx_destroy(devices[i].gfx);
+    gfx_destroy(devices[i].gpu.gfx);
   }
   SDL_Quit();
 }
 
 static void open_devices(void) {
-#if defined(__APPLE__)
-  const bool metal = true, es = false;
-#elif defined(_WIN32)
-  const bool metal = false, es = false;
-#else
-  const bool metal = false, es = true;
-#endif
-  const struct {
-    const char *name;
-    gfx_backend backend;
-    bool usual;
-  } wanted[MAX_BACKENDS] = {
-      {"metal", GFX_SDL, metal}, {"vulkan", GFX_SDL, !metal}, {"gl", GFX_GL, true}, {"es", GFX_GLES, es}};
   device_count = 0;
   atexit(close_devices);
-  for (int i = 0; i < MAX_BACKENDS; i++) {
-    if (!is_wanted(wanted[i].name, wanted[i].usual)) continue;
+  for (int next = 0; device_count < MAX_BACKENDS;) {
     device *d = &devices[device_count];
-    *d = (device){.name = wanted[i].name};
-    spfx_allocator allocator = {count_allocations, d};
-    spfx_diag_sink diag = {on_diag, d};
-    gfx_desc desc = {.backend = wanted[i].backend, .debug = true, .allocator = allocator, .diag = diag};
-    d->gfx = gfx_create(&desc);
-    if (!d->gfx) {
-      test_fail(__FILE__, __LINE__, "%s doesn't start on this machine.", d->name);
+    *d = (device){.gpu = {.next = next}};
+    if (!gpu_next(&d->gpu)) break;
+    next = d->gpu.next;
+    d->renderer =
+        rnd_create(&(rnd_desc){.gfx = d->gpu.gfx, .allocator = {gpu_alloc, &d->gpu}, .diag = {on_diag, d}});
+    if (d->renderer) {
+      device_count++;
       continue;
     }
-    d->renderer = rnd_create(&(rnd_desc){.gfx = d->gfx, .allocator = allocator, .diag = diag});
-    if (d->renderer)
-      device_count++;
-    else
-      gfx_destroy(d->gfx);
+    test_fail(__FILE__, __LINE__, "%s: the renderer doesn't start. %s", d->gpu.name, d->gpu.diag_message);
+    gfx_destroy(d->gpu.gfx);
   }
 }
 
@@ -127,8 +87,8 @@ static int largest_difference(const uint8_t *a, const uint8_t *b) {
 static void compare(const char *test, int number, const device *a, const device *b, const rig_picture *left,
                     const rig_picture *right, bool exact) {
   if (left->width != right->width || left->height != right->height) {
-    test_fail(__FILE__, __LINE__, "%s: picture %d has another size on %s than on %s", test, number, a->name,
-              b->name);
+    test_fail(__FILE__, __LINE__, "%s: picture %d has another size on %s than on %s", test, number,
+              a->gpu.name, b->gpu.name);
     return;
   }
   size_t pixels = (size_t)left->width * left->height, far_off = 0, unequal = 0;
@@ -150,10 +110,10 @@ static void compare(const char *test, int number, const device *a, const device 
       __FILE__, __LINE__,
       "%s: picture %d differs between %s and %s: %zu pixels, %zu of them by more than 8, at most %d, mean "
       "%.3f",
-      test, number, a->name, b->name, unequal, far_off, largest, mean);
-  snprintf(name, sizeof(name), "image_%s_%d_%s", test, number, a->name);
+      test, number, a->gpu.name, b->gpu.name, unequal, far_off, largest, mean);
+  snprintf(name, sizeof(name), "image_%s_%d_%s", test, number, a->gpu.name);
   rig_save(name, left);
-  snprintf(name, sizeof(name), "image_%s_%d_%s", test, number, b->name);
+  snprintf(name, sizeof(name), "image_%s_%d_%s", test, number, b->gpu.name);
   rig_save(name, right);
 }
 
@@ -170,21 +130,24 @@ void rig_run(const char *name, void (*body)(rig *t)) {
     device *d = &devices[i];
     rig *t = &rigs[i];
     *t = (rig){.test = name,
-               .backend = d->name,
-               .gfx = d->gfx,
+               .backend = d->gpu.name,
+               .gfx = d->gpu.gfx,
                .renderer = d->renderer,
                .list = rnd_view_list(d->renderer)};
     d->current = t;
     body(t);
-    if (t->reports != t->expected)
-      test_fail(__FILE__, __LINE__, "%s on %s: %d reports, expected %d", name, d->name, t->reports,
-                t->expected);
+    int reports = t->reports + d->gpu.diag_count;
+    if (reports != t->expected)
+      test_fail(__FILE__, __LINE__, "%s on %s: %d reports, expected %d. The last: %s %s", name, d->gpu.name,
+                reports, t->expected, t->code, d->gpu.diag_message);
+    d->gpu.diag_count = 0;
+    if (gfx_lost(t->gfx)) test_fail(__FILE__, __LINE__, "%s: the device was lost.", d->gpu.name);
     if (t->target.id) gfx_texture_destroy(t->gfx, t->target);
     free_resources(t->gfx);
     d->current = NULL;
     if (!i) continue;
     if (t->picture_count != rigs[0].picture_count)
-      test_fail(__FILE__, __LINE__, "%s drew %d pictures on %s", name, t->picture_count, d->name);
+      test_fail(__FILE__, __LINE__, "%s drew %d pictures on %s", name, t->picture_count, d->gpu.name);
     for (int p = 0; p < BAS_MIN(t->picture_count, rigs[0].picture_count); p++)
       compare(name, p, &devices[0], d, &rigs[0].pictures[p], &t->pictures[p], t->exact);
   }
@@ -260,7 +223,7 @@ void rig_end(rig *t) {
 
 long long rig_allocations(const rig *t) {
   for (int i = 0; i < device_count; i++)
-    if (devices[i].current == t) return devices[i].allocations;
+    if (devices[i].current == t) return devices[i].gpu.allocations;
   return 0;
 }
 

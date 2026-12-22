@@ -24,8 +24,8 @@ typedef struct rig {
   rig_picture pictures[RIG_PICTURES];
   int picture_count;
   bool exact;    // The backends must agree on every byte.
-  int reports;   // Diagnostics filed so far.
-  int expected;  // How many the test provokes.
+  int reports;   // Diagnostics the renderer filed so far.
+  int expected;  // How many the test provokes, those of gfx included.
   char code[64]; // The last one's code.
 } rig;
 
