@@ -6,6 +6,8 @@
 
 #include <cmath>
 
+#include <spfx/tools/document.h>
+
 using namespace Luau;
 
 namespace {
@@ -214,13 +216,25 @@ struct reader : sct_reporter {
     if (call->args.size > 1 || (call->args.size && !path)) return usage(call, "spfx.image(\"art/hero.png\")");
     f.kind = SPFX_KIND_ASSET;
     f.asset_kind = "image";
-    if (!path || !path->value.size || !names.find) return true;
+    if (!path || !path->value.size) return true;
     const char *name = keep(path->value);
+    if (name[0] == '@') return image_reference(f, path->location, name);
+    if (!names.find) return true;
     f.asset = names.find(names.user, name);
     if (!f.asset.value)
       report(SPFX_WARNING, "script.missing-asset", path->location,
              "Check the path. It starts at the project folder, not at the script.",
              std::string("There's no file ") + quoted(name) + ", so " + quoted(f.name) + " starts empty.");
+    return true;
+  }
+
+  // Generated code names an image by its ID, which stays right when the file moves.
+  bool image_reference(field &f, const Location &at, const char *text) {
+    spfx_ref ref;
+    if (!spfx_ref_parse(text, &ref) || !ref.asset.value || ref.depth)
+      return wrong(at, "Write the path of the image, like \"art/hero.png\".",
+                   quoted(text) + " doesn't refer to an image.");
+    f.asset = ref.part[0] ? spfx_id_derive_name(ref.asset, ref.part) : ref.asset;
     return true;
   }
 

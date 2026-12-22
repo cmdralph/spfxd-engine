@@ -149,3 +149,31 @@ TEST(names_are_suggested_only_when_close) {
   CHECK(!sct_nearest("", names, 3));
   CHECK(!sct_nearest("a_name_much_longer_than_anybody_would_ever_type_by_hand", names, 3));
 }
+
+TEST(problems_in_a_sheet_name_the_row) {
+  fixture *f = fixture_open();
+  const char *source = "local M = {}\nwiat(1)\nprint(nme)\nprint(oops)\nreturn M\nlocal";
+  const char *good_until_the_end = "local M = {}\nwiat(1)\nprint(nme)\nprint(oops)\nreturn M\n";
+  char label[] = "when it starts: wait";
+  const sct_line lines[] = {{{0}, {0}, NULL}, {{11}, {12}, label}, {{11}, {0}, NULL}};
+  CHECK_INT(fixture_check(f, good_until_the_end), 3);
+  CHECK_INT(f->seen[0].line, 2);
+  sct_env_set_lines(f->env, SCRIPT_ID, lines, 3);
+  label[0] = '?'; // It has its own copy.
+  fixture_forget(f);
+  CHECK_INT(spfx_script_check(f->env, SCRIPT_ID), 3);
+  CHECK_STR(f->seen[0].message, "when it starts: wait: There's nothing called \"wiat\".");
+  CHECK_STR(f->seen[0].hint, "Did you mean `wait`?");
+  CHECK_INT(f->seen[0].object.value, 12);
+  CHECK_INT(f->seen[0].asset.value, SCRIPT_ID.value);
+  CHECK(!f->seen[0].line && !f->seen[0].column);
+  CHECK_INT(f->seen[1].object.value, 11); // No block, no label.
+  CHECK_STR(f->seen[1].message, "There's nothing called \"nme\".");
+  CHECK_INT(f->seen[2].object.value, 0); // Past the last entry.
+  CHECK_INT(f->seen[2].line, 0);
+  // New text is a plain script until it gets lines of its own.
+  CHECK_INT(fixture_check(f, source), 1);
+  CHECK_INT(f->seen[0].line, 6);
+  sct_env_set_lines(f->env, (spfx_id){99}, lines, 3);
+  fixture_close(f);
+}
