@@ -1,0 +1,10 @@
+if(SPFX_DEP_IMPORT)
+  spfx_import(cgltf LIBS cgltf INCLUDES include)
+  return()
+endif()
+
+file(WRITE "${CMAKE_BINARY_DIR}/cgltf.c" "#define CGLTF_IMPLEMENTATION\n#include \"cgltf.h\"\n")
+add_library(cgltf STATIC "${CMAKE_BINARY_DIR}/cgltf.c")
+target_include_directories(cgltf PRIVATE "${SPFX_DEP_SOURCE}")
+install(TARGETS cgltf ARCHIVE DESTINATION lib)
+install(FILES "${SPFX_DEP_SOURCE}/cgltf.h" DESTINATION include)

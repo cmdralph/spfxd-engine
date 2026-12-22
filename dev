@@ -1,0 +1,41 @@
+#!/bin/sh
+# Builds and tests the engine. One heavy job runs at a time on this machine, whichever worktree starts it.
+set -eu
+cd "$(dirname "$0")"
+
+usage() { sed -n '/^```$/,/^```$/p' CLAUDE.md | sed '1d;$d'; exit "${1:-0}"; }
+
+cache=${SPFX_CACHE_DIR:-$(git rev-parse --path-format=absolute --git-common-dir)/../.cache}
+mkdir -p "$cache"
+if [ -z "${SPFX_LOCKED:-}" ] && [ "${1:-}" != fmt ] && [ $# -gt 0 ]; then
+  export SPFX_LOCKED=1
+  if command -v lockf >/dev/null; then exec lockf -k "$cache/heavy.lock" "$0" "$@"; fi
+  if command -v flock >/dev/null; then exec flock "$cache/heavy.lock" "$0" "$@"; fi
+fi
+
+export CCACHE_DIR="${CCACHE_DIR:-$cache/ccache}" CCACHE_BASEDIR="$PWD" CCACHE_NOHASHDIR=1 CCACHE_MAXSIZE=8G
+export SPFX_JOBS="${SPFX_JOBS:-6}"
+launcher=
+if command -v ccache >/dev/null; then
+  launcher="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache"
+fi
+
+configure() { cmake --preset "$1" --log-level=NOTICE $launcher >/dev/null; }
+build() { p=$1; shift; configure "$p"; nice -n 5 cmake --build "build/$p" --parallel "$SPFX_JOBS" ${1:+--target "$@"}; }
+run_tests() { p=$1; shift; ctest --test-dir "build/$p" --output-on-failure --no-tests=error -j 4 ${1:+-R "$1"}; }
+
+command=${1:-help}
+[ $# -gt 0 ] && shift
+case $command in
+  check) build dev; run_tests dev ;;
+  asan) build asan; run_tests asan "$@" ;;
+  release) build release "$@" ;;
+  build) build dev "$@" ;;
+  test) build dev; run_tests dev "$@" ;;
+  fmt)
+    files=$( { git diff --name-only --diff-filter=d HEAD; git ls-files --others --exclude-standard; } |
+      grep -E '\.(c|h|cpp|m)$' || true)
+    [ -z "$files" ] || $(xcrun -f clang-format 2>/dev/null || command -v clang-format) -i $files ;;
+  help) usage ;;
+  *) echo "./dev doesn't know the command \"$command\"." >&2; usage 1 ;;
+esac

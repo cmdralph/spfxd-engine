@@ -1,0 +1,10 @@
+if(SPFX_DEP_IMPORT)
+  spfx_import(sheenbidi LIBS sheenbidi INCLUDES include)
+  return()
+endif()
+
+add_library(sheenbidi STATIC "${SPFX_DEP_SOURCE}/Source/SheenBidi.c")
+target_include_directories(sheenbidi PRIVATE "${SPFX_DEP_SOURCE}/Headers" "${SPFX_DEP_SOURCE}/Source")
+target_compile_definitions(sheenbidi PRIVATE SB_CONFIG_UNITY)
+install(TARGETS sheenbidi ARCHIVE DESTINATION lib)
+install(DIRECTORY "${SPFX_DEP_SOURCE}/Headers/" DESTINATION include)

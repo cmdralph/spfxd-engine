@@ -1,0 +1,23 @@
+if(SPFX_DEP_IMPORT)
+  find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3-static
+    PATHS "${SPFX_DEP_PREFIX}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+  add_library(dep::sdl INTERFACE IMPORTED GLOBAL)
+  target_link_libraries(dep::sdl INTERFACE SDL3::SDL3-static)
+  return()
+endif()
+
+set(SDL_SHARED OFF)
+set(SDL_STATIC ON)
+set(SDL_INSTALL ON)
+set(SDL_UNINSTALL OFF)
+set(SDL_INSTALL_DOCS OFF)
+set(SDL_TEST_LIBRARY OFF)
+set(SDL_TESTS OFF)
+set(SDL_EXAMPLES OFF)
+# The engine has its own renderer and mixes sound with miniaudio.
+set(SDL_RENDER OFF)
+set(SDL_AUDIO OFF)
+set(SDL_CAMERA OFF)
+set(SDL_DISKAUDIO OFF)
+set(SDL_WERROR OFF)
+add_subdirectory("${SPFX_DEP_SOURCE}" sdl)
