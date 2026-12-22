@@ -1,7 +1,7 @@
 // A project on disk with a small scene, opened in a session without a window.
 //
-// The viewport is 800 by 600 pixels and starts at zoom 1 with the origin in its middle. A unit is 32 pixels, the
-// size of stone.png.
+// The viewport is 800 by 600 pixels and starts at zoom 1 with the origin in its middle. A unit is 32 pixels,
+// the size of stone.png.
 #ifndef TEST_SESSION_SUPPORT_H
 #define TEST_SESSION_SUPPORT_H
 
@@ -11,19 +11,19 @@
 #include <spfx/app.h>
 #include <spfx/input.h>
 
-#define FOX     "25b9ee0zbgj0" // A sprite of one unit at the origin.
-#define TREES   "1hy43kwjrp1x" // A group at (5, 0), turned by 90 degrees and twice as large.
-#define OAK     "5a7z3dj8fssz" // In it, one unit along its x: at (5, 2) in the world, two units large.
-#define ELM     "1awsh8vhtpre" // In it, at its middle.
-#define SUN     "7s3c4dwa7n36"
-#define CAMERA  "59zt24mnpzx4"
-#define STONE   "8j47e65gh2bh" // art/stone.png
-#define KNIGHT  "1h15g5e4g7x0" // models/knight.glb
-#define SCENE   "2f5kznwj47ta" // scenes/one.scene.toml
-#define SECOND  "1fv4dk79q9g8" // scenes/two.scene.toml
-#define WALKER  "5th82f7ag3bc" // scripts/walker.luau
-#define UNIT    32.0f
-#define MIDDLE  SPFX_VEC2(400, 300)
+#define FOX    "25b9ee0zbgj0" // A sprite of one unit at the origin.
+#define TREES  "1hy43kwjrp1x" // A group at (5, 0), turned by 90 degrees and twice as large.
+#define OAK    "5a7z3dj8fssz" // In it, one unit along its x: at (5, 2) in the world, two units large.
+#define ELM    "1awsh8vhtpre" // In it, at its middle.
+#define SUN    "7s3c4dwa7n36"
+#define CAMERA "59zt24mnpzx4"
+#define STONE  "8j47e65gh2bh" // art/stone.png
+#define KNIGHT "1h15g5e4g7x0" // models/knight.glb
+#define SCENE  "2f5kznwj47ta" // scenes/one.scene.toml
+#define SECOND "1fv4dk79q9g8" // scenes/two.scene.toml
+#define WALKER "5th82f7ag3bc" // scripts/walker.luau
+#define UNIT   32.0f
+#define MIDDLE SPFX_VEC2(400, 300)
 
 typedef struct rig {
   char base[700], root[800], user[800];
@@ -43,6 +43,8 @@ void rig_play(rig *r); // Gives the session an app without a window.
 void rig_frames(rig *r, int count);
 // Updates until the pictures and models are there.
 void rig_ready(rig *r);
+// Updates until the game that was started runs. Both wait by the clock, because loading does too.
+void rig_playing(rig *r);
 
 void rig_write(const rig *r, const char *path, const char *text);
 void rig_remove(const rig *r, const char *path);
@@ -75,11 +77,12 @@ void release(rig *r, float x, float y);
 void drag(rig *r, float x0, float y0, float x1, float y1); // In several moves.
 void click(rig *r, float x, float y);
 
-#define CHECK_VEC3(actual, x_, y_, z_, tolerance)                                                              \
+#define CHECK_VEC3(actual, x_, y_, z_, tolerance)                                                            \
   do {                                                                                                       \
     spfx_vec3 v_ = (actual);                                                                                 \
-    if (!(fabsf(v_.x - (float)(x_)) <= (float)(tolerance) && fabsf(v_.y - (float)(y_)) <= (float)(tolerance) &&   \
-          fabsf(v_.z - (float)(z_)) <= (float)(tolerance)))                                                    \
+    if (!(fabsf(v_.x - (float)(x_)) <= (float)(tolerance) &&                                                 \
+          fabsf(v_.y - (float)(y_)) <= (float)(tolerance) &&                                                 \
+          fabsf(v_.z - (float)(z_)) <= (float)(tolerance)))                                                  \
       test_fail(__FILE__, __LINE__, "%s is (%g, %g, %g), expected (%g, %g, %g)", #actual, (double)v_.x,      \
                 (double)v_.y, (double)v_.z, (double)(x_), (double)(y_), (double)(z_));                       \
   } while (0)
