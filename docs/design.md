@@ -141,6 +141,11 @@ A choice between them is a choice of structure. If someone can turn one into ano
   "9 more", which stays open once opened. A script's own fields come right after the position, because they are what the
   person made. A field never disappears while the thing stays selected.
 * Pointing at a row lights the thing up in the scene, and the other way round.
+* In the scene, a press selects and a drag moves. Shift adds, ⌘ toggles. During a drag Shift keeps to one axis and ⌘ turns
+  snapping round. Dragging empty scene draws a box, in Canvas it pans and Shift draws the box. A thing that fills the
+  view, like a backdrop, counts as empty until it is selected. In 3D a drag stays on the ground, not on the glass.
+* While the game runs, clicks are the game's and ⌘-click selects. Paused, a plain click selects. Nothing in the scene can
+  be dragged until Stop.
 
 **From opening the editor to a running change, for someone new**
 
