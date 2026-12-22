@@ -336,7 +336,7 @@ static int combo_list(spfx_ui *ui, ui_node *combo, const char *name, const char 
   for (int i = 0; i < BAS_MIN(count, COMBO_MEASURED); i++)
     wide = BAS_MAX(wide, ui_text_span(ui, s, combo, items[i]) + beside);
   wide = BAS_MIN(wide, UI_MENU_MAX_W);
-  float room = s->size.y - UI_SCREEN_MARGIN - 2 * pad;
+  float room = ui_popup_room(ui, s, UI_Y) - 2 * pad;
   float high = BAS_MIN((float)count * row_h, BAS_MAX(room, row_h));
 
   int picked = -1;

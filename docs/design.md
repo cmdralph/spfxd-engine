@@ -42,7 +42,8 @@ lines. Never from capitals or letter spacing.
 
 Weights: 400 to read, 500 to press, 600 for names. A line never changes weight when its state changes, because it would
 move its neighbours. Numbers that change have digits of equal width. Text that wraps has lines of 1.4 times its size and
-stays under 70 characters wide.
+stays under 70 characters wide. In a line, words, fields and numbers share the baseline; what has no text (icon, slider,
+swatch, picture) is centred on the height of the capital letters.
 
 **Space.** 4, 8, 12, 16, 24 (`SPACE_XS` to `SPACE_XL`) and nothing between. Things that belong together are 4 or 8
 apart, groups 16, sections 24. Prefer space to a line, and a line to a box. Left edges line up over the whole height of
