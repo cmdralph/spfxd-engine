@@ -124,6 +124,8 @@ struct spfx_script_env {
   BAS_ARRAY(sct_file *) files; // In the order of their ids, so that nothing depends on the order of loading.
   sct_checker *checker;        // NULL until something is checked.
   uint64_t checker_key;        // Hash of the definitions it was made from.
+  struct sht_vocabulary *vocabulary; // The words of sheets; NULL until something asks for them.
+  spfx_importer sheet_importer;      // The project keeps a pointer to it.
 };
 
 const sct_file *sct_env_file(const spfx_script_env *env, spfx_id script); // NULL if unknown
@@ -141,6 +143,12 @@ const char *sct_nearest(const char *name, const char *const *candidates, size_t 
 
 // Whether a name matches [a-z][a-z0-9_]* and fits a payload.
 bool sct_good_name(const char *name);
+
+// ---- tools/sheet/compile.c ----
+
+// Gives the environment the Luau of a sheet without reporting anything, so its fields are known before it is
+// cooked. False if it can't be compiled; then the environment forgets it.
+bool sct_sheet_give(spfx_script_env *env, const spfx_store *store, spfx_id sheet);
 
 #ifdef __cplusplus
 }
