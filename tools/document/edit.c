@@ -329,7 +329,9 @@ static doc_outcome replace_line(maker *m, doc_object *object, int index, const c
     if (target != index && (*key == '[' || !bas_str_eq(there, doc_group_home(object, bas_str(key)))))
       target = index;
   }
-  if (target == index && strcmp(line ? line : value, line ? m->done.before_line : now) == 0) return DOC_HELD;
+  // A line that stays as it is only counts if it already says the value: an edit's line may say another one.
+  if (target == index && strcmp(value, now) == 0 && (!line || strcmp(line, m->done.before_line) == 0))
+    return DOC_HELD;
 
   if (line) {
     doc_entry old = doc_entry_take(object, index), entry;

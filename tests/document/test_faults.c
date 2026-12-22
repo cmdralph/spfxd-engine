@@ -302,3 +302,21 @@ TEST(faults_undoing_a_large_step_reads_each_object_once) {
   CHECK(allocated < 8u << 20);
   spfx_store_destroy(store);
 }
+
+TEST(faults_a_move_writes_the_parent_it_moves_to) {
+  fixture f;
+  const char *start = HEAD E(A) E(B) IN("0hyen3ssb651");
+  spfx_id doc = open_text(&f, start);
+  // The lines are those of a line that stays as it was, which is not what the move says.
+  const char *line = IN("0hyen3ssb651");
+  spfx_doc_edit move = {.kind = SPFX_DOC_EDIT_MOVE,
+                        .at = AT(doc, B),
+                        .before_line = line,
+                        .after_line = line,
+                        .to = {spfx_id_parse(A), {0}}};
+  CHECK_INT(spfx_doc_apply(f.store, &move, 1, "Move", NULL, 0), 0);
+  CHECK_TEXT(&f, doc, HEAD E(A) E(B) IN(A));
+  CHECK(spfx_doc_undo(f.store, doc));
+  CHECK_TEXT(&f, doc, start);
+  fixture_stop(&f);
+}
