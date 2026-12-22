@@ -267,9 +267,8 @@ struct txt_system {
   BAS_ARRAY(uint32_t) answer_text;
   txt_system_answer system_answers[TXT_SYSTEM_ANSWERS];
   int system_answer_count, system_answer_next;
-  // The request the last frame ran out of time on, so that it goes on where it stopped.
+  // The search being run now. One that ran out of time is kept with the answers and goes on from there.
   struct {
-    uint64_t hash;
     int attempt;
     txt_face_picker offered;
   } asking;
