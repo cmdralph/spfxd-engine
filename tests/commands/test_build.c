@@ -291,6 +291,77 @@ TEST(command_new_names_the_project) {
   spfx_store_destroy(store);
 }
 
+static bool there(const char *folder, const char *path) {
+  char full[1500];
+  snprintf(full, sizeof(full), "%s/%s", folder, path);
+  return SDL_GetPathInfo(full, NULL);
+}
+
+// A "new" that can't finish takes back what it made and nothing else, and never tells a person to delete a
+// folder that may hold their files.
+TEST(command_new_that_fails_leaves_only_what_was_there) {
+  char folder[1024], line[1400], path[1400], user[1100];
+  fresh_folder("new-fails", folder);
+  seen s = {0};
+  spfx_store *store = spfx_store_create(&(spfx_store_desc){.diag = {seen_diag, &s}});
+  spfx_commands *commands = spfx_commands_create((spfx_allocator){0});
+  spfx_command_context context = {.store = store, .print = seen_line, .print_user = &s};
+
+  // A scene of theirs where the start scene goes.
+  snprintf(user, sizeof(user), "%s/user", folder);
+  SDL_setenv_unsafe("SPFX_USER_DIR", user, 1);
+  snprintf(path, sizeof(path), "%s/have/scenes", folder);
+  CHECK(SDL_CreateDirectory(path));
+  snprintf(path, sizeof(path), "%s/have/scenes/main.scene.toml", folder);
+  write_text(path, "mine\n");
+  snprintf(line, sizeof(line), "new \"%s/have\" \"My Game\"", folder);
+  CHECK(!spfx_command_run(commands, &context, line));
+  CHECK(strstr(s.text, "scenes/main.scene.toml") != NULL);
+  CHECK(strstr(s.text, "Delete") == NULL);
+  char *kept = read_text(path);
+  CHECK_STR(kept, "mine\n");
+  SDL_free(kept);
+  snprintf(path, sizeof(path), "%s/have", folder);
+  CHECK(!there(path, "project.toml") && !there(path, ".gitignore") && !there(path, "art"));
+
+  // A user folder that can't be used: nothing is made, and the same command works once it is put right.
+  snprintf(user, sizeof(user), "%s/not-a-folder", folder);
+  write_text(user, "x");
+  SDL_setenv_unsafe("SPFX_USER_DIR", user, 1);
+  s.text[0] = 0;
+  snprintf(line, sizeof(line), "new \"%s/deeper/fresh\" \"My Game\"", folder);
+  CHECK(!spfx_command_run(commands, &context, line));
+  CHECK(strstr(s.text, "Delete") == NULL);
+  CHECK(!there(folder, "deeper"));
+  snprintf(user, sizeof(user), "%s/user", folder);
+  SDL_setenv_unsafe("SPFX_USER_DIR", user, 1);
+  CHECK(spfx_command_run(commands, &context, line));
+
+#ifndef _WIN32
+  // A failure after most of it was made: their folder takes no files, so the scene can't be written.
+  snprintf(path, sizeof(path), "%s/late/scenes", folder);
+  CHECK(SDL_CreateDirectory(path));
+  snprintf(path, sizeof(path), "%s/late/notes.txt", folder);
+  write_text(path, "mine\n");
+  snprintf(path, sizeof(path), "%s/late/scenes", folder);
+  CHECK_INT(chmod(path, 0500), 0);
+  s.text[0] = 0;
+  snprintf(line, sizeof(line), "new \"%s/late\" \"My Game\"", folder);
+  CHECK(!spfx_command_run(commands, &context, line));
+  CHECK_INT(chmod(path, 0700), 0);
+  CHECK(strstr(s.text, "Delete") == NULL);
+  snprintf(path, sizeof(path), "%s/late", folder);
+  CHECK(there(path, "notes.txt") && there(path, "scenes"));
+  static const char *const MADE[] = {"project.toml", ".gitignore", ".gitattributes", ".spfx", "prefabs",
+                                     "sheets",       "materials",  "art",            "models", "scripts"};
+  for (int i = 0; i < BAS_COUNT(MADE); i++)
+    if (there(path, MADE[i])) test_fail(__FILE__, __LINE__, "%s was left behind", MADE[i]);
+  CHECK(spfx_command_run(commands, &context, line));
+#endif
+  spfx_commands_destroy(commands);
+  spfx_store_destroy(store);
+}
+
 // The pack goes over an earlier pack and over nothing else: a slip of the Tab key must not cost a scene.
 TEST(command_pack_replaces_only_an_earlier_pack) {
   rig r;
