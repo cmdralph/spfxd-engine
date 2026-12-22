@@ -635,7 +635,7 @@ bool gen_write(bas_arena *arena, const char *root, const gen_outputs *outputs, s
     size_t size = 0;
     const char *old = read_bytes(arena, path, OUTPUT_LIMIT, &size);
     bool same = old && size == o->size && memcmp(old, o->text, size) == 0;
-    if (old && !same && size && strncmp(old, GEN_MARK, strlen(GEN_MARK)) != 0)
+    if (old && !same && strncmp(old, GEN_MARK, strlen(GEN_MARK)) != 0)
       gen_error(&g, "schema.output", path, (gen_pos){0}, "Rename the schema file, or move this one away.",
                 "schemagen did not write this file, so it will not replace it.");
     bas_arena_restore(arena, mark);
