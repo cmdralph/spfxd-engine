@@ -168,23 +168,40 @@ static void choose(void *user, const uint64_t *nodes, int64_t count, spfx_ui_sel
   }
 }
 
-typedef struct lit_shape {
-  float corner, before; // `before`: the icon left of the name belongs to it.
-} lit_shape;
+// The whole row around its name, from the last frame, because only the tree knows how it lays its rows out.
+typedef struct row_shape {
+  float corner, left, right, above, below; // Beyond the name, on each side.
+  bool known;
+} row_shape;
+
+static spfx_rect row_around(spfx_rect r, const row_shape *shape) {
+  return (spfx_rect){r.x - shape->left, r.y - shape->above, r.w + shape->left + shape->right,
+                     r.h + shape->above + shape->below};
+}
 
 static void draw_lit(spfx_ui_draw *draw, spfx_rect r, void *user) {
-  const lit_shape *shape = user;
-  r.x -= shape->before;
-  r.w += shape->before;
+  const row_shape *shape = user;
+  if (!shape->known) return;
   spfx_color wash = spfx_ui_draw_color(draw, SPFX_UI_C_HOVER);
-  spfx_ui_draw_rect(draw, r, wash, shape->corner, 0, wash);
+  spfx_ui_draw_rect(draw, row_around(r, shape), wash, shape->corner, 0, wash);
 }
 
 // With high contrast, where the fill of a chosen row alone would say too little.
 static void draw_chosen(spfx_ui_draw *draw, spfx_rect r, void *user) {
-  const lit_shape *shape = user;
-  r = (spfx_rect){r.x - shape->before - 4, r.y - 2, r.w + shape->before + 4, r.h + 4}; // Clear of the icon.
-  spfx_ui_draw_rect(draw, r, (spfx_color){0}, shape->corner, 1, spfx_ui_draw_color(draw, SPFX_UI_C_ACCENT));
+  const row_shape *shape = user;
+  if (!shape->known) return;
+  spfx_ui_draw_rect(draw, row_around(r, shape), (spfx_color){0}, shape->corner, 1,
+                    spfx_ui_draw_color(draw, SPFX_UI_C_ACCENT));
+}
+
+static void measure_row(look *l, spfx_ui_id row, spfx_ui_id name, row_shape *out) {
+  spfx_rect a = spfx_ui_rect_of(l->ui, row), b = spfx_ui_rect_of(l->ui, name);
+  *out = (row_shape){.corner = spfx_ui_points(l->ui, SPFX_UI_N_RADIUS_S),
+                     .left = b.x - a.x,
+                     .right = a.x + a.w - b.x - b.w,
+                     .above = b.y - a.y,
+                     .below = a.y + a.h - b.y - b.h,
+                     .known = a.w > 0 && b.w > 0};
 }
 
 void look_outline(look *l, const spfx_ui_box *box) {
@@ -200,16 +217,16 @@ void look_outline(look *l, const spfx_ui_box *box) {
     for (size_t i = 1; i < l->node_count; i++)
       if (l->nodes[i].visible && l->nodes[i].count) spfx_ui_tree_set_open(l->tree, l->nodes[i].id, true);
   uint64_t lit = look_lit(l);
-  lit_shape *shape = look_keep(l, sizeof(*shape));
-  *shape = (lit_shape){spfx_ui_points(l->ui, SPFX_UI_N_RADIUS_S), spfx_ui_points(l->ui, SPFX_UI_N_MARK) + 8};
   ses_item under = {0};
   spfx_ui_tree_begin(l->ui, "Outline", l->tree, &model, box);
   spfx_ui_tree_row row;
   while (spfx_ui_tree_next(l->ui, &row)) {
     const look_node *n = look_node_of(l, row.node);
     if (!n) continue;
-    bool made = !n->row.item.id.value; // By the running game.
-    if (spfx_ui_get_signal(l->ui, row.id).hovered) under = n->row.item;
+    bool made = !n->row.item.id.value;                        // By the running game.
+    bool pointed = spfx_ui_get_signal(l->ui, row.id).hovered; // Then the tree lights it up itself.
+    if (pointed) under = n->row.item;
+    row_shape *shape = look_keep(l, sizeof(*shape));
     spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "kind",
                                        .icon = (uint8_t)look_kind_icon(n->row.kind),
                                        .style = SPFX_UI_STYLE_MUTED,
@@ -220,10 +237,11 @@ void look_outline(look *l, const spfx_ui_box *box) {
                   &(spfx_ui_box){.id = "name",
                                  .width = SPFX_UI_GROW,
                                  .style = made || !n->row.active ? SPFX_UI_STYLE_MUTED : 0,
-                                 .draw = row.selected   ? (l->prefs.high_contrast ? draw_chosen : NULL)
-                                         : lit == n->id ? draw_lit
-                                                        : NULL,
+                                 .draw = row.selected ? (l->prefs.high_contrast ? draw_chosen : NULL)
+                                         : lit == n->id && !pointed ? draw_lit
+                                                                    : NULL,
                                  .draw_user = shape});
+    measure_row(l, row.id, spfx_ui_last_id(l->ui), shape); // Before it is drawn.
     if (n->row.problems)
       spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "problem",
                                          .icon = SPFX_UI_ICON_PROBLEM,

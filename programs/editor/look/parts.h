@@ -116,11 +116,19 @@ typedef struct look_card { // A floating panel's place.
   bool placed, moved;      // `moved`: by hand, so it stays.
   spfx_vec2 at;            // Points.
   spfx_vec2 grabbed;
+  float rest; // Its height without the values, which scroll.
+  float most; // How high it may become without covering what it is about. 0: as high as the window allows.
 } look_card;
 
 typedef struct look_hsv { // Hue, how strong, how bright: 0 to 1.
   float h, s, v;
 } look_hsv;
+
+typedef struct look_stretch { // Of a flat scene. Zeroed: nothing is known.
+  spfx_vec2 middle;           // In the scene.
+  float zoom, unit;           // `unit`: pixels for each metre.
+  float width, height;        // Of the scene's box, in points.
+} look_stretch;
 
 struct look {
   ses_session *ses;
@@ -133,8 +141,10 @@ struct look {
   float zoom; // Of the UI.
   uint16_t classes[LOOK_CLASSES];
   double clock;
-  float fit_from;     // How wide the scene was before the arrangement changed. 0: the view fits already.
-  look_way built_way; // The arrangement `scene` was measured in.
+  look_stretch stretch;      // What the view shows while editing.
+  look_stretch home, fitted; // Before the arrangement changed, and what was made of it.
+  bool refit;                // The arrangement changed, and the view has yet to follow.
+  look_way built_way;        // The arrangement `scene` was measured in.
   bool stale_theme;
   uint64_t named; // The window's title, as a number.
   uint64_t news;  // What there was to tell when the last frame was made.
@@ -178,6 +188,7 @@ struct look {
   spfx_ui_tree *tree;
   uint64_t revealed;
   uint64_t index_shows; // The same for the index of Pages.
+  int index_settles;    // Frames it still takes to scroll there.
   bool lit_by_list;     // The thing lit up in the scene is the one under the pointer in a list.
   char filter[64];
 
@@ -242,6 +253,8 @@ typedef enum look_shape {
 
 // The control for a property's value. Everything a person does with it reaches the session at once.
 void look_value(look *l, const look_prop *p, look_shape shape);
+// Whether the value names a file that is no longer there.
+bool look_file_gone(look *l, const look_prop *p);
 // A value that is only shown, muted.
 void look_plain_value(look *l, const char *text, const spfx_ui_box *box);
 void look_color(look *l, const look_prop *p, look_shape shape);
@@ -302,6 +315,10 @@ void look_scene_event(look *l, const spfx_event *event);
 spfx_rect look_scene_pixels(const look *l);
 // The part of the scene the selected things cover, in points. False: nothing is selected or it isn't in view.
 bool look_chosen_rect(look *l, spfx_rect *out);
+// The same for what the work is about: the selected things, or else what a person plays.
+bool look_subject_rect(look *l, spfx_rect *out);
+// Everything in the view that has a picture or a shape, in points. It lives until the next frame.
+const ses_thing_shape *look_things(look *l, size_t *count);
 
 // ---- Property rows (rows.c) ----
 

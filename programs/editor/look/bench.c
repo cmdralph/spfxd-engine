@@ -116,10 +116,11 @@ static void other_cell(look *l, const look_prop *p, float width) {
                            .label = look_text(l, "Go back to %s", c->before),
                            .tip = p->live ? "Go back to the saved value" : "Forget the tried value",
                            .style = l->classes[p->live ? LOOK_CELL : LOOK_CELL_CHANGED],
-                           .text_align = SPFX_UI_START,
                            .pad_x = LOOK_TOKEN(SPACE_S),
-                           .width = SPFX_UI_PT(width - KEEP_W - BAR_ROOM)}))
+                           // No wider than its words, which a button has in its middle.
+                           .width = {.kind = SPFX_UI_SIZE_FIT, .max = width - KEEP_W - BAR_ROOM}}))
       look_ask(l, LOOK_DO_DISCARD, p->change);
+    look_space(l);
     if (spfx_ui_button(
             l->ui, NULL,
             &(spfx_ui_box){.id = "keep",
@@ -158,7 +159,8 @@ static void table_row(look *l, size_t prop, columns c) {
       &(spfx_ui_box){.id = "now", .layout = SPFX_UI_ROW, .align = SPFX_UI_CENTER, .width = SPFX_UI_GROW});
   look_value(l, p, LOOK_IN_CELL);
   spfx_ui_end(l->ui);
-  other_cell(l, p, c.other);
+  // While nothing is tried, the name of a file that is gone may use the empty column: it is what to look for.
+  if (l->tried_count || l->play != SES_EDITING || !look_file_gone(l, p)) other_cell(l, p, c.other);
   spfx_ui_end(l->ui);
   line(l);
 }

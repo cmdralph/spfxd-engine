@@ -9,7 +9,9 @@
 #define EDGE        40.0f
 #define COLUMN_W    210.0f  // Of the index, at least.
 #define NARROW      1000.0f // Below this the page is under the scene.
-#define SHORT_INDEX 96.0f
+#define SHORT_INDEX 106.0f  // Three rows: what is chosen, and what the fade lies on.
+#define STEP        20.0f   // Of the index, for each level.
+#define FADE_ROWS   2       // What the fade at the lower edge of the index may lie on.
 
 // ---- Sentences ----
 
@@ -76,19 +78,19 @@ static void sentence(look *l, const look_prop *p, const char *says) {
   spfx_ui_end(l->ui);
 }
 
-static const char *says_of(const look_prop *p) {
+static const char *says_of(const look *l, const look_prop *p) {
   static const struct {
-    const char *key, *says;
-  } own[] = {{"transform.position", "Stands at {}"},
-             {"transform.rotation", "Is turned by {}"},
-             {"transform.scale", "Is {} times its own size"}};
+    const char *key, *one, *several;
+  } own[] = {{"transform.position", "Stands at {}", "Stand at {}"},
+             {"transform.rotation", "Is turned by {}", "Are turned by {}"},
+             {"transform.scale", "Is {} times its own size", "Are {} times their own size"}};
   for (size_t i = 0; i < LOOK_COUNT(own); i++)
-    if (!strcmp(p->p.key, own[i].key)) return own[i].says;
+    if (!strcmp(p->p.key, own[i].key)) return l->chosen_count > 1 ? own[i].several : own[i].one;
   return p->p.says;
 }
 
 static void line(look *l, const look_prop *p) {
-  const char *says = says_of(p);
+  const char *says = says_of(l, p);
   if (says) {
     sentence(l, p, says);
     return;
@@ -285,7 +287,11 @@ static void page(look *l, bool below) {
 
 // ---- Under the scene ----
 
-static void controls(look *l) {
+#define ROOMY 780.0f // From this width on, every control of the bar fits with its words.
+#define TIGHT 560.0f // Below this, only what can't be done anywhere else stays.
+
+static void controls(look *l, float width) {
+  bool playing = l->play != SES_EDITING, roomy = width >= ROOMY, tight = width < TIGHT;
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "controls",
                                       .label = "Tools",
                                       .style = l->classes[LOOK_SIDE],
@@ -296,11 +302,12 @@ static void controls(look *l) {
                                       .width = SPFX_UI_GROW,
                                       .height = LOOK_TOKEN(BAR_H)});
   look_transport(l, true, true);
-  if (l->tried_count) {
+  if (playing)
+    spfx_ui_label(l->ui, "Playing a copy", &(spfx_ui_box){.id = "copy", .style = SPFX_UI_STYLE_MUTED});
+  if (l->tried_count && !(tight && playing)) {
     look_gap(l, 8);
     spfx_ui_label(l->ui,
-                  l->tried_count == 1 ? "1 value is only tried."
-                                      : look_text(l, "%zu values are only tried.", l->tried_count),
+                  l->tried_count == 1 ? "1 value tried" : look_text(l, "%zu values tried", l->tried_count),
                   &(spfx_ui_box){.id = "tried", .style = SPFX_UI_STYLE_CHANGED});
     if (spfx_ui_button(l->ui, l->tried_count > 1 ? "Keep all" : "Keep",
                        &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))
@@ -312,14 +319,21 @@ static void controls(look *l) {
   look_space(l);
   if (l->trouble_count &&
       spfx_ui_button(l->ui,
-                     l->trouble_count == 1 ? "1 problem" : look_text(l, "%zu problems", l->trouble_count),
+                     look_text(l,
+                               !roomy                  ? "%zu"
+                               : l->trouble_count == 1 ? "%zu problem"
+                                                       : "%zu problems",
+                               l->trouble_count),
                      &(spfx_ui_box){.id = "problems",
+                                    .label = look_text(l, "%zu problems", l->trouble_count),
                                     .tip = "Show the next problem  F8",
                                     .icon = SPFX_UI_ICON_PROBLEM,
                                     .style = SPFX_UI_STYLE_QUIET}))
     look_ask(l, LOOK_DO_PROBLEM, 0);
-  look_history(l);
-  look_zoom(l);
+  if (roomy || !(playing || tight)) { // Neither does anything while the game runs.
+    look_history(l);
+    look_zoom(l);
+  }
   spfx_ui_end(l->ui);
 }
 
@@ -367,7 +381,8 @@ static bool index_entry(look *l, const entry *e, uint64_t lit, float width) {
                                       .width = SPFX_UI_PT(width),
                                       .height = SPFX_UI_GROW,
                                       .flags = SPFX_UI_CLICKABLE | SPFX_UI_FOCUSABLE});
-  if (e->depth) look_gap(l, 16.0f * (float)e->depth);
+  if (e->depth)
+    look_gap(l, STEP * (float)e->depth - spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S)); // And the row's.
   spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "kind",
                                      .icon = (uint8_t)look_kind_icon(row->kind),
                                      .style = SPFX_UI_STYLE_MUTED,
@@ -403,9 +418,13 @@ static void things(look *l, float width, float height) {
   uint64_t lit = look_lit(l);
   ses_item under = {0};
   int64_t row;
-  spfx_ui_id last = {0};
+  int64_t top = 0; // The first row that is wholly in view.
+  spfx_ui_id last = {0}, *ids = look_keep(l, (rows + 1) * sizeof(*ids));
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "index",
+                                      .style = l->classes[LOOK_SIDE],
                                       .layout = SPFX_UI_STACK,
+                                      // Around the list and not in it, where cut rows would show.
+                                      .pad_y = LOOK_TOKEN(SPACE_S),
                                       .width = SPFX_UI_GROW,
                                       .height = SPFX_UI_PT(height)});
   spfx_ui_list_begin(l->ui, "Everything in the scene",
@@ -413,8 +432,7 @@ static void things(look *l, float width, float height) {
                                           .box = {.style = l->classes[LOOK_SIDE],
                                                   .width = SPFX_UI_GROW,
                                                   .height = SPFX_UI_GROW,
-                                                  .pad_x = LOOK_TOKEN(SPACE_S),
-                                                  .pad_y = LOOK_TOKEN(SPACE_S)}});
+                                                  .pad_x = LOOK_TOKEN(SPACE_S)}});
   while (spfx_ui_list_next(l->ui, &row)) {
     spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "row",
                                         .layout = SPFX_UI_ROW,
@@ -430,16 +448,33 @@ static void things(look *l, float width, float height) {
         under = all[at].node->row.item;
     }
     spfx_ui_end(l->ui);
-    if (row + 1 == (int64_t)rows) last = spfx_ui_last_id(l->ui);
+    ids[row] = spfx_ui_last_id(l->ui);
+    if (row + 1 == (int64_t)rows) last = ids[row];
   }
   spfx_ui_list_end(l->ui);
   // What was chosen in the scene is found in the index without looking for it.
+  spfx_ui_id list = spfx_ui_last_id(l->ui);
+  spfx_rect box = spfx_ui_rect_of(l->ui, list), end = spfx_ui_rect_of(l->ui, last);
+  while (top < (int64_t)rows && (!ids[top].id || spfx_ui_rect_of(l->ui, ids[top]).y < box.y)) top++;
   uint64_t chosen = l->chosen_count ? look_node_id(l->chosen) : 0;
-  for (size_t i = 0; chosen && chosen != l->index_shows && i < count; i++)
-    if (all[i].node->id == chosen) spfx_ui_list_reveal(l->ui, spfx_ui_last_id(l->ui), (int64_t)(i % rows));
-  l->index_shows = chosen;
+  uint64_t shows = 0;
+  for (size_t i = 0; chosen && i < count; i++) {
+    if (all[i].node->id != chosen) continue;
+    shows = chosen * 31 + i + 1; // It also moves when others come and go.
+    if (shows == l->index_shows) break;
+    l->index_settles = 2;
+    // One that is further down comes up as far as the fade reaches, or it would look switched off there.
+    int64_t at = (int64_t)(i % rows),
+            below = at + FADE_ROWS < (int64_t)rows ? at + FADE_ROWS : (int64_t)rows - 1;
+    spfx_ui_list_reveal(l->ui, list, at < top ? at : below);
+  }
+  l->index_shows = shows;
+  // The list scrolls with the next frame, and only the one after it can tell where the end is.
+  if (l->index_settles) {
+    l->index_settles--;
+    spfx_ui_invalidate(l->ui, l->screen);
+  }
   // Without this a list whose rows end exactly at the edge looks complete.
-  spfx_rect box = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui)), end = spfx_ui_rect_of(l->ui, last);
   if (!last.id || end.y + end.h > box.y + box.h + 1) look_goes_on(l);
   spfx_ui_end(l->ui);
   uint64_t now = look_node_id(under);
@@ -451,7 +486,7 @@ static void things(look *l, float width, float height) {
 static void one_below_the_other(look *l, float wide, float high) {
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "pages", .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
   look_scene(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_PT(floorf(high * 0.4f))});
-  controls(l);
+  controls(l, wide);
   things(l, wide, SHORT_INDEX);
   spfx_ui_separator(l->ui);
   page(l, true);
@@ -466,13 +501,13 @@ void look_pages(look *l) {
     return;
   }
   if (side[1] <= 0) side[1] = floorf(fminf(wide * PAGE_SHARE, TEXT_W + 2 * EDGE));
-  if (side[0] <= 0) side[0] = 212;
+  if (side[0] <= 0) side[0] = 226; // Seven rows, so that none is cut in two at the top.
   spfx_ui_begin(
       l->ui,
       &(spfx_ui_box){.id = "pages", .layout = SPFX_UI_ROW, .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "left", .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
   look_scene(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
-  controls(l);
+  controls(l, wide - side[1]);
   spfx_ui_splitter(l->ui, "Height of the index", SPFX_UI_END, &side[0], 90, 420);
   things(l, wide - side[1], side[0]);
   spfx_ui_end(l->ui);

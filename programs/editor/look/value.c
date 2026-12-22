@@ -149,6 +149,17 @@ static void choice(look *l, const look_prop *p, look_shape shape) {
 
 // ---- Files ----
 
+bool look_file_gone(look *l, const look_prop *p) {
+  if (!p->value || p->mixed || p->p.info->kind != SPFX_KIND_ASSET || p->p.info->count > 1) return false;
+  spfx_id now;
+  memcpy(&now, p->value, sizeof(now));
+  size_t count;
+  const ses_choice *files = look_choices(l, &p->p, &count);
+  for (size_t i = 0; now.value && i < count; i++)
+    if (files[i].id.value == now.value) return files[i].missing;
+  return false;
+}
+
 static void file_of(look *l, const look_prop *p, look_shape shape) {
   spfx_id now;
   memcpy(&now, p->value, sizeof(now));
