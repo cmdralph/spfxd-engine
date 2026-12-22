@@ -59,7 +59,8 @@ uint32_t rnd_material_slot_of(rnd_renderer *r, rnd_material material) {
     const rnd_material_slot *slot = &r->materials.items[index];
     if (slot->live && slot->generation == material.id >> RND_MATERIAL_INDEX_BITS) return index;
   }
-  if (r->reported_material != material.id)
+  // Once until a material is destroyed again: several dead ones in use would otherwise flood the console.
+  if (!r->reported_material)
     bas_report(r->diag,
                (spfx_diag){.code = "render.dead-material",
                            .hint = "Create the material again, or stop using it before destroying it."},
@@ -79,6 +80,7 @@ void rnd_material_destroy(rnd_renderer *r, rnd_material material) {
   if (!index) return;
   rnd_material_slot *slot = &r->materials.items[index];
   slot->live = false;
+  r->reported_material = 0; // There may be new handles to warn about.
   // A slot whose generations are used up retires, so an old handle never comes back to life.
   if (++slot->generation >> (32u - RND_MATERIAL_INDEX_BITS)) return;
   slot->next_free = r->free_material;
@@ -223,6 +225,11 @@ void rnd_frame_begin(rnd_renderer *r) {
   bas_arena_reset(&r->arena);
   r->draws = r->sprites = r->meshes = r->light_count = r->lights_dropped = 0;
   r->cpu_ms = 0;
+  // What couldn't be made for want of memory is tried again now and then, not in every frame.
+  if (r->frame % RND_SCENE_UNUSED_FRAMES == 0) {
+    r->failed_width = r->failed_height = 0;
+    for (int i = 0; i < RND_SCENE_TARGETS; i++) r->scenes[i].overlay_failed = false;
+  }
   free_unused_scenes(r, RND_SCENE_UNUSED_FRAMES);
 }
 

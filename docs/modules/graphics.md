@@ -304,6 +304,9 @@ visible meshes with shadows. The figures below are estimates until measured.
 - Window images are acquired per frame and sized then; a resize needs no event and no rebuild. Scene targets
   follow the view's size. A minimised or zero-sized window is skipped; the app must then pace itself. The
   first window attached with vsync sets the pace and others never add a wait.
+- When a scene's targets can't be made, the views of that size go without the 3D world, and the renderer tries
+  again about every 60 frames. A destroyed material that is still in use is reported once, and again only after
+  another material is destroyed.
 - A window image cannot be read back or sampled. A screenshot renders that frame into a target and shows it.
 - Pointer events and view functions use the same unit, pixels, including on high-density displays.
 
