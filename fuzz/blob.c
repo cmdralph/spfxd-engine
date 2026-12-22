@@ -61,6 +61,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     spfx_bytes payload = ast_get_payload(assets, s.id, SPFX_BLOB_SCRIPT, &state);
     volatile uint8_t seen = 0;
     for (size_t i = 0; i < payload.len; i++) seen ^= ((const uint8_t *)payload.ptr)[i];
+    // A scene is only read when asked for.
+    if (ast_get_scene(assets, s.id, &state) ? state != AST_READY : state != AST_FAILED) __builtin_trap();
     s.announce = true;
   }
   ast_get_mesh(assets, s.id);

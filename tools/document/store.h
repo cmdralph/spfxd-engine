@@ -1,0 +1,167 @@
+// The living half of documents: open files, edits that carry what was there before, and the steps they form.
+//
+// edit.c knows how to make one edit on one tree and nothing of stores, so the same rules serve edits, undo,
+// diffs and reloads. history.c records what was made. change.c turns the public calls into edits.
+#ifndef DOC_STORE_H
+#define DOC_STORE_H
+
+#include "document/model.h"
+
+#define DOC_HISTORY_BYTES ((size_t)64 << 20)
+#define DOC_MERGE_MS      500
+
+// ---- One edit on one tree (edit.c) ----
+
+// An edit that was made, with its own copy of every string.
+typedef struct doc_change {
+  spfx_doc_edit edit;
+  void *memory;
+  size_t size;
+  // Where the value starts in before_line and after_line of a SET.
+  size_t before_at, after_at;
+  // Older steps keep long values without the start and end both sides share. The lines then lack their value.
+  // The hashes tell whether a value found later is the one that was shortened.
+  bool cut;
+  size_t cut_front, cut_back;
+  uint64_t before_hash, after_hash;
+  int earlier; // Index of the previous change of the same thing in the step, or -1.
+} doc_change;
+
+typedef BAS_ARRAY(doc_change) doc_changes;
+
+typedef enum doc_outcome {
+  DOC_REFUSED = 0,
+  DOC_HELD, // Its result was already there: nothing changed.
+  DOC_MADE
+} doc_outcome;
+
+typedef enum doc_mode {
+  // Undo, redo, rolling back, and replaying a diff on the tree it was made for. Every byte comes back, and an
+  // object may be invalid between two edits.
+  DOC_EXACT = 0,
+  DOC_THEIRS, // Onto a tree that may have changed. Where both rewrote a comment, the tree's stays.
+  DOC_OURS    // The same, but the edit's comment stays.
+} doc_mode;
+
+// Makes an edit if it still applies. done receives what really changed, to free with doc_change_free, only if
+// something did. why says why it was refused.
+doc_outcome doc_edit_make(const doc_context *context, doc_tree *tree, const spfx_doc_edit *edit,
+                          doc_mode mode, doc_change *done, char why[DOC_WHY_SIZE]);
+// Copies an edit and its strings.
+doc_change doc_change_copy(spfx_allocator a, const spfx_doc_edit *edit);
+void doc_change_free(spfx_allocator a, doc_change *change);
+void doc_changes_free(spfx_allocator a, doc_changes *changes);
+// The edit that takes this one back. Shares its strings.
+spfx_doc_edit doc_edit_inverse(const spfx_doc_edit *edit);
+// Fills in the edit that leaves a component in one form: its "light = {}" line goes if it has fields too, and
+// comes if the last field went although the component was to stay. key is one of its keys. False if nothing
+// is to be done.
+//
+// Only the last edit of a component knows whether it was to stay. Go through a list from its end, with an
+// empty map for seen; edits of components settled before are skipped.
+bool doc_edit_settle(bas_map *seen, const doc_tree *tree, const spfx_doc_edit *made, spfx_doc_edit *out,
+                     doc_text *key);
+
+// Length of the component a key belongs to, a component's own "light = {}" line included. Zero for none.
+size_t doc_component_length(const char *key, const char *value);
+bool doc_component_present(const doc_object *object, const char *component, size_t length);
+// Index of the component's "light = {}" line, or -1.
+int doc_component_marker(const doc_object *object, const char *component, size_t length);
+// Whether two entries are a component's own line and one of its fields. They may stand together only between
+// two edits.
+bool doc_is_marker_pair(const char *a, const char *a_value, const char *b, const char *b_value);
+// The value of an entry; "" for a group line.
+const char *doc_entry_text(const doc_entry *entry);
+bool doc_same_value(const spfx_doc_field_rule *rule, const char *a, const char *b); // Either may be NULL.
+// Appends an object's name for people: its name field, else its ID.
+void doc_object_label(const doc_object *object, doc_text *out);
+
+// ---- Steps (history.c) ----
+
+typedef struct doc_step {
+  char *label, *merge_key; // merge_key may be NULL.
+  doc_changes changes;
+  bas_map last; // Hash of what was changed to the index + 1 of its last change.
+  BAS_ARRAY(spfx_id) docs;
+  uint64_t time;   // Of its last commit.
+  uint64_t order;  // Rises with every commit, undo and redo.
+  uint64_t serial; // The store's when it was committed.
+  size_t bytes;
+  bool undone;
+} doc_step;
+
+void doc_step_free(spfx_store *store, doc_step *step);
+// Adds a change to the open step, or folds it into an earlier one. Takes over the change.
+void doc_step_record(spfx_store *store, doc_change *change);
+// The last change of a field in the open step, or NULL.
+const doc_change *doc_step_last(const spfx_store *store, spfx_at at, const char *key);
+
+// ---- The store (store.c) ----
+
+typedef struct doc_file {
+  doc_tree *tree;
+  char *saved; // The text on disk as far as known; NULL if it was never saved.
+  size_t saved_size;
+  uint64_t revision;         // Rises with every change to the tree or the saved text.
+  uint64_t checked_revision; // The one dirty was worked out for.
+  bool dirty;
+} doc_file;
+
+typedef struct doc_listener {
+  spfx_store_listen_fn fn; // NULL once removed.
+  void *user;
+  uint32_t token;
+} doc_listener;
+
+struct spfx_store {
+  spfx_allocator allocator;
+  spfx_doc_schema schema;
+  doc_context context;
+  uint64_t (*random)(void *user);
+  void *random_user;
+  uint64_t (*now)(void *user);
+  void *now_user;
+  BAS_ARRAY(doc_file *) files; // By rising ID, so that nothing depends on the order of loading.
+  bas_map files_by_id;         // Document ID to doc_file *.
+
+  BAS_ARRAY(doc_listener) listeners;
+  uint32_t last_token;
+  bool notifying;
+
+  doc_step open;
+  int depth;   // Of nested begins. Zero: no step is open.
+  bool failed; // An edit in the open step failed, or it was cancelled.
+  BAS_ARRAY(doc_step) steps;
+  size_t history_bytes;
+  uint64_t order;
+  uint64_t serial; // Rises where the next step must not join the last: undo, redo, changes from disk.
+};
+
+doc_file *doc_file_find(const spfx_store *store, spfx_id doc);
+// The file, if it may be edited now. NULL, with a diagnostic, if not.
+doc_file *doc_file_editable(spfx_store *store, spfx_id doc);
+void doc_file_set_saved(spfx_store *store, doc_file *file, const void *text, size_t size);
+bool doc_file_dirty(const spfx_store *store, doc_file *file);
+// False, with a diagnostic, if a listener is the caller.
+bool doc_store_enter(spfx_store *store);
+void doc_store_notify(spfx_store *store, const spfx_doc_edit *edit, spfx_doc_origin origin);
+// Makes an edit and tells the listeners. Edits of origin EDIT join the open step; what the others did is
+// appended to made, unless that is NULL.
+doc_outcome doc_store_edit(spfx_store *store, const spfx_doc_edit *edit, doc_mode mode,
+                           spfx_doc_origin origin, doc_changes *made, char why[DOC_WHY_SIZE]);
+// Settles the component an edit touched, telling the listeners as above. See doc_edit_settle for seen.
+void doc_store_settle(spfx_store *store, bas_map *seen, const spfx_doc_edit *edit, spfx_doc_origin origin,
+                      doc_changes *made);
+void doc_store_report(const spfx_store *store, spfx_severity severity, const char *code, spfx_at at,
+                      const char *hint, const char *format, ...) SPFX_PRINTF(6, 7);
+
+// ---- Differences (diff.c) ----
+
+// A copy whose strings belong to the original, which must outlive it.
+doc_tree *doc_tree_borrow(const doc_tree *tree);
+// Reads newer text of an open file. NULL, with a diagnostic, if it is damaged or another document.
+doc_tree *doc_file_incoming(spfx_store *store, const doc_file *file, const void *text, size_t size);
+// Turns the borrowed copy into the target and appends every edit that took. Both are scripts or neither is.
+void doc_tree_diff(const doc_context *context, doc_tree *copy, const doc_tree *target, doc_changes *out);
+
+#endif
