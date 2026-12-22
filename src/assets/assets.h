@@ -87,6 +87,7 @@ bool ast_preload(spfx_assets *assets, const spfx_id *ids, size_t count);
 
 // The assets of one type that have arrived among `asset` and everything it needs in turn, each once, in no
 // particular order. Writes up to max and returns how many there are. Complete once ast_preload said true.
+// With SPFX_BLOB_NONE, those that couldn't be loaded, whose type nobody knows.
 size_t ast_list_needs(spfx_assets *assets, spfx_id asset, spfx_blob_type type, spfx_id *out, size_t max);
 
 // A cooked scene, or NULL while it's loading or if it failed; `state` may be NULL. It's read here rather than

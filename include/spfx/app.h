@@ -39,6 +39,8 @@ typedef struct spfx_app_desc {
   // Where scenes, images and scripts come from: spfx_project_source(project) while developing. NULL: the pack
   // beside the program, or nothing if there's none.
   const spfx_asset_source *assets;
+  bool needs_pack;   // A program that is nothing without its pack: without one beside it, it says so and does
+                     // not start.
   const char *scene; // The first scene, by path or "@id". NULL: the project's start scene. "": none.
 
   size_t state_size; // The game's own state: this much zeroed memory is given to every callback.
@@ -65,7 +67,8 @@ typedef struct spfx_app_desc {
 
 // Runs a program until it quits and returns its exit code: 0, or 1 if it could not start, which has been
 // reported. In a browser it returns only on failure. Understands --graphics=metal|vulkan|opengl|opengles,
-// --scene=PATH, and --capture=FILE.bmp with --ticks=N, which saves the picture after N ticks and quits.
+// --scene=PATH, and --capture=FILE.bmp with --ticks=N, which saves the picture after N ticks and quits. If
+// the scene or anything it needs can't be loaded, it saves no picture and returns 1.
 SPFX_API int spfx_run(int argc, char **argv, const spfx_app_desc *desc);
 
 // A whole program: SPFX_GAME(.title = "Coins", .state_size = sizeof(game), .start = start, .tick = tick)

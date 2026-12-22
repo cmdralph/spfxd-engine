@@ -219,6 +219,46 @@ TEST(capture_on_the_command_line_saves_a_picture) {
   }
 }
 
+TEST(no_picture_is_saved_of_a_scene_that_could_not_be_loaded) {
+  graphics_test g = {0};
+  if (!graphics_next(&g)) return;
+  const char *folder = getenv("SPFX_TEST_OUTPUT");
+  char file[1024], capture[1100];
+  snprintf(file, sizeof(file), "%s/app-nothing.bmp", folder && folder[0] ? folder : ".");
+  snprintf(capture, sizeof(capture), "--capture=%s", file);
+  // `said`: NULL where the source has said why, as sources do.
+  static const struct {
+    const char *scene;
+    uint64_t broken;
+    spfx_load_state state;
+    const char *said;
+  } cases[] = {{"scenes/nowhere.scene", 0, SPFX_LOAD_READY, "asset.not-found"},
+               {"scenes/second.scene", SECOND_SCENE, SPFX_LOAD_READY, "cooked.damaged"},
+               {"scenes/second.scene", SECOND_SCENE, SPFX_LOAD_FAILED, NULL},
+               {"scenes/first.scene", PICTURE, SPFX_LOAD_UNKNOWN, "asset.missing"},
+               {"scenes/first.scene", PICTURE, SPFX_LOAD_FAILED, NULL}};
+  for (int i = 0; i < 5; i++) {
+    play p;
+    spfx_app_desc desc = play_prepare(&p);
+    desc.headless = false;
+    desc.hidden = true;
+    if (cases[i].broken) {
+      bool damaged = cases[i].state == SPFX_LOAD_READY;
+      fake_put(p.source, cases[i].broken, cases[i].state,
+               damaged ? make_blob(SPFX_BLOB_SCENE, cases[i].broken, NULL, 0, "x", 1) : (blob){0});
+    }
+    char scene[64];
+    snprintf(scene, sizeof(scene), "--scene=%s", cases[i].scene);
+    SDL_RemovePath(file);
+    char *argv[] = {(char *)(uintptr_t)"game", capture, scene};
+    CHECK_INT(spfx_run(3, argv, &desc), 1);
+    p.app = NULL;
+    CHECK(!SDL_GetPathInfo(file, NULL));
+    if (cases[i].said) play_expect(&p, cases[i].said);
+    play_close(&p);
+  }
+}
+
 TEST(options_that_make_no_sense_are_refused) {
   const char *const wrong[] = {"--graphics=glide", "--capture=", "--ticks=3", "--ticks=many", "--ticks=-1"};
   for (int i = 0; i < 5; i++) {
