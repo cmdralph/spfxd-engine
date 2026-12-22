@@ -1,6 +1,8 @@
 // The registry as a whole, every command's example, and the commands about a whole project.
 #include "rig.h"
 
+#include "project/project.h"
+
 #ifdef _WIN32
 #include <direct.h>
 #define change_folder  _chdir
@@ -360,6 +362,15 @@ TEST(command_new_that_fails_leaves_only_what_was_there) {
 #endif
   spfx_commands_destroy(commands);
   spfx_store_destroy(store);
+}
+
+// Whoever follows an example must not get the game among the project's files and into the next commit.
+TEST(command_export_example_stays_out_of_the_project) {
+  spfx_commands *all = spfx_commands_create((spfx_allocator){0});
+  const spfx_command *export = spfx_commands_find(all, "export");
+  CHECK(export != NULL);
+  CHECK(export && prj_ignored(export->example));
+  spfx_commands_destroy(all);
 }
 
 // The pack goes over an earlier pack and over nothing else: a slip of the Tab key must not cost a scene.

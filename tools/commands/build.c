@@ -489,7 +489,7 @@ static const spfx_command export_command = {
     .name = "export",
     .title = "Export for macOS",
     .summary = "Makes a macOS app that runs without the engine.",
-    .example = "build",
+    .example = "export",
     .params = {{"folder", SPFX_PARAM_FILE, false, "The folder the app goes into."},
                {"player", SPFX_PARAM_FILE, true, "The macOS player to use. Left out: the one beside spfx."}},
     .flags = SPFX_COMMAND_DISK,
