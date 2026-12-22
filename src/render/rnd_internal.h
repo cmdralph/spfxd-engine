@@ -83,7 +83,7 @@ struct rnd_renderer {
   uint32_t draws, sprites, meshes, light_count, lights_dropped;
   float cpu_ms;
   uint32_t reported_material; // The last dead handle named.
-  bool reported_lights, reported_target, reported_size;
+  bool reported_lights, reported_target;
 };
 
 // pipelines.c

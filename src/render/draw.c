@@ -383,12 +383,33 @@ static void prepare_lights(view *v, bool in_scene) {
 
 // ---- Passes ----
 
-static void set_pass(view *v, const spfx_mat4 *view_proj, int32_t x, int32_t y, uint32_t width,
-                     uint32_t height, bool canvas) {
+// Shows only the visible part of the view. A viewport that hangs off the target would do the same, but SDL's
+// debug mode refuses those.
+static void crop(const view *v, spfx_mat4 *view_proj) {
+  if (v->clip_width == v->width && v->clip_height == v->height) return;
+  float w = (float)v->clip_width, h = (float)v->clip_height;
+  float scale_x = (float)v->width / w, scale_y = (float)v->height / h;
+  float move_x = scale_x - 1.0f - 2.0f * ((float)v->clip_x - (float)v->x) / w;
+  float move_y = 1.0f - scale_y + 2.0f * ((float)v->clip_y - (float)v->y) / h;
+  for (int column = 0; column < 4; column++) {
+    float *c = &view_proj->m[column * 4];
+    c[0] = c[0] * scale_x + c[3] * move_x;
+    c[1] = c[1] * scale_y + c[3] * move_y;
+  }
+}
+
+// Draws into the visible part of the view, which starts at (x, y) in the current target.
+static void set_pass(view *v, const spfx_mat4 *view_proj, int32_t x, int32_t y, bool canvas) {
   float on = canvas ? 1.0f : 0.0f; // Flat lighting and sRGB output belong together.
-  rnd_gpu_pass pass = {.viewport = {(float)x, (float)y, (float)width, (float)height}, .mode = {on, on, 0, 0}};
-  memcpy(pass.view_proj, view_proj->m, sizeof(pass.view_proj));
-  gfx_viewport(v->gfx, x, y, width, height);
+  // The light cells divide the whole view, so that is what the shader hears about.
+  rnd_gpu_pass pass = {.viewport = {(float)x + (float)v->x - (float)v->clip_x,
+                                    (float)y + (float)v->y - (float)v->clip_y, (float)v->width,
+                                    (float)v->height},
+                       .mode = {on, on, 0, 0}};
+  spfx_mat4 cropped = *view_proj;
+  crop(v, &cropped);
+  memcpy(pass.view_proj, cropped.m, sizeof(pass.view_proj));
+  gfx_viewport(v->gfx, x, y, v->clip_width, v->clip_height);
   gfx_set_uniforms(v->gfx, SPFX_SLOT_PASS, &pass, sizeof(pass));
 }
 
@@ -457,7 +478,7 @@ static void draw_meshes(view *v) {
 static void draw_scene(view *v, const rnd_scene_target *scene) {
   gfx_pass_begin(v->gfx, &(gfx_pass_desc){.color = scene->color, .depth = scene->depth, .name = "scene"});
   gfx_set_uniforms(v->gfx, SPFX_SLOT_FRAME, &v->frame, sizeof(v->frame));
-  set_pass(v, &v->matrices.view_proj, v->x - v->clip_x, v->y - v->clip_y, v->width, v->height, false);
+  set_pass(v, &v->matrices.view_proj, 0, 0, false);
   draw_meshes(v);
   draw_sprites(v, &v->world, v->r->scene_sprite);
   gfx_pass_end(v->gfx);
@@ -465,12 +486,16 @@ static void draw_scene(view *v, const rnd_scene_target *scene) {
 
 // For what covers the visible part of the view and needs no camera.
 static void set_cover_pass(view *v) {
+  rnd_gpu_pass pass = {
+      .viewport = {(float)v->clip_x, (float)v->clip_y, (float)v->clip_width, (float)v->clip_height},
+      .mode = {1, 1, 0, 0}};
   spfx_mat4 identity = spfx_mat4_identity();
-  set_pass(v, &identity, v->clip_x, v->clip_y, v->clip_width, v->clip_height, true);
+  memcpy(pass.view_proj, identity.m, sizeof(pass.view_proj));
+  gfx_set_uniforms(v->gfx, SPFX_SLOT_PASS, &pass, sizeof(pass));
 }
 
 static void set_layer_pass(view *v) {
-  set_pass(v, &v->matrices.view_proj_2d, v->x, v->y, v->width, v->height, true);
+  set_pass(v, &v->matrices.view_proj_2d, v->clip_x, v->clip_y, true);
 }
 
 static void begin_canvas(view *v) {
@@ -484,6 +509,7 @@ static void begin_canvas(view *v) {
 
 static void draw_canvas(view *v, const rnd_scene_target *scene) {
   begin_canvas(v);
+  gfx_viewport(v->gfx, v->clip_x, v->clip_y, v->clip_width, v->clip_height);
   gfx_scissor(v->gfx, v->clip_x, v->clip_y, v->clip_width, v->clip_height);
   gfx_set_uniforms(v->gfx, SPFX_SLOT_FRAME, &v->frame, sizeof(v->frame));
   if (v->fill.buffer.id) {
@@ -519,16 +545,6 @@ static bool place(view *v, const rnd_target *target, const gfx_texture_desc *inf
   int64_t right = BAS_MIN((int64_t)v->x + v->width, (int64_t)info->width);
   int64_t bottom = BAS_MIN((int64_t)v->y + v->height, (int64_t)info->height);
   if (right <= left || bottom <= top) return false;
-
-  int64_t limit = (int64_t)gfx_get_caps(v->gfx)->max_texture_size * 2; // What gfx takes as a viewport.
-  if (v->width > limit || v->height > limit || v->x < -limit || v->y < -limit) {
-    if (!v->r->reported_size)
-      bas_report(
-          v->r->diag, (spfx_diag){.code = "render.view-size", .hint = "Give the view a smaller rectangle."},
-          "A view of %u by %u pixels is larger than this graphics device can draw.", v->width, v->height);
-    v->r->reported_size = true;
-    return false;
-  }
   v->clip_x = (int32_t)left;
   v->clip_y = (int32_t)top;
   v->clip_width = (uint32_t)(right - left);
