@@ -17,6 +17,7 @@ typedef struct ses_session ses_session;
 typedef struct ses_desc {
   const char *project; // The project folder.
   const char *scene;   // By path or "@id". NULL: the project's start scene.
+  const char *user_dir; // Where cooked files are kept. NULL: the person's own app folder.
   spfx_allocator allocator;
 } ses_desc;
 
@@ -126,8 +127,8 @@ bool ses_duplicate_selection(ses_session *ses);
 
 // ---- Properties of the selection ----
 
+// Those of the thing selected last.
 size_t ses_properties(ses_session *ses, spfx_property *out, size_t max);
-// They are those of the thing selected last.
 // The value in the edited scene, or in the running game while playing. `mixed`: selected things differ.
 const void *ses_property_get(ses_session *ses, const spfx_property *property, bool *mixed);
 // True if it was set by hand rather than being the default.

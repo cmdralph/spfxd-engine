@@ -4,54 +4,25 @@
 #include <spfx/app.h>
 #include <stdlib.h>
 
-// ---- Scripts and sheets, as far as editing needs them ----
-
-static spfx_id find_file(void *user, const char *path) {
-  return spfx_project_find(((ses_session *)user)->project, path);
-}
-
-// Gives the environment the text of every script and sheet, so that their fields and sentences are known.
-static void read_scripts(ses_session *ses) {
-  ses->scripts_changed = false;
-  size_t count = spfx_project_assets(ses->project, NULL, 0);
-  spfx_id *ids = ses_arena_alloc(ses->frame, count * sizeof(*ids));
-  ses->files = count = spfx_project_assets(ses->project, ids, count);
-  for (int sheets = 0; sheets < 2; sheets++) // Sheets can use the fields of scripts.
-    for (size_t i = 0; i < count; i++) {
-      spfx_asset_info info;
-      if (!spfx_project_asset(ses->project, ids[i], &info) || info.missing ||
-          strcmp(info.type, sheets ? "sheet" : "script") != 0 || !spfx_project_find(ses->project, info.path).value)
-        continue;
-      if (!sheets) {
-        const char *raw = spfx_doc_get(ses->store, (spfx_at){ids[i], {0}}, "text");
-        size_t size = raw ? strlen(raw) + 1 : 1;
-        char *text = ses_arena_alloc(ses->frame, size);
-        if (raw) spfx_doc_get_string(ses->store, (spfx_at){ids[i], {0}}, "text", text, size);
-        spfx_script_env_set_file(ses->env, ids[i], info.path, text, strlen(text));
-        continue;
-      }
-      ses_problems_forget(ses, ids[i], (spfx_id){0});
-      spfx_bytes luau = {0}, payload = {0};
-      spfx_sheet_compile(ses->env, ses->store, ids[i], false, &luau, &payload);
-      spfx_script_free(ses->env, luau);
-      spfx_script_free(ses->env, payload);
-    }
-}
-
 // ---- Following the documents ----
+
+// Whether a value names another file or object. Colours begin like objects, but are shorter.
+static bool has_reference(const char *value) {
+  for (const char *at = value; at && (at = strpbrk(at, "\"'")) != NULL; at++)
+    if (at[1] == '@' || (at[1] == '#' && strcspn(at + 2, " /\"'") == SPFX_ID_TEXT_SIZE - 1)) return true;
+  return false;
+}
 
 static void heard(void *user, const spfx_doc_edit *edit, spfx_doc_origin origin) {
   (void)origin; // Undo and changes from outside arrive as the same edits.
   ses_session *ses = user;
-  if (!edit) {
-    // Before the edited world takes in the end of this step: it asks for the new fields then.
-    if (ses->scripts_changed) read_scripts(ses);
-    return;
-  }
+  if (ses->app) spfx_app_redraw(ses->app);
+  if (!edit) return;
   ses->unsaved_known = false;
-  ses_problems_forget(ses, edit->at.doc, edit->at.object);
-  const char *type = spfx_store_type(ses->store, edit->at.doc);
-  ses->scripts_changed |= type && (!strcmp(type, "script") || !strcmp(type, "sheet"));
+  // The edited world hears of this after the session, and then says anew what is still wrong.
+  ses_problems_forget(ses, edit);
+  ses->unchecked |= edit->kind == SPFX_DOC_EDIT_INSERT || edit->kind == SPFX_DOC_EDIT_REMOVE ||
+                    has_reference(edit->before) || has_reference(edit->after);
   if (edit->at.doc.value != ses->scene.value) return;
   if (edit->kind == SPFX_DOC_EDIT_INSERT || edit->kind == SPFX_DOC_EDIT_REMOVE) ses->names_known = false;
   if (edit->kind == SPFX_DOC_EDIT_INSERT && ses->gathering)
@@ -60,7 +31,17 @@ static void heard(void *user, const spfx_doc_edit *edit, spfx_doc_origin origin)
 }
 
 static void project_diag(void *user, const spfx_diag *diag) {
+  // check_references says the same with a line and a hint.
+  if (diag->code && !strcmp(diag->code, "import.scene-missing")) return;
   ses_problem_add(user, SES_FROM_PROJECT, diag);
+}
+
+// Looks for references that lead nowhere, in all files.
+static void check_references(ses_session *ses) {
+  static const char *const codes[] = {"project.missing-asset", "project.missing-object", "project.lost-sidecar"};
+  ses->unchecked = false;
+  for (int i = 0; i < 3; i++) ses_problems_forget_code(ses, codes[i]);
+  spfx_project_check(ses->project);
 }
 
 // ---- Opening and closing ----
@@ -93,25 +74,23 @@ ses_session *ses_open(const ses_desc *desc) {
   ses->updates = 1;
   spfx_diag_sink diag = {project_diag, ses};
   ses->registry = spfx_registry_create(a, diag);
-  ses->env = spfx_script_env_create(&(spfx_script_env_desc){.allocator = a,
-                                                            .diag = diag,
-                                                            .registry = ses->registry,
-                                                            .metas = spfx_engine_meta,
-                                                            .meta_count = spfx_engine_meta_count,
-                                                            .find = find_file,
-                                                            .user = ses});
   ses->project = spfx_project_open(&(spfx_project_desc){
-      .root = desc->project, .allocator = a, .diag = diag, .workers = -1, .watch = true});
+      .root = desc->project,
+      .allocator = a,
+      .diag = diag,
+      .user_dir = desc->user_dir,
+      .workers = -1,
+      .watch = true});
   if (ses->project) {
     ses->root = ses_copy(a, desc->project);
     ses->store = spfx_project_store(ses->project);
+    ses->env = spfx_project_script_env(ses->project);
     ses->listener = spfx_store_listen(ses->store, heard, ses);
     ses->inspector = spfx_inspector_create(
         &(spfx_inspector_desc){.project = ses->project, .scripts = ses->env, .allocator = a, .diag = diag});
     ses->commands = spfx_commands_create(a);
   }
-  if (!ses->registry || !ses->env || !ses->project || !ses->listener || !ses->inspector || !ses->commands ||
-      !spfx_script_add_importers(ses->project, ses->env)) {
+  if (!ses->registry || !ses->env || !ses->project || !ses->listener || !ses->inspector || !ses->commands) {
     for (size_t i = 0; i < ses->problems.count; i++) {
       const ses_known *p = &ses->problems.items[i];
       fprintf(stderr, "%s%s%s\n", p->what, p->hint ? " " : "", p->hint ? p->hint : "");
@@ -125,10 +104,10 @@ ses_session *ses_open(const ses_desc *desc) {
   if (!settings.value || !spfx_doc_get_string(ses->store, (spfx_at){settings, {0}}, "name", name, sizeof(name)))
     snprintf(name, sizeof(name), "%s", ses_file_stem(ses, desc->project));
   ses->name = ses_copy(a, name);
-  read_scripts(ses);
   ses_assets_update(ses);
   // Without a scene the project is still open, and the problems say what is wrong.
   ses_open_scene(ses, first_scene(ses, desc->scene));
+  check_references(ses);
   return ses;
 }
 
@@ -149,7 +128,6 @@ void ses_close(ses_session *ses) {
   spfx_commands_destroy(ses->commands);
   if (ses->listener) spfx_store_unlisten(ses->store, ses->listener);
   spfx_project_close(ses->project);
-  spfx_script_env_destroy(ses->env);
   spfx_registry_destroy(ses->registry);
   ses_trails_free(ses, &ses->game.runs[0]);
   ses_trails_free(ses, &ses->game.runs[1]);
@@ -190,15 +168,17 @@ static void take_events(ses_session *ses) {
   bool any = false;
   while (spfx_project_next_event(ses->project, &event)) {
     any = true;
-    if (event.type == SPFX_PROJECT_COOKED) ses_problems_forget(ses, event.asset, (spfx_id){0});
-    if (event.type == SPFX_PROJECT_REMOVED) spfx_script_env_set_file(ses->env, event.asset, NULL, NULL, 0);
+    if (event.type == SPFX_PROJECT_COOKED || event.type == SPFX_PROJECT_RELOADED)
+      ses_problems_forget_file(ses, event.asset);
+    ses->unchecked |= event.type == SPFX_PROJECT_RELOADED || event.type == SPFX_PROJECT_REMOVED;
     if (ses->edit && event.asset.value == ses->scene.value) take_scene_event(ses, event.type);
   }
   if (any) {
     ses->unsaved_known = false;
     ses_problems_refresh(ses);
   }
-  if (spfx_project_assets(ses->project, NULL, 0) != ses->files) read_scripts(ses);
+  ses->events++;
+  if (ses->unchecked && !spfx_doc_step_open(ses->store)) check_references(ses);
 }
 
 void ses_update(ses_session *ses, float dt) {
@@ -216,6 +196,7 @@ void ses_update(ses_session *ses, float dt) {
   ses_play_update(ses);
   ses_selection_update(ses);
   ses_camera_update(ses, dt);
+  if (ses->app && ses_busy(ses)) spfx_app_redraw(ses->app);
 }
 
 bool ses_busy(const ses_session *ses) {

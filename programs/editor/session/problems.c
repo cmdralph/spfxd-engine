@@ -45,6 +45,12 @@ static void replace(ses_session *ses, char **at, const char *text) {
   *at = copy;
 }
 
+// The script runtime tells what goes wrong in every tick once, and then how often it did, once a second.
+static int repeats_of(const spfx_diag *d) {
+  int more = 0;
+  return d->message && sscanf(d->message, "The same thing happened %d more time", &more) == 1 ? more : 0;
+}
+
 void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *d) {
   bool printed = d->severity == SPFX_NOTE;
   uint64_t key = mix(0xcbf29ce484222325u, &origin, sizeof(origin));
@@ -58,6 +64,12 @@ void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *d) {
 
   size_t i = 0;
   while (i < ses->problems.count && ses->problems.items[i].key != key) i++;
+  int more = origin == SES_FROM_GAME && !printed ? repeats_of(d) : 0;
+  if (more > 0) { // About something the person may have cleared away since.
+    if (i < ses->problems.count)
+      ses->problems.items[i].count += more < INT32_MAX - ses->problems.items[i].count ? more : 0;
+    return;
+  }
   if (i == ses->problems.count) {
     if (i >= MOST_PROBLEMS) { // What was printed goes first, then the oldest.
       size_t old = 0;
@@ -73,6 +85,7 @@ void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *d) {
   p->count = origin == SES_FROM_GAME ? p->count + (p->count < INT32_MAX) : 1;
   p->time = origin == SES_FROM_GAME && ses->app ? spfx_time(ses->app) - ses->game.started : 0;
   if (!(p->time > 0)) p->time = 0;
+  p->seen = ses->events;
   p->line = d->line;
   p->file = d->asset;
   p->object = d->object;
@@ -97,8 +110,18 @@ void ses_say(ses_session *ses, spfx_severity severity, const char *code, const c
                   &(spfx_diag){.severity = severity, .code = code, .message = message, .hint = hint});
 }
 
+// An error is followed by one note, with its code, for each place it was called from. Nobody printed those.
+static bool follows_error(const ses_session *ses, const spfx_diag *diag) {
+  if (diag->severity != SPFX_NOTE || !diag->code) return false;
+  for (size_t i = 0; i < ses->problems.count; i++) {
+    const ses_known *p = &ses->problems.items[i];
+    if (p->severity != SPFX_NOTE && p->code && !strcmp(p->code, diag->code)) return true;
+  }
+  return false;
+}
+
 static void game_diag(void *user, const spfx_diag *diag) {
-  ses_problem_add(user, SES_FROM_GAME, diag);
+  if (!follows_error(user, diag)) ses_problem_add(user, SES_FROM_GAME, diag);
 }
 
 spfx_diag_sink ses_diag(ses_session *ses) {
@@ -110,12 +133,36 @@ void ses_problems_clear(ses_session *ses, ses_origin origin) {
     if (ses->problems.items[i].origin == origin) drop(ses, i);
 }
 
-void ses_problems_forget(ses_session *ses, spfx_id file, spfx_id object) {
+// Whether a sentence about an object is about the component that a key belongs to. Those of a scene quote it.
+static bool is_about(const ses_known *p, const char *key) {
+  char quoted[160];
+  if (!p->code || strncmp(p->code, "import.scene-", 13) != 0) return true;
+  const char *dot = strrchr(key, '.');
+  snprintf(quoted, sizeof(quoted), "\"%.*s", (int)(dot ? (size_t)(dot - key) : strlen(key)), key);
+  return strstr(p->what, quoted) != NULL;
+}
+
+void ses_problems_forget(ses_session *ses, const spfx_doc_edit *edit) {
   for (size_t i = ses->problems.count; i-- > 0;) {
     const ses_known *p = &ses->problems.items[i];
-    if (p->origin == SES_FROM_PROJECT && (!file.value || p->file.value == file.value) &&
-        (!object.value || p->object.value == object.value))
+    if (p->origin == SES_FROM_PROJECT && p->file.value == edit->at.doc.value &&
+        p->object.value == edit->at.object.value &&
+        (edit->kind != SPFX_DOC_EDIT_SET || is_about(p, edit->key)))
       drop(ses, i);
+  }
+}
+
+void ses_problems_forget_file(ses_session *ses, spfx_id file) {
+  for (size_t i = ses->problems.count; i-- > 0;) {
+    const ses_known *p = &ses->problems.items[i];
+    if (p->origin == SES_FROM_PROJECT && p->file.value == file.value && p->seen < ses->events) drop(ses, i);
+  }
+}
+
+void ses_problems_forget_code(ses_session *ses, const char *code) {
+  for (size_t i = ses->problems.count; i-- > 0;) {
+    const ses_known *p = &ses->problems.items[i];
+    if (p->origin == SES_FROM_PROJECT && p->code && !strcmp(p->code, code)) drop(ses, i);
   }
 }
 

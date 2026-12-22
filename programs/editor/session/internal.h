@@ -230,6 +230,7 @@ typedef struct ses_known { // A problem as it is kept.
   int count, line;
   ses_item item;
   spfx_id file, object;
+  uint64_t seen; // How often the project's events had been taken in when it was last said.
   // A missing file may have a likely replacement.
   bool fix_known;
   char *fix, *fix_key; // NULL: none.
@@ -241,9 +242,11 @@ void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *diag)
 void ses_say(ses_session *ses, spfx_severity severity, const char *code, const char *hint, const char *format,
              ...) SPFX_PRINTF(5, 6);
 void ses_problems_clear(ses_session *ses, ses_origin origin);
-// Forgets what was said about a file (zero: any) and an object in it (zero: any), because it is about to be looked
-// at again. Things that a game said stay.
-void ses_problems_forget(ses_session *ses, spfx_id file, spfx_id object);
+// Forgets what a project said about a thing that an edit changes, because it is about to be looked at again.
+void ses_problems_forget(ses_session *ses, const spfx_doc_edit *edit);
+// The same for a whole file, which has been read or cooked again. What was said since the last events stays.
+void ses_problems_forget_file(ses_session *ses, spfx_id file);
+void ses_problems_forget_code(ses_session *ses, const char *code);
 void ses_problems_refresh(ses_session *ses); // Files came or went, so other ones may be the fix.
 void ses_problems_free(ses_session *ses);
 int ses_problems_of(const ses_session *ses, ses_item item);
@@ -265,13 +268,13 @@ struct ses_session {
   uint32_t listener;
   const spfx_asset_source *source; // The project's.
   spfx_asset_source watched;       // Handed to the app: the same, but the session hears of changes too.
-  spfx_script_env *env;
+  spfx_script_env *env; // The project's, which knows every script and sheet.
   spfx_registry *registry;
   spfx_inspector *inspector;
   spfx_commands *commands;
   char *name, *root;
-  bool scripts_changed;
-  size_t files; // How many the project had when its scripts were last read.
+  uint64_t events; // How often they have been taken in.
+  bool unchecked;  // References may lead nowhere since the last look.
   bool unsaved, unsaved_known;
 
   spfx_id scene;

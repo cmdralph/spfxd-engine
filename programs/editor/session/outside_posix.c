@@ -1,4 +1,5 @@
 // Starting other programs on macOS and Linux.
+#ifndef _WIN32
 #include "internal.h"
 
 #include <errno.h>
@@ -43,3 +44,5 @@ bool ses_open_with_system(const char *path) {
   return ses_start_program((const char *const[]){"xdg-open", path, NULL});
 #endif
 }
+
+#endif
