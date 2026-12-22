@@ -145,13 +145,18 @@ bool gfx_gl_texture_write(void *ctx, void *texture, const gfx_region *region, co
   if (!gfx_gl_enter(gl)) return false;
   borrow_unit(gl, t);
   // New memory saves the driver from waiting for frames that still read the old one, or from copying it.
-  if (region->discard) allocate_texture(gl, t);
+  // That can fail for want of memory, so it is asked about also in release.
+  if (region->discard) {
+    gfx_gl_forget_errors(gl);
+    allocate_texture(gl, t);
+  }
   if (t->target == GL_TEXTURE_2D_ARRAY)
     gl->api.TexSubImage3D(t->target, 0, x, y, (GLint)region->layer, width, height, 1, info.format, info.type,
                           pixels);
   else
     gl->api.TexSubImage2D(t->target, 0, x, y, width, height, info.format, info.type, pixels);
   return_unit(gl, t);
+  if (region->discard) return gfx_gl_succeeded(gl);
   gfx_gl_check(gl, "writing to a texture");
   return true;
 }

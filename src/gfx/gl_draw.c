@@ -110,7 +110,7 @@ void gfx_gl_uniforms(void *ctx, uint32_t slot, const void *data, uint32_t bytes)
   gl_api *api = &gl->api;
   uint32_t mask = gl->uniform_alignment - 1; // A power of two on every driver.
   uint32_t size = (bytes + mask) & ~mask;
-  if (!reserve_uniforms(gl, size)) return;
+  if (!gfx_gl_enter(gl) || !reserve_uniforms(gl, size)) return;
   GLuint buffer = gl->uniform_buffers.items[gl->uniform_buffer];
   GLintptr offset = (GLintptr)UNIFORM_REGION * gl->frame + gl->uniform_offset;
   gl->uniform_offset += size;
@@ -134,6 +134,7 @@ void gfx_gl_pass_begin(void *ctx, const gfx_pass_desc *desc, void *color, void *
   gl_device *gl = ctx;
   gl_api *api = &gl->api;
   gl_texture *c = color, *d = depth;
+  if (!gfx_gl_enter(gl)) return;
   gl->framebuffer = c ? c->framebuffer : d->framebuffer;
   api->BindFramebuffer(GL_FRAMEBUFFER, gl->framebuffer);
   // A colour target keeps the depth texture of its last pass, because most targets always meet the same one.
@@ -167,6 +168,7 @@ void gfx_gl_pass_begin(void *ctx, const gfx_pass_desc *desc, void *color, void *
 
 void gfx_gl_pass_end(void *ctx) {
   gl_device *gl = ctx;
+  if (!gfx_gl_enter(gl)) return;
   if (gl->es && gl->drop_depth) {
     const GLenum depth = GL_DEPTH_ATTACHMENT;
     gl->api.InvalidateFramebuffer(GL_FRAMEBUFFER, 1, &depth);
@@ -176,12 +178,14 @@ void gfx_gl_pass_end(void *ctx) {
 
 void gfx_gl_viewport(void *ctx, int32_t x, int32_t y, uint32_t width, uint32_t height) {
   gl_device *gl = ctx;
+  if (!gfx_gl_enter(gl)) return;
   gl->api.Viewport(x, y, (GLsizei)width, (GLsizei)height);
   gfx_gl_check(gl, "setting the viewport");
 }
 
 void gfx_gl_scissor(void *ctx, int32_t x, int32_t y, uint32_t width, uint32_t height) {
   gl_device *gl = ctx;
+  if (!gfx_gl_enter(gl)) return;
   gl->api.Scissor(x, y, (GLsizei)width, (GLsizei)height);
   gfx_gl_check(gl, "setting the scissor");
 }
@@ -306,6 +310,7 @@ void gfx_gl_draw(void *ctx, const gfx_draw_state *state, uint32_t first_index, u
                  uint32_t instance_count) {
   gl_device *gl = ctx;
   const gl_buffer *indices = state->index_buffer;
+  if (!gfx_gl_enter(gl)) return;
   if (state->dirty & GFX_DIRTY_PIPELINE) apply_pipeline(gl, state->pipeline);
   if (state->dirty & GFX_DIRTY_VERTICES) apply_vertices(gl, state);
   if (state->dirty & GFX_DIRTY_INDICES) gl->api.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices->name);

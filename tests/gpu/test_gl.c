@@ -488,6 +488,68 @@ TEST(gl_survives_other_code_taking_the_context) {
   CHECK_INT(h.count, 0);
 }
 
+// Other code may take the context away at any point between two calls, not only between frames.
+TEST(gl_takes_the_context_back_inside_a_frame) {
+  heard h;
+  gfx_device *gfx = open_gl(&h);
+  if (!gfx) return;
+  scene s = make_scene(gfx);
+  CHECK(gfx_frame_begin(gfx)); // Leaves the target red, so that a lost clear would show.
+  gfx_pass_begin(gfx, &(gfx_pass_desc){.color = s.target, .clear_color = {1, 0, 0, 1}, .name = "target"});
+  gfx_pass_end(gfx);
+  CHECK(gfx_frame_end(gfx));
+
+  CHECK(gfx_frame_begin(gfx));
+  SDL_GL_MakeCurrent(NULL, NULL);
+  gfx_pass_begin(gfx, &(gfx_pass_desc){.color = s.target, .clear_color = {0, 1, 0, 1}, .name = "target"});
+  SDL_GL_MakeCurrent(NULL, NULL);
+  bind_quad(gfx, &s);
+  SDL_GL_MakeCurrent(NULL, NULL);
+  gfx_viewport(gfx, 0, 0, SIZE, SIZE / 2);
+  SDL_GL_MakeCurrent(NULL, NULL);
+  gfx_scissor(gfx, 0, 0, SIZE / 2, SIZE);
+  SDL_GL_MakeCurrent(NULL, NULL);
+  draw_quad(gfx, 0, 0, 1, 1, blue); // Sets uniforms, then draws.
+  SDL_GL_MakeCurrent(NULL, NULL);
+  gfx_pass_end(gfx);
+  gfx_readback ticket = gfx_readback_request(gfx, s.target);
+  CHECK(gfx_frame_end(gfx));
+  const uint8_t *pixels = read_back(gfx, ticket);
+  CHECK(pixels && rgb(pixels, SIZE, 9, 9) == 0x0000ff);
+  CHECK(pixels && rgb(pixels, SIZE, 50, 50) == 0x00ff00);
+  gfx_destroy(gfx);
+  CHECK_INT(h.count, 0);
+}
+
+static void(APIENTRY *real_tex_image)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum,
+                                      const void *);
+
+// A negative size makes the driver refuse, as it would without memory.
+static void APIENTRY refuse_tex_image(GLenum target, GLint level, GLint internal, GLsizei width,
+                                      GLsizei height, GLint border, GLenum format, GLenum type,
+                                      const void *pixels) {
+  (void)width;
+  real_tex_image(target, level, internal, -1, height, border, format, type, pixels);
+}
+
+TEST(gl_reports_a_write_that_gets_no_memory) {
+  heard h;
+  gfx_device *gfx = open_gl(&h);
+  if (!gfx) return;
+  gfx_texture texture = gfx_texture_create(
+      gfx, &(gfx_texture_desc){.width = 2, .height = 2, .format = GFX_RGBA8, .name = "lights"});
+  static const uint8_t pixels[16] = {0};
+  real_tex_image = watched.gl->api.TexImage2D;
+  watched.gl->api.TexImage2D = refuse_tex_image;
+  CHECK(!gfx_texture_write(gfx, texture, &(gfx_region){.discard = true}, pixels, sizeof(pixels)));
+  watched.gl->api.TexImage2D = real_tex_image;
+  CHECK_INT(h.count, 1);
+  CHECK_STR(h.code, "gfx.write-failed");
+  CHECK(gfx_texture_write(gfx, texture, &(gfx_region){.discard = true}, pixels, sizeof(pixels)));
+  CHECK_INT(h.count, 1);
+  gfx_destroy(gfx);
+}
+
 TEST(gl_refuses_a_window_without_opengl) {
   heard h;
   gfx_device *gfx = open_gl(&h);
@@ -497,10 +559,12 @@ TEST(gl_refuses_a_window_without_opengl) {
 #else
   SDL_WindowFlags other = SDL_WINDOW_VULKAN;
 #endif
-  SDL_Window *window = SDL_CreateWindow("spfx test", 50, 50, SDL_WINDOW_HIDDEN | other);
-  if (window) { // Without a Vulkan driver there is no such window.
+  // One after the other, so that a window reuses the address of the one before. Each is told its own reason.
+  for (int i = 1; i <= 3; i++) {
+    SDL_Window *window = SDL_CreateWindow("spfx test", 50, 50, SDL_WINDOW_HIDDEN | other);
+    if (!window) break; // Without a Vulkan driver there is no such window.
     CHECK(!gfx_window_attach(gfx, window, false));
-    CHECK_INT(h.count, 1);
+    CHECK_INT(h.count, i);
     SDL_DestroyWindow(window);
   }
   gfx_destroy(gfx);
