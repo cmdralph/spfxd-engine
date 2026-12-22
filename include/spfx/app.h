@@ -55,6 +55,8 @@ typedef struct spfx_app_desc {
   spfx_graphics graphics;
   bool manual_views;        // Draw only what spfx_render_view asks for, not the active camera. For editors.
   bool hidden;              // Draw, but keep the window out of sight. For tests.
+  bool on_demand;           // Draws only after input, a change of the UI or an asset, or spfx_app_redraw. For
+                            // tools; a game leaves it off.
   bool headless;            // No window, graphics or sound. For tests and servers.
   int workers;              // Threads that help with big jobs. 0: chosen for this machine, -1: none.
   spfx_allocator allocator; // Zero: the C heap.
@@ -86,6 +88,8 @@ SPFX_API void spfx_app_destroy(spfx_app *app);
 
 // Ends the program after this frame.
 SPFX_API void spfx_app_quit(spfx_app *app);
+// Asks for one more frame from an app that draws on demand. Safe from any thread.
+SPFX_API void spfx_app_redraw(spfx_app *app);
 
 // The world the app ticks and draws. The same one for the app's whole life.
 SPFX_API spfx_world *spfx_app_world(spfx_app *app);

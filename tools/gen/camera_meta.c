@@ -6,13 +6,15 @@ static const char *const gen_labels_projection[] = {"Perspective", "Orthographic
 
 static const spfx_field_meta gen_fields_camera[] = {
   {.value_labels = gen_labels_projection},
-  {.doc = "Vertical field of view (perspective).", .unit = "deg", .min = 1.0, .max = 170.0},
-  {.doc = "Visible height (orthographic).", .unit = "m", .sheet = "{entity} view height", .min = 0.001,
-   .max = 100000.0},
-  {.unit = "m", .min = 0.001, .max = 1000.0},
-  {.unit = "m", .min = 0.01, .max = 1000000.0},
-  {.doc = "The camera with the highest priority is used.", .sheet = "{entity} camera priority"},
-  {0},
+  {.doc = "Vertical field of view (perspective).", .unit = "deg", .says = "Sees {} from top to bottom",
+   .min = 1.0, .max = 170.0},
+  {.doc = "Visible height (orthographic).", .unit = "m", .says = "Shows {} from top to bottom",
+   .sheet = "{entity} view height", .min = 0.001, .max = 100000.0},
+  {.unit = "m", .says = "Starts to see at {}", .min = 0.001, .max = 1000.0},
+  {.unit = "m", .says = "Sees as far as {}", .min = 0.01, .max = 1000000.0},
+  {.doc = "The camera with the highest priority is used.", .says = "Has priority {} among the cameras",
+   .sheet = "{entity} camera priority"},
+  {.says = "Paints {} behind everything"},
 };
 
 static const spfx_item_meta gen_types[] = {
