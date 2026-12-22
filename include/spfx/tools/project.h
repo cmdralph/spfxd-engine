@@ -98,8 +98,12 @@ typedef struct spfx_importer {
 
 // The pointer is kept. False if the name or an extension is taken.
 SPFX_API bool spfx_project_add_importer(spfx_project *project, const spfx_importer *importer);
-// Project-relative path of the source.
+// Project-relative path of the source, and its ID. The result depends on both once asked for, so a renamed
+// or copied file is cooked again.
 SPFX_API const char *spfx_import_path(const spfx_import *io);
+SPFX_API spfx_id spfx_import_asset(const spfx_import *io);
+// True if names and development details should be left out.
+SPFX_API bool spfx_import_release(const spfx_import *io);
 // The source file's bytes; NULL for a document importer.
 SPFX_API const void *spfx_import_source(const spfx_import *io, size_t *size);
 // The document being cooked; false for a file importer.
@@ -108,13 +112,18 @@ SPFX_API bool spfx_import_document(const spfx_import *io, const spfx_store **sto
 SPFX_API const char *spfx_import_setting(const spfx_import *io, const char *key);
 // Reads another project file and records that the result depends on it. NULL if absent or outside.
 SPFX_API const void *spfx_import_read(spfx_import *io, const char *path, size_t *size);
+// The asset at a project path; zero if there is none. The result depends on the answer.
+SPFX_API spfx_id spfx_import_find(spfx_import *io, const char *path);
 // Records an asset the runtime must load with this one.
 SPFX_API void spfx_import_needs(spfx_import *io, spfx_id asset);
 // Emits a blob payload for the asset, or for a named part of it. False if memory runs out.
 SPFX_API bool spfx_import_emit(spfx_import *io, const char *part, spfx_blob_type type, uint64_t layout,
                                const void *payload, size_t size);
-// Reports a problem with the source.
+// Reports a problem with the source and fails the cook.
 SPFX_API void spfx_import_fail(spfx_import *io, const char *message, const char *hint);
+// Reports with a line and column. An SPFX_ERROR fails the cook; warnings and notes don't, and are reported
+// again when the result comes from the cache.
+SPFX_API void spfx_import_report(spfx_import *io, const spfx_diag *diag);
 
 // Loads assets from the project for a running app, cooking as needed. Its `changed` also runs update, so a
 // C program gets hot reload without calling it. Valid until the project closes.

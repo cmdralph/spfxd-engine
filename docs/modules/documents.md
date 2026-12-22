@@ -232,7 +232,7 @@ Nothing is ever lost by opening a file: what cannot be understood is kept or lef
 | newer format number | read-only | never |
 | unknown type, component or field | kept, shown greyed, editable around | byte for byte |
 | wrong value type or range | the default is used, the line kept, a diagnostic | as written |
-| repeated or missing object ID | that block gets an ID, with a notice | on next save |
+| repeated or missing object ID | that block gets an ID derived from the document's, so a reload shows no change; with a notice | on next save |
 | missing parent or a cycle | shown at top level, lines kept, a diagnostic | as written |
 | reference to nothing | kept, resolves to none, listed by check with a fix | as written |
 | over a limit (section 15) | refused with the limit named | never |
@@ -255,6 +255,11 @@ Folders are a suggestion; the `spfx =` line, not the path, decides what a file i
 | project documents | the `id =` line |
 | Luau, Slang | `-- spfx:id <id>` (`//` in Slang) in the first comment block |
 | images, models, sound, fonts | a sidecar `name.ext.meta.toml`: ID, size, content hash, import settings |
+
+The sidecar's `size` is the file's size in bytes and `hash` the first 32 hex digits of its SHA-256; both are
+written with every save of the sidecar and are never settings. In `project.toml`, `start_scene` names the
+scene a game starts with, and `export.always = ["@id path", ...]` the assets an export carries although
+nothing refers to them.
 
 A file without a written ID has one derived from the project ID and its path. That ID is the one written
 (sidecar or comment line) when the file is imported or first referenced, never because someone looked at it,
@@ -357,8 +362,11 @@ importers run on the owning thread. With no workers, imports run one per update.
 * glTF and image input is hostile: cgltf gets our own file callback so a URI cannot leave the project, its
   result is validated, and sizes are capped.
 * **Cache key:** SHA-256 (`tools/sha256.c`) of importer and version, source hash, settings, target and
-  layout hash. An entry lists each dependency read and its hash and is used only if all still match. Written
-  by temp and rename, safe to delete, oldest dropped past 4 GB.
+  layout versions. It names the list of questions the importer asked last time: files read, paths looked up,
+  its own path or ID. That key with today's answers names the entry holding the blobs and warnings, so going
+  back to an earlier state, or a copy of a file, finds its result again. Every file carries the hash of its
+  content, which is checked before use. Failures are not kept. Written by temp and rename, safe to delete,
+  oldest dropped past 4 GiB.
 * The cache is in the **user folder**: a project must never be able to hand us compiled bytecode.
 
 **Blob** (`blob.h`): 32-byte header (magic, version, type, asset ID, layout hash, payload size, dependency
@@ -434,8 +442,9 @@ spfx set scenes/level1.scene.toml Lights/Torch transform.position "[4.0, 2.0, 0.
 * Opening a project runs nothing from it. C modules need trust stored in user settings, asked again when the
   module list changes. Git is never run by the engine on its own.
 * Journal, cache, index and trash are in the user folder.
-* Limits: TOML file 64 MiB; block 1 MiB; 16,384 items per array, bracket nesting 30, 10 parts per key
-  (tomlc17); prefab depth 6; image side 16,384 px; source asset 1 GiB.
+* Limits: TOML file 64 MiB; block 1 MiB; 1,024 fields per object or inline table (the parser compares every
+  pair); 16,384 items per array, bracket nesting 30, 10 parts per key (tomlc17); prefab depth 6; image side
+  16,384 px; source asset 1 GiB.
 
 ## 16. Failure cases
 

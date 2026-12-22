@@ -108,3 +108,31 @@ TEST(destroy_delivers_what_is_still_waiting) {
     CHECK_INT(s.done, 10);
   }
 }
+
+// Uses about 1 KB of stack per level. The result depends on every level, so none is optimised away.
+static int descend(int level) {
+  volatile char room[1000];
+  room[level % 1000] = (char)level;
+  return level == 0 ? 0 : descend(level - 1) + (room[level % 1000] == (char)level);
+}
+
+static void go_deep(void *user) {
+  *(int *)user = descend(2000);
+}
+
+static void went_deep(void *user) {
+  (void)user;
+}
+
+TEST(background_jobs_have_room_for_deep_recursion) {
+  // The script parser follows its input 1,000 levels deep. macOS would give a thread only 512 KB for that.
+  int levels = 0;
+  plt_jobs *jobs = plt_jobs_create((spfx_allocator){0}, 1);
+  plt_jobs_background(jobs, go_deep, went_deep, &levels);
+  while (plt_jobs_busy(jobs)) {
+    plt_jobs_pump(jobs, 1);
+    SDL_Delay(1);
+  }
+  plt_jobs_destroy(jobs);
+  CHECK_INT(levels, 2000);
+}

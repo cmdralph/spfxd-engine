@@ -5,6 +5,10 @@
 #include <spfx/world.h>
 #include <stdlib.h>
 
+// Release builds pass no line, which would make every mistake of one kind the same one, told once.
+#undef SPFX_SITE
+#define SPFX_SITE __FILE__, __LINE__
+
 typedef struct seen {
   int count, line;
   char code[64], path[256];
@@ -351,11 +355,8 @@ TEST(a_value_that_is_not_finite_keeps_the_last_matrix_and_is_reported_once) {
   }
   CHECK_INT(s.count, 1);
   CHECK_STR(s.code, "world.non-finite");
-#ifndef NDEBUG
   CHECK_INT(s.line, line);
   CHECK(strstr(s.path, "test_transform.c") != NULL);
-#endif
-  CHECK(line > 0);
 
   // Each kind of channel, and a product too large for a float.
   set_transform(w, e, SPFX_VEC3(1, 2, 3), SPFX_VEC3(INFINITY, 0, 0), SPFX_VEC3(1, 1, 1));

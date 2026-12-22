@@ -24,6 +24,9 @@ typedef struct spfx_script_env_desc {
   const spfx_registry *registry;
   const spfx_meta *const *metas; // May be NULL: names are used where labels are missing.
   size_t meta_count;
+  // The asset at a project path; zero if there's none. NULL: paths in scripts can't be resolved.
+  spfx_id (*find)(void *user, const char *path);
+  void *user;
 } spfx_script_env_desc;
 
 // NULL if memory runs out. The registry and metas must outlive the environment.
@@ -43,6 +46,7 @@ SPFX_API spfx_bytes spfx_script_definitions(spfx_script_env *env);
 
 typedef struct spfx_script_declared_field {
   const char *name, *was, *doc, *unit; // doc is the comment above the line; NULL where absent
+  const char *says;                    // the line of that comment with {} in it: "Jumps {} high"
   spfx_kind kind;
   uint8_t flags;          // SPFX_FIELD_*
   const char *asset_kind; // ASSET
@@ -51,7 +55,8 @@ typedef struct spfx_script_declared_field {
   double number[4];    // default, as in spfx_script_field
   spfx_id asset;
   const char *text;
-  double min, max; // both zero: unlimited
+  uint32_t capacity; // STRING: bytes including the NUL
+  double min, max;   // both zero: unlimited
   uint32_t line;
 } spfx_script_declared_field;
 
@@ -136,6 +141,10 @@ SPFX_API spfx_type spfx_script_declare_type(const spfx_script_env *env, spfx_id 
 // Registers the importers that cook .luau files and sheet documents into SPFX_BLOB_SCRIPT blobs and record
 // the assets their fields name. env must outlive the project. False if already registered.
 SPFX_API bool spfx_script_add_importers(spfx_project *project, spfx_script_env *env);
+
+// The environment of an open project. It knows every script and sheet as of the last spfx_project_update,
+// unsaved edits included, and lives as long as the project.
+SPFX_API spfx_script_env *spfx_project_script_env(spfx_project *project);
 
 #ifdef __cplusplus
 }

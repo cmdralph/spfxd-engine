@@ -160,8 +160,9 @@ SPFX_API spfx_ui_tree_result spfx_ui_tree_end(spfx_ui *ui);
 // ---- Popups and menus ----
 
 // A popup's name belongs to the box that is open where it is used, so open it and begin it inside the same
-// box. Popups draw above everything, stay inside the surface and close on Escape, pad cancel or a press
-// outside.
+// box. Popups draw above everything, keep a small distance from every edge of the surface and close on
+// Escape, pad cancel or a press outside. To cover the whole surface, as a pause screen may, use an ordinary
+// box.
 
 // Opens the popup `name` beside the last box, or at the pointer when a pointer opened it.
 SPFX_API void spfx_ui_popup_open(spfx_ui *ui, const char *name);

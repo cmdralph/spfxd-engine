@@ -115,6 +115,8 @@ starting choice. If the intersection fails, `self.entity` and the `run` function
   (`body.velocity_x = 5`); on entities they are `x`, `y`, `z`, and `angle` is `rotation`'s z in degrees.
 * Script colours have 8 bits per channel. A component colour above 1 cannot be kept through a script.
 * `entity.sprite` is the component or `nil`, so strict mode asks for a check. A `need` field is never nil.
+* Where a component is named like something every entity has, such as `position`, `entity.position` is the latter. The
+  component is still reachable with `spfx.need`.
 * A dead entity is reported once and reads give zero values; writes do nothing (world rules). An unset entity
   field is the none entity: `alive` is false.
 * **The none entity counts as true**, as everything but `nil` and `false` does in Luau, and so does a despawned

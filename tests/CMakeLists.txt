@@ -22,6 +22,11 @@ foreach(folder IN LISTS folders)
   endif()
   add_executable(test_${name} ${sources} $<TARGET_OBJECTS:test_main>)
   target_link_libraries(test_${name} PRIVATE test_private)
+  if(name STREQUAL "session") # The editor is a program, so its session is compiled into its test.
+    spfx_sources(session "${PROJECT_SOURCE_DIR}/programs/editor/session")
+    target_sources(test_session PRIVATE ${session})
+    target_include_directories(test_session PRIVATE "${PROJECT_SOURCE_DIR}/programs/editor/session")
+  endif()
   file(GLOB shaders CONFIGURE_DEPENDS "${folder}/*.slang")
   if(shaders)
     spfx_shaders(test_${name} test_shaders ${shaders})
@@ -31,6 +36,13 @@ foreach(folder IN LISTS folders)
 endforeach()
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/test-output")
 
+# These two run the finished programs.
+if(TARGET test_commands)
+  add_dependencies(test_commands program_spfx)
+endif()
+if(TARGET test_export_app)
+  add_dependencies(test_export_app program_player)
+endif()
 
 # Every public header must compile alone, in C and in C++.
 file(GLOB_RECURSE headers RELATIVE "${PROJECT_SOURCE_DIR}/include" CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/include/*.h")

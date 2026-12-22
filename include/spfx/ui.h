@@ -20,6 +20,7 @@
 #define SPFX_UI_H
 
 #include <spfx/base.h> // spfx_allocator, spfx_diag_sink, spfx_vec2, spfx_rect, spfx_color, spfx_texture
+#include <spfx/ui_icons.h>
 #include <spfx/ui_tokens.h>
 
 #ifdef __cplusplus
@@ -92,12 +93,16 @@ enum {                           // spfx_ui_box.flags
   SPFX_UI_SAFE_AREA = 1u << 7,   // Pads by the surface's safe insets.
   SPFX_UI_FOCUS_SCOPE = 1u << 8, // Directional and Tab focus stay inside.
   SPFX_UI_AUTOFOCUS = 1u << 9,   // Focused when it first appears.
-  SPFX_UI_WRAP = 1u << 10,       // Wraps text; the default is one line with an ellipsis.
+  // Wraps text; the default is one line with an ellipsis. A ROW with children starts new lines instead of
+  // shrinking them; with `align` START, the text on a line shares one baseline. A box without text, such as a
+  // slider or an icon button, is then centred on the height of the line's capital letters.
+  SPFX_UI_WRAP = 1u << 10,
   SPFX_UI_MONOSPACE = 1u << 11,
   SPFX_UI_TABULAR = 1u << 12,       // Digits of equal width, so a changing number does not jitter.
   SPFX_UI_SHOW_CONTROLS = 1u << 13, // Draws direction-override characters visibly (file names).
   SPFX_UI_MIXED = 1u << 14,         // Several values selected: a dash until edited.
-  SPFX_UI_MODAL = 1u << 15          // Popups: dims and blocks what is behind.
+  SPFX_UI_MODAL = 1u << 15,         // Popups: dims and blocks what is behind.
+  SPFX_UI_GLUE = 1u << 16 // In a wrapping ROW: stays with the box before it, no gap and no new line between.
 };
 
 // Accessible role. AUTO derives it from the widget, flags and text.
@@ -128,21 +133,6 @@ typedef enum spfx_ui_role {
   SPFX_UI_ROLE_SPLITTER
 } spfx_ui_role;
 
-// Marks the toolkit draws itself, sharp at any size, with no icon files.
-typedef enum spfx_ui_mark {
-  SPFX_UI_MARK_NONE = 0,
-  SPFX_UI_MARK_CHECK,
-  SPFX_UI_MARK_DASH,
-  SPFX_UI_MARK_DOT,
-  SPFX_UI_MARK_PLUS,
-  SPFX_UI_MARK_CLOSE,
-  SPFX_UI_MARK_CHEVRON_RIGHT,
-  SPFX_UI_MARK_CHEVRON_DOWN,
-  SPFX_UI_MARK_PLAY,
-  SPFX_UI_MARK_PAUSE,
-  SPFX_UI_MARK_STOP
-} spfx_ui_mark;
-
 // Built-in style classes. A theme may redefine them; spfx_ui_style_set adds more.
 enum {
   SPFX_UI_STYLE_DEFAULT = 0, // The widget's own class; a plain box paints nothing.
@@ -157,8 +147,25 @@ enum {
   SPFX_UI_STYLE_MUTED,
   SPFX_UI_STYLE_CHANGED,
   SPFX_UI_STYLE_SELECTED,
+  SPFX_UI_STYLE_TOOLTIP,
+  SPFX_UI_STYLE_TAB,
+  SPFX_UI_STYLE_MENU_ITEM,
+  SPFX_UI_STYLE_KEYCAP, // A key's name beside what it does.
+  SPFX_UI_STYLE_LINK,
   SPFX_UI_STYLE_BUILTIN_COUNT
 };
+
+typedef enum spfx_ui_cursor {
+  SPFX_UI_CURSOR_DEFAULT = 0, // The widget's own. The host is never given this one.
+  SPFX_UI_CURSOR_ARROW,
+  SPFX_UI_CURSOR_HAND,
+  SPFX_UI_CURSOR_TEXT,
+  SPFX_UI_CURSOR_RESIZE_X,
+  SPFX_UI_CURSOR_RESIZE_Y,
+  SPFX_UI_CURSOR_MOVE,
+  SPFX_UI_CURSOR_CROSSHAIR,
+  SPFX_UI_CURSOR_NO
+} spfx_ui_cursor;
 
 typedef void (*spfx_ui_draw_fn)(spfx_ui_draw *draw, spfx_rect rect, void *user);
 
@@ -184,9 +191,11 @@ typedef struct spfx_ui_box {
   uint8_t text_align;   // START, CENTER or END.
   uint8_t anchor;       // spfx_ui_anchor, inside a STACK parent.
   uint8_t role;         // spfx_ui_role
-  uint8_t mark;         // spfx_ui_mark, drawn before the text.
+  uint8_t icon;         // spfx_ui_icon, drawn before the text in its colour.
+  uint8_t cursor;       // spfx_ui_cursor while the pointer is over it; 0: the widget's own.
   spfx_vec2 offset;     // Points, from the anchor.
   float text_size;      // Points; 0: from the style.
+  float fade;           // 0 opaque to 1 invisible, with all inside. At 1 it takes no input.
   spfx_texture image;   // Drawn behind the text.
   spfx_ui_draw_fn draw; // Custom drawing, run after layout.
   void *draw_user;      // Must stay valid until spfx_ui_update returns.
@@ -204,15 +213,6 @@ typedef struct spfx_ui_signal {
 } spfx_ui_signal;
 
 // ---- Context and surfaces ----
-
-typedef enum spfx_ui_cursor {
-  SPFX_UI_CURSOR_ARROW = 0,
-  SPFX_UI_CURSOR_HAND,
-  SPFX_UI_CURSOR_TEXT,
-  SPFX_UI_CURSOR_RESIZE_X,
-  SPFX_UI_CURSOR_RESIZE_Y,
-  SPFX_UI_CURSOR_NO
-} spfx_ui_cursor;
 
 // What the program around the toolkit provides. Every member may be NULL.
 typedef struct spfx_ui_host {
@@ -318,8 +318,19 @@ enum {
   SPFX_UI_KEY_ENTER,
   SPFX_UI_KEY_ESCAPE,
   SPFX_UI_KEY_TAB,
+  SPFX_UI_KEY_MENU,
+  SPFX_UI_KEY_F1,
   SPFX_UI_KEY_F2,
-  SPFX_UI_KEY_MENU
+  SPFX_UI_KEY_F3,
+  SPFX_UI_KEY_F4,
+  SPFX_UI_KEY_F5,
+  SPFX_UI_KEY_F6,
+  SPFX_UI_KEY_F7,
+  SPFX_UI_KEY_F8,
+  SPFX_UI_KEY_F9,
+  SPFX_UI_KEY_F10,
+  SPFX_UI_KEY_F11,
+  SPFX_UI_KEY_F12
 };
 
 // Gamepad and remote. The program maps its pad to these.
@@ -382,6 +393,9 @@ SPFX_API void spfx_ui_reveal(spfx_ui *ui, spfx_ui_id id);
 // True once when the chord is pressed and no focused field used it. Modifiers must match exactly. Inside a
 // box it fires only while focus is within that box; at the root it is global.
 SPFX_API bool spfx_ui_shortcut(spfx_ui *ui, uint8_t mods, uint32_t key);
+// Writes a chord the way this system does, such as "⌘K" or "Ctrl+K". Returns the length needed and truncates
+// like snprintf.
+SPFX_API size_t spfx_ui_chord_text(const spfx_ui *ui, uint8_t mods, uint32_t key, char *out, size_t size);
 // True while a field or number is being edited, as of the last finished build. An edit also ends if its box
 // stops being built, without a COMMITTED or CANCELLED; one more build then runs, so a program holding an
 // undo step open cancels it when this turns false.
@@ -396,6 +410,16 @@ SPFX_API void spfx_ui_draw_rect(spfx_ui_draw *draw, spfx_rect rect, spfx_color f
                                 float border_width, spfx_color border);
 // A straight line with round ends.
 SPFX_API void spfx_ui_draw_line(spfx_ui_draw *draw, spfx_vec2 a, spfx_vec2 b, float width, spfx_color color);
+// Lines through `points` with round joints and ends. With `dash` above 0, dashes of that length with `space`
+// between them. A see-through colour shows darker where pieces overlap. Repeat the first point to close it.
+SPFX_API void spfx_ui_draw_path(spfx_ui_draw *draw, const spfx_vec2 *points, int count, float width,
+                                spfx_color color, float dash, float space);
+// A rectangle that runs from one colour to another, left to right or top to bottom.
+SPFX_API void spfx_ui_draw_gradient(spfx_ui_draw *draw, spfx_rect rect, spfx_color from, spfx_color to,
+                                    bool down);
+// An icon, `size` points square, with its top left at `position`.
+SPFX_API void spfx_ui_draw_icon(spfx_ui_draw *draw, spfx_ui_icon icon, spfx_vec2 position, float size,
+                                spfx_color color);
 // Part of a texture; `uv` in 0..1, zero means all of it.
 SPFX_API void spfx_ui_draw_image(spfx_ui_draw *draw, spfx_texture texture, spfx_rect rect, spfx_rect uv,
                                  spfx_color tint);
@@ -421,14 +445,24 @@ typedef struct spfx_ui_look {
   spfx_ui_ink fill, text, border;
 } spfx_ui_look;
 
+enum { // spfx_ui_style.edges
+  SPFX_UI_EDGE_TOP = 1,
+  SPFX_UI_EDGE_RIGHT = 2,
+  SPFX_UI_EDGE_BOTTOM = 4,
+  SPFX_UI_EDGE_LEFT = 8
+};
+
 typedef struct spfx_ui_style {
   spfx_ui_look normal, hover, pressed, disabled;
   spfx_ui_size radius, border_width, pad_x, pad_y, text_size; // PT or TOKEN.
   uint16_t font;                                              // 0: the theme's.
   uint16_t weight;                                            // 100..900; 0 means 400.
+  spfx_ui_size shadow; // How far the shadow under the box spreads. Zero: none.
+  uint8_t edges;       // Sides that have the border, SPFX_UI_EDGE_*. 0: all.
 } spfx_ui_style;
 
-// Adds or replaces the style class called `name` and returns its number; 0 if the name is empty.
+// Adds or replaces the style class called `name`; the built-in ones are called "panel", "button", "menu-item"
+// and so on. Returns its number; 0 if the name is empty.
 SPFX_API uint16_t spfx_ui_style_set(spfx_ui *ui, const char *name, const spfx_ui_style *style);
 // The number of a style class, or 0.
 SPFX_API uint16_t spfx_ui_style_find(const spfx_ui *ui, const char *name);

@@ -39,6 +39,8 @@ typedef struct spfx_app_desc {
   // Where scenes, images and scripts come from: spfx_project_source(project) while developing. NULL: the pack
   // beside the program, or nothing if there's none.
   const spfx_asset_source *assets;
+  bool needs_pack;   // A program that is nothing without its pack: without one beside it, it says so and does
+                     // not start.
   const char *scene; // The first scene, by path or "@id". NULL: the project's start scene. "": none.
 
   size_t state_size; // The game's own state: this much zeroed memory is given to every callback.
@@ -55,6 +57,9 @@ typedef struct spfx_app_desc {
   spfx_graphics graphics;
   bool manual_views;        // Draw only what spfx_render_view asks for, not the active camera. For editors.
   bool hidden;              // Draw, but keep the window out of sight. For tests.
+  float scale;              // Pixels per point of a hidden window, for pictures and tests; 0: 1.
+  bool on_demand;           // Draws only after input, a change of the UI or an asset, or spfx_app_redraw. For
+                            // tools; a game leaves it off.
   bool headless;            // No window, graphics or sound. For tests and servers.
   int workers;              // Threads that help with big jobs. 0: chosen for this machine, -1: none.
   spfx_allocator allocator; // Zero: the C heap.
@@ -63,7 +68,9 @@ typedef struct spfx_app_desc {
 
 // Runs a program until it quits and returns its exit code: 0, or 1 if it could not start, which has been
 // reported. In a browser it returns only on failure. Understands --graphics=metal|vulkan|opengl|opengles,
-// --scene=PATH, and --capture=FILE.bmp with --ticks=N, which saves the picture after N ticks and quits.
+// --scene=PATH, and --capture=FILE.bmp with --ticks=N and --scale=N, which saves the picture after N ticks,
+// with N pixels per point, and quits. If the scene or anything it needs can't be loaded, it saves no picture
+// and returns 1.
 SPFX_API int spfx_run(int argc, char **argv, const spfx_app_desc *desc);
 
 // A whole program: SPFX_GAME(.title = "Coins", .state_size = sizeof(game), .start = start, .tick = tick)
@@ -86,6 +93,8 @@ SPFX_API void spfx_app_destroy(spfx_app *app);
 
 // Ends the program after this frame.
 SPFX_API void spfx_app_quit(spfx_app *app);
+// Asks for one more frame from an app that draws on demand. Safe from any thread.
+SPFX_API void spfx_app_redraw(spfx_app *app);
 
 // The world the app ticks and draws. The same one for the app's whole life.
 SPFX_API spfx_world *spfx_app_world(spfx_app *app);
@@ -108,11 +117,15 @@ SPFX_API void spfx_step(spfx_app *app);
 // Seconds of game time since the start: ticks times the tick length.
 SPFX_API double spfx_time(const spfx_app *app);
 
+// The graphics API in use. SPFX_GRAPHICS_AUTO: there is none, as when headless.
+SPFX_API spfx_graphics spfx_app_graphics(const spfx_app *app);
+
 // Assets by project path, or "@id" which survives renames. An unknown one is reported, and drawing it shows a
 // placeholder.
 SPFX_API spfx_image_ref spfx_find_image(spfx_app *app, const char *path);
 SPFX_API spfx_mesh_ref spfx_find_mesh(spfx_app *app, const char *path);
 SPFX_API spfx_material_ref spfx_find_material(spfx_app *app, const char *path);
+SPFX_API spfx_id spfx_find_script(spfx_app *app, const char *path);
 // An image for use in the UI. Shows nothing until it's loaded.
 SPFX_API spfx_texture spfx_image_texture(spfx_app *app, spfx_image_ref image);
 
@@ -129,6 +142,9 @@ typedef struct spfx_window_info {
 SPFX_API spfx_window_info spfx_get_window(const spfx_app *app);
 SPFX_API void spfx_set_title(spfx_app *app, const char *title);
 SPFX_API void spfx_set_fullscreen(spfx_app *app, bool fullscreen);
+// Colours the system's own title bar to go with what's below it, with light or dark text. Does nothing where
+// the system doesn't offer that: it works on macOS and Windows 11.
+SPFX_API void spfx_set_title_bar(spfx_app *app, spfx_color color, bool dark);
 
 typedef void (*spfx_capture_fn)(void *user, const uint8_t *rgba, int width, int height);
 // Hands over the next frame's picture as RGBA8, top row first. `done` runs once, during a later update; its

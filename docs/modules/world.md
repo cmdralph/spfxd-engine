@@ -236,6 +236,7 @@ energy = { type = "f32", default = 1, range = [0.001, 100], was = ["intensity"],
 | `save` | `false` leaves it out of saves (default: saved) |
 | `transient`, `hidden` | run time only; not in the inspector |
 | `doc`, `label`, `unit`, `range`, `step` | tooltip and reference, name shown, unit, editor limits |
+| `says` | a sentence with the value in it, such as "Jumps {} high", for views that explain a thing in words |
 | `sheet` | event-sheet phrase; a field gets set, add, compare and changed blocks from it |
 
 `[enum.x]` and `[flags.x]` list named values. `[event.x]` has `doc`, `sheet` and fields after the implicit
