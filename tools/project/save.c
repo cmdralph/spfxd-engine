@@ -261,6 +261,18 @@ static bool unchanged(const save_item *item) {
 static outcome write_item(save *s, save_item *item) {
   spfx_project *project = s->project;
   const tls_os *os = &project->os;
+  tls_os_info info;
+  if (os->info(os->user, project->root, item->path, &info) == TLS_OS_OK && info.read_only) {
+    bas_report(
+        project->diag,
+        (spfx_diag){.severity = SPFX_ERROR,
+                    .code = "save.read-only-file",
+                    .hint = "Make the file writable, then save again. Everything unsaved is still open.",
+                    .path = item->path,
+                    .asset = item->file->id},
+        "Nothing was saved, because %s is read-only.", item->path);
+    return SAVE_FAILED;
+  }
   if (item->file->conflicted && item->old.bytes &&
       !prj_backup(project, item->path, item->old.bytes, item->old.size))
     return SAVE_FAILED;

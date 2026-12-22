@@ -306,7 +306,8 @@ Save writes **every unsaved document**, as one unit:
 
 1. A file whose hash differs from what was read is taken in first (below). If it no longer parses, stop and
    say where. If that produced conflicts, copy the disk version to `.spfx/backup/`.
-2. Write each text to `<name>.spfx-tmp` beside its target and sync it.
+2. Write each text to `<name>.spfx-tmp` beside its target and sync it. A read-only target stops the save
+   with a message that names it. The new file takes the old one's permissions (on Windows its access list).
 3. Check the hashes again. For two or more files, write and sync a manifest in the user folder (temp,
    target, old hash, new hash). **This is the commit.**
 4. Rename each temp over its target (`rename`; `MoveFileExW` with replace), sync folders on POSIX.
