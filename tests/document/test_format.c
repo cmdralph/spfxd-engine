@@ -136,6 +136,15 @@ TEST(format_example_project_round_trips) {
       CHECK(tree->id_written && !tree->altered);
       check_written(tree, data, size);
       documents += !tree->script, scripts += tree->script;
+      if (!strcmp(tree->type, "asset")) {
+        // The file a sidecar describes is there and is the one it was written for.
+        SDL_PathInfo info = {0};
+        int64_t described = -1;
+        path[strlen(path) - strlen(".meta.toml")] = 0;
+        CHECK(SDL_GetPathInfo(path, &info));
+        CHECK(doc_value_int(tree->root.entries.items[doc_entry_find(&tree->root, "size")].value, &described));
+        CHECK_INT(described, info.size);
+      }
       for (doc_object *o = &tree->root; o; o = doc_next(o)) {
         prefab_keys += doc_entry_find(o, "prefab") >= 0;
         prefab_keys += doc_entry_find(o, "inside.2penecfseczp.light.color") >= 0;
