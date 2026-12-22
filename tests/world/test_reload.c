@@ -4,6 +4,23 @@
 #include "world/cooked_fixture.h"
 #include "world/core_fixture.h"
 
+// ---- Declaring ----
+
+TEST(a_changed_copy_of_a_registered_type_can_be_declared) {
+  core c;
+  core_open(&c);
+  spfx_registry *r = spfx_world_registry(c.w);
+  const spfx_field_info field = {.name = "speed", .kind = SPFX_KIND_F32};
+  spfx_type type =
+      spfx_registry_declare(r, &(spfx_type_info){.name = "patrol", .fields = &field, .field_count = 1});
+  CHECK(type != 0);
+  spfx_type_info again = *spfx_registry_type(r, type);
+  again.version = 2;
+  CHECK_INT(spfx_registry_declare(r, &again), type);
+  CHECK_INT(spfx_registry_type(r, type)->version, 2);
+  core_close(&c);
+}
+
 // ---- Prefabs loaded before a registration ----
 
 static spfx_type declare_one(spfx_registry *r, const char *name, const char *const *type_was,

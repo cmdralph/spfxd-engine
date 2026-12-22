@@ -261,7 +261,8 @@ static void commit_functions(spfx_registry *r, reg_batch *b) {
   }
 }
 
-bool spfx_registry_add(spfx_registry *r, const spfx_schema *schema) {
+// `first`, if given, receives the id of the schema's first type: its name may not outlive the change.
+static bool add_schema(spfx_registry *r, const spfx_schema *schema, spfx_type *first) {
   reg_batch b = {0};
   bas_arena_init(&b.arena, r->allocator, 0);
   bool ok = batch_make(r, schema, &b) && batch_place(r, &b) && batch_check_events(r, &b);
@@ -276,6 +277,7 @@ bool spfx_registry_add(spfx_registry *r, const spfx_schema *schema) {
     commit_events(r, &b);
     commit_functions(r, &b);
     r->epoch += b.changes;
+    if (first && b.type_count) *first = b.types[0]->info.id;
   } else {
     for (uint32_t i = 0; i < b.type_count; i++) reg_free_type(b.types[i]);
     for (uint32_t i = 0; i < b.event_count; i++) reg_free_event(b.events[i]);
@@ -285,9 +287,14 @@ bool spfx_registry_add(spfx_registry *r, const spfx_schema *schema) {
   return ok;
 }
 
+bool spfx_registry_add(spfx_registry *r, const spfx_schema *schema) {
+  return add_schema(r, schema, NULL);
+}
+
 spfx_type spfx_registry_declare(spfx_registry *r, const spfx_type_info *info) {
-  if (!spfx_registry_add(r, &(spfx_schema){.types = info, .type_count = 1})) return 0;
-  return spfx_registry_find(r, info->name);
+  spfx_type type = 0;
+  add_schema(r, &(spfx_schema){.types = info, .type_count = 1}, &type);
+  return type;
 }
 
 // ---- Reading ----
