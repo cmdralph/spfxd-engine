@@ -328,6 +328,21 @@ TEST(a_value_typed_by_hand_replaces_the_tuned_one) {
   rig_end(&r);
 }
 
+TEST(keeping_a_value_in_the_game_asks_for_no_restart) {
+  rig r;
+  start(&r, "keep-playing");
+  select_only(&r, FOX);
+  play(&r);
+  spfx_property p;
+  CHECK(property_of(&r, "script.walker.speed", &p));
+  CHECK(set_number(&r, &p, 12, SES_EDIT_DONE));
+  CHECK(ses_tune_keep(r.ses, SPFX_TUNED_ALL));
+  // Long enough for the scene to be cooked again and for the app to notice.
+  for (Uint64 end = SDL_GetTicks() + 3000; SDL_GetTicks() < end; SDL_Delay(5)) rig_frames(&r, 1);
+  CHECK_INT(problems_with(&r, "changed while the game is running", NULL), 0);
+  rig_end(&r);
+}
+
 // ---- Trails ----
 
 static void push(rig *r, const spfx_entity *things, int count) {

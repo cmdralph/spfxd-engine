@@ -205,6 +205,8 @@ static bool follows_error(const ses_session *ses, const spfx_diag *diag) {
 }
 
 static void game_diag(void *user, const spfx_diag *diag) {
+  // Here scenes are edited while they are played, so that isn't news.
+  if (is(diag->code, "app.scene-changed")) return;
   if (!follows_error(user, diag)) ses_problem_add(user, SES_FROM_GAME, diag);
 }
 
