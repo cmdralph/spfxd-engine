@@ -879,7 +879,7 @@ TEST(windows) {
     CHECK(!gfx_window_acquire(gfx, w[0], &width, &height).id);
     gfx_frame_end(gfx);
   }
-  EXPECT_DIAG(&r, "gfx.window-failed", "made to fail");
+  EXPECT_DIAG(&r, "gfx.window-image", "made to fail");
   gfx_window_detach(gfx, w[0]);
   gfx_window_detach(gfx, w[0]); // Harmless.
   gfx_frame_begin(gfx);
@@ -889,6 +889,15 @@ TEST(windows) {
   r.fail = "window_attach";
   CHECK(!gfx_window_attach(gfx, w[1], false));
   EXPECT_DIAG(&r, "gfx.window-failed", "made to fail");
+  // A failure to attach must not hide a later failure of the same window's image.
+  r.fail = NULL;
+  r.minimised = false;
+  CHECK(gfx_window_attach(gfx, w[1], false));
+  r.fail = "window_acquire";
+  gfx_frame_begin(gfx);
+  CHECK(!gfx_window_acquire(gfx, w[1], &width, &height).id);
+  EXPECT_DIAG(&r, "gfx.window-image", "made to fail");
+  gfx_frame_end(gfx);
   recording_close(&r);
 }
 

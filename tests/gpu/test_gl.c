@@ -494,10 +494,12 @@ TEST(gl_refuses_a_window_without_opengl) {
 #else
   SDL_WindowFlags other = SDL_WINDOW_VULKAN;
 #endif
-  SDL_Window *window = SDL_CreateWindow("spfx test", 50, 50, SDL_WINDOW_HIDDEN | other);
-  if (window) { // Without a Vulkan driver there is no such window.
+  // One after the other, so that a window reuses the address of the one before. Each is told its own reason.
+  for (int i = 1; i <= 3; i++) {
+    SDL_Window *window = SDL_CreateWindow("spfx test", 50, 50, SDL_WINDOW_HIDDEN | other);
+    if (!window) break; // Without a Vulkan driver there is no such window.
     CHECK(!gfx_window_attach(gfx, window, false));
-    CHECK_INT(h.count, 1);
+    CHECK_INT(h.count, i);
     SDL_DestroyWindow(window);
   }
   gfx_destroy(gfx);
