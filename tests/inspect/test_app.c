@@ -45,9 +45,22 @@ static void hear(void *user, const spfx_diag *diag) {
   printf("  %s: %s\n", diag->code ? diag->code : "?", diag->message);
 }
 
+// A HUD in the theme every game starts with, which is light, across the place where the panel opens.
 static void hud(spfx_ui *ui, void *user) {
   (void)user;
-  spfx_ui_label(ui, "Score 12", &(spfx_ui_box){.id = "score", .anchor = SPFX_UI_TOP_LEFT});
+  spfx_ui_begin(ui, &(spfx_ui_box){.id = "hud",
+                                   .width = SPFX_UI_GROW,
+                                   .height = SPFX_UI_PT(300),
+                                   .style = SPFX_UI_STYLE_PANEL,
+                                   .pad_x = SPFX_UI_TOKEN(SPACE_M),
+                                   .pad_y = SPFX_UI_TOKEN(SPACE_M)});
+  spfx_ui_label(ui, "Score 12", &(spfx_ui_box){.id = "score", .style = SPFX_UI_STYLE_HEADING});
+  spfx_ui_end(ui);
+}
+
+static int brightness(const game *g, float x, float y) {
+  const uint8_t *p = g->picture + ((int)y * WIDTH + (int)x) * 4;
+  return (p[0] + p[1] + p[2]) / 3;
 }
 
 static void frame(spfx_app *app, void *state, float dt) {
@@ -231,6 +244,7 @@ static void over_a_game(spfx_graphics graphics, const char *api) {
   g.screen = spfx_app_ui_screen(g.app, &(spfx_ui_surface_desc){.on_demand = true, .build = hud});
   step(&g, 5);
   look(&g, api, "closed");
+  CHECK(brightness(&g, 200, 150) > 200); // The panel is dark; asking for it leaves the game's UI light.
   uint8_t *closed = malloc(PIXELS);
   memcpy(closed, g.picture, PIXELS);
 
@@ -243,6 +257,8 @@ static void over_a_game(spfx_graphics graphics, const char *api) {
   look(&g, api, "tuned");
   panel = panel_rect(&g);
   CHECK(changed(closed, g.picture, panel) > 0.9);
+  CHECK(brightness(&g, panel.x + 4, panel.y + panel.h / 2) < 80);
+  CHECK(brightness(&g, 200, 150) > 200);
   CHECK_NEAR(changed(closed, g.picture, (spfx_rect){0, 0, 200, HEIGHT}), 0, 0); // The game is as it was.
 
   // What the game changes is shown, though its HUD only rebuilds when told to.
