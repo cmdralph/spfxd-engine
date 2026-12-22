@@ -108,6 +108,10 @@ typedef struct gfx_ops {
   void (*wait_idle)(void *ctx);
 } gfx_ops;
 
+// Whether a driver draws on the processor, by a part of the name it gives itself. Mesa's Vulkan one,
+// lavapipe, calls itself llvmpipe too.
+bool gfx_is_software(const char *device_name);
+
 // Each returns its context and table, or NULL with the reason in SDL_GetError(). desc->backend is never AUTO:
 // it tells gfx_gl_open which of its two versions to use. hardware_only refuses drivers that draw on the
 // processor. OpenGL can't be asked for that, so select.c goes by caps.device_name, which must be the name the

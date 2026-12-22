@@ -16,7 +16,7 @@ static spfx_script_field field_named(const scr_blob *blob, const char *name) {
 
 TEST(a_payload_holds_the_declaration) {
   fixture *f = fixture_open();
-  char *source = load_file("scripts/walker.luau", NULL);
+  char *source = load_file("script_tools/scripts/walker.luau", NULL);
   spfx_bytes payload = fixture_compile(f, source);
   CHECK_INT(f->count, 0);
   CHECK(spfx_script_blob_check(payload, fixture_sink(f)));
@@ -50,7 +50,7 @@ TEST(a_payload_holds_the_declaration) {
 }
 
 TEST(the_same_source_gives_the_same_bytes) {
-  char *source = load_file("scripts/walker.luau", NULL);
+  char *source = load_file("script_tools/scripts/walker.luau", NULL);
   fixture *a = fixture_open(), *b = fixture_open();
   spfx_bytes first = fixture_compile(a, source);
   spfx_script_free(b->env, fixture_compile(b, FIELDS("other = 'thing'")));
@@ -218,7 +218,7 @@ TEST(endless_nesting_is_an_error_and_not_a_crash) {
 
 TEST(the_component_type_matches_the_payload) {
   fixture *f = fixture_open();
-  char *source = load_file("scripts/walker.luau", NULL);
+  char *source = load_file("script_tools/scripts/walker.luau", NULL);
   spfx_bytes payload = fixture_compile(f, source);
   spfx_type type = spfx_script_declare_type(f->env, SCRIPT_ID, f->registry);
   CHECK(type != 0);

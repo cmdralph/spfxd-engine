@@ -66,6 +66,15 @@ spfx_str sct_definitions(const spfx_registry *registry, const spfx_meta *const *
 // The names spfx.need accepts, in the order of the definitions.
 const char *const *sct_components(const spfx_registry *registry, bas_arena *arena, size_t *count);
 
+// The Luau type of one of those components, such as "Sprite". In the arena.
+const char *sct_component_type(bas_arena *arena, const char *name);
+
+// Whether scripts can call a function of the schema, and if so, whether as entity:name() or as name().
+bool sct_function_offered(const spfx_function_info *function, bool *method);
+
+// The names every entity has, which hide components and functions of the same name. Ends with NULL.
+const char *const *sct_entity_members(void);
+
 // ---- compile.c ----
 
 // Where one generated line of a sheet came from.
@@ -99,7 +108,9 @@ typedef struct sct_file {
   sct_source source; // Owned by the arena.
   bas_arena arena;
   spfx_script_declaration declaration;
-  bool declared; // The declaration has no errors.
+  bool declared;         // The declaration has no errors.
+  const sct_line *lines; // Where each line of a sheet came from. Owned by the arena; NULL for a script.
+  size_t line_count;
 } sct_file;
 
 struct spfx_script_env {
@@ -116,6 +127,11 @@ struct spfx_script_env {
 };
 
 const sct_file *sct_env_file(const spfx_script_env *env, spfx_id script); // NULL if unknown
+
+// Says that a file was generated from a sheet: problems in line i + 1 are then reported for the row and block
+// of entry i, with its label in front. Copies the lines. Setting the file's text again forgets them, and an
+// unknown script is ignored.
+void sct_env_set_lines(spfx_script_env *env, spfx_id script, const sct_line *lines, size_t count);
 
 // What a declaration in this environment may refer to. The component names live in the arena.
 sct_names sct_env_names(const spfx_script_env *env, bas_arena *arena);

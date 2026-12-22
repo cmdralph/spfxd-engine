@@ -2,6 +2,7 @@
 #include "support.h"
 
 #include <SDL3/SDL.h>
+#include <spfx/tools/document.h>
 
 static const spfx_script_declared_field *field(const spfx_script_declaration *d, const char *name) {
   static const spfx_script_declared_field none = {.name = "(missing)"};
@@ -13,7 +14,7 @@ static const spfx_script_declared_field *field(const spfx_script_declaration *d,
 
 TEST(every_kind_of_field) {
   fixture *f = fixture_open();
-  char *source = load_file("scripts/walker.luau", NULL);
+  char *source = load_file("script_tools/scripts/walker.luau", NULL);
   const spfx_script_declaration *d = fixture_declare(f, source);
   CHECK_INT(d->field_count, 13); // Neither the state nor the component.
   CHECK_INT(d->order, -5);
@@ -151,6 +152,9 @@ TEST(rejected_forms_name_their_line) {
       {"a = spfx.choice('x', '')", 2, "from 1 to 64 bytes"},
       {"a = spfx.choice('x', 2)", 2, "Write this as spfx.choice("},
       {"a = spfx.image(5)", 2, "Write this as spfx.image("},
+      {"a = spfx.image('@nonsense')", 2, "\"@nonsense\" doesn't refer to an image."},
+      {"a = spfx.image('@')", 2, "doesn't refer to an image."},
+      {"a = spfx.image('@4kdjwbhp1g20#4c0nv7hg2m5t')", 2, "doesn't refer to an image."},
       {"a = spfx.entity(5)", 2, "Write this as spfx.entity()"},
       {"a = color.rgb(255, 0, 0)", 2, "go from 0 to 1"},
       {"a = color.rgb(1, 0)", 2, "Write this as color.rgb("},
@@ -325,5 +329,21 @@ TEST(a_comment_line_with_a_hole_is_the_sentence) {
   CHECK_STR(field(d, "b")->doc, "and tires.");
   CHECK_STR(field(d, "c")->says, "Only {}");
   CHECK(!field(d, "c")->doc);
+  fixture_close(f);
+}
+
+TEST(an_image_can_be_named_by_reference) {
+  fixture *f = fixture_open();
+  spfx_ref ref;
+  CHECK(spfx_ref_parse("@4kdjwbhp1g20", &ref));
+  const char *source =
+      FIELDS("a = spfx.image('@4kdjwbhp1g20'), b = spfx.image('@4kdjwbhp1g20:tiles/3 hero')");
+  spfx_bytes payload = fixture_compile(f, source);
+  CHECK(payload.len > 0);
+  CHECK_INT(f->count, 0); // The project's paths aren't asked, so nothing is missing.
+  const spfx_script_declaration *d = spfx_script_declared(f->env, SCRIPT_ID);
+  CHECK_INT(field(d, "a")->asset.value, ref.asset.value);
+  CHECK_INT(field(d, "b")->asset.value, spfx_id_derive_name(ref.asset, "tiles/3").value);
+  spfx_script_free(f->env, payload);
   fixture_close(f);
 }
