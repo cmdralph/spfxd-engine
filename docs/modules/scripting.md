@@ -119,13 +119,20 @@ starting choice. If the intersection fails, `self.entity` and the `run` function
   component is still reachable with `spfx.need`.
 * A dead entity is reported once and reads give zero values; writes do nothing (world rules). An unset entity
   field is the none entity: `alive` is false.
+* **The none entity counts as true**, as everything but `nil` and `false` does in Luau, and so does a despawned
+  one. Write `if self.target.alive then`, never `if self.target then`; sheets ask it in every condition. What
+  can be `nil` (`find`, `nearest`, `parent`) needs `if found and found.alive then` once it was kept over a wait.
+* A component named like a function or property of every entity (`find`, `name`) is reached through
+  `spfx.need`; `entity.find` is the function. A test compares the names with those the checker uses.
 * `entity:get("value")` and `entity:set` reach a variable declared by any script or sheet on that entity.
   `script_of(entity, Guard)` returns its instance, typed, or `nil`.
 
 Bindings are one generic implementation over reflection: engine, project, script and C-module types take the
 same path, and no Luau binding code is generated. Properties are found by string atom through Luau's direct
 userdata access (marked experimental in `lua.h`; the fallback is ordinary `__index`, slower and identical).
-Schema functions become globals, or methods when their first parameter is an entity.
+Schema functions become globals, or methods when their first parameter is an entity. Those that return a text
+or a choice are not offered to scripts or sheets yet, because the reflection says only the kind of a result;
+`test_offered` compares what the tools offer with what the runtime binds.
 
 ## 4. Sequences, timers and tweens
 
@@ -225,7 +232,7 @@ ticks. Type checking runs afterwards and never blocks. In order:
 | field renamed with `spfx.was` | value kept; without it, old dropped and new defaulted, and said so |
 | field retyped | converted where the world can, else default, naming the entity |
 | `need` added | components added |
-| `start` edited | not re-run; said |
+| `start` edited | not re-run; said. Where a limit had stopped it, it runs again |
 | a sequence already running | **keeps running the old code** until it ends; the report counts them |
 | module-level `local` changed by the game | **reset**; the message names it |
 | `spfx.state` | kept |
@@ -252,8 +259,10 @@ Also, after 100 failures of one callback in one tick the rest of that batch is s
 such as `string.rep`, `table.concat` or `table.sort` with the default order have no safepoint; they are
 bounded only by the memory limit.
 
-**Memory.** Our own allocator, pooling Luau's 16 KiB and 32 KiB pages, with a hard limit (64 MiB). At the
-limit the allocation fails as a Luau error naming the script that holds most (memory categories per module).
+**Memory.** Our own allocator, pooling Luau's 16 KiB and 32 KiB pages, with a limit (64 MiB) on what is in
+use. Nothing can be collected inside an allocation, so one that passes the limit is granted, up to twice the
+limit, and everything is collected at the next safepoint. What is still over the limit then, or more than twice
+the limit at once, is a Luau error naming the script that holds most (memory categories per module).
 
 **Collection.** Automatic collection is off. After each frame it is stepped for at most 1 ms; a cycle starts
 when the heap is 1.5 times its size after the last one (at least 4 MiB). If scripts allocate faster than
@@ -290,7 +299,10 @@ Writes to `spfx.state` tables are not recorded.
 ## 11. Determinism, saves, web
 
 * Fixed `dt`, waits counted in ticks, seeded random, no clock, fixed run order. `frame` may change how things
-  look but may not spawn, despawn, send, run or wait, and has its own random stream.
+  look but may not spawn, despawn, teleport, add, remove, set `active`, send, run, wait or call an engine
+  function that returns nothing (an action), and has its own random stream.
+* `frame` may write plain values (positions, fields), because cameras and visuals need it. Replays stay exact
+  only if ticks never read them: the number of frames differs between runs.
 * Not deterministic: `pairs` over a table keyed by entities or other userdata (ordered by address). Keep a
   list. The reference says so.
 * Saves are the world's: script fields are saved unless `unsaved`. **Running sequences are not saved.** After a

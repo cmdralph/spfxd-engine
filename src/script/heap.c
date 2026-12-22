@@ -10,8 +10,9 @@ static int page_class(size_t size) {
   return size == page_sizes[0] ? 0 : size == page_sizes[1] ? 1 : -1;
 }
 
-void scr_heap_init(scr_heap *heap, spfx_allocator base, size_t limit) {
-  *heap = (scr_heap){.base = base, .limit = limit, .reserve = SCR_RESERVE};
+void scr_heap_init(scr_heap *heap, spfx_allocator base, size_t limit, uint64_t *next_check) {
+  *heap = (scr_heap){
+      .base = base, .limit = limit, .burst = limit, .next_check = next_check, .reserve = SCR_RESERVE};
 }
 
 void scr_heap_free(scr_heap *heap) {
@@ -45,6 +46,19 @@ static void give(scr_heap *heap, void *ptr, size_t size) {
   heap->free_count[c]++;
 }
 
+// Whether this many more bytes may be taken. Nothing can be collected here, inside an allocation, so going
+// over the limit is allowed for as long as it takes to reach a place where it can.
+static bool may_grow(scr_heap *heap, size_t by) {
+  size_t limit = heap->limit + (heap->reserve_open ? heap->reserve : 0);
+  if (heap->used <= limit && by <= limit - heap->used) return true;
+  size_t beyond = heap->used > limit ? heap->used - limit : 0,
+         room = heap->used > limit ? 0 : limit - heap->used;
+  if (beyond > heap->burst || by - room > heap->burst - beyond) return false;
+  heap->over = true;
+  *heap->next_check = 0;
+  return true;
+}
+
 void *scr_heap_alloc(void *user, void *ptr, size_t old_size, size_t new_size) {
   scr_heap *heap = user;
   if (!ptr) old_size = 0;
@@ -53,8 +67,7 @@ void *scr_heap_alloc(void *user, void *ptr, size_t old_size, size_t new_size) {
     heap->used -= old_size;
     return NULL;
   }
-  size_t limit = heap->limit + (heap->reserve_open ? heap->reserve : 0);
-  if (new_size > old_size && (heap->used > limit || new_size - old_size > limit - heap->used)) return NULL;
+  if (new_size > old_size && !may_grow(heap, new_size - old_size)) return NULL;
   void *out;
   if (ptr && page_class(old_size) < 0 && page_class(new_size) < 0) {
     out = heap->base.fn(heap->base.user, ptr, old_size, new_size);
