@@ -274,7 +274,8 @@ TEST(sequence_chain_without_end_takes_a_bounded_piece_of_every_tick) {
     links[i] = v.as.number;
     rig_tick(&r, 1);
   }
-  for (int i = 1; i < BAS_COUNT(links); i++) CHECK_INT((int)(links[i] - links[i - 1]), 32); // The depth limit.
+  for (int i = 1; i < BAS_COUNT(links); i++)
+    CHECK_INT((int)(links[i] - links[i - 1]), 32); // The depth limit.
   CHECK_QUIET(&r);
   CHECK(spfx_script_call(r.scripts, e, (spfx_id){1}, "halt", NULL, 0, NULL));
   CHECK(spfx_script_call(r.scripts, e, (spfx_id){1}, "links", NULL, 0, &v));
@@ -290,10 +291,11 @@ TEST(sequence_chain_without_end_takes_a_bounded_piece_of_every_tick) {
 TEST(sequence_chain_that_doubles_is_stopped_by_the_memory_limit) {
   rig r;
   rig_open_with(&r, NULL, (spfx_scripts_desc){.memory_limit = 8 << 20});
-  CHECK(rig_load(&r, (payload_desc){.id = 1},
-                 "local T = {} function T.start(self) local function split() self:run(split) self:run(split) end\n"
-                 "  self:run(split) end return T",
-                 NULL));
+  CHECK(rig_load(
+      &r, (payload_desc){.id = 1},
+      "local T = {} function T.start(self) local function split() self:run(split) self:run(split) end\n"
+      "  self:run(split) end return T",
+      NULL));
   rig_spawn(&r, "Splitter", 1);
   rig_tick(&r, 3);
   CHECK(strstr(rig_find(&r, "script.memory")->message, "Chains of `self:run` filled the script memory"));
@@ -305,5 +307,37 @@ TEST(sequence_chain_that_doubles_is_stopped_by_the_memory_limit) {
   r.count = 0;
   rig_tick(&r, 20);
   CHECK_QUIET(&r);
+  rig_close(&r);
+}
+
+// Chains that wait for their turn are no reason to stop a script whose memory something else fills: neither a
+// call of the program nor a sequence that no link began.
+TEST(sequence_chains_that_wait_survive_somebody_elses_memory_error) {
+  rig r;
+  rig_open_with(&r, NULL, (spfx_scripts_desc){.memory_limit = 8 << 20});
+  CHECK(rig_load(&r, (payload_desc){.id = 1},
+                 "local T = {} local n = 0\n"
+                 "local function hoard() local all = {}\n"
+                 "  while true do table.insert(all, string.rep('x', 100000) .. #all) end end\n"
+                 "function T.go(self) local function chain() local left = 100\n"
+                 "  local function fall() n += 1 left -= 1 if left > 0 then self:run(fall) end end\n"
+                 "  self:run(fall) end chain() chain() end\n"
+                 "function T.call(self) hoard() end\n"
+                 "function T.later(self) self:run(function() wait() hoard() end) end\n"
+                 "function T.fallen(self) return n end return T",
+                 NULL));
+  spfx_entity e = rig_spawn(&r, "Chains", 1);
+  rig_tick(&r, 1);
+  CHECK(spfx_script_call(r.scripts, e, (spfx_id){1}, "later", NULL, 0, NULL));
+  CHECK(spfx_script_call(r.scripts, e, (spfx_id){1}, "go", NULL, 0, NULL));
+  CHECK(!spfx_script_call(r.scripts, e, (spfx_id){1}, "call", NULL, 0, NULL));
+  rig_tick(&r, 6);
+  CHECK_INT(rig_reports(&r, "script.memory"), 2);
+  spfx_scripts_stats stats;
+  spfx_scripts_get_stats(r.scripts, &stats);
+  CHECK_INT(stats.modules_stopped, 0);
+  spfx_script_value v;
+  CHECK(spfx_script_call(r.scripts, e, (spfx_id){1}, "fallen", NULL, 0, &v));
+  CHECK_INT((int)v.as.number, 200);
   rig_close(&r);
 }

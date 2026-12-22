@@ -87,9 +87,11 @@ static void check_limits(spfx_scripts *scripts, lua_State *L) {
     if (scripts->heap.used > scripts->heap.limit) {
       scripts->heap.over = scripts->collector.after_oom = true; // If this is caught, it all begins again.
       lua_checkstack(L, 4);
-      // More than one link waiting means a chain that branches. It would go on filling what this frees.
+      // In a link that another one began, with more than one waiting, the chain branches: it would go on
+      // filling what this frees. A call or a sequence of its own only fails, whatever waits beside it.
       scr_module *module = scripts->running.module;
-      if (module && !module->stopped && module->queued > 1) scr_tasks_flooded(scripts, module);
+      if (scripts->running.task && scripts->depth > 1 && !module->stopped && module->queued > 1)
+        scr_tasks_flooded(scripts, module);
       scr_raise_memory(L);
     }
   }
