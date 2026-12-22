@@ -188,6 +188,8 @@ struct look {
   spfx_ui_tree *tree;
   uint64_t revealed;
   uint64_t index_shows; // The same for the index of Pages.
+  size_t index_place;   // Where in the list that was,
+  bool index_seen;      // and whether it was in view.
   int index_settles;    // Frames it still takes to scroll there.
   bool lit_by_list;     // The thing lit up in the scene is the one under the pointer in a list.
   char filter[64];

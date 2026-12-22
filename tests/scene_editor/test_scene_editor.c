@@ -293,14 +293,64 @@ TEST(the_chosen_row_is_in_view) {
       char path[80];
       snprintf(path, sizeof(path), way == LOOK_BENCH ? "Outline/%s" : "index/%s", names[i]);
       spfx_rect row, list;
-      if (!desk_find(&d, path, &row)) continue;
-      if (!desk_find(&d, way == LOOK_BENCH ? "Outline" : "index", &list)) continue;
+      bool there = desk_find(&d, path, &row) && desk_find(&d, way == LOOK_BENCH ? "Outline" : "index", &list);
+      if (!there) test_fail(__FILE__, __LINE__, "%s has no row in view", names[i]);
+      if (!there) continue;
       if (row.y < list.y - 1 || row.y + row.h > list.y + list.h + 1)
         test_fail(__FILE__, __LINE__, "%s is out of view: %.0f to %.0f", names[i], (double)row.y,
                   (double)(row.y + row.h));
     }
   }
   desk_picture(&d, "index-reveals");
+  desk_close(&d);
+}
+
+// Whether the row is wholly in the list of Pages and clear of the fade at its end.
+static void check_row_shown(desk *d, const char *name, const char *when) {
+  char path[160];
+  snprintf(path, sizeof(path), "index/%s", name);
+  spfx_rect row = {0}, list = {0};
+  bool there = desk_find(d, path, &row) && desk_find(d, "index", &list);
+  float end = list.y + list.h - (desk_has(d, "index/goes on") ? 46 : 8);
+  if (!there || row.y < list.y - 1 || row.y + row.h > end + 1)
+    test_fail(__FILE__, __LINE__, "%s %s: %s at %.0f to %.0f in a list from %.0f to %.0f", name, when,
+              there ? "stands" : "has no row,", (double)row.y, (double)(row.y + row.h), (double)list.y,
+              (double)end);
+}
+
+// A coin that is picked up makes the list of Pages shorter, and Stop makes it longer again. Both move the
+// rest to other rows.
+TEST(the_chosen_row_stays_in_view_when_others_come_and_go) {
+  desk d;
+  if (!desk_open(&d, "in-view", LOOK_PAGES, LOOK_DARK, 1)) return;
+  desk_choose_fox(&d);
+  check_row_shown(&d, "Fox", "at first");
+  desk_play(&d);
+  desk_type_number(&d, desk_jump(LOOK_PAGES), "3.4");
+  spfx_ui_focus(d.look->ui, (spfx_ui_id){0});
+  size_t before = d.look->node_count;
+  desk_run_and_jump(&d);
+  CHECK(d.look->node_count < before);
+  check_row_shown(&d, "Fox", "with a coin less");
+  desk_stop(&d);
+  desk_frames(&d, 12);
+  check_row_shown(&d, "Fox", "after Stop");
+
+  // Who looks at something else meanwhile keeps that in view. The ledge is far down with a coin less, too.
+  desk_select(&d, "High ledge");
+  check_row_shown(&d, "High ledge", "when chosen");
+  spfx_rect list;
+  CHECK(desk_find(&d, "index", &list));
+  desk_play(&d);
+  spfx_ui_focus(d.look->ui, (spfx_ui_id){0});
+  desk_move(&d, list.x + 40, list.y + 40);
+  desk_wheel(&d, 0, 20);
+  desk_frames(&d, 12);
+  check_row_shown(&d, "Camera", "after scrolling there");
+  before = d.look->node_count;
+  desk_run_and_jump(&d);
+  CHECK(d.look->node_count < before);
+  check_row_shown(&d, "Camera", "with a coin less");
   desk_close(&d);
 }
 
@@ -316,15 +366,7 @@ TEST(the_chosen_row_is_clear_of_the_fade) {
       ses_select_item(d.ses, item, SES_SELECT_ONLY);
       spfx_ui_invalidate(d.look->ui, d.look->screen);
       desk_frames(&d, 6);
-      char path[160];
-      snprintf(path, sizeof(path), "index/%s", d.look->nodes[i].row.name);
-      spfx_rect row, list;
-      if (!desk_find(&d, path, &row) || !desk_find(&d, "index", &list)) continue;
-      float end = list.y + list.h - (desk_has(&d, "index/goes on") ? 46 : 8);
-      if (row.y < list.y - 1 || row.y + row.h > end + 1)
-        test_fail(__FILE__, __LINE__, "%s stands at %.0f to %.0f in a list from %.0f to %.0f",
-                  d.look->nodes[i].row.name, (double)row.y, (double)(row.y + row.h), (double)list.y,
-                  (double)end);
+      check_row_shown(&d, d.look->nodes[i].row.name, "when chosen");
     }
     desk_close(&d);
   }

@@ -456,17 +456,25 @@ static void things(look *l, float width, float height) {
   spfx_ui_id list = spfx_ui_last_id(l->ui);
   spfx_rect box = spfx_ui_rect_of(l->ui, list), end = spfx_ui_rect_of(l->ui, last);
   while (top < (int64_t)rows && (!ids[top].id || spfx_ui_rect_of(l->ui, ids[top]).y < box.y)) top++;
-  uint64_t chosen = l->chosen_count ? look_node_id(l->chosen) : 0;
-  uint64_t shows = 0;
+  uint64_t chosen = l->chosen_count ? look_node_id(l->chosen) : 0, shows = 0;
   for (size_t i = 0; chosen && i < count; i++) {
     if (all[i].node->id != chosen) continue;
-    shows = chosen * 31 + i + 1; // It also moves when others come and go.
-    if (shows == l->index_shows) break;
-    l->index_settles = 2;
-    // One that is further down comes up as far as the fade reaches, or it would look switched off there.
+    shows = chosen;
     int64_t at = (int64_t)(i % rows),
             below = at + FADE_ROWS < (int64_t)rows ? at + FADE_ROWS : (int64_t)rows - 1;
-    spfx_ui_list_reveal(l->ui, list, at < top ? at : below);
+    size_t place = (i * 31 + rows) * 31 + columns; // It moves when others come and go.
+    // Whoever has scrolled to something else isn't pulled back by a game that makes things all the time.
+    if (chosen != l->index_shows || (place != l->index_place && l->index_seen)) {
+      l->index_settles = 2;
+      l->index_seen = true;
+      // One that is further down comes up as far as the fade reaches, or it would look switched off there.
+      spfx_ui_list_reveal(l->ui, list, at < top ? at : below);
+    } else if (place == l->index_place && !l->index_settles) {
+      spfx_rect r = spfx_ui_rect_of(l->ui, ids[at]);
+      l->index_seen = ids[at].id && r.y >= box.y - 1 && r.y + r.h <= box.y + box.h + 1;
+    }
+    l->index_place = place;
+    break;
   }
   l->index_shows = shows;
   // The list scrolls with the next frame, and only the one after it can tell where the end is.
