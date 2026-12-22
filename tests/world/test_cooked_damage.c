@@ -448,6 +448,40 @@ TEST(a_long_name_is_not_read_through_for_every_bad_value) {
   spfx_registry_destroy(registry);
 }
 
+// Ids picked to fall together in a map that uses the public hash: the low 21 bits of bas_hash_u64 below 2048.
+static uint64_t crowded_id(uint64_t *from) {
+  while ((bas_hash_u64(++*from) & 0x1fffff) >= 2048) {
+  }
+  return *from;
+}
+
+// The seconds a scene of `count` entities takes to load and to place.
+static double seconds_with_ids(spfx_registry *registry, uint32_t count, bool crowded) {
+  spfx_world *w = spfx_world_create(&(spfx_world_desc){.registry = registry});
+  uint64_t from = 0;
+  for (uint32_t i = 0; i < count; i++)
+    spfx_spawn(w, &(spfx_spawn_desc){.stable_id = {crowded ? crowded_id(&from) : i + 1u}});
+  spfx_bytes blob = spfx_cook(w, (spfx_entity){0}, (spfx_id){42}, (spfx_allocator){0});
+  spfx_world_clear(w);
+  clock_t start = clock();
+  spfx_prefab *prefab = spfx_prefab_load(registry, blob, (spfx_diag_sink){0});
+  CHECK(spfx_instantiate(w, prefab, NULL).id != 0);
+  double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
+  spfx_prefab_destroy(prefab);
+  spfx_cooked_free((spfx_allocator){0}, blob);
+  spfx_world_destroy(w);
+  return seconds;
+}
+
+// A stranger's file may choose its ids. Without a secret in each map these took 0.3 s, and 50,000 took 5 s.
+TEST(ids_chosen_to_collide_load_about_as_fast_as_any) {
+  spfx_registry *registry = make_registry();
+  double plain = seconds_with_ids(registry, 12500, false);
+  double crowded = seconds_with_ids(registry, 12500, true);
+  CHECK(crowded < plain * 8 + 0.25);
+  spfx_registry_destroy(registry);
+}
+
 // ---- Bad values in a good structure ----
 
 TEST(cooked_bad_values_take_the_default) {

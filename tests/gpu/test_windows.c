@@ -46,7 +46,8 @@ static unsigned draw_frame(gfx_device *gfx, SDL_Window **windows, int count) {
 // A window system may need a few frames before an image comes. Fails if none comes for any of the windows.
 static void draw_until_shown(gfx_device *gfx, SDL_Window **windows, int count, int line) {
   unsigned all = (1u << count) - 1, drawn = 0;
-  for (int i = 0; i < 60 && drawn != all; i++) drawn = draw_frame(gfx, windows, count);
+  for (Uint64 end = SDL_GetTicks() + 10000; drawn != all && SDL_GetTicks() < end;)
+    drawn = draw_frame(gfx, windows, count);
   if (drawn != all) test_fail(__FILE__, line, "Windows that got an image: %#x of %#x", drawn, all);
   for (int i = 0; i < 4; i++) draw_frame(gfx, windows, count);
 }
@@ -55,9 +56,14 @@ static void check_size(gfx_device *gfx, SDL_Window *window) {
   int want_width = 0, want_height = 0;
   uint32_t width = 0, height = 0;
   SDL_GetWindowSizeInPixels(window, &want_width, &want_height);
-  CHECK(gfx_frame_begin(gfx));
-  gfx_window_acquire(gfx, window, &width, &height);
-  CHECK(gfx_frame_end(gfx));
+  // A busy machine may have no image ready for a frame, even for a window that had one before.
+  gfx_texture image = {0};
+  for (Uint64 end = SDL_GetTicks() + 10000; !image.id && SDL_GetTicks() < end;) {
+    CHECK(gfx_frame_begin(gfx));
+    image = gfx_window_acquire(gfx, window, &width, &height);
+    CHECK(gfx_frame_end(gfx));
+  }
+  CHECK(image.id != 0);
   CHECK_INT(width, want_width);
   CHECK_INT(height, want_height);
 }
@@ -156,8 +162,10 @@ static void check_detach_between_acquire_and_draw(gpu_test *g) {
 
   gfx_texture image[2] = {{0}, {0}};
   uint32_t width = 0, height = 0;
-  for (int attempt = 0; attempt < 60 && !(image[0].id && image[1].id); attempt++) {
-    if (attempt) CHECK(gfx_frame_end(gfx));
+  bool open = false;
+  for (Uint64 end = SDL_GetTicks() + 10000; !(image[0].id && image[1].id) && SDL_GetTicks() < end;) {
+    if (open) CHECK(gfx_frame_end(gfx));
+    open = true;
     SDL_PumpEvents();
     CHECK(gfx_frame_begin(gfx));
     for (int i = 0; i < 2; i++) image[i] = gfx_window_acquire(gfx, windows[i], &width, &height);

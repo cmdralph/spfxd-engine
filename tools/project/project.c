@@ -5,8 +5,24 @@
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 static const spfx_allocator heap = {0}; // For what worker threads also use.
+
+// ---- IDs ----
+
+static int by_value(const void *a, const void *b) {
+  uint64_t x = ((const spfx_id *)a)->value, y = ((const spfx_id *)b)->value;
+  return (x > y) - (x < y);
+}
+
+prj_ids prj_sorted_ids(spfx_allocator a, const bas_map *map) {
+  prj_ids ids = {0};
+  for (uint32_t i = 0; i < map->capacity; i++)
+    if (map->keys[i]) BAS_PUSH(a, &ids, (spfx_id){map->keys[i]});
+  if (ids.count) qsort(ids.items, (size_t)ids.count, sizeof(spfx_id), by_value);
+  return ids;
+}
 
 // ---- Diagnostics and events ----
 

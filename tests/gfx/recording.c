@@ -193,13 +193,14 @@ static void *op_stream_map(void *ctx, void *stream) {
   return o->memory;
 }
 
-static void op_stream_flush(void *ctx, void *stream, uint32_t from, uint32_t to) {
+static uint32_t op_stream_flush(void *ctx, void *stream, uint32_t from, uint32_t to) {
   recording *r = ctx;
   rec_object *o = stream;
   PROMISE(r->in_frame && !r->in_pass && o->mapped);
   PROMISE(from < to && to <= o->bytes);
   o->mapped = false;
   write_log(r, "stream_flush #%d %u..%u\n", o->id, from, to);
+  return to - from;
 }
 
 static bool op_frame_begin(void *ctx) {

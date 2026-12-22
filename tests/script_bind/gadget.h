@@ -98,7 +98,7 @@ static inline spfx_registry *gadget_registry(void) {
       {.name = "b", .kind = SPFX_KIND_F64, .offset = 8, .size = 8, .count = 1}};
   static const spfx_function_info functions[] = {
       {.name = "hurt", .size = 16, .param_count = 2, .params = hurt, .call = gadget_call_hurt},
-      {.name = "despawn", .size = 16, .param_count = 2, .params = hurt, .call = gadget_call_hurt},
+      {.name = "has", .size = 16, .param_count = 2, .params = hurt, .call = gadget_call_hurt},
       {.name = "add_up",
        .size = 16,
        .param_count = 2,

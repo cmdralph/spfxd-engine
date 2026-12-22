@@ -82,11 +82,12 @@ typedef struct gfx_ops {
   // are the same type inside a backend; offsets in the draw state count from this frame's region. map returns
   // byte 0 of that region, NULL on failure. flush makes [from, to) visible to draws and ends the mapping:
   // each map is followed by one flush before the next pass or the end of the frame, and a later map in the
-  // same frame returns the same region with the flushed bytes untouched.
+  // same frame returns the same region with the flushed bytes untouched. flush returns how many bytes it had
+  // to copy or hand to the driver; a backend may leave out what the GPU still has from the last frame.
   void *(*stream_create)(void *ctx, uint32_t capacity, bool index);
   void (*stream_destroy)(void *ctx, void *stream);
   void *(*stream_map)(void *ctx, void *stream);
-  void (*stream_flush)(void *ctx, void *stream, uint32_t from, uint32_t to);
+  uint32_t (*stream_flush)(void *ctx, void *stream, uint32_t from, uint32_t to);
 
   bool (*frame_begin)(void *ctx);
   bool (*frame_end)(void *ctx);

@@ -18,30 +18,30 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 | Module designs and shared headers | fixed (`docs/modules/`, `include/spfx/`) |
 | File access for tools (safe paths, atomic writes, watching) | done |
 | Schema generator: headers, reflection and descriptions from `schema/*.toml` | done |
-| World: components, entities, tree, transforms, events, cooked scenes | done; speed not yet measured on a quiet machine |
+| World: components, entities, tree, transforms, events, cooked scenes | done, faults of a review fixed; moving very many entities is too slow (see Benchmarks) |
 | Engine shaders cooked to SPIR-V, Metal, GLSL and ESSL, built into the library | done |
 | Assets: images, meshes, materials, scenes and scripts by ID, hot replacement, pack reader | done |
 | Project files: IDs, references, reading and writing without losing a byte | done |
-| Edits, undo, comparing and reloading project files | done; thousands of random edits undo to identical bytes |
+| Edits, undo, comparing and reloading project files | done, faults of a review fixed; thousands of random edits undo to identical bytes; each edit is read back before it counts |
 | Graphics on Metal and OpenGL 4.1 | done; the same conformance tests pass exactly on both |
 | Graphics on Vulkan and OpenGL ES | done; every drawing test passes with software drivers |
-| Text: shaping, mixed directions, wrapping, fallback fonts, glyph atlas | done; review fixes for fallback fonts and the atlas are being checked |
+| Text: shaping, mixed directions, wrapping, fallback fonts, glyph atlas | done, faults of a review fixed; asking the system for fonts takes at most 8 ms a frame, and letters that waited for one appear without any input |
 | Choosing the graphics backend | done; prefers a real graphics card with OpenGL over software Vulkan, tested only with a stand-in |
-| Renderer: lit and unlit sprites, meshes, cut-out materials, lights, several views, editor grid | done; checked pixel by pixel on Metal and OpenGL |
+| Renderer: lit and unlit sprites, meshes, cut-out materials, lights, smooth 3D edges, several views, editor grid | done; checked pixel by pixel on Metal and OpenGL; Vulkan is only seen by the software driver in CI |
 | Script tools: declared fields, type checks in plain words, compiling | done |
 | Event sheets: rows as sentences, compiled to Luau people can read | done; compiled sheets are played in the runtime in tests; words for touch, sound and tweens say "not yet" |
-| Project folders: finding files, saving safely, cooking with a cache, packs, changes by other programs | done, faults of a review fixed; IDs survive copies, renames and reopening |
+| Project folders: finding files, saving safely, cooking with a cache, packs, changes by other programs | done, faults of a review fixed; IDs survive copies, renames and reopening; files are handled in the same order every run |
 | Importers for images, glTF models, materials, settings and scenes; worlds that follow every edit | done; no prefabs, skinning or animation yet |
 | Opening a project with its scripts and event sheets known everywhere | done |
 | Interface: layout, text input, controls, lists, trees, menus, light, dark and high contrast themes | done, faults of a review fixed; drawing 2,000 boxes takes 1.0 ms at best and 1.5 ms in the middle on a busy machine (goal 1); remembering each letter's place in the atlas is next |
 | App loop: window, input, scenes, scripts, views, capture, drawing only on demand, tool overlays with their own look | done, tested hidden on Metal and OpenGL; no visible window, gamepad or input method tried yet |
 | Live tuning: F1 panel in C programs, values survive restarts and can be kept in the project | done, tested in a hidden running app on Metal and OpenGL |
-| Script runtime: sandbox, limits for steps, time and memory (64 MiB, never beyond 128), bindings, sequences, reload | done, faults of a review fixed; 10,000 scripted objects tick in 1.7 ms on a busy machine (goal 2) |
-| Commands, the `spfx` program and macOS export | done; a new project checks, packs, exports and runs; exporting for macOS from Windows stops with a reason until exports can be zip files |
-| Editor logic: scenes, selection, properties, playing, tuning, viewport tools, problems with fixes | done, tested without a window; how it feels is for the design owner to judge |
+| Script runtime: sandbox, limits for steps, time, memory (64 MiB, never beyond 128) and nested calls, bindings, sequences, reload | done, faults of a review fixed; scripts need at most 512 KB of the program's stack; 10,000 scripted objects tick in 1.7 ms on a busy machine (goal 2) |
+| Commands, the `spfx` program and macOS export | done; a new project checks, packs, exports and runs; exported games carry all licence texts, and `spfx licenses` prints the program's; exporting for macOS from Windows stops with a reason until exports can be zip files |
+| Editor logic: scenes, selection, properties, playing, tuning, viewport tools, problems with fixes | done, tested without a window; how it feels is for the design owner to judge; what reaches behind the eye, like the ground, is outlined by the part in view |
 | Sample project | runs, checks, packs and exports, with smooth edges and its final light |
 | Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; controls approved, art for the sample drawn; three directions in the engine |
-| Benchmarks: `./dev bench`, results in `benchmarks.md` | run on a busy M5; a changed script is live in 77 ms (goal 100); moving 50,000 entities takes twice its goal and an empty game uses 101 of 80 MB (`benchmarks.md` says why): both being worked on |
+| Benchmarks: `./dev bench`, results in `benchmarks.md` | run on a busy M5; a changed script is live in 77 ms (goal 100); an empty game takes 61 MB (goal 80), but 92 MB once something moves (`benchmarks.md` says why and what would help); moving 50,000 entities takes twice its goal, being worked on |
 | Editor screen in three directions | running in the engine, with the lit fox and the 3D well together; in their second round |
 
 ## Needs a person to check
@@ -73,6 +73,7 @@ Found in the script runtime:
 * A script's `frame` may call an engine function that changes the world if that function returns a value, because
   reflection doesn't mark such functions. None of the engine's own is affected.
 * Messages of the world name a script by its ID, which reads badly.
+* The web build has to ask for 512 KB of stack, which scripts need. Its default is smaller (UNVERIFIED: 64 KB).
 
 Found in project folders, both rare:
 

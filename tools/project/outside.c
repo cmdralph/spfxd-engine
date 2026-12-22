@@ -1,10 +1,7 @@
 // What other programs do to the project's files, and what this one does to its documents: both end up here
 // and are passed on to whoever built something from them.
-#include "document/model.h"
 #include "import/cook.h"
 #include "project/project.h"
-
-#include <stdio.h>
 
 void prj_outside_start(spfx_project *project) {
   tls_os_status status = tls_watch_create(project->allocator, project->root, &project->watch);
@@ -86,17 +83,6 @@ static prj_take refuse(spfx_project *project, prj_file *file, const tls_sha256 *
   return PRJ_TAKE_DAMAGED;
 }
 
-// A document that was damaged or of a newer format when it was opened can only become the mended text step by
-// step if its first line stays the same.
-static bool can_follow(const spfx_store *store, spfx_id doc) {
-  if (spfx_store_state(store, doc) != SPFX_DOC_DAMAGED && spfx_store_state(store, doc) != SPFX_DOC_NEWER)
-    return true;
-  char now[80] = "", wanted[80];
-  spfx_doc_get_string(store, (spfx_at){.doc = doc}, "spfx", now, sizeof(now));
-  snprintf(wanted, sizeof(wanted), "%s %d", spfx_store_type(store, doc), DOC_FORMAT);
-  return !strcmp(now, wanted);
-}
-
 // Takes the text into the open document, with the ID it has here. Negative if it can't be read.
 static int reload(spfx_project *project, const prj_file *file, const void *text, size_t size) {
   if (!prj_is_copy(file)) return spfx_store_reload(project->store, file->id, text, size);
@@ -139,8 +125,6 @@ prj_take prj_take_in(spfx_project *project, prj_file *file, const void *text, si
     // It is loaded anew when someone needs it.
     if (spfx_store_dirty(store, file->id) || !prj_drop_document(project, file))
       return refuse(project, file, &hash, "it is another kind of document");
-  } else if (!can_follow(store, file->id) && prj_drop_document(project, file)) {
-    file->refused = (tls_sha256){0};
   } else {
     int conflicts = reload(project, file, text, size);
     if (conflicts < 0) return refuse(project, file, &hash, "it can't be read");
@@ -182,7 +166,7 @@ void prj_edit_listener(void *user, const spfx_doc_edit *edit, spfx_doc_origin or
     bas_map_set(&project->edited, edit->at.doc.value, 1);
 }
 
-// Moves the edits of finished steps to what is to be told.
+// Moves the edits of finished steps to what is to be told, which prj_flush_changes puts in order.
 static void take_edits(spfx_project *project) {
   if (!project->edits_over) return;
   project->edits_over = false;
@@ -209,7 +193,8 @@ void prj_flush_changes(spfx_project *project) {
     cok_files_changed(project->cook);
     prj_index_write(project);
   }
-  for (uint32_t i = 0; i < touched.capacity; i++)
-    if (touched.keys[i]) cok_touch(project->cook, (spfx_id){touched.keys[i]});
+  prj_ids ids = prj_sorted_ids(project->allocator, &touched);
   bas_map_free(&touched);
+  for (int i = 0; i < ids.count; i++) cok_touch(project->cook, ids.items[i]);
+  BAS_ARRAY_FREE(project->allocator, &ids);
 }

@@ -10,7 +10,8 @@ typedef struct plt_jobs plt_jobs;
 #define PLT_JOBS_AUTO (-1)
 
 // Starts the worker threads: PLT_JOBS_AUTO picks a number for this machine, 0 means none. If the system
-// refuses to start some threads, the rest carry on without them.
+// refuses to start some threads, the rest carry on without them. The allocator is only used on the thread
+// that owns the job system; what other threads need comes from the C heap.
 plt_jobs *plt_jobs_create(spfx_allocator a, int workers);
 
 // Finishes every background job, delivers their results, then stops the threads.
@@ -24,7 +25,9 @@ int plt_jobs_lanes(const plt_jobs *jobs);
 typedef void (*plt_loop_fn)(void *user, int begin, int end, int lane);
 
 // Calls fn over 0..count in chunks of at most `chunk` items and returns when all are done. Chunks run in any
-// order. Only the thread that owns the job system may call this, and not from inside a loop body.
+// order. Only the thread that owns the job system may call this, and not from inside a loop body. A
+// development build stops at either mistake. In a release build a loop inside a loop runs on its caller
+// alone, and one from a thread that isn't the job system's does nothing.
 void plt_jobs_for(plt_jobs *jobs, int count, int chunk, plt_loop_fn fn, void *user);
 
 // Runs work(user) in the background, then done(user) on the owning thread during a later plt_jobs_pump. done

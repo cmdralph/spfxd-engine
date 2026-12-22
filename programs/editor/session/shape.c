@@ -273,9 +273,37 @@ static void rect_shape(ses_outline_shape *out, float x0, float y0, float x1, flo
   out->corner[3] = SPFX_VEC2(x0, y1);
 }
 
+// The box in pixels around what is seen of a sprite or model. False: nothing of it.
+static bool seen_bounds(const ses_body *body, const ses_lens *lens, bool in_view, spfx_rect *out) {
+  bool any = false;
+  spfx_vec2 least = {0}, most = {0};
+  for (int k = 0; k < body->axes; k++) // The two sides of a model that face along each of its axes.
+    for (int side = -1; side <= 1; side += 2) {
+      spfx_vec3 centre = body->centre;
+      if (body->axes == 3) centre = spfx_vec3_add(centre, spfx_vec3_scale(body->half[k], (float)side));
+      spfx_vec3 a = body->half[body->axes == 3 ? (k + 1) % 3 : 0];
+      spfx_vec3 b = body->half[body->axes == 3 ? (k + 2) % 3 : 1];
+      spfx_vec3 sum = spfx_vec3_add(a, b), difference = spfx_vec3_sub(a, b);
+      spfx_vec3 corners[4] = {spfx_vec3_add(centre, sum), spfx_vec3_add(centre, difference),
+                              spfx_vec3_sub(centre, sum), spfx_vec3_sub(centre, difference)};
+      ses_lens_see(lens, corners, 4, in_view, &any, &least, &most);
+    }
+  *out = (spfx_rect){least.x, least.y, most.x - least.x, most.y - least.y};
+  // What only touches the edge of the view isn't seen.
+  return any && (out->w > 0 || out->h > 0);
+}
+
 bool ses_body_shape(ses_session *ses, const ses_body *body, const ses_lens *lens, ses_outline_shape *out) {
   ses_lens layers = ses_lens_of_layers(lens);
   const ses_lens *through = body->layer ? &layers : lens;
+  // A model may reach behind the eye, like the ground one stands on. It is always outlined by what is seen of
+  // it, so that nothing jumps when a corner passes the eye.
+  if (body->axes == 3 && !through->flat) {
+    spfx_rect seen;
+    if (!seen_bounds(body, through, true, &seen)) return false;
+    rect_shape(out, seen.x, seen.y, seen.x + seen.w, seen.y + seen.h);
+    return true;
+  }
   float x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
   static const int around[4][2] = {{-1, 1}, {1, 1}, {1, -1}, {-1, -1}};
   int corners = body->axes == 3 ? 8 : body->axes == 2 ? 4 : 1;
@@ -287,7 +315,12 @@ bool ses_body_shape(ses_session *ses, const ses_body *body, const ses_lens *lens
       if (body->axes == 3) p = spfx_vec3_add(p, spfx_vec3_scale(body->half[2], i < 4 ? 1 : -1));
     }
     spfx_vec2 at;
-    if (!ses_lens_to_pixel(through, p, &at)) return false;
+    if (!ses_lens_to_pixel(through, p, &at)) {
+      spfx_rect seen; // A sprite lying flat can reach there too, and what is left may not have four corners.
+      if (!body->axes || !seen_bounds(body, through, true, &seen)) return false;
+      rect_shape(out, seen.x, seen.y, seen.x + seen.w, seen.y + seen.h);
+      return true;
+    }
     if (body->axes == 2) out->corner[i] = at;
     x0 = spfx_min(x0, at.x);
     y0 = spfx_min(y0, at.y);
@@ -305,19 +338,22 @@ bool ses_body_shape(ses_session *ses, const ses_body *body, const ses_lens *lens
   return true;
 }
 
-// Joins the outlines of everything below an entity that is seen.
+// Joins the outlines of everything below an entity that is seen. `looks` tells whether there is anything to
+// see, even if none of it is in the view now.
 static bool shape_below(ses_session *ses, spfx_world *world, spfx_entity entity, const ses_lens *lens,
-                        bool any, ses_outline_shape *out) {
+                        bool any, bool *looks, ses_outline_shape *out) {
   for (spfx_entity c = spfx_first_child(world, entity); c.id; c = spfx_next_sibling(world, c)) {
     ses_body body;
     ses_outline_shape one;
-    if (ses_body_of(ses, world, c, lens, &body) && body.axes && ses_body_shape(ses, &body, lens, &one)) {
+    bool shows = ses_body_of(ses, world, c, lens, &body) && body.axes;
+    *looks |= shows;
+    if (shows && ses_body_shape(ses, &body, lens, &one)) {
       spfx_rect a = any ? out->bounds : one.bounds, b = one.bounds;
       rect_shape(out, spfx_min(a.x, b.x), spfx_min(a.y, b.y), spfx_max(a.x + a.w, b.x + b.w),
                  spfx_max(a.y + a.h, b.y + b.h));
       any = true;
     }
-    any = shape_below(ses, world, c, lens, any, out);
+    any = shape_below(ses, world, c, lens, any, looks, out);
   }
   return any;
 }
@@ -328,7 +364,9 @@ bool ses_shape(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_o
   *out = (ses_outline_shape){0};
   if (!world || !ses_body_of(ses, world, entity, lens, &body)) return false;
   if (body.axes) return ses_body_shape(ses, &body, lens, out);
-  return shape_below(ses, world, entity, lens, false, out) || ses_body_shape(ses, &body, lens, out);
+  bool looks = false;
+  if (shape_below(ses, world, entity, lens, false, &looks, out)) return true;
+  return !looks && ses_body_shape(ses, &body, lens, out);
 }
 
 void ses_box_add(ses_box *box, const ses_body *body) {
@@ -420,42 +458,6 @@ size_t ses_view_markers(ses_session *ses, ses_marker *out, size_t max) {
 
 // ---- Everything in the view ----
 
-#define NEAREST 0.01f // World units in front of the eye, where what reaches behind it is cut off.
-
-static void widen(spfx_rect *box, bool *any, spfx_vec2 p) {
-  float x0 = *any ? spfx_min(box->x, p.x) : p.x, x1 = *any ? spfx_max(box->x + box->w, p.x) : p.x;
-  float y0 = *any ? spfx_min(box->y, p.y) : p.y, y1 = *any ? spfx_max(box->y + box->h, p.y) : p.y;
-  *box = (spfx_rect){x0, y0, x1 - x0, y1 - y0};
-  *any = true;
-}
-
-// Unlike an outline, this also works for a ground that the eye stands on, which is partly behind it.
-static bool bounds_in_front(const ses_body *body, const ses_lens *lens, spfx_rect *out) {
-  spfx_vec3 corner[8];
-  float depth[8];
-  int count = 1 << body->axes;
-  for (int i = 0; i < count; i++) {
-    corner[i] = body->centre;
-    for (int k = 0; k < body->axes; k++)
-      corner[i] = spfx_vec3_add(corner[i], spfx_vec3_scale(body->half[k], i >> k & 1 ? 1.0f : -1.0f));
-    depth[i] =
-        lens->flat ? 1 : spfx_vec3_dot(spfx_vec3_sub(corner[i], lens->position), lens->forward) - NEAREST;
-  }
-  bool any = false;
-  spfx_vec2 p;
-  for (int i = 0; i < count; i++) {
-    if (!(depth[i] >= 0)) continue;
-    if (ses_lens_to_pixel(lens, corner[i], &p)) widen(out, &any, p);
-    for (int k = 0; k < body->axes; k++) { // The sides that lead from here to behind the eye.
-      int other = i ^ (1 << k);
-      if (!(depth[other] < 0)) continue;
-      spfx_vec3 cut = spfx_vec3_lerp(corner[i], corner[other], depth[i] / (depth[i] - depth[other]));
-      if (ses_lens_to_pixel(lens, cut, &p)) widen(out, &any, p);
-    }
-  }
-  return any;
-}
-
 typedef struct sighting {
   ses_session *ses;
   ses_lens lens, layers;
@@ -470,7 +472,7 @@ static void add_things(sighting *s, spfx_entity parent) {
     ses_body body;
     spfx_rect b = {0};
     if (ses_body_of(s->ses, world, e, &s->lens, &body) && body.axes &&
-        bounds_in_front(&body, body.layer ? &s->layers : &s->lens, &b) && b.x < r.x + r.w &&
+        seen_bounds(&body, body.layer ? &s->layers : &s->lens, false, &b) && b.x < r.x + r.w &&
         b.y < r.y + r.h && b.x + b.w > r.x && b.y + b.h > r.y) {
       if (s->count < s->max) s->out[s->count] = (ses_thing_shape){ses_item_of(s->ses, e), b};
       s->count++;

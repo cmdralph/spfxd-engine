@@ -334,6 +334,18 @@ TEST(repair_a_file_without_a_written_id_is_followed_while_open) {
   fixture_end(&f);
 }
 
+// Whether a folder lists this path letter by letter. Asking for the path itself finds it in any spelling.
+static bool listed_as(const fixture *f, const char *path) {
+  tls_os os = tls_os_system();
+  tls_os_list list;
+  CHECK_INT(os.list(os.user, f->root, "", NULL, (spfx_allocator){0}, &list), TLS_OS_OK);
+  bool found = false;
+  for (int i = 0; i < list.count; i++) found |= !strcmp(list.items[i].path, path);
+  tls_os_list_free(&list);
+  return found;
+}
+
+// Each time the system is asked first: if it still has the old name, the rename failed and not the project.
 TEST(repair_a_name_that_changes_only_in_letter_case) {
   fixture f;
   picture_project(&f, "case");
@@ -344,15 +356,18 @@ TEST(repair_a_name_that_changes_only_in_letter_case) {
   }
   fixture_open(&f);
   move(&f, "art/hero.png", "art/Hero.png");
+  CHECK(listed_as(&f, "art/Hero.png") && !listed_as(&f, "art/hero.png"));
   prj_sync(f.project, (const char *const[]){"art/Hero.png"}, 1);
   CHECK(!said(&f, "project.same-name"));
   CHECK_STR(path_of(&f, HERO_ID), "art/Hero.png");
   move(&f, "art/Hero.png", "art/hero.png");
+  CHECK(listed_as(&f, "art/hero.png") && !listed_as(&f, "art/Hero.png"));
   prj_sync(f.project, (const char *const[]){"art/Hero.png", "art/hero.png"}, 2);
   CHECK(!said(&f, "project.same-name"));
   CHECK_STR(path_of(&f, HERO_ID), "art/hero.png");
   // A folder too.
   move(&f, "art", "Art");
+  CHECK(listed_as(&f, "Art") && !listed_as(&f, "art"));
   prj_sync(f.project, (const char *const[]){"Art", "art"}, 2);
   CHECK(!said(&f, "project.same-name"));
   CHECK_STR(path_of(&f, HERO_ID), "Art/hero.png");

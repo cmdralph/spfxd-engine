@@ -483,7 +483,15 @@ int scr_call_function(lua_State *L, uint32_t index, int first) {
   scr_check_world(L);
   const spfx_function_info *info = spfx_registry_function(scripts->registry, index);
   if (info->result == SPFX_KIND_NONE) scr_check_not_in_frame(L, "", info->name); // An action, not a question.
-  _Alignas(16) uint8_t args[SPFX_MAX_COMPONENT_SIZE], result[16] = {0};
+  // The function may call scripts, and they this again, so large arguments don't lie on the stack.
+  _Alignas(16) uint8_t few[256], result[16] = {0};
+  uint8_t *args = few;
+  if (info->size > sizeof(few)) {
+    int last = first + (int)info->param_count - 1;
+    luaL_checkstack(L, BAS_MAX(last - lua_gettop(L), 0) + 4, NULL);
+    lua_settop(L, last); // One that is missing must not turn out to be this block.
+    args = (uint8_t *)(((uintptr_t)lua_newuserdata(L, info->size + 15) + 15) & ~(uintptr_t)15);
+  }
   memset(args, 0, info->size);
   for (uint32_t i = 0; i < info->param_count; i++) {
     const spfx_field_info *param = &info->params[i];

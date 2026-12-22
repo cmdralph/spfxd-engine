@@ -23,6 +23,61 @@ bool ses_lens_to_pixel(const ses_lens *lens, spfx_vec3 point, spfx_vec2 *out) {
   return isfinite(out->x) && isfinite(out->y);
 }
 
+#define NEAREST      0.01f // World units in front of the eye, where what reaches behind it is cut off.
+#define MOST_CORNERS 32    // More than four can become in five cuts, even if the numbers are nonsense.
+
+// How far a point, given along the lens, lies on the seen side of one of the planes that bound the view.
+static float inside(spfx_vec3 p, int plane, float wide, float high) {
+  switch (plane) {
+  case 0: return p.z - NEAREST;
+  case 1: return p.z * wide - p.x;
+  case 2: return p.z * wide + p.x;
+  case 3: return p.z * high - p.y;
+  default: return p.z * high + p.y;
+  }
+}
+
+// To an edge of the view exactly, if it was cut off there.
+static float to_edges(float v, float lo, float hi) {
+  return v < lo + 0.01f ? lo : v > hi - 0.01f ? hi : v;
+}
+
+void ses_lens_see(const ses_lens *lens, const spfx_vec3 *corners, int count, bool in_view, bool *any,
+                  spfx_vec2 *least, spfx_vec2 *most) {
+  const spfx_rect r = lens->rect;
+  float high = half_height(lens), wide = high * r.w / r.h;
+  spfx_vec3 shape[MOST_CORNERS], cut[MOST_CORNERS]; // Right, up and away from the eye.
+  for (int i = 0; i < count; i++) {
+    spfx_vec3 d = spfx_vec3_sub(corners[i], lens->position);
+    shape[i] = SPFX_VEC3(spfx_vec3_dot(d, lens->right), spfx_vec3_dot(d, lens->up),
+                         lens->flat ? 1.0f : spfx_vec3_dot(d, lens->forward));
+  }
+  for (int plane = lens->flat ? 1 : 0; plane < (in_view ? 5 : 1); plane++) {
+    int kept = 0;
+    for (int i = 0; i < count; i++) {
+      spfx_vec3 from = shape[i], to = shape[(i + 1) % count];
+      float a = inside(from, plane, wide, high), b = inside(to, plane, wide, high);
+      if (a >= 0) cut[kept++] = from;
+      if ((a >= 0) != (b >= 0)) cut[kept++] = spfx_vec3_lerp(from, to, a / (a - b));
+    }
+    count = kept;
+    memcpy(shape, cut, (size_t)kept * sizeof(*cut));
+  }
+  spfx_vec2 c = middle(lens);
+  for (int i = 0; i < count; i++) {
+    float scale = r.h * 0.5f / (high * shape[i].z);
+    float x = c.x + shape[i].x * scale, y = c.y - shape[i].y * scale;
+    if (!isfinite(x) || !isfinite(y)) continue;
+    if (in_view) {
+      x = to_edges(x, r.x, r.x + r.w);
+      y = to_edges(y, r.y, r.y + r.h);
+    }
+    *least = *any ? SPFX_VEC2(spfx_min(least->x, x), spfx_min(least->y, y)) : SPFX_VEC2(x, y);
+    *most = *any ? SPFX_VEC2(spfx_max(most->x, x), spfx_max(most->y, y)) : SPFX_VEC2(x, y);
+    *any = true;
+  }
+}
+
 void ses_lens_ray(const ses_lens *lens, spfx_vec2 pixel, spfx_vec3 *origin, spfx_vec3 *direction) {
   spfx_vec2 c = middle(lens);
   float unit = lens->rect.h > 0 ? half_height(lens) / (lens->rect.h * 0.5f) : 0;

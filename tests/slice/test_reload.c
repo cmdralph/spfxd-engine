@@ -40,7 +40,7 @@ TEST(a_saved_script_changes_the_running_game_without_losing_its_state) {
   settle(&g);
   spfx_entity fox = game_find(&g, "Fox");
   if (!slice_edit(&g.files, "scripts/fox.luau", IDLE_FRAME, "self.sprite.frame = 5")) return;
-  run_until_frame(&g, 5, 5000);
+  run_until_frame(&g, 5, WAIT_MS);
   CHECK_INT(fox_frame(&g), 5);
   CHECK(game_find(&g, "Fox").id == fox.id); // The scene did not start over.
   CHECK_INT(game_fox(&g, "coins"), 2);
@@ -56,7 +56,8 @@ TEST(a_broken_save_is_one_message_and_the_old_code_keeps_running) {
   int before = slice_count(&g.files, SPFX_ERROR);
   // Line 3 of the new text is where it stops making sense.
   if (!slice_edit(&g.files, "scripts/fox.luau", "--!strict\n", "--!strict\nlocal =\n")) return;
-  for (int i = 0; i < 50 && slice_count(&g.files, SPFX_ERROR) == before; i++)
+  for (uint64_t end = SDL_GetTicks() + WAIT_MS;
+       slice_count(&g.files, SPFX_ERROR) == before && SDL_GetTicks() < end;)
     run_until_frame(&g, UINT32_MAX - 1, 100);
   run_until_frame(&g, UINT32_MAX - 1, 300); // No second message may follow.
   CHECK_INT(slice_count(&g.files, SPFX_ERROR) - before, 1);
@@ -81,7 +82,7 @@ TEST(a_broken_save_is_one_message_and_the_old_code_keeps_running) {
       !slice_edit(&g.files, "scripts/fox.luau", IDLE_FRAME, "self.sprite.frame = 5"))
     return;
   game_ticks(&g, 60);
-  run_until_frame(&g, 5, 5000);
+  run_until_frame(&g, 5, WAIT_MS);
   CHECK_INT(fox_frame(&g), 5);
   game_close(&g);
 }
