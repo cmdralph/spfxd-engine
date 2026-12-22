@@ -417,3 +417,72 @@ size_t ses_view_markers(ses_session *ses, ses_marker *out, size_t max) {
   add_markers(&m, (spfx_entity){0});
   return m.count;
 }
+
+// ---- Everything in the view ----
+
+#define NEAREST 0.01f // World units in front of the eye, where what reaches behind it is cut off.
+
+static void widen(spfx_rect *box, bool *any, spfx_vec2 p) {
+  float x0 = *any ? spfx_min(box->x, p.x) : p.x, x1 = *any ? spfx_max(box->x + box->w, p.x) : p.x;
+  float y0 = *any ? spfx_min(box->y, p.y) : p.y, y1 = *any ? spfx_max(box->y + box->h, p.y) : p.y;
+  *box = (spfx_rect){x0, y0, x1 - x0, y1 - y0};
+  *any = true;
+}
+
+// Unlike an outline, this also works for a ground that the eye stands on, which is partly behind it.
+static bool bounds_in_front(const ses_body *body, const ses_lens *lens, spfx_rect *out) {
+  spfx_vec3 corner[8];
+  float depth[8];
+  int count = 1 << body->axes;
+  for (int i = 0; i < count; i++) {
+    corner[i] = body->centre;
+    for (int k = 0; k < body->axes; k++)
+      corner[i] = spfx_vec3_add(corner[i], spfx_vec3_scale(body->half[k], i >> k & 1 ? 1.0f : -1.0f));
+    depth[i] =
+        lens->flat ? 1 : spfx_vec3_dot(spfx_vec3_sub(corner[i], lens->position), lens->forward) - NEAREST;
+  }
+  bool any = false;
+  spfx_vec2 p;
+  for (int i = 0; i < count; i++) {
+    if (!(depth[i] >= 0)) continue;
+    if (ses_lens_to_pixel(lens, corner[i], &p)) widen(out, &any, p);
+    for (int k = 0; k < body->axes; k++) { // The sides that lead from here to behind the eye.
+      int other = i ^ (1 << k);
+      if (!(depth[other] < 0)) continue;
+      spfx_vec3 cut = spfx_vec3_lerp(corner[i], corner[other], depth[i] / (depth[i] - depth[other]));
+      if (ses_lens_to_pixel(lens, cut, &p)) widen(out, &any, p);
+    }
+  }
+  return any;
+}
+
+typedef struct sighting {
+  ses_session *ses;
+  ses_lens lens, layers;
+  ses_thing_shape *out;
+  size_t max, count;
+} sighting;
+
+static void add_things(sighting *s, spfx_entity parent) {
+  spfx_world *world = s->ses->edit;
+  const spfx_rect r = s->ses->view.rect;
+  for (spfx_entity e = spfx_first_child(world, parent); e.id; e = spfx_next_sibling(world, e)) {
+    ses_body body;
+    spfx_rect b = {0};
+    if (ses_body_of(s->ses, world, e, &s->lens, &body) && body.axes &&
+        bounds_in_front(&body, body.layer ? &s->layers : &s->lens, &b) && b.x < r.x + r.w &&
+        b.y < r.y + r.h && b.x + b.w > r.x && b.y + b.h > r.y) {
+      if (s->count < s->max) s->out[s->count] = (ses_thing_shape){ses_item_of(s->ses, e), b};
+      s->count++;
+    }
+    add_things(s, e);
+  }
+}
+
+size_t ses_view_things(ses_session *ses, ses_thing_shape *out, size_t max) {
+  if (!ses->edit || ses_running(ses)) return 0;
+  sighting s = {.ses = ses, .lens = ses_lens_edit(ses), .out = out, .max = max};
+  s.layers = ses_lens_of_layers(&s.lens);
+  add_things(&s, (spfx_entity){0});
+  return s.count;
+}
