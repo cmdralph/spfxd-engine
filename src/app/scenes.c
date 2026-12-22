@@ -5,8 +5,6 @@
 #include <SDL3/SDL_timer.h>
 #include <spfx/cooked.h>
 
-#define SETTINGS_WAIT_MS 10000 // For a project that cooks its settings when they're first asked for.
-
 // ---- Settings ----
 
 static void apply_settings(spfx_app *app, spfx_bytes payload) {
@@ -28,7 +26,7 @@ static void update_assets(spfx_app *app, bool all) {
   if (frame) gfx_frame_end(app->gfx);
 }
 
-void app_settings_find(spfx_app *app) {
+void app_settings_find(spfx_app *app, uint32_t wait_ms) {
   if (!app->source) return;
   spfx_id id = app->source->find(app->source->user, "project.toml");
   if (!id.value) return;
@@ -40,11 +38,12 @@ void app_settings_find(spfx_app *app) {
     update_assets(app, true);
     spfx_bytes payload = ast_get_payload(app->assets, id, SPFX_BLOB_SETTINGS, &state);
     if (state == AST_READY) apply_settings(app, payload);
+    app->scenes.settings_late = state == AST_LOADING;
 #ifdef __EMSCRIPTEN__
     return; // Nothing arrives while a browser waits. A pack has them at once.
 #else
     if (state != AST_LOADING) return;
-    if (SDL_GetTicks() - start > SETTINGS_WAIT_MS) break;
+    if (SDL_GetTicks() - start > wait_ms) break;
     SDL_Delay(1);
 #endif
   }
@@ -55,6 +54,18 @@ void app_settings_find(spfx_app *app) {
                          .path = "project.toml",
                          .asset = id},
              "The project's settings take very long to load, so the program starts without them.");
+}
+
+static void take_late_settings(spfx_app *app) {
+  app_scenes *s = &app->scenes;
+  ast_state state;
+  spfx_bytes payload = ast_get_payload(app->assets, s->settings, SPFX_BLOB_SETTINGS, &state);
+  if (state == AST_LOADING) return;
+  s->settings_late = false; // If they can't be read, their source has said why.
+  if (state != AST_READY) return;
+  apply_settings(app, payload);
+  app->stale = true;
+  if (!app->desc.scene && !s->chosen) app_scenes_first(app);
 }
 
 // ---- Scripts ----
@@ -202,6 +213,8 @@ void app_assets_take(spfx_app *app) {
   if (app->gfx && !app->in_frame && !gfx_lost(app->gfx)) return;
   ast_update(app->assets, app->load_all || !s->started);
 
+  if (s->settings_late) take_late_settings(app);
+
   spfx_id id;
   spfx_blob_type type;
   bool changed = false;
@@ -228,8 +241,19 @@ bool spfx_load_scene(spfx_app *app, const char *scene) {
     ast_preload(app->assets, &id, 1);
   }
   app->scenes.wanted = id;
-  app->scenes.waiting = true;
+  app->scenes.waiting = app->scenes.chosen = true;
   return true;
+}
+
+void app_scenes_first(spfx_app *app) {
+  app_scenes *s = &app->scenes;
+  if (app->desc.scene) {
+    s->missing = !spfx_load_scene(app, app->desc.scene);
+  } else if (app->settings.start_scene.value) {
+    s->wanted = app->settings.start_scene;
+    s->waiting = true;
+    ast_preload(app->assets, &s->wanted, 1);
+  }
 }
 
 spfx_id spfx_current_scene(const spfx_app *app) {

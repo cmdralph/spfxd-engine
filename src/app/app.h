@@ -220,9 +220,13 @@ typedef struct app_scenes {
   bool unknown;               // A scene just read has a script that isn't loaded.
   uint64_t content;           // Hash of the current scene's payload.
   bool said_camera;           // That it has none.
+#define APP_SETTINGS_WAIT_MS 10000 // For a project that cooks its settings when they're first asked for.
+
   spfx_id settings;           // Their asset.
   bas_map scripts;            // Those tried so far, and how it went.
   BAS_ARRAY(spfx_id) needed;  // Scripts of the scene last looked at.
+  bool chosen;                // The game asked for a scene itself.
+  bool settings_late;         // The settings are still being loaded.
   BAS_ARRAY(spfx_id) lacking; // What the scene in place has to do without. It starts over with the scripts.
 } app_scenes;
 
@@ -230,12 +234,14 @@ typedef struct app_scenes {
 void app_assets_take(spfx_app *app);
 // Puts the wanted scene in place if everything it needs is there. Between ticks and frames.
 void app_scenes_update(spfx_app *app);
-// Waits for the project's settings and applies them. Without a project the defaults stay.
-void app_settings_find(spfx_app *app);
+// Waits this long for the project's settings and applies them. Without a project the defaults stay.
+void app_settings_find(spfx_app *app, uint32_t wait_ms);
 // Whether the scene asked for is in place, and everything it needs could be loaded.
 bool app_scenes_complete(spfx_app *app);
 // A sink for what the assets report, with the app as `user`.
 void app_scenes_report(void *user, const spfx_diag *diag);
+// Asks for the scene the program or the project starts with.
+void app_scenes_first(spfx_app *app);
 void app_scenes_free(spfx_app *app);
 
 // ---- capture.c ----
