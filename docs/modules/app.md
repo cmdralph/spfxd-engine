@@ -58,8 +58,18 @@ A plain C program that works on a project folder opens it with `spfx_project_ope
 
 ## 5. The Phase 1 editor
 
-One window, fixed arrangement: menu bar on top; scene tree left; viewport in the middle with the event sheet as a second
-tab; inspector right; log below. It holds one project, its commands and two worlds:
+`programs/editor/` has two halves that only meet in one header, so that the look can change without touching the logic:
+
+* **`session/`**: the open project, commands, selection, the two worlds, play state, the viewport camera, picking and
+  dragging, the log, pending live changes. It draws nothing and is tested without a window.
+* **`look/`**: everything seen, owned by the design owner. Components, then one screen built three ways.
+
+The screen is the scene screen: outline, viewport, properties, play controls and problems, on a real project. The three
+ways (`docs/design.md`) run in the same program on the same session, chosen with `--look=canvas|bench|pages` and
+switched live with a key, so they can be compared on the same content. After the owner picks one, the other two are deleted.
+The event sheet has a plain working view made of the same components; its real design waits for that choice.
+
+The session holds two worlds:
 
 * the **edit world** follows the open scene through `spfx_project_link` and never ticks;
 * the **play world** is the app's own. Play cooks the open scene from the documents, unsaved edits included, and calls
@@ -69,5 +79,16 @@ Every change goes through a command or `spfx_doc_begin` … `spfx_doc_commit`, s
 step. The viewport draws with an editor camera of its own (pan, zoom, orbit) or the scene's camera while playing.
 Clicking selects by ray against sprite rectangles and mesh bounds; dragging moves the selection on the view plane.
 
-Errors from every source land in the log as one line each: what, where, and what to do. Clicking one selects the
-entity, or opens the sheet row, or the script at its line in the person's own editor.
+Errors from every source are collected as one line each: what, where, and what to do. Choosing one selects the entity, or
+opens the sheet row, or the script at its line in the person's own editor.
+
+## 6. Tuning while playing
+
+The properties of the selected entity show the play world's live values while the game runs. Changing one writes to the
+play world at once, without a restart, and marks it as pending. Pending values are listed together, with what they were
+before: keep one, keep all (one undo step in the documents) or discard. Script fields and components work the same way,
+because a script is a component.
+
+A plain C program gets the same through `libspfx_tools`: a tuning panel over the running game, opened with a key in
+development builds, that lists every field with a range, of components and scripts, and writes kept values to the
+project. A C game therefore puts its feel values in a component of its own schema rather than in `#define`s.
