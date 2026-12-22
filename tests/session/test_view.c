@@ -1,6 +1,7 @@
 // The viewport: its camera, what is under the pointer, and dragging.
 #include "support.h"
 
+#include <SDL3/SDL.h>
 #include <stdlib.h>
 
 static spfx_vec2 pixel_of(rig *r, spfx_vec3 place) {
@@ -632,6 +633,56 @@ TEST(a_scene_opens_at_what_its_camera_sees) {
   // Switched off, the other one is what a game would be seen through.
   CHECK(ses_view_get_mode(r.ses) == SES_VIEW_2D);
   rig_end(&r);
+}
+
+typedef enum work { A_PRESS_IN_THE_VIEW, A_DRAG, AN_ARROW_KEY, A_TYPED_VALUE } work;
+
+static void begin_to_work(rig *r, work how) {
+  if (how == A_PRESS_IN_THE_VIEW) {
+    click(r, 20, 20);
+  } else if (how == A_DRAG) {
+    spfx_vec2 fox = pixel_of(r, SPFX_VEC3(0, 0, 0));
+    press(r, fox.x, fox.y);
+    move(r, fox.x - 80, fox.y);
+  } else {
+    select_only(r, FOX);
+    if (how == AN_ARROW_KEY) {
+      ses_view_nudge(r->ses, -1, 0, true);
+    } else {
+      spfx_property p;
+      CHECK(property_of(r, "transform.position", &p));
+      CHECK(ses_property_set(r->ses, &p, &SPFX_VEC3(-20, 0, 0), SES_EDIT_DONE));
+    }
+  }
+}
+
+// A scene without a camera is framed around everything, again until all of it has been read. Not once the
+// person has begun to work: what they move would make the frame move.
+TEST(the_first_look_ends_when_work_begins) {
+  for (int how = A_PRESS_IN_THE_VIEW; how <= A_TYPED_VALUE; how++) {
+    rig r;
+    rig_start_with(&r, "first-look-work",
+                   "\n[entity." FOX "]\nname = \"Fox\"\nsprite.image = \"@" STONE " art/stone.png\"\n"
+                   "\n[entity." ELM "]\nname = \"Elm\"\ntransform.position = [4.0, 0.0, 0.0]\n"
+                   "sprite.image = \"@" STONE " art/stone.png\"\n"
+                   "\n[entity." OAK "]\nname = \"Later\"\ntransform.position = [2.0, 1.0, 0.0]\n"
+                   "sprite.image = \"@01hygcpwpq5e art/later.png\"\n");
+    rig_close(&r);
+    char from[1024], to[1024];
+    snprintf(from, sizeof(from), "%s/art/stone.png", r.root);
+    snprintf(to, sizeof(to), "%s/art/later.png", r.root);
+    CHECK(SDL_CopyFile(from, to));
+    rig_write(&r, "art/later.png.meta.toml", "spfx = \"asset 1\"\nid = \"01hygcpwpq5e\"\n");
+    rig_open(&r);
+    CHECK(r.ses->waiting); // The new picture is still being read.
+    begin_to_work(&r, (work)how);
+    ses_pose pose = r.ses->view.pose;
+    ses_view_set_rect(r.ses, r.ses->view.rect); // The next frame.
+    CHECK(memcmp(&pose, &r.ses->view.pose, sizeof(pose)) == 0);
+    rig_ready(&r);
+    CHECK(memcmp(&pose, &r.ses->view.pose, sizeof(pose)) == 0);
+    rig_end(&r);
+  }
 }
 
 TEST(a_scene_with_depth_opens_from_its_cameras_side) {

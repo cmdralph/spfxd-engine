@@ -111,6 +111,7 @@ typedef struct ses_view {
   ses_pose pose;
   ses_feel feel;
   bool shown;         // The first frame of a scene has been chosen.
+  bool looked;        // It has been framed once, though maybe not yet for the last time.
   spfx_entity camera; // In the edit world.
 
   // A zoom that glides: what is left of it, as the logarithm of the factor.
@@ -208,6 +209,7 @@ typedef struct ses_held { // What the pointer holds in the viewport.
   ses_item item;    // The one pressed.
   bool on_click;    // It was selected already, so only a click without a drag changes the selection.
   spfx_vec3 anchor; // The place in the world that was grabbed.
+  spfx_vec2 off;    // How far from a mark's middle it was taken, in pixels.
   spfx_vec3 normal; // Of the plane it is dragged on.
   spfx_vec3 origin; // Where the thing that was grabbed stood.
   bool layer;       // It is seen the way 2D layers are.
@@ -387,6 +389,10 @@ const char *ses_property_key(ses_session *ses, ses_item item, const spfx_propert
 bool ses_write_assets(ses_session *ses, spfx_at at, const char *key, const spfx_property *p,
                       const void *value);
 
+#define SES_FARTHEST 8.0f // Times the camera's distance: further away than that nobody looks.
+
+// The longest of the three sides of a unit of a parent, in the world.
+float ses_longest_side(const spfx_mat4 *parent);
 // Writes a position into a scene without digits that nobody can see. `precision` is a length in its units.
 spfx_vec3 ses_tidy(spfx_vec3 v, float precision);
 bool ses_set_vec3(ses_session *ses, spfx_id object, const char *key, spfx_vec3 value);

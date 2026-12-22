@@ -3,6 +3,14 @@
 
 #include <spfx/input.h>
 
+// How steeply one has to look onto the ground at a place, as the sine of the angle, for a drag to follow it.
+// Flatter, it is seen edge on: a pixel is miles there, and a thing would leap to the eye or from it.
+#define FLATTEST 0.1f
+
+static bool from_above(const ses_lens *lens, spfx_vec3 place) {
+  return lens->position.y - place.y > FLATTEST * spfx_vec3_distance(lens->position, place);
+}
+
 static float distance(spfx_vec2 a, spfx_vec2 b) {
   return spfx_vec2_length(spfx_vec2_sub(a, b));
 }
@@ -74,7 +82,8 @@ static ses_grab axis_at(ses_session *ses, spfx_vec2 pixel) {
   return grab;
 }
 
-// How far along a handle's line the place nearest to the pointer is. False when looking straight along it.
+// How far along a handle's line the place nearest to the pointer is. False when looking straight along it,
+// and beyond where the line vanishes, because what is nearest there lies behind the eye.
 static bool along_axis(const ses_lens *lens, spfx_vec2 pixel, spfx_vec3 at, spfx_vec3 axis, float *out) {
   spfx_vec3 origin, direction;
   ses_lens_ray(lens, pixel, &origin, &direction);
@@ -82,7 +91,16 @@ static bool along_axis(const ses_lens *lens, spfx_vec2 pixel, spfx_vec3 at, spfx
   float b = spfx_vec3_dot(axis, direction), apart = 1 - b * b;
   if (apart < 1e-3f) return false;
   *out = (b * spfx_vec3_dot(direction, w) - spfx_vec3_dot(axis, w)) / apart;
-  return isfinite(*out);
+  return isfinite(*out) && (lens->flat || spfx_vec3_dot(direction, w) + b * *out > 0);
+}
+
+// Near where a line or the ground vanishes, a pixel is miles long. What is dragged waits there rather than
+// leave for where nobody can see it. What was taken further off than that may still go as far again.
+static bool in_sight(const ses_session *ses, const ses_lens *lens, spfx_vec3 to, spfx_vec3 from) {
+  if (lens->flat) return true;
+  float deep = spfx_vec3_dot(spfx_vec3_sub(to, lens->position), lens->forward);
+  float was = spfx_vec3_dot(spfx_vec3_sub(from, lens->position), lens->forward);
+  return deep > 0 && deep <= spfx_max(ses->view.pose.distance * SES_FARTHEST, 2 * was);
 }
 
 // ---- Dragging ----
@@ -99,11 +117,7 @@ static void collect_dragged(ses_session *ses, const ses_item *items, size_t coun
       spfx_mat4 m = spfx_world_matrix(ses->edit, parent);
       // A parent flattened to nothing hides its children, and no position would move them.
       if (!spfx_mat4_inverse(&m, &thing.to_local)) continue;
-      thing.size = 0;
-      for (int k = 0; k < 3; k++) {
-        spfx_vec3 side = {m.m[k * 4], m.m[k * 4 + 1], m.m[k * 4 + 2]};
-        thing.size = spfx_max(thing.size, spfx_vec3_length(side));
-      }
+      thing.size = ses_longest_side(&m);
     }
     SES_PUSH(ses->allocator, &ses->held.things, thing);
   }
@@ -166,13 +180,18 @@ static void drag(ses_session *ses, const ses_pointer *pointer) {
   bool axis = is_axis(held->grab);
   spfx_vec3 by = {0};
   if (axis) {
+    spfx_vec3 line = axis_of(held->grab);
     float t;
-    if (!along_axis(&lens, pointer->position, held->origin, axis_of(held->grab), &t)) return;
-    by = spfx_vec3_scale(axis_of(held->grab), t - held->along);
+    if (!along_axis(&lens, pointer->position, held->origin, line, &t)) return;
+    by = spfx_vec3_scale(line, t - held->along);
+    spfx_vec3 from = spfx_vec3_add(held->origin, spfx_vec3_scale(line, held->along));
+    if (!in_sight(ses, &lens, spfx_vec3_add(from, by), from)) return;
   } else {
     spfx_vec3 now;
     // Above the horizon there is no ground under the pointer, so the thing waits where it was.
-    if (!ses_lens_on_plane(&lens, pointer->position, held->anchor, held->normal, &now)) return;
+    spfx_vec2 at = spfx_vec2_sub(pointer->position, held->off);
+    if (!ses_lens_on_plane(&lens, at, held->anchor, held->normal, &now)) return;
+    if (!in_sight(ses, &lens, now, held->anchor)) return;
     by = spfx_vec3_sub(now, held->anchor);
     if (flat) by.z = 0;
     if (ground) by.y = 0;
@@ -278,7 +297,7 @@ static void select_box(ses_session *ses) {
 }
 
 bool ses_view_box(const ses_session *ses, spfx_rect *out) {
-  if (ses->held.hold != SES_HOLD_BOX || !ses->held.far) return false;
+  if (!ses->edit || ses->held.hold != SES_HOLD_BOX || !ses->held.far) return false;
   if (out) *out = box_now(&ses->held);
   return true;
 }
@@ -288,6 +307,12 @@ bool ses_view_box(const ses_session *ses, spfx_rect *out) {
 static void let_go(ses_held *held) {
   held->hold = SES_HOLD_NONE;
   held->grab = SES_GRAB_NONE;
+}
+
+// The scene's file can go while a button is down, and what was held is gone with it. Never in the middle of a
+// move: the project takes nothing in while a step is open.
+static void drop_if_gone(ses_session *ses) {
+  if (!ses->edit) let_go(&ses->held);
 }
 
 static void look(ses_session *ses, ses_grab grab) {
@@ -323,7 +348,7 @@ static void press_empty(ses_session *ses, ses_item backdrop) {
     SES_PUSH(ses->allocator, &held->before, ses->selection.items[i]);
 }
 
-static void press_item(ses_session *ses, ses_item item, spfx_vec3 point) {
+static void press_item(ses_session *ses, ses_item item, spfx_vec3 point, spfx_vec2 pixel) {
   ses_held *held = &ses->held;
   if (ses_selected(ses, item) && !held->add)
     held->on_click = true; // The whole selection can be dragged from any of its parts.
@@ -333,13 +358,28 @@ static void press_item(ses_session *ses, ses_item item, spfx_vec3 point) {
   held->grab = SES_GRAB_ITEM;
   held->item = item;
   held->anchor = point;
+  held->off = SPFX_VEC2(0, 0);
   held->origin = spfx_world_position(ses->edit, item.entity);
   held->layer = in_layer(ses, item.entity);
   held->normal = lens_for(ses, held->layer).forward;
+  // A mark is a picture of a size of its own around its thing's place: what is taken is that place, at a
+  // distance from the pointer, so that nothing jumps there.
+  ses_body body;
+  bool by_place = ses_marked(ses, ses->edit, item.entity, &body);
+  ses_lens lens = lens_for(ses, held->layer);
   // Seen from above, things keep to the ground: on the plane of the screen they would float off it unnoticed.
   float down = asinf(spfx_clamp(-held->normal.y, -1, 1)) * SPFX_RAD_TO_DEG;
-  if (ses->view.mode == SES_VIEW_3D && !held->layer && down > ses->view.feel.ground_pitch)
-    held->normal = SPFX_VEC3(0, 1, 0);
+  if (ses->view.mode == SES_VIEW_3D && !held->layer && down > ses->view.feel.ground_pitch) {
+    bool there = from_above(&lens, point);
+    // Something tall may be taken as high as the eye. Its own place, at its foot, still keeps to the ground,
+    // unless that lies behind the eye, where no pointer can have hold of it.
+    spfx_vec2 foot;
+    if (!there && from_above(&lens, held->origin) && ses_lens_to_pixel(&lens, held->origin, &foot))
+      there = by_place = true, held->anchor = held->origin;
+    if (there) held->normal = SPFX_VEC3(0, 1, 0);
+  }
+  spfx_vec2 middle;
+  if (by_place && ses_lens_to_pixel(&lens, held->anchor, &middle)) held->off = spfx_vec2_sub(pixel, middle);
 }
 
 void ses_view_press(ses_session *ses, const ses_pointer *p) {
@@ -353,6 +393,7 @@ void ses_view_press(ses_session *ses, const ses_pointer *p) {
   held->add = p->shift;
   held->toggle = p->command && !p->shift;
   held->item = (ses_item){0};
+  if (ses->view.looked) ses->view.shown = true; // The person has begun to work.
   bool left = p->button == SPFX_BUTTON_LEFT, solid = ses->view.mode == SES_VIEW_3D;
   spfx_vec3 point;
   ses_item item;
@@ -385,11 +426,13 @@ void ses_view_press(ses_session *ses, const ses_pointer *p) {
   item = ses_item_of(ses, ses_pick(ses, p->position, &point));
   ses_lens lens = ses_lens_now(ses);
   ses_outline_shape shape;
-  if (!item.entity.id ||
-      (!ses_selected(ses, item) && ses_shape(ses, item.entity, &lens, &shape) && is_backdrop(ses, &shape)))
+  ses_body body;
+  // A mark is small whatever lies inside its thing, so it is never a backdrop.
+  if (!item.entity.id || (!ses_selected(ses, item) && !ses_marked(ses, ses->edit, item.entity, &body) &&
+                          ses_shape(ses, item.entity, &lens, &shape) && is_backdrop(ses, &shape)))
     press_empty(ses, item);
   else
-    press_item(ses, item, point);
+    press_item(ses, item, point, p->position);
 }
 
 static ses_grab hover(ses_session *ses, spfx_vec2 pixel) {
@@ -402,6 +445,7 @@ static ses_grab hover(ses_session *ses, spfx_vec2 pixel) {
 
 ses_grab ses_view_move(ses_session *ses, const ses_pointer *p) {
   ses_held *held = &ses->held;
+  drop_if_gone(ses);
   if (!finite2(p->position)) return held->grab;
   if (held->hold == SES_HOLD_NONE) return hover(ses, p->position);
   spfx_vec2 by = spfx_vec2_sub(p->position, held->last);
@@ -434,6 +478,7 @@ ses_grab ses_view_move(ses_session *ses, const ses_pointer *p) {
 
 void ses_view_release(ses_session *ses, const ses_pointer *p) {
   ses_held *held = &ses->held;
+  drop_if_gone(ses);
   if (held->hold == SES_HOLD_NONE || p->button != held->button) return;
   if (p->position.x != held->last.x || p->position.y != held->last.y) ses_view_move(ses, p);
   ses_hold hold = held->hold;
@@ -457,7 +502,7 @@ bool ses_view_cancel(ses_session *ses) {
   if (hold == SES_HOLD_NONE) return false;
   let_go(&ses->held);
   if (hold == SES_HOLD_MOVE) spfx_doc_cancel(ses->store);
-  if (hold == SES_HOLD_BOX) restore_selection(ses);
+  if (hold == SES_HOLD_BOX && ses->edit) restore_selection(ses);
   return true;
 }
 

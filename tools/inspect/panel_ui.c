@@ -85,24 +85,40 @@ static bool tunable(ins_panel *panel, known_types *known, spfx_entity entity) {
 
 typedef BAS_ARRAY(thing) thing_list;
 
+static uint64_t name_key(const char *name) {
+  return bas_hash_str(bas_str(name)) | 1; // The map takes no zero.
+}
+
+// The name as it is, or with the first number from 2 up that nothing listed before is called. `taken` holds
+// every name handed out, each with the number to try next for another of that name, so that a level with
+// thousands of coins doesn't compare each with all before it.
+static const char *own_name(bas_map *taken, bas_arena *arena, const char *name) {
+  uint64_t key = name_key(name), next = 0;
+  if (!bas_map_get(taken, key, &next)) {
+    bas_map_set(taken, key, 2);
+    return bas_arena_strdup(arena, bas_str(name));
+  }
+  for (;;) {
+    const char *label = bas_arena_printf(arena, "%s %llu", name, (unsigned long long)next++);
+    if (bas_map_get(taken, name_key(label), NULL)) continue;
+    bas_map_set(taken, key, next);
+    bas_map_set(taken, name_key(label), 2);
+    return label;
+  }
+}
+
 // Every entity with something to tune, in tree order, each by a name of its own: "Coin", "Coin 2".
 static void find_things(ins_panel *panel, bas_arena *arena, thing_list *things) {
   spfx_allocator allocator = panel->inspector->allocator;
   known_types known = {.allocator = allocator};
+  bas_map taken;
+  bas_map_init(&taken, allocator);
   spfx_entity entity = spfx_first_child(panel->world, (spfx_entity){0});
   while (entity.id) {
     if (tunable(panel, &known, entity)) {
       const char *name = spfx_entity_name(panel->world, entity);
       if (!name[0]) name = "Unnamed";
-      int same = 1;
-      size_t length = strlen(name);
-      for (int i = 0; i < things->count; i++) {
-        const char *other = things->items[i].name;
-        if (!strncmp(other, name, length) && (!other[length] || other[length] == ' ')) same++;
-      }
-      char *label =
-          same > 1 ? bas_arena_printf(arena, "%s %d", name, same) : bas_arena_strdup(arena, bas_str(name));
-      BAS_PUSH(allocator, things, (thing){entity, label});
+      BAS_PUSH(allocator, things, (thing){entity, own_name(&taken, arena, name)});
     }
     spfx_entity next = spfx_first_child(panel->world, entity);
     while (!next.id && entity.id) {
@@ -111,6 +127,7 @@ static void find_things(ins_panel *panel, bas_arena *arena, thing_list *things) 
     }
     entity = next;
   }
+  bas_map_free(&taken);
   BAS_ARRAY_FREE(allocator, &known.seen);
   BAS_ARRAY_FREE(allocator, &known.tunable);
 }

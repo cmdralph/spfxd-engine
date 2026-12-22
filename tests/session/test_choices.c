@@ -196,7 +196,7 @@ TEST(a_list_of_files_keeps_the_others_when_one_changes) {
   spfx_property p;
   select_only(&r, WELL);
   CHECK(property_of(&r, "mesh.materials", &p));
-  CHECK_STR(all_listed(&r, &p), "knight.glb|yard.gltf, gone!|yard.gltf, iron|yard.gltf, wood|");
+  CHECK_STR(all_listed(&r, &p), "knight.glb, Steel|yard.gltf, gone!|yard.gltf, iron|yard.gltf, wood|");
   char *before = scene_text(&r);
   spfx_id slots[8];
   memcpy(slots, ses_property_get(r.ses, &p, NULL), sizeof(slots));
@@ -309,7 +309,7 @@ TEST(every_kind_of_file_has_its_choices) {
   ses_select_none(r.ses);
   static const char *const wanted[][2] = {{"image", "stone.png|"},
                                           {"mesh", "knight.glb|"},
-                                          {"material", "knight.glb|moss.material.toml|"},
+                                          {"material", "moss.material.toml|knight.glb, Steel|"},
                                           {"script", "rules.sheet.toml|walker.luau|"},
                                           {"scene", "one.scene.toml|two.scene.toml|"},
                                           {"audio", "pop.wav|"},
@@ -321,6 +321,33 @@ TEST(every_kind_of_file_has_its_choices) {
     info.asset = wanted[i][0];
     CHECK_STR(all_listed(&r, &p), wanted[i][1]);
   }
+  rig_end(&r);
+}
+
+// A model is no picture, so what is listed of one says which of its parts, and stands after the files.
+TEST(pictures_inside_models_are_named_and_come_after_the_files) {
+  rig r;
+  rig_start_with(
+      &r, "choice-pictures",
+      "\n[entity." FOX "]\nname = \"Fox\"\nsprite.image = \"@" WELL_GLB ":image/stone models/well.glb\"\n"
+      "\n[entity." OAK "]\nname = \"Oak\"\nsprite.image = \"@" YARD ":image/moss models/broken.glb\"\n");
+  rig_close(&r);
+  copy_sample(&r, "models/well.glb");
+  copy_sample(&r, "models/well.glb.meta.toml");
+  copy_sample(&r, "models/arch.glb");
+  copy_sample(&r, "models/arch.glb.meta.toml");
+  rig_write(&r, "models/broken.glb", "Not really a model.\n");
+  rig_write(&r, "models/broken.glb.meta.toml", "spfx = \"asset 1\"\nid = \"" YARD "\"\n");
+  rig_open(&r);
+  rig_ready(&r);
+  spfx_property p;
+  select_only(&r, FOX);
+  CHECK(property_of(&r, "sprite.image", &p));
+  CHECK_STR(all_listed(&r, &p), "stone.png|arch.glb, stone|well.glb, stone|");
+  CHECK(named("well.glb, stone").value == value_of(&r, &p).value);
+  // Of a model that can't be read only the scene says which part was meant.
+  select_only(&r, OAK);
+  CHECK_STR(all_listed(&r, &p), "stone.png|arch.glb, stone|broken.glb, moss|well.glb, stone|");
   rig_end(&r);
 }
 

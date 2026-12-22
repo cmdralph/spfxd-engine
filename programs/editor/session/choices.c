@@ -159,6 +159,7 @@ bool ses_write_assets(ses_session *ses, spfx_at at, const char *key, const spfx_
 typedef struct entry {
   ses_choice choice;
   const char *path, *part; // `part` is empty where the file's name is enough.
+  bool after;              // It is listed after all the files.
 } entry;
 
 typedef struct listing {
@@ -174,7 +175,13 @@ static void add_entry(listing *l, spfx_id id, const char *path, const char *part
     l->entries.items = more;
     l->entries.capacity = room;
   }
-  l->entries.items[l->entries.count++] = (entry){{id, "", missing}, path, part};
+  l->entries.items[l->entries.count++] = (entry){{id, "", missing}, path, part, false};
+}
+
+// A picture or a material is a file of its own or lies inside a model, and a model is neither. So one in a
+// model is never called by the file alone, and doesn't stand among the files.
+static bool only_inside(spfx_blob_type type) {
+  return type == SPFX_BLOB_TEXTURE || type == SPFX_BLOB_MATERIAL;
 }
 
 static bool is_listed(const listing *l, spfx_id id) {
@@ -194,8 +201,8 @@ static const char *short_part(const char *part) { // "mesh/well" is a "well".
   return slash && slash[1] ? slash + 1 : part;
 }
 
-// What a file has inside of the wanted kind. With one thing in it, that thing and the file as a whole look
-// the same to a person, so only one of them is listed: the one in use, or else the thing itself.
+// What a file has inside of the wanted kind. With one shape in it, that shape and the file as a whole look
+// the same to a person, so only one of them is listed: the one in use, or else the shape itself.
 static void add_parts(listing *l, const spfx_asset_info *file, spfx_blob_type type, const spfx_id *now,
                       size_t now_count) {
   size_t count, inside = 0;
@@ -215,14 +222,17 @@ static void add_parts(listing *l, const spfx_asset_info *file, spfx_blob_type ty
   bool show_whole = whole && (both || !inside || holds(now, now_count, whole->id));
   if (show_whole) add_entry(l, whole->id, file->path, "", file->missing);
   if (show_whole && !both) return;
-  for (size_t i = 0; i < count; i++)
-    if (parts[i].type == type && parts[i].name[0])
-      add_entry(l, parts[i].id, file->path, both ? short_part(parts[i].name) : "", file->missing);
+  bool named = both || only_inside(type);
+  for (size_t i = 0; i < count; i++) {
+    if (parts[i].type != type || !parts[i].name[0]) continue;
+    add_entry(l, parts[i].id, file->path, named ? short_part(parts[i].name) : "", file->missing);
+    l->entries.items[l->entries.count - 1].after = only_inside(type);
+  }
 }
 
 // A value that nothing in the project offers: its file or part is gone, isn't read yet, or is of another
 // kind.
-static void add_odd(listing *l, const spfx_property *p, spfx_id id) {
+static void add_odd(listing *l, const spfx_property *p, spfx_blob_type wanted_inside, spfx_id id) {
   ses_session *ses = l->ses;
   source from;
   spfx_asset_info info;
@@ -236,6 +246,7 @@ static void add_odd(listing *l, const spfx_property *p, spfx_id id) {
     if (known) parts_of(ses, file, &parts);
     add_entry(l, id, known ? info.path : ses_text(ses->frame, "@%s", text), "",
               !known || info.missing || parts > 0);
+    l->entries.items[l->entries.count - 1].after = only_inside(wanted_inside) && file.value != id.value;
     return;
   }
   bool missing = !spfx_project_asset(ses->project, from.ref.asset, &info) || info.missing;
@@ -245,7 +256,8 @@ static void add_odd(listing *l, const spfx_property *p, spfx_id id) {
     const spfx_asset_part *parts = parts_of(ses, from.ref.asset, &count);
     missing = count > 0;
     for (size_t i = 0; i < count; i++) missing &= parts[i].id.value != id.value;
-    if (!count) part = ""; // Whether the file has more than one is not known yet.
+    // Whether the file has more than one shape is not known yet.
+    if (!count && !only_inside(wanted_inside)) part = "";
   }
   char *path = ses_text(ses->frame, "%s", from.path);
   for (size_t n = strlen(path); n && path[n - 1] == '/'; n--) path[n - 1] = 0; // What people write by hand.
@@ -255,6 +267,7 @@ static void add_odd(listing *l, const spfx_property *p, spfx_id id) {
     path = ses_text(ses->frame, "@%s", text);
   }
   add_entry(l, id, path, part, missing);
+  l->entries.items[l->entries.count - 1].after = only_inside(wanted_inside) && from.ref.part[0];
 }
 
 // ---- Names ----
@@ -290,6 +303,8 @@ static size_t own_ending(const char *path, const char *other) {
 
 static int by_name(const void *a, const void *b) {
   const ses_choice *x = &((const entry *)a)->choice, *y = &((const entry *)b)->choice;
+  bool after = ((const entry *)a)->after;
+  if (after != ((const entry *)b)->after) return after ? 1 : -1;
   for (const char *p = x->name, *q = y->name;; p++, q++) {
     int c = *p >= 'A' && *p <= 'Z' ? *p - 'A' + 'a' : (unsigned char)*p;
     int d = *q >= 'A' && *q <= 'Z' ? *q - 'A' + 'a' : (unsigned char)*q;
@@ -360,7 +375,7 @@ size_t ses_choices(ses_session *ses, const spfx_property *p, ses_choice *out, si
     add_parts(&l, &info, want.inside, now, now_count);
   }
   for (size_t i = 0; i < now_count; i++)
-    if (!is_listed(&l, now[i])) add_odd(&l, p, now[i]);
+    if (!is_listed(&l, now[i])) add_odd(&l, p, want.inside, now[i]);
   name_entries(&l);
   for (size_t i = 0; i < l.entries.count && i < max; i++) out[i] = l.entries.items[i].choice;
   return l.entries.count;
