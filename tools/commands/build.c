@@ -125,16 +125,57 @@ static size_t check_code(spfx_call *call, spfx_project *project) {
   return errors;
 }
 
+typedef struct cook_tally {
+  int running;
+  size_t failed, warnings;
+} cook_tally;
+
+static void tally(spfx_project *project, cok_result *result, void *user) {
+  cook_tally *count = user;
+  count->running--;
+  count->failed += !result->ok;
+  for (int i = 0; i < result->notes.count; i++)
+    count->warnings += result->notes.items[i].severity == SPFX_WARNING;
+  cok_report_notes(project, result);
+  cok_result_free(result);
+}
+
+// What only cooking finds, such as a damaged picture or a field in a scene that nothing reads. The cache
+// keeps the warnings, so a file cooked before still says them.
+static cook_tally check_by_cooking(spfx_project *project) {
+  cook_tally count = {0};
+  for (int i = 0; i < project->files.count; i++) {
+    const prj_file *file = project->files.items[i];
+    if (!cok_exists(project, file)) continue;
+    count.running++;
+    if (!cok_start(project, file, &(spfx_cook_target){0}, tally, &count)) count.running--;
+  }
+  cok_wait(project, &count.running);
+  return count;
+}
+
 static bool run_check(spfx_call *call) {
   spfx_project *project = need_project(call);
   if (!project) return false;
   size_t errors = spfx_project_check(project);
   errors += check_code(call, project);
+  // Only once those are gone: cooking would say many of them a second time.
+  cook_tally cooking = {0};
+  if (!errors) {
+    cooking = check_by_cooking(project);
+    errors = cooking.failed;
+  }
   if (errors) {
     return fail(call, "Each one is listed above with what to do about it.",
                 errors == 1 ? "The project has %zu problem." : "The project has %zu problems.", errors);
   }
-  say(call, "No problems found.");
+  if (cooking.warnings)
+    say(call,
+        cooking.warnings == 1 ? "No errors, but %zu warning, listed above."
+                              : "No errors, but %zu warnings, listed above.",
+        cooking.warnings);
+  else
+    say(call, "No problems found.");
   return true;
 }
 
