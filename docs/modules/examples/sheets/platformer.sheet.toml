@@ -1,0 +1,111 @@
+spfx = "sheet 1"
+id = "0gqnmf2kdpb0"
+
+[variable.5r5yhcf05g59] # speed
+name = "speed"
+value = 6
+
+[variable.62s1kke59rmz] # jump_speed
+name = "jump_speed"
+value = 11
+
+[variable.2j92v81e5128] # coyote_time
+name = "coyote_time"
+value = 0.1
+
+[variable.56rw31fzg0x4] # air_time
+name = "air_time"
+value = 0
+show = false
+
+[row.854yg4gfdexz] # tick
+
+[do.64yj2c49ngk8] # set
+parent = "854yg4gfdexz"
+op = "set"
+target = "self.body.velocity_x"
+value = "input.axis(\"move_left\", \"move_right\") * speed"
+
+[row.0y3zh6dzjjxx] # tick
+
+[if.77ck5y1jx4wh] # compare
+parent = "0y3zh6dzjjxx"
+op = "compare"
+left = "self.body.velocity_x"
+is = "<"
+right = "0"
+
+[do.6dd459gq8h7q] # set
+parent = "0y3zh6dzjjxx"
+op = "set"
+target = "self.sprite.flip_x"
+value = "true"
+
+[row.3zzs1a0zwsk9] # else
+on = "else"
+
+[if.6prm7n0mns7c] # compare
+parent = "3zzs1a0zwsk9"
+op = "compare"
+left = "self.body.velocity_x"
+is = ">"
+right = "0"
+
+[do.0jgq4sr4qvh3] # set
+parent = "3zzs1a0zwsk9"
+op = "set"
+target = "self.sprite.flip_x"
+value = "false"
+
+[row.463j9fhvmcqv] # tick
+
+[if.0sd53tw8jz38] # test
+parent = "463j9fhvmcqv"
+op = "test"
+value = "self.body.on_floor"
+
+[do.2ytnjkggsfky] # set
+parent = "463j9fhvmcqv"
+op = "set"
+target = "air_time"
+value = "0"
+
+[row.8s7aa4dzewnw] # else
+on = "else"
+
+[do.68cf5bn5mfqg] # add
+parent = "8s7aa4dzewnw"
+op = "add"
+target = "air_time"
+value = "dt"
+
+[row.9c1trtdrhn3z] # tick
+
+[if.4q8d5hfrswvk] # input_pressed
+parent = "9c1trtdrhn3z"
+op = "input_pressed"
+action = "jump"
+
+[if.082vyz04sxwf] # compare
+parent = "9c1trtdrhn3z"
+op = "compare"
+left = "air_time"
+is = "<="
+right = "coyote_time"
+
+[do.1e996x5208e2] # set
+parent = "9c1trtdrhn3z"
+op = "set"
+target = "self.body.velocity_y"
+value = "jump_speed"
+
+[do.48gv764kcrge] # set
+parent = "9c1trtdrhn3z"
+op = "set"
+target = "air_time"
+value = "1"
+
+[do.900kxhmfyff1] # sound_play
+parent = "9c1trtdrhn3z"
+op = "sound_play"
+sound = "@6k31czt5gevq sounds/jump.wav"
