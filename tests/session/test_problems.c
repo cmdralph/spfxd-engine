@@ -6,6 +6,7 @@
 
 #define CLUMSY_ID "3pm5q1nxw1rn"
 #define BROKEN_ID "6hd2m9t4kqvw"
+#define RUNNER    "4k7q2m9t4kqv"
 
 static size_t list(rig *r, ses_problem *out, size_t max) {
   ses_update(r->ses, 0);
@@ -404,6 +405,63 @@ static void wait_for(rig *r, const char *words, size_t count) {
   CHECK_INT(problems_with(r, words, NULL), count);
 }
 
+TEST(another_script_in_a_slot_ends_what_was_said_about_the_one_before) {
+  rig r;
+  rig_start_with(&r, "swap",
+                 "\n[entity." FOX "]\nname = \"Fox\"\nscript.walker.source = \"@" WALKER
+                 " scripts/walker.luau\"\nscript.walker.speed = \"fast\"\n");
+  rig_write(&r, "scripts/runner.luau",
+            "-- spfx:id " RUNNER "\nlocal fields = spfx.fields({ speed = \"slow\" })\n"
+            "return { fields = fields }\n");
+  rig_close(&r);
+  rig_open(&r);
+  CHECK_INT(problems_with(&r, "script.walker.speed", NULL), 1);
+  spfx_store *store = r.ses->store;
+  spfx_at at = {id_of(SCENE), id_of(FOX)};
+  CHECK(spfx_doc_set(store, at, "script.walker.source", "\"@" RUNNER " scripts/runner.luau\""));
+  CHECK_INT(problems_with(&r, "script.walker.speed", NULL), 0); // Its speed is a word.
+  CHECK(spfx_doc_set(store, at, "script.walker.source", "\"@" WALKER " scripts/walker.luau\""));
+  CHECK_INT(problems_with(&r, "script.walker.speed", NULL), 1);
+  // The same script under another path is the same script.
+  CHECK(spfx_doc_set(store, at, "script.walker.source", "\"@" WALKER " moved/walker.luau\""));
+  CHECK_INT(problems_with(&r, "script.walker.speed", NULL), 1);
+  rig_end(&r);
+}
+
+TEST(a_conflict_stays_said_until_the_scene_is_saved) {
+  rig r;
+  rig_start(&r, "conflict");
+  spfx_at fox = {id_of(SCENE), id_of(FOX)};
+  CHECK(spfx_doc_set(r.ses->store, fox, "name", "\"Mine\""));
+  char *disk = rig_read(&r, "scenes/one.scene.toml"), *word = strstr(disk, "\"Fox\"");
+  CHECK(word != NULL);
+  memcpy(word, "\"Owl\"", 5);
+  rig_write(&r, "scenes/one.scene.toml", disk);
+  free(disk);
+  Uint64 end = SDL_GetTicks() + 20000;
+  size_t found = 0;
+  while (!found && SDL_GetTicks() < end) {
+    ses_update(r.ses, 0.01f);
+    ses_problem p[16];
+    size_t count = ses_problems(r.ses, p, 16);
+    for (size_t i = 0; i < count && i < 16; i++) found += p[i].hint && strstr(p[i].hint, "Saving writes");
+    SDL_Delay(5);
+  }
+  CHECK_INT(found, 1);
+  size_t before = ses_problems(r.ses, NULL, 0);
+  CHECK(spfx_doc_set(r.ses->store, fox, "name", "\"Ours\""));
+  CHECK(spfx_doc_set(r.ses->store, fox, "transform.position", "[1.0, 1.0, 0.0]"));
+  ses_update(r.ses, 0);
+  CHECK_INT(ses_problems(r.ses, NULL, 0), before); // Saving would still overwrite the other version.
+  CHECK(ses_save(r.ses));
+  ses_update(r.ses, 0);
+  CHECK_INT(problems_with(&r, "was kept as", NULL), 1);
+  ses_problem said[8];
+  for (size_t i = 0, count = ses_problems(r.ses, said, 8); i < count && i < 8; i++)
+    CHECK(!said[i].hint || !strstr(said[i].hint, "Saving writes"));
+  rig_end(&r);
+}
+
 TEST(pressing_play_leaves_the_scenes_problems) {
   rig r;
   rig_start_with(
@@ -517,7 +575,45 @@ TEST(a_problem_stays_with_its_own_scene) {
   rig_end(&r);
 }
 
+// ---- Fixes of scenes not open yet ----
+
+#define GONE "0000000000zz"
+
+TEST(a_fix_is_offered_in_a_scene_that_was_listed_before_it_was_opened) {
+  rig r;
+  rig_start(&r, "late-fix");
+  rig_close(&r);
+  rig_write(&r, "scenes/two.scene.toml",
+            "spfx = \"scene 1\"\nid = \"" SECOND "\"\n\n[entity." FOX "]\nname = \"Knight\"\n"
+            "mesh.mesh = \"@" GONE " models/knights.glb\"\n");
+  rig_open(&r);
+  ses_problem p = {0};
+  CHECK_INT(problems_with(&r, "isn't in the project", &p), 1);
+  CHECK(p.fix == NULL); // Its scene isn't open.
+  CHECK(ses_open_scene(r.ses, id_of(SECOND)));
+  CHECK_INT(problems_with(&r, "isn't in the project", &p), 1);
+  CHECK_STR(p.fix, "Use knight.glb");
+  rig_end(&r);
+}
+
 // ---- Commands ----
+
+TEST(typing_undo_without_an_open_scene_changes_nothing) {
+  rig r;
+  rig_start(&r, "undo-nowhere");
+  CHECK(spfx_doc_set(r.ses->store, (spfx_at){id_of(SCENE), id_of(FOX)}, "name", "\"Vixen\""));
+  CHECK(ses_open_scene(r.ses, id_of(SECOND)));
+  CHECK(ses_save(r.ses));
+  rig_remove(&r, "scenes/two.scene.toml");
+  wait_for(&r, "is gone", 1);
+  CHECK(!ses_run(r.ses, "undo", NULL, NULL));
+  CHECK(!ses_run(r.ses, "redo", NULL, NULL));
+  CHECK(!ses_unsaved(r.ses));
+  CHECK(ses_open_scene(r.ses, id_of(SCENE)));
+  CHECK(ses_run(r.ses, "undo", NULL, NULL));
+  CHECK(ses_unsaved(r.ses));
+  rig_end(&r);
+}
 
 typedef struct printed {
   char text[512];

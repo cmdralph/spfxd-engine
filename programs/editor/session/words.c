@@ -25,9 +25,12 @@ bool ses_run(ses_session *ses, const char *line, void (*print)(void *user, const
   spfx_id *selection = ses_arena_alloc(ses->frame, count * sizeof(*selection));
   for (size_t i = 0; i < count; i++)
     if (items[i].id.value) selection[named++] = items[i].id;
+  // Without an open scene, undo and redo get one that no step touched: zero would mean every document.
+  bool history = command && (!strcmp(command->name, "undo") || !strcmp(command->name, "redo"));
+  spfx_id focus = history && !ses->scene.value ? (spfx_id){UINT64_MAX} : ses->scene;
   bool good = spfx_command_run(ses->commands,
                                &(spfx_command_context){.project = ses->project,
-                                                       .focus = ses->scene,
+                                                       .focus = focus,
                                                        .selection = selection,
                                                        .selection_count = named,
                                                        .print = print,

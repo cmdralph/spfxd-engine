@@ -223,6 +223,17 @@ static bool starts(const char *text, const char *with) {
   return text && !strncmp(text, with, strlen(with));
 }
 
+// Whether an edit puts another script or sheet into the slot a field is in. The same one under a new path is
+// not another.
+static bool changes_script(const char *field, const spfx_doc_edit *edit) {
+  const char *end = strrchr(edit->key, '.');
+  if (!starts(edit->key, "script.") || !end || strcmp(end, ".source") != 0 ||
+      strncmp(field, edit->key, (size_t)(end - edit->key) + 1) != 0)
+    return false;
+  // A reference begins with a quote, "@" and the ID.
+  return !edit->before || !edit->after || strncmp(edit->before, edit->after, SPFX_ID_TEXT_SIZE + 1) != 0;
+}
+
 // Whether an edit puts the place a problem is about up for another look. What is still wrong there is then
 // said again. Anything else stays.
 static bool looked_at_again(const ses_known *p, const spfx_doc_edit *edit) {
@@ -231,10 +242,14 @@ static bool looked_at_again(const ses_known *p, const spfx_doc_edit *edit) {
   const char *key = edit->key;
   if (!key[0]) return false; // A comment changed.
   if (from_check(p->code)) return p->field && !strcmp(p->field, key);
+  // Saving still writes over what the other program wrote, whatever is changed here.
+  if (is(p->code, "document.conflict")) return false;
   // Only reading the file again tells.
   if (is(p->code, "document.syntax") || is(p->code, "document.limit")) return false;
   if (is(p->code, "import.scene-script")) return starts(key, "script."); // All of them are said anew.
   if (!p->field) return true;
+  // What was wrong with a value was wrong for the script that was there.
+  if (starts(p->field, "script.") && changes_script(p->field, edit)) return true;
   // An edit may be about all of a component, and so may the field.
   if (starts(p->field, key) && (p->field[strlen(key)] == 0 || p->field[strlen(key)] == '.')) return true;
   // A part nobody knows is there while any of its lines is.
@@ -332,6 +347,7 @@ void ses_problems_locate(ses_session *ses) {
     const char *key = ses_text(ses->frame, "%.*s", (int)strcspn(word, " \t=\n"), word);
     if (!spfx_doc_get(ses->store, (spfx_at){p->file, p->object}, key)) continue;
     replace(ses, &p->field, key);
+    free_fix(ses, p); // It may have been looked for before the field was known.
     p->key = key_of(p);
     found = true;
   }

@@ -243,7 +243,9 @@ bool ses_unsaved(const ses_session *shared) {
 bool ses_save(ses_session *ses) {
   ses_settle(ses);
   ses->unsaved_known = false;
-  return spfx_project_save(ses->project);
+  if (!spfx_project_save(ses->project)) return false;
+  ses_problems_forget_code(ses, "document.conflict"); // What is on disk now is what was chosen here.
+  return true;
 }
 
 // ---- Undo ----
