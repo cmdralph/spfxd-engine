@@ -68,6 +68,22 @@ TEST(a_scene_brings_its_scripts) {
   play_close(&p);
 }
 
+TEST(a_program_finds_its_scripts_by_path) {
+  play p;
+  open_scripted(&p, walk);
+  CHECK_INT(spfx_app_graphics(p.app), SPFX_GRAPHICS_AUTO); // It's headless.
+  spfx_id script = spfx_find_script(p.app, "scripts/walker.luau");
+  CHECK_INT(script.value, WALKER);
+  spfx_entity e = spfx_find(spfx_app_world(p.app), (spfx_entity){0}, "Walker");
+  spfx_script_value ten = {.kind = SPFX_KIND_F64, .as.number = 10};
+  CHECK(spfx_script_set(spfx_app_scripts(p.app), e, script, "speed", &ten));
+  CHECK_INT(p.reports.count, 0);
+  CHECK(!spfx_find_script(p.app, "scripts/nobody.luau").value);
+  CHECK(strstr(p.reports.message, "scripts/nobody.luau") != NULL);
+  p.reports = (reports){0};
+  play_close(&p);
+}
+
 TEST(scripts_see_the_apps_input) {
   play p;
   open_scripted(&p, "local T = {}\n"

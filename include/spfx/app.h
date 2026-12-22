@@ -117,11 +117,15 @@ SPFX_API void spfx_step(spfx_app *app);
 // Seconds of game time since the start: ticks times the tick length.
 SPFX_API double spfx_time(const spfx_app *app);
 
+// The graphics API in use. SPFX_GRAPHICS_AUTO: there is none, as when headless.
+SPFX_API spfx_graphics spfx_app_graphics(const spfx_app *app);
+
 // Assets by project path, or "@id" which survives renames. An unknown one is reported, and drawing it shows a
 // placeholder.
 SPFX_API spfx_image_ref spfx_find_image(spfx_app *app, const char *path);
 SPFX_API spfx_mesh_ref spfx_find_mesh(spfx_app *app, const char *path);
 SPFX_API spfx_material_ref spfx_find_material(spfx_app *app, const char *path);
+SPFX_API spfx_id spfx_find_script(spfx_app *app, const char *path);
 // An image for use in the UI. Shows nothing until it's loaded.
 SPFX_API spfx_texture spfx_image_texture(spfx_app *app, spfx_image_ref image);
 

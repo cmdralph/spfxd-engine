@@ -49,6 +49,7 @@ TEST(a_hidden_app_draws_its_scene) {
         [SPFX_GRAPHICS_OPENGL_ES] = SPFX_SHADER_TARGET_ESSL300,
     };
     CHECK_INT(gfx_get_caps(p.app->gfx)->shader_target, targets[g.graphics]);
+    CHECK_INT(spfx_app_graphics(p.app), g.graphics);
     spfx_window_info info = spfx_get_window(p.app);
     CHECK_INT(info.pixel_width, 320);
     CHECK_INT(info.pixel_height, 200);
