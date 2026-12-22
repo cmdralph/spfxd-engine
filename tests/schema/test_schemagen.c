@@ -105,7 +105,7 @@ TEST(a_schema_never_replaces_a_header_written_by_hand) {
   problems p = {0};
   gen_outputs outputs;
   CHECK(generate_text(&arena, "script.toml",
-                      "schema = 1\n[component.script]\nid = 6\nfields = { x = { type = \"f32\" } }\n",
+                      "schema = 1\n[component.gadget]\nid = 6\nfields = { x = { type = \"f32\" } }\n",
                       &outputs, &p));
   const char *root = fresh_tree(&arena, "taken", &outputs);
   const char *header = gen_printf(&arena, "%s/include/spfx/script.h", root);

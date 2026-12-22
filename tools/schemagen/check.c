@@ -74,18 +74,6 @@ static const char *const keywords[] = {
     // Macros of the C library and of Windows headers
     "assert", "errno", "far", "near", "offsetof", "stderr", "stdin", "stdout", NULL};
 
-// Names whose spfx_ or SPFX_ form the hand-written headers already use.
-static const char *const engine_names[] = {
-    "allocator",  "api",       "asset",         "author",     "author_kind",   "bytes",
-    "color",      "diag",      "diag_sink",     "event",      "event_fn",      "event_info",
-    "event_type", "field",     "field_info",    "field_meta", "function_info", "id",
-    "image_ref",  "item_meta", "kind",          "mat4",       "material_ref",  "max",
-    "mesh_ref",   "meta",      "printf",        "quat",       "rect",          "registry",
-    "rgb",        "schema",    "script_ref",    "severity",   "site",          "spawn",
-    "spawn_desc", "span",      "static_assert", "str",        "subscription",  "tag",
-    "texture",    "type",      "type_info",     "value_info", "vec2",          "vec3",
-    "vec4",       "version",   "world",         "world_desc", "font_ref",      NULL};
-
 typedef enum name_of {
   NAME_TYPE, // Component, event or enum: becomes spfx_<name>.
   NAME_FUNCTION,
@@ -134,7 +122,7 @@ static bool check_name(checker *c, const char *path, gen_pos pos, const char *na
     why = "is reserved for the generated code";
   } else if (of == NAME_FIELD && is_padding_name(name)) {
     why = "is reserved for padding";
-  } else if (of == NAME_TYPE && in_list(engine_names, name)) {
+  } else if (of == NAME_TYPE && in_list(gen_engine_names, name)) {
     why = "is already used by the engine";
   }
   if (why) gen_error(c->g, "schema.name", path, pos, hint, "The name '%s' %s.", name, why);
@@ -143,6 +131,12 @@ static bool check_name(checker *c, const char *path, gen_pos pos, const char *na
 
 // Records a C identifier, reporting it if something else already makes it.
 static bool claim_identifier(checker *c, const gen_schema *s, gen_pos pos, const char *identifier) {
+  // What is made from a name can collide too: a component "doc" would make spfx_doc_add.
+  if (strncmp(identifier, "spfx_", 5) == 0 && in_list(gen_engine_names, identifier + 5)) {
+    gen_error(c->g, "schema.name", s->path, pos, "Choose another name.",
+              "This makes the C name %s, which the engine's headers already use.", identifier);
+    return false;
+  }
   const claim *earlier = set_add(&c->identifiers, identifier, s->path, pos.line);
   if (earlier)
     gen_error(c->g, "schema.duplicate", s->path, pos, "Rename one of them.",

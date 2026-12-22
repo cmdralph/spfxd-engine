@@ -33,3 +33,74 @@ TEST(a_parameter_may_have_a_range_without_zero) {
   CHECK_INT(p.count, 0);
   bas_arena_free(&arena);
 }
+
+// ---- Names the engine's own headers take ----
+
+static bool refused(bas_arena *arena, const char *kind, const char *name) {
+  const char *text =
+      gen_printf(arena, "schema = 1\n[%s.%s]\nid = 1\nfields = { x = { type = \"f32\" } }\n", kind, name);
+  problems p = {0};
+  gen_outputs outputs;
+  return !generate_text(arena, "one.toml", text, &outputs, &p);
+}
+
+// Every spfx_ name of a header written by hand must be one that schemagen refuses, or the header it generates
+// would not compile. The engine's own schemas make some of them, which only a run over all of them sees.
+TEST(names_of_the_hand_written_headers_are_refused) {
+  bas_arena arena = new_arena();
+  bas_map done;
+  bas_map_init(&done, bas_allocator_or_default((spfx_allocator){0}));
+  gen_input *inputs;
+  int schemas = engine_inputs(&arena, &inputs), headers = 0, names = 0;
+  char **files = SDL_GlobDirectory("include/spfx", NULL, 0, &headers);
+  CHECK(headers > 20);
+  for (int i = 0; i < headers; i++) {
+    size_t size = 0;
+    char *text = SDL_LoadFile(gen_printf(&arena, "include/spfx/%s", files[i]), &size);
+    size_t length = strlen(files[i]);
+    if (!text || length < 2 || strcmp(files[i] + length - 2, ".h") != 0 ||
+        strncmp(text, GEN_MARK, strlen(GEN_MARK)) == 0) {
+      SDL_free(text);
+      continue;
+    }
+    for (const char *p = text; *p;) {
+      if (p[0] == '/' && p[1] == '/') {
+        while (*p && *p != '\n') p++;
+        continue;
+      }
+      size_t word = 0;
+      while (SDL_isalnum((unsigned char)p[word]) || p[word] == '_') word++;
+      if (word > 5 && strncmp(p, "spfx_", 5) == 0) {
+        const char *name = bas_arena_strdup(&arena, (spfx_str){p + 5, word - 5});
+        uint64_t key = bas_hash_str(bas_str(name)) | 1;
+        bool mine = false; // A component, event or enum of the engine itself.
+        for (int k = 0; k < schemas; k++) {
+          static const char *const kinds[] = {"[component.%s]", "[event.%s]", "[enum.%s]", "[component.%s.",
+                                              "[event.%s."};
+          for (int m = 0; m < BAS_COUNT(kinds); m++) {
+            char head[128];
+            snprintf(head, sizeof(head), kinds[m], name);
+            mine |= strstr(inputs[k].text, head) != NULL;
+          }
+        }
+        if (!mine && !bas_map_get(&done, key, NULL)) {
+          bas_map_set(&done, key, 1);
+          names++;
+          if (!refused(&arena, "component", name))
+            test_fail(__FILE__, __LINE__, "add \"%s\" to tools/schemagen/names.c (%s uses spfx_%s)", name,
+                      files[i], name);
+        }
+      }
+      p += word ? word : 1;
+    }
+    SDL_free(text);
+  }
+  CHECK(names > 400);
+  // A name can also collide through what is made from it: spfx_doc_add.
+  CHECK(refused(&arena, "component", "doc"));
+  CHECK(refused(&arena, "component", "ui"));
+  CHECK(!refused(&arena, "component", "health"));
+  SDL_free(files);
+  bas_map_free(&done);
+  bas_arena_free(&arena);
+}
