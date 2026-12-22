@@ -55,7 +55,7 @@ typedef struct spfx_pack_entry {
 } spfx_pack_entry;
 typedef struct spfx_pack_path {
   spfx_id asset;
-  uint32_t offset, length;
+  uint32_t offset, length; // of the text, counted from the start of the file; not NUL-terminated
 } spfx_pack_path;
 
 typedef enum spfx_load_state {
