@@ -302,7 +302,7 @@ static bool run_component_remove(spfx_call *call) {
 
 static const spfx_command set_command = {
     .name = "set",
-    .title = "Set Value",
+    .title = "Set value",
     .summary = "Sets one field of an object.",
     .example = "scenes/level1.scene.toml Lights/Torch light.range 8",
     .params = {DOC_PARAM,
@@ -317,7 +317,7 @@ static const spfx_command set_command = {
 
 static const spfx_command unset_command = {
     .name = "unset",
-    .title = "Reset Value",
+    .title = "Reset value",
     .summary = "Takes a field back to its default.",
     .example = "scenes/level1.scene.toml Lights/Torch light.range",
     .params = {DOC_PARAM, OBJECT_PARAM, {"key", SPFX_PARAM_KEY, false, "The field, such as light.range."}},
@@ -327,7 +327,7 @@ static const spfx_command unset_command = {
 
 static const spfx_command entity_add_command = {
     .name = "entity.add",
-    .title = "Add Entity",
+    .title = "Add entity",
     .summary = "Adds an empty entity to a scene or prefab.",
     .shortcut = "mod+shift+n",
     .example = "scenes/level1.scene.toml Lamp parent=Lights",
@@ -340,7 +340,7 @@ static const spfx_command entity_add_command = {
 
 static const spfx_command entity_remove_command = {
     .name = "entity.remove",
-    .title = "Remove Entity",
+    .title = "Remove entity",
     .summary = "Removes an entity and everything below it.",
     .example = "scenes/level1.scene.toml Statue",
     .params = {DOC_PARAM, OBJECT_PARAM},
@@ -350,7 +350,7 @@ static const spfx_command entity_remove_command = {
 
 static const spfx_command entity_move_command = {
     .name = "entity.move",
-    .title = "Move Entity",
+    .title = "Move entity",
     .summary = "Moves an entity to another parent or place.",
     .example = "scenes/level1.scene.toml Statue parent=Lights",
     .params = {DOC_PARAM,
@@ -364,7 +364,7 @@ static const spfx_command entity_move_command = {
 
 static const spfx_command entity_rename_command = {
     .name = "entity.rename",
-    .title = "Rename Entity",
+    .title = "Rename entity",
     .summary = "Gives an entity another name.",
     .example = "scenes/level1.scene.toml Statue Monument",
     .params = {DOC_PARAM, OBJECT_PARAM, {"name", SPFX_PARAM_STRING, false, "The new name."}},
@@ -374,7 +374,7 @@ static const spfx_command entity_rename_command = {
 
 static const spfx_command component_add_command = {
     .name = "component.add",
-    .title = "Add Component",
+    .title = "Add component",
     .summary = "Gives an entity a component with its default values.",
     .example = "scenes/level1.scene.toml Statue light",
     .params = {DOC_PARAM,
@@ -386,7 +386,7 @@ static const spfx_command component_add_command = {
 
 static const spfx_command component_remove_command = {
     .name = "component.remove",
-    .title = "Remove Component",
+    .title = "Remove component",
     .summary = "Takes a component and its values off an entity.",
     .example = "scenes/level1.scene.toml Player box_collider_2d",
     .params = {DOC_PARAM,

@@ -58,10 +58,11 @@ static bool add_start_scene(spfx_call *call, const char *folder) {
   spfx_store *store = spfx_project_store(project);
   spfx_id settings = spfx_project_find(project, "project.toml");
   spfx_id scene = spfx_store_new(store, "scene", START_SCENE);
-  bool ok = settings.value && scene.value && spfx_doc_begin(store, "New Project");
+  bool ok = settings.value && scene.value && spfx_doc_begin(store, "New project");
   if (ok) {
-    ok = cmd_fill_scene(store, scene) && spfx_doc_set_ref(store, (spfx_at){settings, {0}}, "start_scene",
-                                                          &(spfx_ref){.asset = scene}, START_SCENE);
+    ok =
+        cmd_fill_scene(store, scene, true) && spfx_doc_set_ref(store, (spfx_at){settings, {0}}, "start_scene",
+                                                               &(spfx_ref){.asset = scene}, START_SCENE);
     if (ok)
       ok = spfx_doc_commit(store) && spfx_project_save(project);
     else
@@ -255,7 +256,7 @@ static bool run_redo(spfx_call *call) {
 
 static const spfx_command new_command = {
     .name = "new",
-    .title = "New Project",
+    .title = "New project",
     .summary = "Creates a project with a start scene in a folder.",
     .example = "\"My Game\"",
     .params = {{"folder", SPFX_PARAM_FILE, false, "Where to make it. It is created if it isn't there."},
@@ -266,7 +267,7 @@ static const spfx_command new_command = {
 
 static const spfx_command check_command = {
     .name = "check",
-    .title = "Check Project",
+    .title = "Check project",
     .summary = "Finds damaged files, missing references and script errors.",
     .example = "",
     .run = run_check,
@@ -284,7 +285,7 @@ static const spfx_command id_command = {
 
 static const spfx_command cook_command = {
     .name = "cook",
-    .title = "Cook Assets",
+    .title = "Cook assets",
     .summary = "Prepares source files the way the game loads them.",
     .example = "",
     .run = run_cook,
@@ -292,7 +293,7 @@ static const spfx_command cook_command = {
 
 static const spfx_command pack_command = {
     .name = "pack",
-    .title = "Pack Game",
+    .title = "Pack game",
     .summary = "Writes everything the game needs into one file.",
     .example = "game.spfxpack",
     .params = {{"file", SPFX_PARAM_FILE, false, "The pack to write."},
@@ -314,7 +315,7 @@ static const spfx_command export_command = {
 
 static const spfx_command run_command = {
     .name = "run",
-    .title = "Run Command File",
+    .title = "Run command file",
     .summary = "Runs a file of commands. It does not start the game.",
     .example = "commands.txt",
     .params = {{"file", SPFX_PARAM_FILE, false,

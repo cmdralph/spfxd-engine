@@ -125,7 +125,7 @@ TEST(command_takes_the_focus_and_selection) {
   CHECK(run(&r, "set light.range 3"));
   CHECK_STR(value_of(&r, "Lights/Torch", "light.range"), "3.0");
   CHECK_STR(value_of(&r, "Lights/Sun", "light.range"), "3.0");
-  CHECK_STR(spfx_doc_undo_label(r.store, r.scene), "Set Value");
+  CHECK_STR(spfx_doc_undo_label(r.store, r.scene), "Set value");
   CHECK(run(&r, "undo"));
   CHECK_STR(value_of(&r, "Lights/Torch", "light.range"), "6.0");
   CHECK_STR(value_of(&r, "Lights/Sun", "light.range"), "(unset)");
@@ -208,7 +208,7 @@ TEST(command_file_is_one_step_or_nothing) {
   CHECK(strstr(r.seen.printed, "Ran 2 commands.") != NULL);
   at(&r, "Flag");
   at(&r, "The Hero");
-  CHECK_STR(spfx_doc_undo_label(r.store, (spfx_id){0}), "Run Command File");
+  CHECK_STR(spfx_doc_undo_label(r.store, (spfx_id){0}), "Run command file");
   CHECK(run(&r, "undo"));
   char *after = text_of(&r, r.scene);
   CHECK_STR(after, before);
@@ -255,10 +255,10 @@ TEST(command_undo_and_redo_need_something_to_do) {
   CHECK(run(&r, "entity.add scenes/level1.scene.toml Flag"));
   CHECK(spfx_command_enabled(r.commands, &r.context, "undo"));
   CHECK(run(&r, "undo"));
-  CHECK(strstr(r.seen.printed, "Undid Add Entity.") != NULL);
+  CHECK(strstr(r.seen.printed, "Undid Add entity.") != NULL);
   CHECK(spfx_command_enabled(r.commands, &r.context, "redo"));
   CHECK(run(&r, "redo"));
-  CHECK(strstr(r.seen.printed, "Redid Add Entity.") != NULL);
+  CHECK(strstr(r.seen.printed, "Redid Add entity.") != NULL);
   at(&r, "Flag");
   rig_stop(&r);
 }
