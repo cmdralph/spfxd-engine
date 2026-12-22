@@ -39,23 +39,6 @@ static void lantern_path(char *out, size_t size) {
   snprintf(out, size, "%slantern", SDL_GetBasePath());
 }
 
-// Runs `program [project] --capture=... --ticks=30` and returns the picture's bytes; NULL if it failed.
-static void *captured(slice *s, const char *program, const char *project, const char *name, size_t *size) {
-  static char printed[16384];
-  char picture[1200], wanted[1300];
-  snprintf(picture, sizeof(picture), "%s/%s.bmp", s->folder, name);
-  snprintf(wanted, sizeof(wanted), "--capture=%s", picture);
-  const char *args[] = {program, wanted, "--ticks=30", project, NULL};
-  int status = run(args, s->user, printed, sizeof(printed));
-  if (status != 0 || strstr(printed, "Error:")) {
-    test_fail(__FILE__, __LINE__, "%s ended with %d and said:\n%s", program, status, printed);
-    return NULL;
-  }
-  void *bytes = SDL_LoadFile(picture, size);
-  if (!bytes) test_fail(__FILE__, __LINE__, "%s saved no picture", program);
-  return bytes;
-}
-
 TEST(the_c_program_says_when_the_scene_cannot_load) {
   static slice s;
   if (!slice_copy(&s, "no-scene") ||
@@ -101,6 +84,23 @@ TEST(the_command_line_checks_and_packs_the_sample_as_it_is) {
 }
 
 #ifdef __APPLE__ // A Mac app can only be started on a Mac. The commands' tests export on every system.
+// Runs `program [project] --capture=... --ticks=30` and returns the picture's bytes; NULL if it failed.
+static void *captured(slice *s, const char *program, const char *project, const char *name, size_t *size) {
+  static char printed[16384];
+  char picture[1200], wanted[1300];
+  snprintf(picture, sizeof(picture), "%s/%s.bmp", s->folder, name);
+  snprintf(wanted, sizeof(wanted), "--capture=%s", picture);
+  const char *args[] = {program, wanted, "--ticks=30", project, NULL};
+  int status = run(args, s->user, printed, sizeof(printed));
+  if (status != 0 || strstr(printed, "Error:")) {
+    test_fail(__FILE__, __LINE__, "%s ended with %d and said:\n%s", program, status, printed);
+    return NULL;
+  }
+  void *bytes = SDL_LoadFile(picture, size);
+  if (!bytes) test_fail(__FILE__, __LINE__, "%s saved no picture", program);
+  return bytes;
+}
+
 TEST(the_exported_app_is_signed_and_draws_what_the_c_program_draws) {
   static slice s;
   if (!slice_copy(&s, "export") || !slice_open(&s, false)) return;

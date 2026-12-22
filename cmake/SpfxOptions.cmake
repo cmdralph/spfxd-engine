@@ -51,6 +51,6 @@ if(SPFX_SANITIZE)
   if(WIN32)
     # Our C++ is linked with dependencies that aren't sanitized, and Visual Studio's library refuses to mix
     # containers that tell the sanitizer about their spare room with those that don't.
-    add_compile_definitions(_DISABLE_VECTOR_ANNOTATION _DISABLE_STRING_ANNOTATION)
+    add_compile_definitions(_DISABLE_STL_ANNOTATION)
   endif()
 endif()
