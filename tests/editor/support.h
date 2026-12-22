@@ -15,14 +15,18 @@ typedef struct desk {
   spfx_app *app;
   spfx_vec2 pointer;
   uint8_t mods;
+  int scale;
 } desk;
 
 // Copies examples/lantern into a fresh folder and opens it. `scale` 2 draws twice the pixels, as a Retina
 // screen does. False, failing the test, if it doesn't open. The test ends with desk_close.
 bool desk_open(desk *d, const char *name, look_way way, look_shade shade, int scale);
+// Closes everything and opens the same folder once more, as on the next day.
+bool desk_open_again(desk *d);
 void desk_close(desk *d);
 void desk_frames(desk *d, int count);
-void desk_settle(desk *d); // Until pictures and models are there and nothing moves.
+void desk_until(desk *d, ses_play state); // Fails the test if that takes more than 20 seconds.
+void desk_settle(desk *d);                // Until pictures and models are there and nothing moves.
 
 void desk_move(desk *d, float x, float y);
 void desk_down(desk *d);

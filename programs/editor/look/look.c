@@ -118,6 +118,14 @@ static void name_window(look *l) {
   spfx_set_title(l->app, title);
 }
 
+// Problems and printed lines come from files and scripts, not only from what is done on the screen.
+static bool heard_news(look *l) {
+  uint64_t now = ses_outline_version(l->ses) * 31 + ses_problems(l->ses, NULL, 0);
+  bool news = now != l->news;
+  l->news = now;
+  return news;
+}
+
 void look_frame(look *l, float dt) {
   if (!l->ui) return;
   l->clock += (double)dt;
@@ -140,8 +148,8 @@ void look_frame(look *l, float dt) {
     ses_view_draw(l->ses);
   }
   name_window(l);
-  bool busy = ses_busy(l->ses);
-  if (busy || moved || before != ses_play_state(l->ses)) {
+  bool busy = ses_busy(l->ses), news = heard_news(l);
+  if (busy || moved || news || before != ses_play_state(l->ses)) {
     spfx_ui_invalidate(l->ui, l->screen);
     spfx_app_redraw(l->app);
   }

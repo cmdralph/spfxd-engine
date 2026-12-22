@@ -131,12 +131,22 @@ static spfx_vec2 to_points(spfx_vec2 p, float k) {
   return (spfx_vec2){p.x / k, p.y / k};
 }
 
+void look_land(spfx_vec2 *points, int count) {
+  for (int i = 2; i + 1 < count; i++) {
+    spfx_vec2 a = points[i - 2], b = points[i - 1], c = points[i], next = points[i + 1];
+    float fall = b.y - a.y, left = c.y - b.y; // Down the screen is positive.
+    bool caught = fall > 0 && left > 0 && left < fall && fabsf(next.y - c.y) < 0.01f;
+    if (caught) points[i].x = b.x + (b.x - a.x) * left / fall;
+  }
+}
+
 static void read_trail(look *l, int run, trail *out, float k) {
   size_t count = ses_view_trail(l->ses, run, NULL, 0);
   if (count < 2) return;
   spfx_vec2 *points = look_keep(l, count * sizeof(*points));
   size_t got = ses_view_trail(l->ses, run, points, count);
   if (got < count) count = got;
+  look_land(points, (int)count);
   int kept = 0;
   for (size_t i = 0; i < count; i++) { // Standing still adds nothing to see.
     spfx_vec2 p = to_points(points[i], k);

@@ -43,18 +43,7 @@ static void frame(spfx_app *app, void *user, float dt) {
   look_frame(((desk *)user)->look, dt);
 }
 
-bool desk_open(desk *d, const char *name, look_way way, look_shade shade, int scale) {
-  *d = (desk){0};
-  static int runs; // A test that is run twice at the same time gets two folders.
-  snprintf(d->base, sizeof(d->base), "%s/editor/%s-%llu-%d", output(), name,
-           (unsigned long long)SDL_GetPerformanceCounter(), runs++);
-  snprintf(d->root, sizeof(d->root), "%s/lantern", d->base);
-  snprintf(d->user, sizeof(d->user), "%s/user", d->base);
-  if (!SDL_CreateDirectory(d->root) || !SDL_CreateDirectory(d->user) ||
-      !SDL_EnumerateDirectory(SAMPLE, copy_entry, d->root)) {
-    test_fail(__FILE__, __LINE__, "the sample can't be copied to %s: %s", d->root, SDL_GetError());
-    return false;
-  }
+static bool open_there(desk *d, look_way way, look_shade shade) {
   d->ses = ses_open(&(ses_desc){.project = d->root, .user_dir = d->user});
   if (!d->ses) {
     test_fail(__FILE__, __LINE__, "the project in %s does not open", d->root);
@@ -72,7 +61,7 @@ bool desk_open(desk *d, const char *name, look_way way, look_shade shade, int sc
                                             .frame = frame,
                                             .manual_views = true,
                                             .hidden = true,
-                                            .scale = (float)scale,
+                                            .scale = (float)d->scale,
                                             .diag = ses_diag(d->ses)});
   if (!d->app) {
     test_fail(__FILE__, __LINE__, "the app does not start");
@@ -83,6 +72,33 @@ bool desk_open(desk *d, const char *name, look_way way, look_shade shade, int sc
   return true;
 }
 
+bool desk_open(desk *d, const char *name, look_way way, look_shade shade, int scale) {
+  *d = (desk){0};
+  static int runs; // A test that is run twice at the same time gets two folders.
+  snprintf(d->base, sizeof(d->base), "%s/editor/%s-%llu-%d", output(), name,
+           (unsigned long long)SDL_GetPerformanceCounter(), runs++);
+  snprintf(d->root, sizeof(d->root), "%s/lantern", d->base);
+  snprintf(d->user, sizeof(d->user), "%s/user", d->base);
+  if (!SDL_CreateDirectory(d->root) || !SDL_CreateDirectory(d->user) ||
+      !SDL_EnumerateDirectory(SAMPLE, copy_entry, d->root)) {
+    test_fail(__FILE__, __LINE__, "the sample can't be copied to %s: %s", d->root, SDL_GetError());
+    return false;
+  }
+  d->scale = scale;
+  return open_there(d, way, shade);
+}
+
+bool desk_open_again(desk *d) {
+  look_way way = look_get_way(d->look);
+  look_shade shade = d->look->shade;
+  desk_close(d);
+  d->app = NULL;
+  d->look = NULL;
+  d->ses = NULL;
+  d->pointer = (spfx_vec2){0};
+  return open_there(d, way, shade);
+}
+
 void desk_close(desk *d) {
   spfx_app_destroy(d->app);
   look_destroy(d->look);
@@ -91,6 +107,17 @@ void desk_close(desk *d) {
 
 void desk_frames(desk *d, int count) {
   for (int i = 0; i < count; i++) spfx_app_update(d->app, 1.0 / 60);
+}
+
+// By the clock: how many updates it takes until the scripts are ready depends on the machine.
+void desk_until(desk *d, ses_play state) {
+  uint64_t end = SDL_GetTicks() + 20000;
+  while (ses_play_state(d->ses) != state && SDL_GetTicks() < end) {
+    desk_frames(d, 1);
+    SDL_Delay(1);
+  }
+  CHECK_INT(ses_play_state(d->ses), state);
+  desk_frames(d, 10);
 }
 
 void desk_settle(desk *d) {

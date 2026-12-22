@@ -24,6 +24,11 @@ const look_node *look_node_of(const look *l, uint64_t id) {
   return NULL;
 }
 
+uint64_t look_lit(const look *l) {
+  // A running game has the pointer. What it was on before says nothing any more.
+  return l->play == SES_PLAYING && !l->lit_by_list ? 0 : look_node_id(ses_hovered(l->ses));
+}
+
 // ---- Reading ----
 
 static bool matches(const char *name, const char *filter) {
@@ -187,7 +192,7 @@ void look_outline(look *l, const spfx_ui_box *box) {
   if (l->filter[0]) // What a match lies in has to be open to show it.
     for (size_t i = 1; i < l->node_count; i++)
       if (l->nodes[i].visible && l->nodes[i].count) spfx_ui_tree_set_open(l->tree, l->nodes[i].id, true);
-  uint64_t lit = look_node_id(ses_hovered(l->ses));
+  uint64_t lit = look_lit(l);
   lit_shape *shape = look_keep(l, sizeof(*shape));
   *shape = (lit_shape){spfx_ui_points(l->ui, SPFX_UI_N_RADIUS_S), spfx_ui_points(l->ui, SPFX_UI_N_MARK) + 8};
   ses_item under = {0};

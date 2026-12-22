@@ -179,6 +179,46 @@ static void inside(look *l) {
   spfx_ui_end(l->ui);
 }
 
+#define MOST_LIVELY 8
+
+// What has a script or an event sheet, because that is where a game happens.
+static void lively(look *l) {
+  size_t count = 0, shown = 0;
+  for (size_t i = 1; i < l->node_count; i++) count += l->nodes[i].row.scripted;
+  if (!count) return;
+  part_begin(l, "lively", 0);
+  heading(l, "What has a script");
+  sentence_begin(l, "parts", "What has a script");
+  for (size_t i = 1; i < l->node_count && shown < MOST_LIVELY; i++) {
+    const look_node *n = &l->nodes[i];
+    if (!n->row.scripted) continue;
+    if (spfx_ui_button(l->ui, n->row.name,
+                       &(spfx_ui_box){.id = "part", .key = n->id, .style = SPFX_UI_STYLE_LINK})) {
+      l->wanted = n->row.item;
+      look_ask(l, LOOK_DO_CHOOSE, 0);
+    }
+    word(l, ++shown < count ? "," : ".", 1, true);
+  }
+  if (count > shown) words(l, look_text(l, "and %zu more.", count - shown));
+  spfx_ui_end(l->ui);
+  spfx_ui_end(l->ui);
+}
+
+static void key_line(look *l, look_do what, const char *does) {
+  const char *keys = look_chord(l, what);
+  if (!keys) return;
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "key",
+                                      .key = (uint64_t)what,
+                                      .label = does,
+                                      .role = SPFX_UI_ROLE_GROUP,
+                                      .layout = SPFX_UI_ROW,
+                                      .width = SPFX_UI_GROW});
+  spfx_ui_label(l->ui, keys, &(spfx_ui_box){.id = "keys", .width = SPFX_UI_PT(64)});
+  spfx_ui_label(l->ui, does,
+                &(spfx_ui_box){.id = "does", .style = SPFX_UI_STYLE_MUTED, .width = SPFX_UI_GROW});
+  spfx_ui_end(l->ui);
+}
+
 static void page(look *l) {
   uint64_t about = look_node_id(l->chosen) + l->chosen_count + 1; // Another thing's page starts at its top.
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "page",
@@ -211,6 +251,13 @@ static void page(look *l) {
     spfx_ui_label(l->ui, "Choose something in the scene, or in the list below it, to read about it here.",
                   &(spfx_ui_box){.id = "how", .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP});
     look_start_with(l);
+    spfx_ui_end(l->ui);
+    lively(l);
+    part_begin(l, "keys", 0);
+    heading(l, "Good to know");
+    key_line(l, LOOK_DO_PLAY, "plays the scene, and stops it");
+    key_line(l, LOOK_DO_FRAME, "brings what is chosen into view");
+    key_line(l, LOOK_DO_UNDO, "takes the last change back");
     spfx_ui_end(l->ui);
   }
   for (size_t i = 0; i < l->section_count; i++) section(l, &l->sections[i]);
@@ -337,7 +384,7 @@ static void things(look *l, float width) {
   size_t count = 0;
   collect(l, l->nodes, 0, all, &count);
   size_t columns = (size_t)fmaxf(1, floorf((width - 32) / COLUMN_W)), rows = (count + columns - 1) / columns;
-  uint64_t lit = look_node_id(ses_hovered(l->ses));
+  uint64_t lit = look_lit(l);
   ses_item under = {0};
   int64_t row;
   spfx_ui_id last = {0};

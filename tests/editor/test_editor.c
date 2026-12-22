@@ -39,9 +39,8 @@ static void type_number(desk *d, const char *path, const char *text) {
 
 static void play(desk *d) {
   desk_key(d, SPFX_UI_MOD_PRIMARY, 'r');
-  for (int i = 0; i < 600 && ses_play_state(d->ses) != SES_PLAYING; i++) desk_frames(d, 1);
-  CHECK_INT(ses_play_state(d->ses), SES_PLAYING);
-  desk_frames(d, 20);
+  desk_until(d, SES_PLAYING);
+  desk_frames(d, 10);
 }
 
 static void stop(desk *d) {

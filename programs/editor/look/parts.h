@@ -135,6 +135,7 @@ struct look {
   double clock;
   bool stale_theme;
   uint64_t named; // The window's title, as a number.
+  uint64_t news;  // What there was to tell when the last frame was made.
 
   // Read once per build.
   look_block *text;
@@ -258,6 +259,8 @@ void look_zoom(look *l);
 void look_history(look *l); // Undo and redo.
 // For when nothing is selected: a link to the thing a person plays.
 void look_start_with(look *l);
+// The keys for it as this system writes them, or NULL.
+const char *look_chord(look *l, look_do what);
 
 // "Jump height 2.5 → 3.4", Keep, Discard.
 void look_change(look *l, size_t index, bool name);
@@ -270,12 +273,17 @@ void look_outline_read(look *l);
 void look_outline(look *l, const spfx_ui_box *box);
 void look_filter(look *l); // The field above it.
 const look_node *look_node_of(const look *l, uint64_t id);
+// The thing to light up in a list because the pointer is on it in the scene, or 0.
+uint64_t look_lit(const look *l);
 uint64_t look_node_id(ses_item item);
 // The things that can be added, as a menu at the button built last.
 void look_add_menu(look *l, const char *name);
 
 // The hole in the panels where the scene shows, with outlines, handles and trails drawn over it.
 void look_scene(look *l, const spfx_ui_box *box);
+// Where a falling thing is caught, it is lifted onto the ground within one step, and that bends the end of
+// its path. This moves such points to where the path meets the ground.
+void look_land(spfx_vec2 *points, int count);
 void look_scene_event(look *l, const spfx_event *event);
 spfx_rect look_scene_pixels(const look *l);
 // The part of the scene the selected things cover, in points. False: nothing is selected or it isn't in view.
@@ -288,6 +296,8 @@ void look_form_row(look *l, size_t prop);
 // Every section as a form. `few`: only the position and the scripts, and the other components by name, to be
 // opened.
 void look_form(look *l, bool few);
+// Whether look_form shows this tried value, with its own way out below it.
+bool look_form_shows_tried(const look *l, bool few, size_t change);
 void look_section_name(look *l, const look_section *s);
 // The mark before a value that was set by hand; a click takes it back to its default.
 void look_set_mark(look *l, size_t prop);

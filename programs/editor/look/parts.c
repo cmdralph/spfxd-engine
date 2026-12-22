@@ -32,6 +32,10 @@ static const char *chord_of(look *l, look_do what) {
   }
 }
 
+const char *look_chord(look *l, look_do what) {
+  return chord_of(l, what);
+}
+
 static const char *tip_of(look *l, const char *name, look_do what) {
   const char *keys = chord_of(l, what);
   return keys ? look_text(l, "%s  %s", name, keys) : name;
@@ -196,6 +200,9 @@ void look_problem(look *l, size_t index, bool where) {
             .id = "hint", .style = SPFX_UI_STYLE_MUTED, .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP});
   bool named = p->where && p->where[0]; // What is missing altogether is nowhere to go to.
   bool goes = where && named && (p->item.id.value || p->file.value);
+  const look_node *thing = look_node_of(l, look_node_id(p->item));
+  const char *name =
+      goes ? look_text(l, thing ? "Show %s" : "Open %s", thing ? thing->row.name : p->where) : "";
   if (goes || p->fix) {
     spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "ways",
                                         .layout = SPFX_UI_ROW,
@@ -203,8 +210,7 @@ void look_problem(look *l, size_t index, bool where) {
                                         .gap = LOOK_TOKEN(SPACE_S),
                                         .width = SPFX_UI_GROW});
     if (p->fix && spfx_ui_button(l->ui, p->fix, &(spfx_ui_box){.id = "fix"})) look_ask(l, LOOK_DO_FIX, index);
-    if (goes && spfx_ui_button(l->ui, look_text(l, "Go to %s", p->where),
-                               &(spfx_ui_box){.id = "go", .style = SPFX_UI_STYLE_QUIET}))
+    if (goes && spfx_ui_button(l->ui, name, &(spfx_ui_box){.id = "go", .style = SPFX_UI_STYLE_QUIET}))
       look_ask(l, LOOK_DO_GO, index);
     spfx_ui_end(l->ui);
   }

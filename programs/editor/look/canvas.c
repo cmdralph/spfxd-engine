@@ -81,15 +81,21 @@ static void pill(look *l) {
 
 // ---- Tried values ----
 
+// What the card shows is kept or discarded there, beside its value. The bar has the rest: other things'
+// values, and all of them when nothing is chosen.
 static void changes(look *l) {
-  if (!l->tried_count) return;
+  size_t *rest = look_keep(l, (l->tried_count + 1) * sizeof(*rest)), count = 0;
+  for (size_t i = 0; i < l->tried_count; i++)
+    if (!look_form_shows_tried(l, !l->all_open, i)) rest[count++] = i;
+  if (!count) return;
+  bool others = count < l->tried_count;
   spfx_ui_box box = floating(l, "changes", "Tried while playing", BAR_WIDE);
   box.anchor = SPFX_UI_BOTTOM;
   box.offset = (spfx_vec2){0, -(MARGIN + PILL_H + 8)};
   box.pad_x = LOOK_TOKEN(SPACE_M);
   box.pad_y = LOOK_TOKEN(SPACE_XS);
   spfx_ui_begin(l->ui, &box);
-  bool folded = l->tried_count >= FOLDED;
+  bool folded = count >= FOLDED;
   if (folded) {
     spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "all",
                                         .layout = SPFX_UI_ROW,
@@ -98,7 +104,7 @@ static void changes(look *l) {
                                         .width = SPFX_UI_GROW,
                                         .height = LOOK_TOKEN(ROW_H)});
     if (spfx_ui_button(
-            l->ui, look_text(l, "%zu values tried", l->tried_count),
+            l->ui, look_text(l, others ? "%zu more values tried" : "%zu values tried", count),
             &(spfx_ui_box){.id = "open",
                            .icon = l->strip_open ? SPFX_UI_ICON_CHEVRON_DOWN : SPFX_UI_ICON_CHEVRON_RIGHT,
                            .style = SPFX_UI_STYLE_QUIET}))
@@ -110,7 +116,7 @@ static void changes(look *l) {
     spfx_ui_end(l->ui);
   }
   if (!folded || l->strip_open)
-    for (size_t i = 0; i < l->tried_count; i++) look_change(l, i, true);
+    for (size_t i = 0; i < count; i++) look_change(l, rest[i], true);
   spfx_ui_end(l->ui);
 }
 
@@ -267,6 +273,7 @@ static void card(look *l) {
   spfx_rect r = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui));
   bool grew = fabsf(r.h - l->card_size.y) > 0.5f;
   l->card_size = (spfx_vec2){r.w, r.h};
+  if (r.h <= 0) spfx_ui_invalidate(l->ui, l->screen); // Just opened: it shows once it is measured.
   if (!grew) return;
   // Once more with the height it turned out to have, still inside the window.
   if (!known) l->card.placed = false;

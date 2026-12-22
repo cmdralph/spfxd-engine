@@ -31,7 +31,9 @@ static void was_line(look *l, const look_prop *p) {
                                       .width = SPFX_UI_GROW,
                                       .height = LOOK_TOKEN(ROW_H)});
   spfx_ui_label(l->ui, look_text(l, "%s %s", word, other),
-                &(spfx_ui_box){.id = "before", .style = l->classes[LOOK_SMALL]});
+                &(spfx_ui_box){.id = "before",
+                               .style = p->live ? l->classes[LOOK_SMALL] : SPFX_UI_STYLE_CHANGED,
+                               .text_size = spfx_ui_points(l->ui, SPFX_UI_N_TEXT_S)});
   look_gap(l, 4);
   if (spfx_ui_button(
           l->ui, "Discard",
@@ -70,9 +72,8 @@ void look_form_row(look *l, size_t prop) {
   look_value(l, p, LOOK_IN_FIELD);
   spfx_ui_end(l->ui);
   spfx_ui_end(l->ui);
-  // On the canvas all of these are gathered in one bar. The line under it waits until the hand has let go, so
-  // that nothing moves under it.
-  if (p->tuned && l->held != p->id && l->way != LOOK_CANVAS) was_line(l, p);
+  // It waits until the hand has let go, so that nothing moves under it.
+  if (p->tuned && l->held != p->id) was_line(l, p);
   spfx_ui_end(l->ui);
 }
 
@@ -91,12 +92,15 @@ void look_section_name(look *l, const look_section *s) {
                                       .pad_x = SPFX_UI_PT(14),
                                       .width = SPFX_UI_GROW,
                                       .height = LOOK_TOKEN(ROW_H)});
-  if (s->script) // It often has the thing's own name, so it says what it is.
+  const char *name = s->name;
+  if (s->script) { // It often has the thing's own name, so it says what it is.
+    name = look_text(l, "%s script", s->name);
     spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "script",
                                        .icon = SPFX_UI_ICON_SCRIPT,
                                        .style = SPFX_UI_STYLE_MUTED,
                                        .role = SPFX_UI_ROLE_HIDDEN});
-  spfx_ui_label(l->ui, s->name, &(spfx_ui_box){.style = l->classes[LOOK_STRONG]});
+  }
+  spfx_ui_label(l->ui, name, &(spfx_ui_box){.id = "title", .style = l->classes[LOOK_STRONG]});
   spfx_ui_end(l->ui);
 }
 
@@ -126,10 +130,27 @@ static void closed_name(look *l, const look_section *s) {
   if (spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui)).activated) look_open_section(l, s->type, !s->open);
 }
 
+static bool is_main(const look *l, const look_section *s) {
+  return is_place(l, s) || s->script;
+}
+
+static bool shows(const look *l, const look_section *s, size_t prop, bool few) {
+  return !few || (is_main(l, s) ? look_shown(l, s, &l->props[prop]) : s->open);
+}
+
+bool look_form_shows_tried(const look *l, bool few, size_t change) {
+  for (size_t i = 0; i < l->section_count; i++) {
+    const look_section *s = &l->sections[i];
+    for (size_t p = s->first; p < s->first + s->count; p++)
+      if (l->props[p].tuned && l->props[p].change == change) return shows(l, s, p, few);
+  }
+  return false;
+}
+
 void look_form(look *l, bool few) {
   for (size_t i = 0; i < l->section_count; i++) {
     const look_section *s = &l->sections[i];
-    bool main = is_place(l, s) || s->script;
+    bool main = is_main(l, s);
     spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "section",
                                         .key = s->type,
                                         .label = s->name,
@@ -141,7 +162,7 @@ void look_form(look *l, bool few) {
     else if (!is_place(l, s)) // A position is a position.
       look_section_name(l, s);
     for (size_t p = s->first; p < s->first + s->count; p++)
-      if (!few || (main ? look_shown(l, s, &l->props[p]) : s->open)) look_form_row(l, p);
+      if (shows(l, s, p, few)) look_form_row(l, p);
     spfx_ui_end(l->ui);
   }
 }
