@@ -1,0 +1,80 @@
+spfx = "sheet 1"
+id = "5s9vfeb62khg"
+
+[variable.000000000v01] # open_height
+name = "open_height"
+value = 2
+
+[variable.000000000v02] # closed_y
+name = "closed_y"
+value = 0
+show = false
+
+[variable.000000000v03] # open
+name = "open"
+value = false
+
+[row.1111111111r1]
+on = "start"
+
+[do.222222222a01]
+parent = "1111111111r1"
+op = "set"
+target = "closed_y"
+value = "self.y"
+
+[row.1111111111r2]
+on = "every"
+seconds = 0.25
+
+[if.222222222c01]
+parent = "1111111111r2"
+op = "compare"
+left = "count('coin')"
+is = "=="
+right = 0
+
+[if.222222222c02]
+parent = "1111111111r2"
+op = "test"
+not = true
+value = "open"
+
+[do.222222222a02]
+parent = "1111111111r2"
+op = "set"
+target = "open"
+value = true
+
+[row.1111111111r3]
+on = "else"
+
+[if.222222222c03]
+parent = "1111111111r3"
+op = "input_pressed"
+action = "use"
+
+[do.222222222a03]
+parent = "1111111111r3"
+op = "log"
+text = "{count('coin')} coins are still missing"
+
+[row.1111111111r4]
+
+[if.222222222c04]
+parent = "1111111111r4"
+op = "test"
+value = "open"
+
+[if.222222222c05]
+parent = "1111111111r4"
+op = "compare"
+left = "self.y"
+is = "<"
+right = "closed_y + open_height"
+
+[do.222222222a04]
+parent = "1111111111r4"
+op = "add"
+target = "self.y"
+value = "2 * dt"

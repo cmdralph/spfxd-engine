@@ -318,14 +318,8 @@ static ast_step ask_source(spfx_assets *a, ast_entry *e, uint64_t limit, uint64_
                            .asset = e->id},
                "An asset is missing.");
     return AST_BROKEN;
-  case SPFX_LOAD_FAILED: break;
+  case SPFX_LOAD_FAILED: break; // The source has said why.
   }
-  bas_report(a->diag,
-             (spfx_diag){.severity = SPFX_ERROR,
-                         .code = "asset.failed",
-                         .hint = "Fix the problem reported before this one.",
-                         .asset = e->id},
-             "An asset could not be loaded.");
   return AST_BROKEN;
 }
 
@@ -526,7 +520,7 @@ size_t ast_list_needs(spfx_assets *a, spfx_id asset, spfx_blob_type type, spfx_i
   walk_to(a, asset);
   size_t count = 0;
   for (const ast_entry *e; (e = walk_next(a));) {
-    if (e->type != type || type == SPFX_BLOB_NONE) continue;
+    if (e->type != type || (type == SPFX_BLOB_NONE && e->state != AST_FAILED)) continue;
     if (count < max) out[count] = e->id;
     count++;
   }

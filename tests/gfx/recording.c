@@ -365,7 +365,7 @@ void recording_init(recording *r) {
   *r = (recording){.window_width = 640,
                    .window_height = 480,
                    .caps = {.backend = GFX_SDL,
-                            .shader_target = SPFX_SHADER_TARGET_MSL,
+                            .shader_target = SPFX_SHADER_TARGET_GLSL410, // Every desktop build has it.
                             .max_texture_size = 4096,
                             .max_texture_layers = 256,
                             .hdr_target = true,

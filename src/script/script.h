@@ -34,9 +34,11 @@
 // Names the bindings look for. They are the first atoms, so an atom can be compared with SCR_ATOM_<name>.
 #define SCR_ATOMS(X)                                                                                         \
   X(entity)                                                                                                  \
-  X(run) X(run_once) X(stop) X(position) X(x) X(y) X(z) X(rotation) X(angle) X(scale) X(name) X(alive)       \
-      X(active) X(parent) X(has) X(add) X(remove) X(despawn) X(find) X(children) X(world_position)           \
-          X(teleport) X(get) X(set) X(next) X(now) X(tick) X(step) X(r) X(g) X(b) X(a)
+  X(run)                                                                                                     \
+  X(run_once)                                                                                                \
+  X(stop) X(position) X(x) X(y) X(z) X(rotation) X(angle) X(scale) X(name) X(alive) X(active) X(parent)      \
+      X(has) X(add) X(remove) X(despawn) X(find) X(children) X(world_position) X(teleport) X(get) X(set)     \
+          X(next) X(now) X(tick) X(step) X(r) X(g) X(b) X(a)
 #define SCR_ATOM_ENUM(name) SCR_ATOM_##name,
 enum { SCR_ATOMS(SCR_ATOM_ENUM) SCR_ATOM_COUNT };
 
@@ -106,7 +108,8 @@ spfx_type scr_declare_type(const scr_blob *blob, spfx_registry *registry);
 typedef struct scr_heap {
   spfx_allocator base;
   size_t used, peak, limit; // What Luau holds. Pooled pages do not count.
-  uint32_t reserve_open;    // While not zero the engine's own work may go SCR_RESERVE beyond the limit.
+  size_t reserve;           // How far the engine's own work may go beyond the limit...
+  uint32_t reserve_open;    // ...while this is not zero.
   void *free_pages[2];
   uint32_t free_count[2];
 } scr_heap;

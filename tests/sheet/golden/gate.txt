@@ -1,0 +1,40 @@
+000000000v01 open_height starts as 2
+000000000v02 closed_y starts as 0
+000000000v03 open starts as false
+1111111111r1 When this starts: set closed_y to self.y.
+  222222222a01 Set closed_y to self.y
+1111111111r2 Every 0.25 s, if count("coin") is 0 and open isn't true: set open to true.
+  222222222c01 count("coin") is 0
+  222222222c02 open isn't true
+  222222222a02 Set open to true
+1111111111r3 Otherwise, if use was just pressed: write “{count('coin')} coins are still missing” to the log.
+  222222222c03 use was just pressed
+  222222222a03 Write “{count('coin')} coins are still missing” to the log
+1111111111r4 If open is true and its y is less than closed_y + open_height: add 2 * dt to its y.
+  222222222c04 open is true
+  222222222c05 Its y is less than closed_y + open_height
+  222222222a04 Add 2 * dt to its y
+
+6 000000000v01
+7 000000000v02
+8 000000000v03
+9 1111111111r2
+16 1111111111r1
+17 1111111111r1 222222222a01
+21 1111111111r2
+22 1111111111r2
+23 1111111111r2
+24 1111111111r2
+25 1111111111r2 222222222c01
+26 1111111111r2 222222222c02
+27 1111111111r2 222222222a02
+28 1111111111r3
+29 1111111111r3 222222222c03
+30 1111111111r3 222222222a03
+31 1111111111r3
+32 1111111111r2
+33 1111111111r4
+34 1111111111r4 222222222c04
+35 1111111111r4 222222222c05
+36 1111111111r4 222222222a04
+37 1111111111r4
