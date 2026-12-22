@@ -162,7 +162,7 @@ static bool uses(const uint32_t *w, uint32_t op, uint32_t length, rule_kind kind
   return w[at] == SpvDecorationBuiltIn;
 }
 
-static bool check_code(const shd_sources *sources, const shd_unit *u) {
+static bool check_rules(const shd_sources *sources, const shd_unit *u) {
   const uint32_t *w;
   uint32_t op, length, value;
   for (int i = 0; i < BAS_COUNT(rules); i++) {
@@ -172,6 +172,13 @@ static bool check_code(const shd_sources *sources, const shd_unit *u) {
       return false;
     }
   }
+  return true;
+}
+
+// Whatever the rules above don't name. Runs last, because it can't tell which line is to blame.
+static bool check_rest(const shd_sources *sources, const shd_unit *u) {
+  const uint32_t *w;
+  uint32_t op, length, value;
   static const char hint[] = "Shaders may use what OpenGL ES 3.0 offers.";
   for (size_t at = 5; next_op(u, &at, &w, &op, &length);) {
     if (uses(w, op, length, RULE_BUILTIN, &value) && !builtin_allowed(value)) {
@@ -390,7 +397,7 @@ static bool reflect(reader *r) {
 }
 
 bool shd_reflect(bas_arena *arena, const shd_sources *sources, shd_unit *unit) {
-  if (!check_code(sources, unit)) return false;
+  if (!check_rules(sources, unit)) return false;
   reader r = {.arena = arena, .sources = sources, .unit = unit};
   spvc_context context = NULL;
   spvc_parsed_ir ir;
@@ -405,7 +412,7 @@ bool shd_reflect(bas_arena *arena, const shd_sources *sources, shd_unit *unit) {
     shd_refuse(sources, "", NULL, "The compiled shader can't be read: %s.",
                context ? spvc_context_get_last_error_string(context) : "out of memory");
   if (context) spvc_context_destroy(context);
-  return ok;
+  return ok && check_rest(sources, unit);
 }
 
 // ---- Slots ----
