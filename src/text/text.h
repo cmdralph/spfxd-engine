@@ -71,7 +71,8 @@ txt_system *txt_create(const txt_desc *desc);
 void txt_destroy(txt_system *txt);
 // Adds a face; the bytes are copied. It is also a fallback, in the order added. Id 0 if unreadable.
 txt_font txt_font_add(txt_system *txt, spfx_bytes data);
-// Starts a frame: layouts and glyphs used from now on stay valid until the next call.
+// Starts a frame: layouts used from now on stay valid until the next call, and so do glyphs unless the atlas
+// starts over, which changes its epoch.
 void txt_frame(txt_system *txt);
 
 // ---- Layouts ----
@@ -157,7 +158,8 @@ typedef struct txt_glyph {
 
 // Glyph rectangles for a layout whose top left is at (x, y), rasterising what is missing. Baselines snap to
 // whole pixels; the horizontal fraction picks one of four phases. Writes at most `capacity` and returns how
-// many there are.
+// many there are. A layout that needs more than the whole atlas misses glyphs, starts the atlas over only the
+// first time, and after that leaves part of it to other text.
 int txt_layout_glyphs(txt_system *txt, const txt_layout *layout, float x, float y, txt_glyph *out,
                       int capacity);
 

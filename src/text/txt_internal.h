@@ -143,7 +143,8 @@ struct txt_layout {
   txt_layout *same_hash;     // Next with an equal hash.
   txt_layout *newer, *older; // By last use.
   size_t block_size;
-  uint32_t used; // Frame.
+  uint32_t used;  // Frame.
+  bool oversized; // Needs more glyphs than an empty atlas holds, so it never starts the atlas over again.
 
   txt_size size;
   int cell_count, line_count, glyph_count;
@@ -205,6 +206,7 @@ typedef struct txt_glyph_cache {
   BAS_ARRAY(txt_glyph_entry) entries;
   bas_map map; // Hash to index + 1.
   bool full_reported;
+  bool sparing; // Leaving room for others, while a text that fills the atlas is drawn.
 } txt_glyph_cache;
 
 typedef struct txt_ft_block txt_ft_block;
