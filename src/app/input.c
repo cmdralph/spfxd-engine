@@ -82,7 +82,7 @@ void app_input_tell_early(spfx_app *app) {
 }
 
 static bool tell_ui(spfx_app *app, const app_event *e) {
-  if (!app->ui.screen.id) return false;
+  if (!app->ui.ui) return false;
   const spfx_event *event = &e->event;
   spfx_ui_event out = {.mods = e->mods,
                        .clicks = e->clicks,
@@ -115,10 +115,10 @@ static bool tell_ui(spfx_app *app, const app_event *e) {
   if (out.type == SPFX_UI_EVENT_NONE) return false;
   bool key = out.type == SPFX_UI_EVENT_KEY_DOWN || out.type == SPFX_UI_EVENT_KEY_UP;
   // The UI has no name for modifiers, the number pad and dead keys, but typing takes them.
-  if (key && !out.key) return app->ui.typing;
+  if (key && !out.key) return app_ui_typing(app);
   if (event->kind == SPFX_EVENT_BUTTON_DOWN || event->kind == SPFX_EVENT_BUTTON_UP)
     if (event->button > SPFX_BUTTON_MIDDLE) return false;
-  return spfx_ui_feed(app->ui.ui, app->ui.screen, &out);
+  return app_ui_feed(app, &out);
 }
 
 static bool any_button_held(const app_input *in) {

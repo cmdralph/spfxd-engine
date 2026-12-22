@@ -9,9 +9,9 @@
 #define NAV_NEXT_DELAY  0.1
 
 static bool feed_nav(spfx_app *app, spfx_ui_nav nav, bool repeat) {
-  if (!app->ui.screen.id || nav == SPFX_UI_NAV_NONE) return false;
+  if (!app->ui.ui || nav == SPFX_UI_NAV_NONE) return false;
   spfx_ui_event event = {.type = SPFX_UI_EVENT_NAV, .nav = (uint8_t)nav, .repeat = repeat};
-  return spfx_ui_feed(app->ui.ui, app->ui.screen, &event);
+  return app_ui_feed(app, &event);
 }
 
 static spfx_ui_nav nav_of_button(spfx_pad_button button) {

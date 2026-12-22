@@ -203,18 +203,33 @@ extern const ui_image_fn app_ui_image; // What a texture handle stands for. `use
 
 // ---- ui.c ----
 
+typedef struct app_layer { // A surface over the whole window.
+  spfx_ui_surface surface;
+  spfx_ui_surface_desc desc; // As asked for, with the window's size.
+  spfx_ui_prefs prefs;       // What `desc` points to, if it has its own.
+} app_layer;
+
+typedef struct app_ui_wish { // What a surface asks of the system. Only one gets it.
+  spfx_ui_surface typist;    // Where text is typed; zero: nowhere.
+  spfx_rect caret;
+  spfx_ui_cursor cursor;
+} app_ui_wish;
+
 typedef struct app_ui {
   spfx_ui *ui;
-  spfx_ui_surface screen;
-  spfx_ui_surface_desc desc;
-  spfx_ui_build_fn build, overlay; // The game's, and a tool's on top of it.
-  void *build_user, *overlay_user;
-  bool on_demand; // What the game asked for.
-  bool typing;    // A text field has the keyboard.
+  app_layer game, tool; // The tool's lies on top and gets input first.
+  spfx_ui_theme theme;  // What `game.desc` points to, if it has its own.
+  app_ui_wish game_wish, tool_wish;
+  bool over_tool; // The pointer is over something of the tool's.
   double wake_at; // app->clock when it wants its next update.
   bool redraw;
 } app_ui;
 
+// Gives it to the surfaces from the top down. True if one of them took it.
+bool app_ui_feed(spfx_app *app, const spfx_ui_event *event);
+bool app_ui_typing(const spfx_app *app);
+spfx_ui_cursor app_ui_cursor(const spfx_app *app);
+void app_ui_draw(spfx_app *app, gfx_texture target);
 void app_ui_resize(spfx_app *app);
 void app_ui_update(spfx_app *app);
 

@@ -74,7 +74,7 @@ static void draw(spfx_app *app) {
   if (target.id) {
     app->arriving = false;
     app_views_draw(app, target, width, height);
-    if (app->ui.screen.id) ui_render(app->ui.ui, app->ui.screen, target, false);
+    app_ui_draw(app, target);
     app->pictures++;
     // After a capture the window still shows the picture before it.
     app->stale = canvas && w->handle;
