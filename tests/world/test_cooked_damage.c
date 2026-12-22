@@ -385,6 +385,33 @@ TEST(cooked_size_limits) {
   spfx_registry_destroy(registry);
 }
 
+// Loading is not the only place the limit is met: a type may grow while a prefab is kept.
+TEST(a_prefab_that_no_longer_fits_places_nothing) {
+  spfx_registry *registry = make_registry();
+  heard log = {0};
+  spfx_world *w = spfx_world_create(&(spfx_world_desc){.registry = registry, .diag = {hear, &log}});
+  spfx_type coin = spfx_type_named(w, "coin");
+  const uint32_t rows = (uint32_t)(CKD_MAX_DATA / SPFX_MAX_COMPONENT_SIZE) + 1;
+  for (uint32_t i = 0; i < rows; i++) spfx_spawn(w, &(spfx_spawn_desc){.tags = {coin}});
+  spfx_bytes blob = spfx_cook(w, (spfx_entity){0}, (spfx_id){42}, (spfx_allocator){0});
+  spfx_prefab *prefab = spfx_prefab_load(registry, blob, (spfx_diag_sink){hear, &log});
+  CHECK(prefab != NULL);
+  spfx_world_clear(w);
+  spfx_entity kept = spfx_spawn(w, NULL);
+  static unsigned char defaults[SPFX_MAX_COMPONENT_SIZE];
+  spfx_registry_declare(registry, &(spfx_type_info){.name = "coin", .size = sizeof(defaults), .align = 1});
+  CHECK(!spfx_instantiate(w, prefab, NULL).id);
+  CHECK_INT(log.errors, 1);
+  CHECK_STR(log.first_code, "cooked.too-big");
+  CHECK_INT(spfx_count(w, SPFX_TYPE_TRANSFORM), 1);
+  CHECK_INT(spfx_count(w, coin), 0);
+  CHECK(spfx_first_child(w, (spfx_entity){0}).id == kept.id && !spfx_next_sibling(w, kept).id);
+  spfx_prefab_destroy(prefab);
+  spfx_cooked_free((spfx_allocator){0}, blob);
+  spfx_world_destroy(w);
+  spfx_registry_destroy(registry);
+}
+
 static double seconds_to_load(spfx_registry *registry, const void *data, size_t size) {
   clock_t start = clock();
   try_load(registry, data, size, NULL);
@@ -512,8 +539,8 @@ TEST(cooked_cut_short_at_every_length) {
   spfx_registry_destroy(registry);
 }
 
-// Loads a file into a world that already has something in it. If it loads, cooking the result and loading
-// that must be clean and give the same bytes; if not, the world must be as it was.
+// Loads a file. If it loads, placing it in an empty world, cooking that and loading the result must be clean
+// and give the same bytes. A refused load makes no prefab, so there is no world it could have touched.
 static bool survives(spfx_registry *registry, const unsigned char *data, size_t size) {
   heard log = {0};
   spfx_prefab *prefab;
