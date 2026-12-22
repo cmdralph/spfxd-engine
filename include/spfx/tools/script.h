@@ -3,8 +3,7 @@
 //
 // Pure memory, like the document store: nothing here reads a file except through the project calls named. An
 // spfx_script_env belongs to the thread that created it. Luau is read on a thread of the tools' own while the
-// call waits, and `diag` and `find` of the environment are still called on the thread that called, except by
-// spfx_sheet_compile.
+// call waits, and `diag` and `find` of the environment are still called on the thread that called.
 #ifndef SPFX_TOOLS_SCRIPT_H
 #define SPFX_TOOLS_SCRIPT_H
 

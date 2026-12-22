@@ -145,6 +145,10 @@ struct spfx_script_env {
 
 const sct_file *sct_env_file(const spfx_script_env *env, spfx_id script); // NULL if unknown
 
+// Runs work(user), which may read Luau, on another thread, and the callbacks of the environment on this one.
+// Whatever a program calls has to go through here. Returns when the work is done.
+void sct_env_serve(const spfx_script_env *env, void (*work)(void *user), void *user);
+
 // Says that a file was generated from a sheet: problems in line i + 1 are then reported for the row and block
 // of entry i, with its label in front. Copies the lines. Setting the file's text again forgets them, and an
 // unknown script is ignored.

@@ -728,6 +728,17 @@ bool sht_compile(const sht_job *job, spfx_bytes *luau, spfx_bytes *payload) {
   return payload->len != 0;
 }
 
+typedef struct compile_work {
+  const sht_job *job;
+  spfx_bytes *luau, *payload;
+  bool ok;
+} compile_work;
+
+static void compile(void *user) {
+  compile_work *work = user;
+  work->ok = sht_compile(work->job, work->luau, work->payload);
+}
+
 bool spfx_sheet_compile(spfx_script_env *env, const spfx_store *store, spfx_id sheet, bool strip,
                         spfx_bytes *luau, spfx_bytes *payload) {
   const char *path = spfx_store_path(store, sheet);
@@ -737,12 +748,30 @@ bool spfx_sheet_compile(spfx_script_env *env, const spfx_store *store, spfx_id s
                        .path = path ? path : "",
                        .diag = env->diag,
                        .strip = strip};
-  return sht_compile(&job, luau, payload);
+  compile_work work = {&job, luau, payload, false};
+  sct_env_serve(env, compile, &work);
+  return work.ok;
 }
 
 static void ignore(void *user, const spfx_diag *diag) {
   (void)user;
   (void)diag;
+}
+
+typedef struct give_work {
+  const sht_job *job;
+  bool ok;
+} give_work;
+
+static void give_unsaid(void *user) {
+  give_work *work = user;
+  bas_arena arena;
+  sht_compiler c;
+  compiler_open(&c, work->job, &arena);
+  sht_output whole = {0};
+  work->ok = work->job->path[0] && generate(&c, &whole) && give(work->job, &whole);
+  output_free(&c, &whole);
+  compiler_close(&c);
 }
 
 bool sct_sheet_give(spfx_script_env *env, const spfx_store *store, spfx_id sheet) {
@@ -753,13 +782,8 @@ bool sct_sheet_give(spfx_script_env *env, const spfx_store *store, spfx_id sheet
                        .path = path ? path : "",
                        .diag = {ignore, NULL},
                        .others_unsure = true};
-  bas_arena arena;
-  sht_compiler c;
-  compiler_open(&c, &job, &arena);
-  sht_output whole = {0};
-  bool ok = path && generate(&c, &whole) && give(&job, &whole);
-  if (!ok) spfx_script_env_set_file(env, sheet, NULL, NULL, 0);
-  output_free(&c, &whole);
-  compiler_close(&c);
-  return ok;
+  give_work work = {&job, false};
+  sct_env_serve(env, give_unsaid, &work);
+  if (!work.ok) spfx_script_env_set_file(env, sheet, NULL, NULL, 0);
+  return work.ok;
 }

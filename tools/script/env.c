@@ -1,9 +1,7 @@
 // The environment: the current text and declared fields of every script, and the names they can use.
-#include "sheet/sheet.h"
-
+#include "script/deep.h"
 #include "script/script.h"
-
-#include <SDL3/SDL.h>
+#include "sheet/sheet.h"
 
 // ---- The program's callbacks ----
 
@@ -65,10 +63,14 @@ static int SDLCALL work_apart(void *data) {
   return 0;
 }
 
-// Runs work(user), which may read Luau, with every callback on this thread. A callback may call the
-// environment again. Where the system gives no thread, the work is done here and reports that itself.
-static void serve(const spfx_script_env *env, void (*work)(void *user), void *user) {
+// A callback may call the environment again. Where the system gives no thread, the work is done here and
+// reports that itself.
+void sct_env_serve(const spfx_script_env *env, void (*work)(void *user), void *user) {
   env_relay *relay = env->diag.user;
+  if (elsewhere(relay)) { // Part of work whose callbacks are answered already, on the program's thread.
+    work(user);
+    return;
+  }
   env_call call = {.home = SDL_GetCurrentThreadID(),
                    .asked = SDL_CreateSemaphore(0),
                    .answered = SDL_CreateSemaphore(0),
@@ -77,7 +79,7 @@ static void serve(const spfx_script_env *env, void (*work)(void *user), void *us
   env_call *outer = relay->call;
   relay->call = &call; // Before the thread starts, which then sees it.
   SDL_Thread *thread =
-      call.asked && call.answered ? SDL_CreateThread(work_apart, "spfx script caller", &call) : NULL;
+      call.asked && call.answered ? sct_deep_thread(work_apart, "spfx script caller", &call) : NULL;
   while (thread) {
     SDL_WaitSemaphore(call.asked);
     if (!call.report && !call.path) break;
@@ -217,7 +219,7 @@ bool spfx_script_env_set_file(spfx_script_env *env, spfx_id script, const char *
   env->files.items[i] = file;
 
   declare_job job = {env, file};
-  serve(env, declare, &job);
+  sct_env_serve(env, declare, &job);
   return true;
 }
 
@@ -279,7 +281,7 @@ static void compile(void *user) {
 
 spfx_bytes spfx_script_compile(spfx_script_env *env, spfx_id script, bool strip) {
   compile_job job = {env, known_file(env, script), strip, {0}};
-  if (job.file) serve(env, compile, &job);
+  if (job.file) sct_env_serve(env, compile, &job);
   return job.payload;
 }
 
@@ -346,7 +348,7 @@ static void check(void *user) {
 
 size_t spfx_script_check(spfx_script_env *env, spfx_id script) {
   check_job job = {env, known_file(env, script), 1};
-  if (job.file) serve(env, check, &job);
+  if (job.file) sct_env_serve(env, check, &job);
   return job.errors;
 }
 

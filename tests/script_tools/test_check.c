@@ -333,15 +333,44 @@ static void compile_a_sheet(void *user, const spfx_diag *diag) {
   s->compiled = spfx_sheet_compile(s->env, s->store, spfx_id_parse("5s9vfeb62khg"), false, &luau, &payload);
 }
 
-TEST(a_report_function_may_compile_a_sheet) {
-  fixture *f = fixture_open();
-  // More arguments than Luau has registers for: only its compiler sees that, on the reading thread.
+// More arguments than Luau has registers for: only its compiler sees that, on the reading thread.
+static const char *sheet_too_large_for_luau(void) {
   static char text[4096];
   int n = SDL_snprintf(text, sizeof(text),
                        "spfx = \"sheet 1\"\nid = \"5s9vfeb62khg\"\n[row.1111111111r1]\non = \"start\"\n"
                        "[if.222222222c01]\nparent = \"1111111111r1\"\nop = \"test\"\nvalue = \"math.max(1");
   for (int i = 0; i < 300; i++) n += SDL_snprintf(text + n, sizeof(text) - (size_t)n, ", 1");
   SDL_snprintf(text + n, sizeof(text) - (size_t)n, ") > 0\"\n");
+  return text;
+}
+
+TEST(a_sheet_is_reported_on_the_thread_that_called) {
+  fixture *f = fixture_open();
+  const char *text = sheet_too_large_for_luau();
+  const spfx_doc_schema *schema = prj_engine_schema_create((spfx_allocator){0});
+  spfx_store *store = spfx_store_create(&(spfx_store_desc){.schema = schema, .diag = fixture_sink(f)});
+  spfx_id sheet = spfx_store_load(store, "sheets/a.sheet.toml", (spfx_id){0}, text, strlen(text));
+  at_home h = {.home = SDL_GetCurrentThreadID()};
+  h.env = spfx_script_env_create(&(spfx_script_env_desc){
+      .diag = {home_diag, &h}, .registry = f->registry, .find = home_find, .user = &h});
+  spfx_bytes luau, payload;
+  CHECK(!spfx_sheet_compile(h.env, store, sheet, false, &luau, &payload));
+  CHECK(h.reports > 0);
+  CHECK_INT(h.away, 0);
+  // The one the project uses says nothing, but it may have to look for a path.
+  int reports = h.reports;
+  sct_sheet_give(h.env, store, sheet);
+  CHECK_INT(h.reports, reports);
+  CHECK_INT(h.away, 0);
+  spfx_script_env_destroy(h.env);
+  spfx_store_destroy(store);
+  prj_engine_schema_destroy(schema);
+  fixture_close(f);
+}
+
+TEST(a_report_function_may_compile_a_sheet) {
+  fixture *f = fixture_open();
+  const char *text = sheet_too_large_for_luau();
   sheet_from_report s = {0};
   const spfx_doc_schema *schema = prj_engine_schema_create((spfx_allocator){0});
   spfx_store *store = spfx_store_create(&(spfx_store_desc){.schema = schema, .diag = fixture_sink(f)});
