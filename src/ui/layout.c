@@ -155,6 +155,20 @@ static void find_base(const solver *v, ui_node *n) {
   }
 }
 
+// The height that a row or control needs for what it holds, also in children that only fill the height it
+// has.
+static double held_height(const solver *v, const ui_node *n) {
+  double sum = 0, most = 0;
+  for (const ui_node *c = first_of(v->s, n); c; c = next_of(v->s, c)) {
+    uint8_t kind = size_kind(c, UI_Y);
+    bool fills = kind == SPFX_UI_SIZE_GROW || kind == SPFX_UI_SIZE_PERCENT;
+    double height = fills && !scrolls(c, UI_Y) ? held_height(v, c) : c->fit[UI_Y];
+    sum += height + gap_after(v->s, n, c);
+    most = BAS_MAX(most, height);
+  }
+  return BAS_MAX(n->holds, along(n, UI_Y) ? sum : most);
+}
+
 static void want(const solver *v, ui_node *n) {
   const spfx_ui_box *b = &n->decl.box;
   int axis = v->axis;
@@ -175,13 +189,15 @@ static void want(const solver *v, ui_node *n) {
   double pads = n->pad[axis][0] + n->pad[axis][1], least = 0;
   double value = axis == UI_Y ? ui_value_height(v->ui, v->s, n) : 0;
   double natural = BAS_MAX(natural_size(v, n, &least), value) + pads;
+  // Around other boxes, the padding gives way before a row grows.
+  n->holds = b->text || value > 0 ? natural : natural - pads;
   switch (size.kind) {
   case SPFX_UI_SIZE_PT: n->fit[axis] = (double)size.value; break;
   case SPFX_UI_SIZE_TOKEN: {
     double wanted = (double)ui_points(v->ui, size);
     // Controls and rows make room for larger text.
     bool grows = axis == UI_Y && (size.token == SPFX_UI_N_ROW_H || size.token == SPFX_UI_N_CONTROL_H);
-    n->fit[axis] = grows && (b->text || value > 0) ? BAS_MAX(wanted, natural) : wanted;
+    n->fit[axis] = grows && !scrolls(n, UI_Y) ? BAS_MAX(wanted, held_height(v, n)) : wanted;
     break;
   }
   case SPFX_UI_SIZE_GROW:

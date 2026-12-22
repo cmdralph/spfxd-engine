@@ -137,6 +137,7 @@ struct ui_node {
 
   double pos[2], size[2], pad[2][2], gap; // Layout, before snapping to pixels.
   double fit[2], least[2];                // The size it wants, and how far it shrinks when space is short.
+  double holds;                           // Height of its text or children, with padding around text only.
   double base;                            // Its first text's baseline below its top; negative: none.
   double capitals;                        // How far that text's capital letters reach above the baseline.
   double safe[2][2];                      // Insets it overlaps, from the last layout.
