@@ -32,6 +32,11 @@ typedef struct ins_documents {
 } ins_documents;
 
 struct spfx_inspector {
+  // The panel over a running game, if one was asked for; reached through a pointer so that only panel.c needs
+  // the app.
+  void *screen;
+  void (*screen_close)(struct spfx_inspector *inspector);
+
   spfx_allocator allocator;
   spfx_diag_sink diag;
   spfx_project *project;
@@ -72,6 +77,9 @@ int ins_change_find(const spfx_inspector *inspector, const spfx_world *world, sp
 void ins_change_remove(spfx_inspector *inspector, size_t index);
 
 // ---- keep.c ----
+
+// spfx_tune_keep, and with `save` writes the files too: if that fails, nothing is kept.
+bool ins_keep(spfx_inspector *inspector, size_t index, bool save);
 
 // Why a change can't be written into the project, as a sentence; NULL if it can.
 const char *ins_cannot_keep(spfx_inspector *inspector, const ins_change *change);

@@ -1,9 +1,10 @@
 // A small game to inspect: a fox with a sprite, a component of its own with every kind of field, and a
-// script, in a world with no project behind it.
+// script. With a project behind it, the fox and a pond are objects of a scene in a temporary folder.
 #ifndef TEST_INSPECT_SUPPORT_H
 #define TEST_INSPECT_SUPPORT_H
 
 #include "inspect/internal.h"
+#include "os/os.h"
 #include "test.h"
 
 #include <spfx/script_component.h>
@@ -40,10 +41,22 @@ typedef struct fixture {
   char last_diag[320];
   spfx_property properties[64];
   size_t count;
+
+  spfx_project *project; // NULL: none.
+  spfx_entity pond;      // Only with a project.
+  char folder[900], root[1024];
+  bool fail_writes; // The disk refuses everything from now on.
 } fixture;
 
 fixture *fixture_open(void);
+// The same with a project: scenes/one.scene.toml, the script and sounds/pop.wav.
+fixture *fixture_open_project(bool read_only);
 void fixture_close(fixture *f);
+
+#define SCENE_PATH "scenes/one.scene.toml"
+// Where the fox and the pond are in the scene, and what a file of the project holds.
+spfx_at fixture_object(const fixture *f, spfx_entity entity);
+const char *fixture_file(fixture *f, const char *path);
 // Spawns a fox with all its components, as a scene that starts would. A zero ID: as if made while playing.
 spfx_entity fixture_spawn(fixture *f, spfx_id stable);
 // The property of the entity with this key; fails the test if there is none.

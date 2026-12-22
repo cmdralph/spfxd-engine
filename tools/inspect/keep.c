@@ -114,6 +114,10 @@ static void set_value(spfx_inspector *inspector, const ins_change *change, const
 }
 
 bool spfx_tune_keep(spfx_inspector *inspector, size_t index) {
+  return ins_keep(inspector, index, false);
+}
+
+bool ins_keep(spfx_inspector *inspector, size_t index, bool save) {
   if (!inspector) return false;
   int count = inspector->changes.count;
   if (index != SPFX_TUNED_ALL && index >= (size_t)count) return false;
@@ -135,14 +139,26 @@ bool spfx_tune_keep(spfx_inspector *inspector, size_t index) {
   bool ok = true;
   if (values.count) {
     spfx_store *store = spfx_project_store(inspector->project);
-    ok = spfx_doc_begin(store, "Keep tuned values");
+    // The name of the step, as the editor shows it beside undo.
+    char name[160];
+    if (values.count == 1)
+      snprintf(name, sizeof(name), "Keep %s",
+               inspector->changes.items[values.items[0].change]->property.label);
+    else
+      snprintf(name, sizeof(name), "Keep %d changes", values.count);
+    ok = spfx_doc_begin(store, name);
     if (ok) {
       for (int i = 0; i < values.count; i++)
         set_value(inspector, inspector->changes.items[values.items[i].change], &values.items[i]);
       // Rolls everything back, and has been reported, if any of them failed.
       ok = spfx_doc_commit(store);
+      // Taken back if it can't be written, so that what is listed and what is in the files stay the same.
+      if (ok && save && !spfx_project_save(inspector->project)) {
+        spfx_doc_undo(store, values.items[0].at.doc);
+        ok = false;
+      }
     }
-  } else if (index != SPFX_TUNED_ALL) {
+  } else if (end > first) {
     bas_report(inspector->diag, (spfx_diag){.severity = SPFX_ERROR, .code = "tune.keep"},
                "%s of %s can't be kept. %s", inspector->changes.items[first]->property.label,
                inspector->changes.items[first]->entity_name, why);

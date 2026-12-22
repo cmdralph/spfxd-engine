@@ -22,6 +22,7 @@ spfx_inspector *spfx_inspector_create(const spfx_inspector_desc *desc) {
 
 void spfx_inspector_destroy(spfx_inspector *inspector) {
   if (!inspector) return;
+  if (inspector->screen) inspector->screen_close(inspector);
   while (inspector->changes.count) ins_change_remove(inspector, (size_t)inspector->changes.count - 1);
   BAS_ARRAY_FREE(inspector->allocator, &inspector->changes);
   ins_documents_stop(inspector);
