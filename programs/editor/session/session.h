@@ -277,6 +277,8 @@ typedef struct ses_outline_shape {
 } ses_outline_shape;
 
 // Outlines to draw over the scene for selected and hovered things.
+// In a 3D view, a model is outlined by the part of it that is in the view, and one out of sight has no
+// outline.
 size_t ses_view_shapes(ses_session *ses, ses_outline_shape *out, size_t max);
 
 typedef struct ses_thing_shape {
