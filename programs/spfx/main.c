@@ -9,6 +9,8 @@
 #include <string.h>
 
 #ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
 #include <windows.h>
 #endif
 
@@ -210,6 +212,9 @@ static int cli_main(int argc, const char *const *argv) {
 // Windows hands main() its arguments in the code page of the system, which can't hold every name.
 int wmain(int argc, wchar_t **wide) {
   SetConsoleOutputCP(CP_UTF8);
+  // The same bytes on every system: Windows would otherwise write each newline as two.
+  _setmode(_fileno(stdout), _O_BINARY);
+  _setmode(_fileno(stderr), _O_BINARY);
   const char **argv = calloc((size_t)argc + 1, sizeof(*argv));
   if (!argv) return EXIT_FAILED;
   for (int i = 0; i < argc; i++) {
