@@ -166,7 +166,8 @@ static bool erase(spfx_ui *ui, ui_line *line, size_t to, int burst) {
   return true;
 }
 
-// Where deleting a word ends: past the spaces, then to the far side of the word there.
+// Where deleting a word ends: past the spaces, then to the far side of the word there. It goes by the order
+// of the text, not by what is seen, so in mixed text it can differ from where a move by word goes.
 static size_t word_edge(const ui_line *line, bool forward) {
   spfx_str text = view_of(line);
   size_t at = line->caret, start = 0, end = 0;
