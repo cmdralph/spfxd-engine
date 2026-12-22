@@ -77,6 +77,21 @@ static inline void without_prefab_instances(const char *root) {
   SDL_free(text);
 }
 
+// The sample's sheet waits for triggers and sounds, which this version refuses. The copy gets a sheet of the
+// same identity in words it has, so that packing and exporting still take a sheet along.
+static inline void with_a_sheet_that_works(const char *root) {
+  char path[1100];
+  snprintf(path, sizeof(path), "%s/sheets/rules.sheet.toml", root);
+  static const char SHEET[] = "spfx = \"sheet 1\"\nid = \"01hygcpwpq5e\"\n"
+                              "\n[variable.1eycndy0yp57]\nname = \"score\"\nvalue = 0\n"
+                              "\n[row.909b9y73my63]\n"
+                              "\n[if.3ch26w14wmch]\nparent = \"909b9y73my63\"\nop = \"compare\"\n"
+                              "left = \"self.score\"\nis = \">=\"\nright = \"7\"\n"
+                              "\n[do.7yfgcw8t7swm]\nparent = \"909b9y73my63\"\nop = \"log\"\n"
+                              "text = \"You found every coin!\"\n";
+  CHECK(SDL_SaveFile(path, SHEET, sizeof(SHEET) - 1));
+}
+
 // Copies the sample project into a fresh folder. Call before changing the working folder.
 static inline void fresh_project(const char *name, char root[1024]) {
   static const char sample[] = "tests/data/projects/coin-cave";
@@ -105,6 +120,7 @@ static inline void fresh_project(const char *name, char root[1024]) {
   }
   SDL_free(files);
   without_prefab_instances(root);
+  with_a_sheet_that_works(root);
 }
 
 static inline spfx_project *open_project(const char *root, seen *s) {

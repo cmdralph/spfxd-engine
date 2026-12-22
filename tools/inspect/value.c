@@ -238,7 +238,7 @@ static bool read_entity(const char *text, const ins_resolve *resolve, unsigned c
     bool live = !strncmp(text, LIVE, sizeof(LIVE) - 1);
     if (live) {
       // A handle means something only to the program that wrote it, never to one reading files.
-      if ((resolve && resolve->entity) || !hex_handle(text + sizeof(LIVE) - 1, &entity))
+      if ((resolve && !resolve->live) || !hex_handle(text + sizeof(LIVE) - 1, &entity))
         return refuse(why, "must refer to an object, like \"#25b9ee0zbgj0 Player\"");
     } else if (!spfx_ref_parse(text, &ref) || ref.asset.value || ref.depth != 1) {
       return refuse(why, "must refer to an object, like \"#25b9ee0zbgj0 Player\"");

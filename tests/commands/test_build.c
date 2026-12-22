@@ -306,6 +306,21 @@ TEST(command_check_reports_a_script_with_a_type_error) {
   rig_stop(&r);
 }
 
+TEST(command_check_reports_a_sheet_that_cannot_work) {
+  rig r;
+  rig_start(&r, "sheet-error");
+  char path[1100];
+  snprintf(path, sizeof(path), "%s/sheets/broken.sheet.toml", r.root);
+  write_text(path, "spfx = \"sheet 1\"\nid = \"3zzzzzzzzzzz\"\n\n[row.3zzzzzzzzzz1]\non = \"nonsense\"\n");
+  spfx_project_close(r.project);
+  r.project = open_project(r.root, &r.seen);
+  r.context.project = r.project;
+  r.store = spfx_project_store(r.project);
+  CHECK(!run(&r, "check"));
+  CHECK(strstr(r.seen.text, "The project has 1 problem.") != NULL);
+  rig_stop(&r);
+}
+
 TEST(command_cook_reports_a_damaged_source) {
   char root[1024], path[1200];
   fresh_project("damaged-source", root);
