@@ -34,7 +34,7 @@ Updated with every commit that finishes something. Newest facts replace older on
 | App loop: window, input, scenes, scripts, views, capture, drawing only on demand, tool overlays with their own look | done, tested hidden on Metal and OpenGL; no visible window, gamepad or input method tried yet |
 | Live tuning: F1 panel in C programs, values survive restarts and can be kept in the project | done, tested in a hidden running app on Metal and OpenGL |
 | Script runtime: sandbox, time and memory limits, bindings, fixed order of callbacks, reload | done, tested on macOS; faults from a review are being fixed; sequences and speed not yet tested |
-| Commands, the `spfx` program and macOS export | done; a new project checks, packs, exports and runs; not tried on Windows or Linux |
+| Commands, the `spfx` program and macOS export | done; a new project checks, packs, exports and runs; tests pass on Linux; exporting for macOS from Windows stops with a reason until exports can be zip files |
 | Editor logic: scenes, selection, properties, playing, tuning, viewport tools, problems with fixes | done, tested without a window; how it feels is for the design owner to judge |
 | Sample project | runs, checks, packs and exports, with smooth edges and its final light |
 | Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; controls approved, art for the sample drawn; three directions in the engine |
