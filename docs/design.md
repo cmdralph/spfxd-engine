@@ -57,8 +57,9 @@ a panel: labels on one edge, values on another. Controls and rows are 26 high, t
 
 **Edges and depth.** What touches shares a hairline. What floats has a shadow and `RADIUS_M`. Nothing has both a border
 that can be seen from afar and a shadow. Fields are a quiet fill with a quiet edge. Hovering makes the edge strong,
-focus rings it. That the value sits on a fill is what says "you can change this", so **plain values that can't be
-changed never have a fill**. At one level of nesting there are no more boxes: groups inside a panel use space.
+focus rings it. A fill says "this is a value, and you can change it", so **plain values that can't be changed never have
+one**, and neither do buttons: they are an edge around a word, and only the main one is filled. A choice is a value and
+looks like a field. At one level of nesting there are no more boxes: groups inside a panel use space.
 
 **Icons.** Line drawings on a 16-point grid, strokes of 1.5, round ends, in the colour of the text beside them. Icons
 stand with a word, except in five places where a row of them is quicker to read: play, pause, step, close, and the kind
