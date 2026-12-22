@@ -25,7 +25,7 @@ static ui_node *node_new(spfx_ui *ui, ui_surface *s, uint64_t id) {
     if (!*block) *block = BAS_NEW_ARRAY(ui->allocator, ui_node, UI_NODE_BLOCK);
   }
   ui_node *n = ui_at(s, index);
-  *n = (ui_node){.id = id, .index = index, .born = ui->pass};
+  *n = (ui_node){.id = id, .index = index, .born = ui->pass, .shown_t = 1};
   bas_map_set(&s->by_id, id, index);
   return n;
 }
@@ -51,6 +51,7 @@ static void recall_scroll(ui_surface *s, ui_node *n) {
   for (int i = 0; i < UI_SCROLL_MEMORY; i++) {
     if (s->forgotten[i].id != n->id) continue;
     memcpy(n->scroll, s->forgotten[i].scroll, sizeof(n->scroll));
+    memcpy(n->scroll_seen, n->scroll, sizeof(n->scroll));
     s->forgotten[i].id = 0;
     return;
   }
@@ -233,6 +234,7 @@ ui_node *ui_open(spfx_ui *ui, const spfx_ui_box *box, ui_widget widget, const ch
   } else {
     n = claim_node(ui, s, above->id, name_hash(box, widget, name));
   }
+  if (n->born == ui->pass && floats) n->shown_t = 0;
   if (n->born == ui->pass && (box->flags & (SPFX_UI_SCROLL_X | SPFX_UI_SCROLL_Y))) recall_scroll(s, n);
   declare(ui, n, box, widget, name);
   link_child(s, above, n);
@@ -341,6 +343,7 @@ static void heal(spfx_ui *ui, ui_surface *s) {
     }
   }
   if (s->hot) s->hot = successor(ui, s, s->hot, true);
+  if (s->under) s->under = successor(ui, s, s->under, true);
   if (s->active) {
     s->active = successor(ui, s, s->active, false);
     if (!s->active) ui_release_pointer(ui, s);

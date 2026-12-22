@@ -88,13 +88,26 @@ void ui_text_cut(spfx_ui *ui, const ui_surface *surface, ui_node *node, double h
   limit(node, node->text_limit, BAS_MAX(lines, 1));
 }
 
+// One line sits in the middle of its box; a paragraph starts at the top.
+static bool in_middle(const ui_node *node) {
+  return !(node->decl.box.flags & SPFX_UI_WRAP) && !node->first_child;
+}
+
+double ui_text_base(spfx_ui *ui, const ui_surface *surface, ui_node *node, double height) {
+  const txt_layout *text = ui_text_of(ui, surface, node);
+  if (!text) return -1;
+  txt_size size = txt_layout_size(text);
+  double scale = (double)surface->scale, room = height - node->pad[UI_Y][0] - node->pad[UI_Y][1];
+  double top = in_middle(node) ? (room - (double)size.height / scale) / 2 : 0;
+  return node->pad[UI_Y][0] + top + (double)size.ascent / scale;
+}
+
 void ui_content_of(spfx_ui *ui, const ui_surface *surface, ui_node *node, spfx_rect *mark, spfx_rect *text) {
   *mark = *text = (spfx_rect){0};
   double side, space, scale = (double)surface->scale;
   mark_size(ui, node, &side, &space);
   const txt_layout *layout = ui_text_of(ui, surface, node);
   double width = 0, height = 0;
-  bool wraps = node->decl.box.flags & SPFX_UI_WRAP;
   if (layout) {
     txt_size size = txt_layout_size(layout);
     width = (double)size.width / scale;
@@ -107,8 +120,7 @@ void ui_content_of(spfx_ui *ui, const ui_surface *surface, ui_node *node, spfx_r
   top -= node->scroll[UI_Y];
   if (free_x > 0 && node->decl.box.text_align == SPFX_UI_CENTER) left += free_x / 2;
   if (free_x > 0 && node->decl.box.text_align == SPFX_UI_END) left += free_x;
-  // One line sits in the middle of its box; a paragraph starts at the top.
-  bool middle = !wraps && !node->first_child;
+  bool middle = in_middle(node);
   double text_top = top + (middle ? (inner_y - height) / 2 : 0);
   double mark_top = middle ? top + (inner_y - side) / 2 : top;
 #define PIXEL(v) (float)(floor((v) * scale + 0.5) / scale)

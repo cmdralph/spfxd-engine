@@ -254,6 +254,39 @@ TEST(a_wrapping_row_starts_new_lines) {
   ui_fixture_close(&f);
 }
 
+static void build_sentence(spfx_ui *ui, void *user) {
+  (void)user;
+  spfx_ui_begin(
+      ui, UI_BOX(.id = "sentence", .width = SPFX_UI_GROW, .layout = SPFX_UI_ROW, .flags = SPFX_UI_WRAP));
+  spfx_ui_leaf(ui, UI_BOX(.id = "small", .text = "Wait", .text_size = 10));
+  spfx_ui_leaf(ui, UI_BOX(.id = "large", .text = "3", .text_size = 30));
+  spfx_ui_begin(ui, UI_BOX(.id = "field", .height = SPFX_UI_PT(60), .pad_y = SPFX_UI_PT(4),
+                           .layout = SPFX_UI_ROW, .align = SPFX_UI_CENTER));
+  spfx_ui_leaf(ui, UI_BOX(.width = SPFX_UI_PT(5), .height = SPFX_UI_PT(5)));
+  spfx_ui_leaf(ui, UI_BOX(.id = "value", .text = "seconds", .text_size = 13));
+  spfx_ui_end(ui);
+  spfx_ui_end(ui);
+}
+
+static double baseline_of(ui_fixture *f, const char *path) {
+  ui_node *n = ui_node_by_id(ui_inner(f), ui_id_at(f, path).id);
+  spfx_rect mark, text;
+  ui_content_of(f->ui, ui_inner(f), n, &mark, &text);
+  return (double)(text.y + txt_layout_size(ui_text_of(f->ui, ui_inner(f), n)).ascent);
+}
+
+TEST(a_wrapping_row_lines_up_its_text) {
+  ui_fixture f;
+  run(&f, 400, 200, 1, build_sentence);
+  double base = baseline_of(&f, "small");
+  CHECK(base > 20);
+  CHECK_NEAR(baseline_of(&f, "large"), base, 1.01); // Each is rounded to whole pixels.
+  CHECK_NEAR(baseline_of(&f, "value"), base, 1.01);
+  spfx_rect row = ui_rect_at(&f, "sentence"), field = ui_rect_at(&f, "field");
+  CHECK(field.y >= 0 && field.y + field.h <= row.h + 0.01f);
+  ui_fixture_close(&f);
+}
+
 static void build_bars(spfx_ui *ui, void *user) {
   (void)user;
   spfx_ui_begin(ui, UI_BOX(.id = "top", .width = SPFX_UI_GROW, .flags = SPFX_UI_SAFE_AREA));
