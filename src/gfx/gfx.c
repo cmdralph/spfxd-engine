@@ -45,6 +45,14 @@ const char *gfx_reason(void) {
 
 // ---- Device ----
 
+bool gfx_is_software(const char *device_name) {
+  static const char *const names[] = {
+      "llvmpipe", "softpipe", "SwiftShader", "GDI Generic", "Basic Render Driver", "Software"};
+  for (int i = 0; i < BAS_COUNT(names); i++)
+    if (SDL_strcasestr(device_name, names[i])) return true;
+  return false;
+}
+
 gfx_device *gfx_create_with(const gfx_desc *desc, const gfx_ops *ops, void *ctx) {
   spfx_allocator allocator = bas_allocator_or_default(desc->allocator);
   gfx_device *gfx = BAS_NEW(allocator, gfx_device);
@@ -56,6 +64,7 @@ gfx_device *gfx_create_with(const gfx_desc *desc, const gfx_ops *ops, void *ctx)
   gfx_tables_init(gfx);
   bas_map_init(&gfx->reported, allocator);
   ops->get_caps(ctx, &gfx->caps);
+  gfx->caps.software = gfx_is_software(gfx->caps.device_name);
   return gfx;
 }
 

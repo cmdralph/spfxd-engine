@@ -1,4 +1,5 @@
 // Uploads a picture and a mesh to the real graphics card, draws one on the other and compares every pixel.
+#include "gpu_backends.h"
 #include "support.h"
 
 #include "gen/test_shaders.h"
@@ -6,19 +7,6 @@
 #include <SDL3/SDL.h>
 
 #define SIDE 32 // As in show.slang.
-
-// SPFX_GPU_TESTS lists the backends to use, such as "sdl,gl". Without it, all that belong to this system.
-static bool wanted(const char *name) {
-  const char *list = getenv("SPFX_GPU_TESTS");
-#ifndef __linux__
-  if (!list && !strcmp(name, "gles")) return false;
-#endif
-  if (!list) return true;
-  size_t n = strlen(name);
-  for (const char *at = list; (at = strstr(at, name)); at += n)
-    if ((at == list || at[-1] == ',') && (!at[n] || at[n] == ',')) return true;
-  return false;
-}
 
 // Two triangles over the whole target.
 static blob quad_blob(uint64_t id) {
@@ -49,17 +37,9 @@ static const uint8_t *read_back(gfx_device *gfx, gfx_readback ticket) {
   return pixels;
 }
 
-static void show(const char *name, gfx_backend backend) {
-  if (!wanted(name)) return;
-  // The tests must never come to the front or take the keyboard from whoever uses this computer.
-  SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
-  SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
+static void show(gpu_test *g) {
+  gfx_device *gfx = g->gfx;
   reports said = {0};
-  gfx_device *gfx = gfx_create(&(gfx_desc){.backend = backend, .debug = true, .diag = report_sink(&said)});
-  if (!gfx) {
-    test_fail(__FILE__, __LINE__, "%s did not start: %s", name, said.message);
-    return;
-  }
   fake *source = fake_create();
   blob picture = image_payload(SIDE, SIDE, 0, 0);
   // Every value of every channel, with an alpha that would show premultiplying.
@@ -110,26 +90,19 @@ static void show(const char *name, gfx_backend backend) {
     int wrong = 0;
     for (size_t i = 0; pixels && i < SIDE * SIDE * 4; i++)
       wrong += pixels[i] != picture.bytes[sizeof(spfx_texture_payload) + i];
-    if (wrong) test_fail(__FILE__, __LINE__, "%s changed %d of %d values", name, wrong, SIDE * SIDE * 4);
+    if (wrong) test_fail(__FILE__, __LINE__, "%s changed %d of %d values", g->name, wrong, SIDE * SIDE * 4);
     gfx_readback_release(gfx, ticket);
   }
-  if (said.count) test_fail(__FILE__, __LINE__, "%s reported: %s", name, said.message);
+  if (said.count) test_fail(__FILE__, __LINE__, "%s reported: %s", g->name, said.message);
 
   ast_destroy(assets);
   gfx_texture_destroy(gfx, target);
   gfx_pipeline_destroy(gfx, pipeline);
   gfx_shader_destroy(gfx, shader);
-  gfx_destroy(gfx);
   fake_destroy(source);
   free(picture.bytes);
 }
 
-TEST(an_uploaded_picture_reads_back_unchanged_with_sdl) {
-  show("sdl", GFX_SDL);
-}
-TEST(an_uploaded_picture_reads_back_unchanged_with_opengl) {
-  show("gl", GFX_GL);
-}
-TEST(an_uploaded_picture_reads_back_unchanged_with_opengl_es) {
-  show("gles", GFX_GLES);
+TEST(an_uploaded_picture_reads_back_unchanged) {
+  for (gpu_test g = {0}; gpu_next(&g);) show(&g);
 }

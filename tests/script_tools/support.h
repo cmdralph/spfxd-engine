@@ -11,7 +11,7 @@ typedef struct seen_diag {
   spfx_severity severity;
   int line, column;
   char code[48], message[320], hint[320], path[64];
-  spfx_id asset;
+  spfx_id asset, object;
 } seen_diag;
 
 typedef struct fixture {
@@ -37,11 +37,10 @@ void expect_first(const char *file, int line, const fixture *f, const char *sour
                   const char *message);
 #define EXPECT_FIRST(f, source, at, message) expect_first(__FILE__, __LINE__, f, source, at, message)
 
-// A file under tests/script_tools, NUL-terminated. Free it with SDL_free.
+// A file under tests, such as "script_tools/scripts/walker.luau", NUL-terminated. Free it with SDL_free.
 char *load_file(const char *name, size_t *size);
 
 // For lines of Luau: LUA("a", "b") is two lines.
-#define FIELDS(body)                                                                                         \
-  "local fields = spfx.fields({\n" body "\n})\nlocal M = { fields = fields }\nreturn M\n"
+#define FIELDS(body) "local fields = spfx.fields({\n" body "\n})\nlocal M = { fields = fields }\nreturn M\n"
 
 #endif

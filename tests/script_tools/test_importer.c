@@ -68,7 +68,7 @@ TEST(the_importer_cooks_scripts) {
   CHECK_STR(project.importer->extensions, "luau");
   CHECK(!project.importer->document_type);
 
-  char *source = load_file("scripts/walker.luau", NULL);
+  char *source = load_file("script_tools/scripts/walker.luau", NULL);
   spfx_import io = {.source = source};
   CHECK(project.importer->cook(&io, project.importer->user));
   CHECK_INT(io.errors + io.warnings, 0);
