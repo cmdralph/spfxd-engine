@@ -7,9 +7,9 @@
 
 // ---- The program's callbacks ----
 
-// Luau is read on a thread of the tools' own (deep.c), and the program's functions must still be called on the
-// program's thread: a window or anything else tied to it would break. So a call into the environment does its
-// work on a second thread and waits here, running the callbacks for it.
+// Luau is read on a thread of the tools' own (deep.c), and the program's functions must still be called on
+// the program's thread: a window or anything else tied to it would break. So a call into the environment does
+// its work on a second thread and waits here, running the callbacks for it.
 typedef struct env_call {
   SDL_ThreadID home; // The thread that called, which waits.
   SDL_Semaphore *asked, *answered;
@@ -69,21 +69,26 @@ static int SDLCALL work_apart(void *data) {
 // environment again. Where the system gives no thread, the work is done here and reports that itself.
 static void serve(const spfx_script_env *env, void (*work)(void *user), void *user) {
   env_relay *relay = env->diag.user;
-  env_call call = {
-      .home = SDL_GetCurrentThreadID(),
-      .asked = SDL_CreateSemaphore(0), .answered = SDL_CreateSemaphore(0), .work = work, .user = user};
+  env_call call = {.home = SDL_GetCurrentThreadID(),
+                   .asked = SDL_CreateSemaphore(0),
+                   .answered = SDL_CreateSemaphore(0),
+                   .work = work,
+                   .user = user};
   env_call *outer = relay->call;
   relay->call = &call; // Before the thread starts, which then sees it.
   SDL_Thread *thread =
       call.asked && call.answered ? SDL_CreateThread(work_apart, "spfx script caller", &call) : NULL;
   while (thread) {
     SDL_WaitSemaphore(call.asked);
+    if (!call.report && !call.path) break;
+    // While this thread runs a callback it answers no one. What the callback calls in turn runs its own
+    // callbacks, and one that reads Luau without coming through here must not wait for this thread.
+    relay->call = NULL;
     if (call.report)
       relay_report(relay, call.report);
-    else if (call.path)
-      call.found = relay->find(relay->user, call.path);
     else
-      break;
+      call.found = relay->find(relay->user, call.path);
+    relay->call = &call;
     SDL_SignalSemaphore(call.answered);
   }
   if (thread) SDL_WaitThread(thread, NULL);
