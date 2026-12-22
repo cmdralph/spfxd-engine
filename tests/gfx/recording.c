@@ -303,7 +303,7 @@ static void op_wait_idle(void *ctx) {
   write_log(r, "wait_idle\n");
 }
 
-static const gfx_ops recording_ops = {
+const gfx_ops recording_ops = {
     .destroy = op_destroy,
     .get_caps = op_get_caps,
     .window_flags = op_window_flags,

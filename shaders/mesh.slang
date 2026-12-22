@@ -1,5 +1,5 @@
-// The engine's mesh shader (shaders/mesh.slang): instanced, opaque and lit. Locations match spfx_mesh_vertex and
-// rnd_gpu_mesh.
+// The engine's mesh shader (shaders/mesh.slang): instanced and lit. The cooker builds it plain, which keeps early
+// depth rejection, and with SPFX_CUTOUT. Locations match spfx_mesh_vertex and rnd_gpu_mesh.
 import spfx;
 
 struct Vertex {
@@ -17,7 +17,7 @@ struct Varyings {
   float3 world : WORLD;
   float3 normal : NORMAL;
   float2 uv : TEXCOORD;
-  nointerpolation float3 color : COLOR;
+  nointerpolation float4 color : COLOR;
 };
 
 // Normals follow the cofactor matrix, which is the inverse transpose times the determinant. It stays correct
@@ -39,15 +39,19 @@ Varyings vertex_main(Vertex v) {
   o.clip = mul(spfx_pass.view_proj, float4(o.world, 1.0));
   o.normal = world_normal(v);
   o.uv = v.uv;
-  o.color = spfx_to_linear(v.color.rgb);
+  o.color = float4(spfx_to_linear(v.color.rgb), v.color.a);
   return o;
 }
 
 [shader("fragment")]
 float4 fragment_main(Varyings v) : SV_Target {
   float3 facing = spfx_face_viewer(v.normal, v.world);
+  float4 base = spfx_albedo.Sample(float3(v.uv, 0.0)) * spfx_material.base_color * v.color;
+#ifdef SPFX_CUTOUT
+  if (base.a < spfx_material.surface.z) discard;
+#endif
   Surface s = {};
-  s.albedo = float4(spfx_albedo.Sample(float3(v.uv, 0.0)).rgb * spfx_material.base_color.rgb * v.color, 1.0);
+  s.albedo = float4(base.rgb, 1.0);
   s.normal = normalize(spfx_material.surface.w > 0.5 ? facing : v.normal);
   s.roughness = spfx_material.surface.x;
   s.metallic = spfx_material.surface.y;
