@@ -137,7 +137,8 @@ typedef struct tls_os {
 tls_os tls_os_system(void);
 
 // Replaces a file atomically: writes path + TLS_TEMP_SUFFIX, renames it over path and syncs the folder. On
-// failure the old file is intact and the temporary one is removed.
+// failure the old file is intact and the temporary one is removed, except when only the last sync failed: the
+// new file is then in place.
 tls_os_status tls_os_replace(const tls_os *os, const char *root, const char *path, const void *data,
                              size_t size);
 
@@ -162,6 +163,23 @@ void tls_watch_destroy(tls_watch *watch);
 
 // ---- Shared by the system files ----
 
+// Room for a path a file call accepts: a project path, possibly with the temporary suffix.
+enum { TLS_PATH_BUFFER = TLS_PATH_MAX + sizeof(TLS_TEMP_SUFFIX) };
+
+// The normal form of a path handed to a file call. "" stays "" when the call may act on the root itself.
+bool tls_path_for_call(const char *path, bool root_allowed, char out[TLS_PATH_BUFFER]);
+
+// Reads up to size bytes into buffer: the number read, 0 at the end, or -1 on an error.
+typedef ptrdiff_t (*tls_os_read_fn)(void *user, void *buffer, size_t size);
+
+// Collects a whole file of about size_hint bytes into out, following it if it grows. TOO_BIG past max_size.
+tls_os_status tls_os_collect(tls_os_read_fn read, void *user, uint64_t size_hint, size_t max_size,
+                             spfx_allocator a, tls_os_data *out);
+
+// Nanoseconds since 1970 from a file time, held at the ends of the range rather than overflowing: a file may
+// carry any date.
+int64_t tls_os_time_ns(int64_t seconds, int64_t nanoseconds);
+
 // Adds an entry to a list being built, copying the path.
 void tls_os_list_add(tls_os_list *list, const char *path, const tls_os_info *info, bool usable);
 void tls_os_list_sort(tls_os_list *list);
@@ -181,5 +199,13 @@ void tls_path_set_add(tls_path_set *set, const char *path);
 void tls_path_set_rescan(tls_path_set *set);
 // Moves what pending holds into delivered, replacing what was there, and describes it in out.
 bool tls_path_set_take(tls_path_set *pending, tls_path_set *delivered, tls_changes *out);
+
+#ifdef _WIN32
+// The absolute \\?\ form of root joined with a normal path below it, so long paths work. NULL if root is not
+// UTF-8 or the system cannot resolve it. Free with free().
+wchar_t *tls_win_path(const char *root, const char *below);
+// UTF-16 to UTF-8. False if it does not fit or has unpaired surrogates (out then holds a lossy copy or "").
+bool tls_win_utf8(const wchar_t *text, int length, char *out, int capacity);
+#endif
 
 #endif
