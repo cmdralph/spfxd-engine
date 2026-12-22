@@ -6,17 +6,14 @@
 //
 // What a backend can rely on:
 //   Failure   It returns NULL or false and leaves the reason in SDL_GetError() (SDL_SetError for its own).
-//   gfx.c
-//             files the diagnostic, which names the resource. A backend only files the driver's debug
+//             gfx.c files the diagnostic, which names the resource. A backend only files the driver's debug
 //             messages.
 //   Loss      frame_begin or frame_end returning false means the device is gone. A backend that notices a
-//   loss
-//             elsewhere fails that call and says so in the next frame_begin or frame_end. After that it only
-//             gets the destroy functions, window_detach, readback_release and destroy.
-//   Passes    Writes, streams, readbacks, window calls and destroys never come inside a pass: gfx.c refuses
-//   them
-//             or holds destroys back until the pass ends. Creating a resource inside a pass is allowed and
-//             must not disturb the pass.
+//             loss elsewhere fails that call and says so in the next frame_begin or frame_end. After that it
+//             only gets the destroy functions, window_detach, readback_release and destroy.
+//   Passes    Writes, streams, readback requests, window calls and destroys never come inside a pass: gfx.c
+//             refuses them or holds destroys back until the pass ends. Creating a resource inside a pass is
+//             allowed and must not disturb the pass.
 //   Lifetime  gfx.c never uses an object after destroying it, but frames in flight may. The backend waits.
 //             Before destroy, every object has been destroyed and every window detached.
 //   Names     Descriptor names are never NULL, but may be empty.
@@ -40,14 +37,14 @@ typedef struct gfx_bound_texture {
 typedef struct gfx_draw_state {
   void *pipeline;
   const gfx_pipeline_desc *pipeline_desc;
-  void *vertex_buffer[2]; // From buffer_create or stream_create. NULL if the pipeline does not read it.
+  void *vertex_buffer[2]; // From buffer_create or stream_create. Set if the pipeline reads it, else anything.
   uint32_t vertex_offset[2];
   void *index_buffer;
   uint32_t index_offset;
   bool wide_indices;
   gfx_bound_texture textures[2][SPFX_SHADER_MAX_TEXTURES]; // [stage][slot]
   uint32_t dirty;                                          // GFX_DIRTY_*
-  uint32_t texture_dirty[2]; // One bit per slot, only slots the shader declares.
+  uint32_t texture_dirty[2]; // One bit per slot, only below the shader's texture_count.
 } gfx_draw_state;
 
 typedef struct gfx_window_image {
@@ -61,9 +58,10 @@ typedef struct gfx_ops {
   void (*get_caps)(void *ctx, gfx_caps *out);
   uint64_t (*window_flags)(void *ctx);
   void *(*window_attach)(void *ctx, SDL_Window *window, bool vsync); // NULL on failure.
+  // Also after the window was acquired in the open frame. Its image is then neither used again nor shown.
   void (*window_detach)(void *ctx, void *window);
-  // At most once per window and frame. False, which is no failure: minimised or not ready. Only the window
-  // that paces the frame may wait.
+  // At most once per window and frame. False without an SDL error: minimised or not ready. False with one: a
+  // failure. Only the window that paces the frame may wait: the first one attached with vsync.
   bool (*window_acquire)(void *ctx, void *window, bool may_wait, gfx_window_image *out);
 
   // Sizes are multiples of 4. A write starts at a multiple of 4. Its length is one too, or it reaches the end
