@@ -207,6 +207,7 @@ static txt_layout *finish(txt_system *txt, txt_build *b) {
   float gap = roundf(m.gap * scale), above = ceilf(m.ascent * scale - 0.01f);
   layout->size.ascent = floorf(gap / 2) + above;
   layout->size.line_height = gap + above + ceilf(m.descent * scale - 0.01f);
+  layout->size.capitals = m.capitals * scale;
   if (b->key->line_height > 0) {
     layout->size.ascent += floorf((b->key->line_height - layout->size.line_height) / 2);
     layout->size.line_height = b->key->line_height;

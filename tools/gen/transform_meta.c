@@ -3,9 +3,10 @@
 #include "gen/engine_meta.h"
 
 static const spfx_field_meta gen_fields_transform[] = {
-  {.unit = "m", .sheet = "{entity} position"},
-  {.doc = "Degrees: around Y, then X, then Z.", .unit = "deg", .sheet = "{entity} rotation"},
-  {.doc = "Zero at spawn means (1, 1, 1).", .sheet = "{entity} scale"},
+  {.unit = "m", .says = "Stands at {}", .sheet = "{entity} position"},
+  {.doc = "Degrees: around Y, then X, then Z.", .unit = "deg", .says = "Is turned by {}",
+   .sheet = "{entity} rotation"},
+  {.doc = "Zero at spawn means (1, 1, 1).", .says = "Is scaled by {}", .sheet = "{entity} scale"},
 };
 
 static const spfx_item_meta gen_types[] = {

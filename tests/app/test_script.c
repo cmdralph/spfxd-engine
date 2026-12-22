@@ -1,0 +1,154 @@
+// Scenes whose entities have scripts, and scripts that change while the game runs.
+#include "app/app.h"
+#include "support.h"
+
+#include "script_run/rig.h"
+
+#include <spfx/cooked.h>
+#include <spfx/transform.h>
+
+enum { WALKER = 70, SCRIPTED_SCENE = 71 };
+
+static const char walk[] = "local T = {}\n"
+                           "function T.tick(self, dt) self.entity.x += self.speed end\n"
+                           "return T\n";
+static const char walk_back[] = "local T = {}\n"
+                                "function T.tick(self, dt) self.entity.x -= self.speed end\n"
+                                "return T\n";
+static const char broken[] = "error('on purpose')\n";
+
+static const payload_desc walker = {.id = WALKER, .fields = {NUMBER_FIELD("speed", 1)}};
+
+static void put_script(play *p, const char *source) {
+  spfx_bytes payload = rig_build(walker, source);
+  fake_put(p->source, WALKER, SPFX_LOAD_READY,
+           make_blob(SPFX_BLOB_SCRIPT, WALKER, NULL, 0, payload.ptr, payload.len));
+  play_item(p, WALKER)->path = "scripts/walker.luau";
+  free((void *)(uintptr_t)payload.ptr);
+}
+
+// One entity, "Walker", with the script and a speed of 2.
+static void put_scripted_scene(play *p) {
+  rig r;
+  rig_open(&r);
+  CHECK(rig_load(&r, walker, walk, NULL));
+  spfx_entity e = rig_spawn(&r, "Walker", WALKER);
+  spfx_script_value two = {.kind = SPFX_KIND_F64, .as.number = 2};
+  CHECK(spfx_script_set(r.scripts, e, ID(WALKER), "speed", &two));
+  spfx_bytes bytes = spfx_cook(r.world, (spfx_entity){0}, ID(SCRIPTED_SCENE), (spfx_allocator){0});
+  const uint64_t needs[] = {WALKER};
+  fake_put(p->source, SCRIPTED_SCENE, SPFX_LOAD_READY,
+           make_blob(SPFX_BLOB_SCENE, SCRIPTED_SCENE, needs, 1, bytes.ptr, bytes.len));
+  play_item(p, SCRIPTED_SCENE)->path = "scenes/scripted.scene";
+  spfx_cooked_free((spfx_allocator){0}, bytes);
+  CHECK_QUIET(&r);
+  rig_close(&r);
+}
+
+static void open_scripted(play *p, const char *source) {
+  spfx_app_desc desc = play_prepare(p);
+  put_script(p, source);
+  put_scripted_scene(p);
+  desc.scene = "scenes/scripted.scene";
+  play_start(p, &desc);
+}
+
+static float walked(play *p) {
+  spfx_world *w = spfx_app_world(p->app);
+  spfx_entity e = spfx_find(w, (spfx_entity){0}, "Walker");
+  CHECK(e.id != 0);
+  return e.id ? spfx_transform_get(w, e)->position.x : -1;
+}
+
+TEST(a_scene_brings_its_scripts) {
+  play p;
+  open_scripted(&p, walk);
+  spfx_app_update(p.app, 3.0 / 60);
+  CHECK_NEAR(walked(&p), 6, 1e-5); // Three ticks at the scene's speed, not the script's own.
+  play_close(&p);
+}
+
+TEST(scripts_see_the_apps_input) {
+  play p;
+  open_scripted(&p, "local T = {}\n"
+                    "function T.tick(self, dt)\n"
+                    "  if input.pressed('jump') then self.entity.x += 100 end\n"
+                    "  self.entity.x += input.axis('left', 'right')\n"
+                    "end\n"
+                    "return T\n");
+  send_key(&p, SPFX_KEY_SPACE, true);
+  spfx_app_update(p.app, 3.0 / 60);
+  CHECK_NEAR(walked(&p), 100, 1e-5); // Pressed in one tick only.
+  send_key(&p, SPFX_KEY_A, true);
+  spfx_app_update(p.app, 2.0 / 60);
+  CHECK_NEAR(walked(&p), 98, 1e-5);
+  play_close(&p);
+}
+
+TEST(a_changed_script_goes_on_from_where_the_game_is) {
+  play p;
+  open_scripted(&p, walk);
+  spfx_app_update(p.app, 3.0 / 60);
+  put_script(&p, walk_back);
+  fake_announce(p.source, WALKER);
+  spfx_app_update(p.app, 1.0 / 60);
+  CHECK_NEAR(walked(&p), 4, 1e-5);
+  CHECK_INT(p.starts, 1);
+  play_close(&p);
+}
+
+TEST(a_field_of_a_script_changed_from_outside_counts_in_the_next_tick) {
+  play p;
+  open_scripted(&p, walk);
+  spfx_world *w = spfx_app_world(p.app);
+  spfx_entity e = spfx_find(w, (spfx_entity){0}, "Walker");
+  spfx_script_value ten = {.kind = SPFX_KIND_F64, .as.number = 10};
+  CHECK(spfx_script_set(spfx_app_scripts(p.app), e, ID(WALKER), "speed", &ten));
+  spfx_app_update(p.app, 1.0 / 60);
+  CHECK_NEAR(walked(&p), 10, 1e-5);
+  play_close(&p);
+}
+
+TEST(a_scene_whose_script_was_broken_starts_over_once_it_is_mended) {
+  play p;
+  open_scripted(&p, broken);
+  CHECK(p.reports.count > 0);
+  CHECK_INT(p.starts, 1); // The game runs, without the script.
+  spfx_app_update(p.app, 3.0 / 60);
+  CHECK_NEAR(walked(&p), 0, 0);
+  p.reports = (reports){0};
+  put_script(&p, walk);
+  fake_announce(p.source, WALKER);
+  spfx_app_update(p.app, 1.0 / 60); // Puts the scene in place anew.
+  spfx_app_update(p.app, 1.0 / 60);
+  CHECK(walked(&p) >= 2);
+  CHECK_INT(p.starts, 1);
+  play_close(&p);
+}
+
+TEST(a_changed_script_wakes_a_tool) {
+  graphics_test g = {0};
+  if (!graphics_next(&g)) return;
+  play p;
+  spfx_app_desc desc = play_prepare(&p);
+  put_script(&p, walk);
+  put_scripted_scene(&p);
+  desc.scene = "scenes/scripted.scene";
+  desc.headless = false;
+  desc.hidden = desc.on_demand = true;
+  desc.graphics = g.graphics;
+  desc.tick = NULL;
+  play_start(&p, &desc);
+  if (!p.app) return;
+  spfx_set_paused(p.app, true);
+  for (int i = 0; i < 10; i++) spfx_app_update(p.app, 0.05);
+  p.reports = (reports){0}; // That the scene has no camera.
+  uint64_t before = p.app->pictures;
+  for (int i = 0; i < 20; i++) spfx_app_update(p.app, 0.05);
+  CHECK_INT(p.app->pictures - before, 0);
+  put_script(&p, walk_back);
+  fake_announce(p.source, WALKER);
+  for (int i = 0; i < 20; i++) spfx_app_update(p.app, 0.05);
+  CHECK_INT(p.app->pictures - before, 1);
+  play_close(&p);
+}
