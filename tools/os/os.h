@@ -45,7 +45,8 @@ const char *tls_os_explain(tls_os_status status);
 const char *tls_path_normalise(spfx_str path, char out[TLS_PATH_MAX + 1]);
 
 // Orders two paths ignoring letter case: 0 means they would be one file on macOS or Windows. Folds the Latin,
-// Greek, Cyrillic, Armenian and full-width letters; other characters must match exactly.
+// Greek, Cyrillic, Armenian and full-width letters; other characters must match exactly. That includes a
+// composed letter and the same letter as a base and a combining mark, which macOS treats as one name.
 int tls_path_compare_folded(const char *a, const char *b);
 
 // ---- Files ----

@@ -90,6 +90,35 @@ bool tls_path_for_call(const char *path, bool root_allowed, char out[TLS_PATH_BU
   return !normalise(bas_str(path), out, TLS_PATH_MAX + (temporary ? suffix : 0));
 }
 
+// Capitals from U+0180 on whose small letters follow no pattern, mostly for African languages.
+static uint32_t fold_single(uint32_t c) {
+  static const uint16_t pairs[][2] = {
+      {0x181, 0x253}, {0x186, 0x254},  {0x189, 0x256}, {0x18a, 0x257}, {0x18e, 0x1dd}, {0x18f, 0x259},
+      {0x190, 0x25b}, {0x193, 0x260},  {0x194, 0x263}, {0x196, 0x269}, {0x197, 0x268}, {0x19c, 0x26f},
+      {0x19d, 0x272}, {0x19f, 0x275},  {0x1a6, 0x280}, {0x1a9, 0x283}, {0x1ae, 0x288}, {0x1b1, 0x28a},
+      {0x1b2, 0x28b}, {0x1b7, 0x292},  {0x1f6, 0x195}, {0x1f7, 0x1bf}, {0x220, 0x19e}, {0x23a, 0x2c65},
+      {0x23d, 0x19a}, {0x23e, 0x2c66}, {0x243, 0x180}, {0x244, 0x289}, {0x245, 0x28c}};
+  for (int i = 0; i < BAS_COUNT(pairs); i++)
+    if (pairs[i][0] == c) return pairs[i][1];
+  return c;
+}
+
+// Latin Extended-B, where most capitals stand right before their small letters.
+static uint32_t fold_extended(uint32_t c) {
+  // The digraphs come as capital, capital with a small second letter, and small.
+  if (c >= 0x1c4 && c <= 0x1cc) return 0x1c6 + (c - 0x1c4) / 3 * 3;
+  if (c >= 0x1f1 && c <= 0x1f3) return 0x1f3;
+  if ((c >= 0x182 && c <= 0x185) || (c >= 0x1a0 && c <= 0x1a5) || (c >= 0x1de && c <= 0x1ef) || c == 0x1f4 ||
+      (c >= 0x1f8 && c <= 0x21f) || (c >= 0x222 && c <= 0x233) || (c >= 0x246 && c <= 0x24f))
+    return c | 1;
+  if (c >= 0x1cd && c <= 0x1dc) return c & 1 ? c + 1 : c;
+  static const uint16_t followed[] = {0x187, 0x18b, 0x191, 0x198, 0x1a7, 0x1ac, 0x1af,
+                                      0x1b3, 0x1b5, 0x1b8, 0x1bc, 0x23b, 0x241};
+  for (int i = 0; i < BAS_COUNT(followed); i++)
+    if (followed[i] == c) return c + 1;
+  return fold_single(c);
+}
+
 // The lower-case form of a letter in the scripts that have case and are likely in file names.
 static uint32_t fold(uint32_t c) {
   if (c < 0x80) return c >= 'A' && c <= 'Z' ? c + 32 : c;
@@ -98,6 +127,11 @@ static uint32_t fold(uint32_t c) {
   if ((c >= 0x100 && c <= 0x12f) || (c >= 0x132 && c <= 0x137) || (c >= 0x14a && c <= 0x177)) return c | 1;
   if ((c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17e)) return c & 1 ? c + 1 : c;
   if (c == 0x178) return 0xff;
+  if (c == 0x17f) return 's'; // long s
+  if (c >= 0x180 && c <= 0x24f) return fold_extended(c);
+  if ((c >= 0x1e00 && c <= 0x1e95) || (c >= 0x1ea0 && c <= 0x1eff)) return c | 1;
+  if (c == 0x1e9b) return 0x1e61;
+  if (c == 0x1e9e) return 0xdf;
   if (c == 0x386) return 0x3ac;
   if (c >= 0x388 && c <= 0x38a) return c + 37;
   if (c == 0x38c) return 0x3cc;
@@ -181,11 +215,28 @@ tls_os_status tls_os_collect(tls_os_read_fn read, void *user, uint64_t size_hint
   return TLS_OS_OK;
 }
 
+// A name beside the target that no other writer is using. Where the target's own name with a tag would be too
+// long, the tag stands alone.
+static void temporary_name(const tls_os *os, const char *target, char out[TLS_PATH_BUFFER]) {
+  uint64_t bits = 0;
+  if (os->random_u64(os->user, &bits) != TLS_OS_OK) bits = os->clock_ns(os->user);
+  const char *slash = strrchr(target, '/'), *name = slash ? slash + 1 : target;
+  int folder = (int)(name - target);
+  size_t tail = 9 + strlen(TLS_TEMP_SUFFIX); // "." and eight digits.
+  unsigned tag = (unsigned)(bits ^ bits >> 32);
+  if (strlen(name) + tail <= 255 && strlen(target) + tail < TLS_PATH_BUFFER)
+    snprintf(out, TLS_PATH_BUFFER, "%s.%08x%s", target, tag, TLS_TEMP_SUFFIX);
+  else if ((size_t)folder + tail - 1 < TLS_PATH_BUFFER)
+    snprintf(out, TLS_PATH_BUFFER, "%.*s%08x%s", folder, target, tag, TLS_TEMP_SUFFIX);
+  else
+    snprintf(out, TLS_PATH_BUFFER, "%s%s", target, TLS_TEMP_SUFFIX);
+}
+
 tls_os_status tls_os_replace(const tls_os *os, const char *root, const char *path, const void *data,
                              size_t size) {
   char target[TLS_PATH_MAX + 1], temporary[TLS_PATH_BUFFER];
   if (!path || tls_path_normalise(bas_str(path), target)) return TLS_OS_BAD_PATH;
-  snprintf(temporary, sizeof(temporary), "%s%s", target, TLS_TEMP_SUFFIX);
+  temporary_name(os, target, temporary);
   tls_os_status status = os->write_file(os->user, root, temporary, data, size);
   if (status != TLS_OS_OK) return status;
   status = os->rename_file(os->user, root, temporary, target);

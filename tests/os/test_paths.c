@@ -121,6 +121,12 @@ TEST(paths_that_differ_only_in_case_clash) {
       {"\xd0\xaf\xd0\x81\xd2\x90", "\xd1\x8f\xd1\x91\xd2\x91"}, // Cyrillic
       {"\xd4\xb1", "\xd5\xa1"},                                 // Armenian
       {"\xef\xbc\xa1", "\xef\xbd\x81"},                         // full width
+      {"\xc8\x98\xc8\x9a\xc6\xa0", "\xc8\x99\xc8\x9b\xc6\xa1"}, // Romanian, Vietnamese
+      {"\xc7\x93\xc7\x84\xc7\x85", "\xc7\x94\xc7\x86\xc7\x86"}, // Pinyin, the three forms of a digraph
+      {"\xc6\x81\xc6\x8f\xc8\xa0\xc9\x83", "\xc9\x93\xc9\x99\xc6\x9e\xc6\x80"},         // African
+      {"\xe1\xba\xa2\xe1\xbb\xb2\xe1\xb8\x80", "\xe1\xba\xa3\xe1\xbb\xb3\xe1\xb8\x81"}, // Additional
+      {"\xe1\xba\x9e", "\xc3\x9f"},                                                     // capital sharp s
+      {"\xc5\xbf\xe1\xba\x9b", "s\xe1\xb9\xa1"},                                        // long s
   };
   for (int i = 0; i < BAS_COUNT(same); i++) {
     CHECK_INT(tls_path_compare_folded(same[i][0], same[i][1]), 0);
