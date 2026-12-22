@@ -10,6 +10,30 @@ static bool same_ref(const txt_face_ref *a, const txt_face_ref *b) {
          (a->index >= 0 || !strcmp(a->postscript_name, b->postscript_name));
 }
 
+static uint64_t ref_hash(const txt_face_ref *ref) {
+  uint64_t hash = bas_hash(ref->path, strnlen(ref->path, sizeof(ref->path)), (uint64_t)(uint32_t)ref->index);
+  if (ref->index >= 0) return hash;
+  return bas_hash(ref->postscript_name, strnlen(ref->postscript_name, sizeof(ref->postscript_name)), hash);
+}
+
+static bool seen(const txt_face_picker *picker, uint64_t hash) {
+  for (int i = 0; i < picker->count; i++)
+    if (picker->passed[i] == hash) return true;
+  return false;
+}
+
+void txt_face_pass(txt_face_picker *picker, const txt_face_ref *face) {
+  uint64_t hash = ref_hash(face);
+  if (!seen(picker, hash) && picker->count < BAS_COUNT(picker->passed))
+    picker->passed[picker->count++] = hash;
+}
+
+bool txt_face_pick(txt_face_picker *picker, const txt_face_ref *candidate) {
+  if (seen(picker, ref_hash(candidate))) return false;
+  txt_face_pass(picker, candidate);
+  return picker->skip-- <= 0;
+}
+
 // Opens the face the system named, unless it is open already.
 static uint16_t open_system_face(txt_system *txt, txt_face_ref *ref) {
   ref->path[sizeof(ref->path) - 1] = 0;

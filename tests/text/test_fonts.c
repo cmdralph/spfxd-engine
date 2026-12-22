@@ -55,6 +55,32 @@ TEST(a_provider_that_repeats_itself_is_not_asked_forever) {
   fixture_close(&f);
 }
 
+// Both fontconfig and DirectWrite can name one face several times in a row: the named styles of a variable
+// font, and families that share a file.
+TEST(a_provider_counts_each_face_once) {
+  static const struct {
+    const char *path;
+    int32_t index;
+  } list[] = {{"a", 0}, {"a", 0}, {"b", 0}, {"a", 0}, {"a", 1}, {"b", 0}, {"c", 0}};
+  static const char *const wanted[] = {"a0", "b0", "a1", "c0", ""};
+  for (int skip = 0; skip < BAS_COUNT(wanted); skip++) {
+    txt_face_picker picker = {.skip = skip};
+    char got[8] = "";
+    for (int i = 0; i < BAS_COUNT(list) && !got[0]; i++) {
+      txt_face_ref ref = {.index = list[i].index};
+      snprintf(ref.path, sizeof(ref.path), "%s", list[i].path);
+      if (txt_face_pick(&picker, &ref)) snprintf(got, sizeof(got), "%s%d", ref.path, (int)ref.index);
+    }
+    CHECK_STR(got, wanted[skip]);
+  }
+  // A face that was refused already isn't offered again.
+  txt_face_picker picker = {0};
+  txt_face_ref a = {.path = "a"}, b = {.path = "b"};
+  txt_face_pass(&picker, &a);
+  CHECK(!txt_face_pick(&picker, &a));
+  CHECK(txt_face_pick(&picker, &b));
+}
+
 TEST(unusable_system_fonts_are_skipped_and_reported_once) {
   fixture f = {
       .offers = {"tests/data/fonts/missing.ttf", "tests/data/fonts/OFL.txt", FONT_EMOJI, FONT_KANJI}};

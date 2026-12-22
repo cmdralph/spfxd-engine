@@ -51,6 +51,18 @@ typedef struct txt_os_fonts {
   void (*destroy)(void *user);
 } txt_os_fonts;
 
+// For providers, whose lists can name one face several times: counts each face once, so that attempt n is the
+// n-th different one. Starts cleared but for `skip`.
+typedef struct txt_face_picker {
+  int skip; // Different faces still to pass over.
+  int count;
+  uint64_t passed[16];
+} txt_face_picker;
+// True if this is the face wanted. A repeat of one seen before doesn't count, and isn't wanted.
+bool txt_face_pick(txt_face_picker *picker, const txt_face_ref *candidate);
+// Marks a face as seen, such as one that was offered already.
+void txt_face_pass(txt_face_picker *picker, const txt_face_ref *face);
+
 // The provider for this system; all NULL where there is none.
 txt_os_fonts txt_os_fonts_create(spfx_allocator allocator);
 
