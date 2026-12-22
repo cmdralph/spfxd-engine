@@ -143,8 +143,9 @@ bool win_ui_face(void *user, bool monospace, uint16_t weight, txt_face_ref *out)
   return find_by_name(f, name, weight, out) || find_by_name(f, L"Segoe UI", weight, out);
 }
 
-// The nth installed family that has the character, for when the system's own choice can't be used.
-bool from_installed(const fonts *f, const txt_face_request *request, int n, txt_face_ref *out) {
+// The nth installed family that has the character, not counting the system's own choice, which can't be used.
+bool from_installed(const fonts *f, const txt_face_request *request, int n, const txt_face_ref *choice,
+                    txt_face_ref *out) {
   UINT32 families = f->installed->GetFontFamilyCount();
   for (UINT32 i = 0; i < families; i++) {
     com<IDWriteFontFamily> family;
@@ -154,7 +155,10 @@ bool from_installed(const fonts *f, const txt_face_request *request, int n, txt_
         !find_in_family(family.ptr, request->weight, &font.ptr) ||
         FAILED(font->HasCharacter(request->code_points[0], &has)) || !has)
       continue;
-    if (n-- == 0) return describe(font.ptr, out);
+    if (!describe(font.ptr, out) ||
+        (choice && choice->index == out->index && !strcmp(choice->path, out->path)))
+      continue;
+    if (n-- == 0) return true;
   }
   return false;
 }
@@ -162,7 +166,6 @@ bool from_installed(const fonts *f, const txt_face_request *request, int n, txt_
 bool win_fallback_face(void *user, const txt_face_request *request, txt_face_ref *out) {
   const fonts *f = static_cast<const fonts *>(user);
   if (request->count <= 0) return false;
-  if (request->attempt > 0) return from_installed(f, request, request->attempt - 1, out);
 
   wchar_t text[128];
   UINT32 length = 0;
@@ -188,8 +191,11 @@ bool win_fallback_face(void *user, const txt_face_request *request, txt_face_ref
                                  dwrite_weight(request->weight), DWRITE_FONT_STYLE_NORMAL,
                                  DWRITE_FONT_STRETCH_NORMAL, &mapped, &font.ptr, &scale);
   // No answer for the whole cluster is still worth trying the installed families for.
-  if (FAILED(result) || !font || !describe(font.ptr, out)) return from_installed(f, request, 0, out);
-  return true;
+  if (FAILED(result) || !font || !describe(font.ptr, out))
+    return from_installed(f, request, request->attempt, nullptr, out);
+  if (request->attempt == 0) return true;
+  txt_face_ref choice = *out;
+  return from_installed(f, request, request->attempt - 1, &choice, out);
 }
 
 void win_destroy(void *user) {
