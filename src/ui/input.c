@@ -154,6 +154,15 @@ static bool text_key(const ui_surface *s, const ui_node *focus, const spfx_ui_ev
   return e->mods & SPFX_UI_MOD_CTRL && (e->key == 'a' || e->key == 'e'); // Line ends on macOS.
 }
 
+// What a popup does with Escape itself goes before closing it, but not what lies behind it does.
+static bool closes_popup(const ui_surface *s, const spfx_ui_event *e) {
+  if (e->key != SPFX_UI_KEY_ESCAPE || !s->popup_count) return false;
+  const ui_shortcut *k = ui_shortcut_for(s, e);
+  const ui_node *scope = k ? ui_node_by_id(s, k->scope) : NULL;
+  const ui_node *popup = ui_node_by_id(s, s->popups[s->popup_count - 1].id);
+  return !scope || !popup || !ui_within(scope, popup);
+}
+
 static ui_use key_use(const ui_surface *s, const ui_node *focus, const spfx_ui_event *e) {
   uint8_t keys = focus && !ui_inert(focus) ? focus->decl.keys : 0,
           mods = e->mods & (uint8_t)~SPFX_UI_MOD_SHIFT;
@@ -170,9 +179,9 @@ static ui_use key_use(const ui_surface *s, const ui_node *focus, const spfx_ui_e
   if ((keys & UI_KEYS_FIND) && !mods && e->key > ' ' && e->key < SPFX_UI_KEY_LEFT) return UI_USE_FOCUS;
   if (e->key == SPFX_UI_KEY_MENU && focus && ui_context_target(s, ui_at(s, focus->index)))
     return UI_USE_CONTEXT;
+  if (!mods && closes_popup(s, e)) return UI_USE_CLOSE;
   if (ui_shortcut_for(s, e)) return UI_USE_SHORTCUT;
   if (mods) return UI_USE_NONE;
-  if (e->key == SPFX_UI_KEY_ESCAPE && s->popup_count) return UI_USE_CLOSE;
   if (e->key == SPFX_UI_KEY_TAB && (focus || s->popup_count || s->desc.on_demand)) return UI_USE_STEP;
   if ((x || y) && (focus || s->popup_count)) return UI_USE_MOVE;
   if (pages)

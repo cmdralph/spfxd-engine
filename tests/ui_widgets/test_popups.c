@@ -125,6 +125,48 @@ TEST(a_popup_stays_on_screen) {
   ui_fixture_close(&f);
 }
 
+typedef struct escapes {
+  int outside, inside; // How often a shortcut for Escape fired there.
+  bool inner;          // The popup has one of its own.
+} escapes;
+
+static void build_escapes(spfx_ui *ui, void *user) {
+  escapes *e = user;
+  e->outside += spfx_ui_shortcut(ui, 0, SPFX_UI_KEY_ESCAPE); // Of the whole window.
+  spfx_ui_begin(ui, UI_BOX(.width = SPFX_UI_GROW, .height = SPFX_UI_GROW));
+  if (spfx_ui_button(ui, "Open", NULL)) spfx_ui_popup_open(ui, "little");
+  if (spfx_ui_popup_begin(ui, "little", NULL)) {
+    if (e->inner) e->inside += spfx_ui_shortcut(ui, 0, SPFX_UI_KEY_ESCAPE);
+    spfx_ui_button(ui, "Inside", NULL);
+    spfx_ui_popup_end(ui);
+  }
+  spfx_ui_end(ui);
+}
+
+TEST(escape_closes_a_popup_before_a_shortcut_of_what_lies_behind_it) {
+  escapes e = {0};
+  ui_fixture f;
+  ui_fixture_open(&f, 400, 340, build_escapes, &e);
+  settle(&f);
+  escape(&f);
+  CHECK_INT(e.outside, 1);
+  click(&f, "Open");
+  SEES(&f, "Inside");
+  escape(&f);
+  LACKS(&f, "Inside");
+  CHECK_INT(e.outside, 1);
+  escape(&f);
+  CHECK_INT(e.outside, 2);
+
+  e.inner = true; // What the popup itself does with Escape goes first.
+  click(&f, "Open");
+  escape(&f);
+  SEES(&f, "Inside");
+  CHECK_INT(e.inside, 1);
+  CHECK_INT(e.outside, 2);
+  ui_fixture_close(&f);
+}
+
 // ---- Context menus ----
 
 static void open_context(ui_fixture *f) {
