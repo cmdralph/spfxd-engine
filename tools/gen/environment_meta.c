@@ -3,9 +3,10 @@
 #include "gen/engine_meta.h"
 
 static const spfx_field_meta gen_fields_environment[] = {
-  {.doc = "Light that reaches meshes and 3D sprites from everywhere.", .sheet = "{entity} ambient light"},
+  {.doc = "Light that reaches meshes and 3D sprites from everywhere.", .says = "Light from everywhere is {}",
+   .sheet = "{entity} ambient light"},
   {.doc = "Light on lit sprites in 2D layers. White shows them as drawn; darken it to let lights show.",
-   .sheet = "{entity} ambient light in 2D"},
+   .says = "Light on the 2D layers is {}", .sheet = "{entity} ambient light in 2D"},
 };
 
 static const spfx_item_meta gen_types[] = {
