@@ -86,45 +86,50 @@ static tls_os_status write_file(void *user, const char *root, const char *path, 
   return f->fail_writes ? TLS_OS_DENIED : tls_os_system().write_file(NULL, root, path, data, size);
 }
 
-static void put(fixture *f, const char *path, const char *text) {
+void fixture_write(const char *root, const char *path, const char *text) {
   tls_os os = tls_os_system();
   char folder[256];
   snprintf(folder, sizeof(folder), "%s", path);
   char *slash = strrchr(folder, '/');
   if (slash) {
     *slash = 0;
-    CHECK_INT(os.make_folders(os.user, f->root, folder), TLS_OS_OK);
+    CHECK_INT(os.make_folders(os.user, root, folder), TLS_OS_OK);
   }
-  CHECK_INT(os.write_file(os.user, f->root, path, text, strlen(text)), TLS_OS_OK);
+  CHECK_INT(os.write_file(os.user, root, path, text, strlen(text)), TLS_OS_OK);
 }
 
-static void make_project(fixture *f, bool read_only) {
+void fixture_folders(char folder[900], char root[1024], char user[1024]) {
   tls_os os = tls_os_system();
   const char *base = getenv("SPFX_TEST_OUTPUT");
   uint64_t number = 0;
   CHECK_INT(os.random_u64(os.user, &number), TLS_OS_OK);
-  snprintf(f->folder, sizeof(f->folder), "%s/inspect-%016llx", base ? base : ".", (unsigned long long)number);
-  snprintf(f->root, sizeof(f->root), "%s/game", f->folder);
-  char user[1024];
-  snprintf(user, sizeof(user), "%s/user", f->folder);
-  CHECK_INT(os.make_folders(os.user, f->root, ""), TLS_OS_OK);
+  snprintf(folder, 900, "%s/inspect-%016llx", base ? base : ".", (unsigned long long)number);
+  snprintf(root, 1024, "%s/game", folder);
+  snprintf(user, 1024, "%s/user", folder);
+  CHECK_INT(os.make_folders(os.user, root, ""), TLS_OS_OK);
   CHECK_INT(os.make_folders(os.user, user, ""), TLS_OS_OK);
+}
+
+static void make_project(fixture *f, bool read_only) {
+  tls_os os = tls_os_system();
+  char user[1024];
+  fixture_folders(f->folder, f->root, user);
 
   char id[SPFX_ID_TEXT_SIZE], script[1024];
   spfx_id_format(SCRIPT_ID, id);
   snprintf(script, sizeof(script), "-- spfx:id %s\n%s", id, SCRIPT);
-  put(f, "scripts/walker.luau", script);
-  put(f, "sounds/pop.wav", "not really a sound");
-  put(f, "project.toml",
-      "spfx = \"project 1\"\nid = \"59s346q3d25v\"\nname = \"Test\"\n"
-      "start_scene = \"@" SCENE_ID " " SCENE_PATH "\"\n");
+  fixture_write(f->root, "scripts/walker.luau", script);
+  fixture_write(f->root, "sounds/pop.wav", "not really a sound");
+  fixture_write(f->root, "project.toml",
+                "spfx = \"project 1\"\nid = \"59s346q3d25v\"\nname = \"Test\"\n"
+                "start_scene = \"@" SCENE_ID " " SCENE_PATH "\"\n");
   snprintf(script, sizeof(script),
            "spfx = \"scene 1\"\nid = \"" SCENE_ID "\"\n\n"
            "[entity." FOX_OBJ "]\nname = \"Fox\"\nfeel.speed = 4.0\n"
            "script.walker.source = \"@%s scripts/walker.luau\"\n\n"
            "[entity." POND_OBJ "]\nname = \"Pond\"\n",
            id);
-  put(f, SCENE_PATH, script);
+  fixture_write(f->root, SCENE_PATH, script);
 
   tls_os faulty = os;
   faulty.write_file = write_file;
@@ -186,7 +191,7 @@ fixture *fixture_open_project(bool read_only) {
   return open_game(true, read_only);
 }
 
-static void remove_folder(const char *folder) {
+void fixture_remove(const char *folder) {
   tls_os os = tls_os_system();
   tls_os_list list;
   if (os.list(os.user, folder, "", NULL, (spfx_allocator){0}, &list) == TLS_OS_OK) {
@@ -205,7 +210,7 @@ void fixture_close(fixture *f) {
   spfx_inspector_destroy(f->inspector);
   if (f->project) {
     spfx_project_close(f->project);
-    remove_folder(f->folder);
+    fixture_remove(f->folder);
   }
   spfx_script_env_destroy(f->env);
   spfx_world_destroy(f->world);
