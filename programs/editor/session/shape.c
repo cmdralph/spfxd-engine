@@ -82,12 +82,26 @@ bool ses_body_of(ses_session *ses, spfx_world *world, spfx_entity entity, const 
   return true;
 }
 
+bool ses_marked(ses_session *ses, spfx_world *world, spfx_entity entity, ses_body *out) {
+  if (world == ses->edit && entity.id == ses->view.camera.id) return false;
+  ses_kind kind = ses_kind_of(ses, entity);
+  // In a game, things that show nothing are nobody's business, except for the lights and cameras.
+  bool running = ses_running(ses);
+  if (kind != SES_KIND_LIGHT && kind != SES_KIND_CAMERA &&
+      (running || (kind != SES_KIND_EMPTY && kind != SES_KIND_ENVIRONMENT)))
+    return false;
+  if (running && !spfx_active(world, entity)) return false;
+  spfx_mat4 m = spfx_render_matrix(world, entity);
+  *out = (ses_body){.centre = column(&m, 3)};
+  return true;
+}
+
 // ---- Picking ----
 
 typedef struct hit {
   spfx_entity entity;
-  bool front;                 // A layer in front of the 3D world.
-  bool world;                 // In the 3D world: `distance` decides. Else a layer behind it.
+  bool front; // A layer in front of the 3D world.
+  bool world; // In the 3D world: `distance` decides. Else a layer behind it.
   int32_t layer, order;
   uint32_t sequence;
   float distance;
@@ -194,7 +208,6 @@ typedef struct search {
   const ses_lens *lens, *layers;
   spfx_vec2 pixel;
   float slop; // Pixels.
-  bool places;
   hit best;
 } search;
 
@@ -206,7 +219,7 @@ static void try_type(search *s, spfx_type type) {
       ses_body body;
       if (span.skip[i] || e.id == s->ses->view.camera.id || !ses_body_of(s->ses, s->world, e, s->lens, &body))
         continue;
-      if ((body.axes == 0) != s->places) continue;
+      if (!body.axes) continue;
       hit h = {.entity = e,
                .front = body.layer && body.layer_number >= 0,
                .world = !body.layer,
@@ -219,6 +232,19 @@ static void try_type(search *s, spfx_type type) {
     }
 }
 
+static void try_marks(search *s, spfx_entity parent) {
+  for (spfx_entity e = spfx_first_child(s->world, parent); e.id; e = spfx_next_sibling(s->world, e)) {
+    ses_body body;
+    hit h = {.entity = e, .world = true};
+    if (ses_marked(s->ses, s->world, e, &body) &&
+        hits(s->ses, &body, s->lens, s->layers, s->pixel, 0, &h.distance, &h.point)) {
+      h.sequence = spfx_tree_order(s->world, e);
+      if (!s->best.entity.id || nearer(&h, &s->best)) s->best = h;
+    }
+    try_marks(s, e);
+  }
+}
+
 spfx_entity ses_pick(ses_session *ses, spfx_vec2 pixel, spfx_vec3 *point) {
   spfx_world *world = ses_world(ses);
   spfx_rect r = ses->view.rect;
@@ -226,18 +252,13 @@ spfx_entity ses_pick(ses_session *ses, spfx_vec2 pixel, spfx_vec3 *point) {
     return (spfx_entity){0};
   ses_lens lens = ses_lens_now(ses), layers = ses_lens_of_layers(&lens);
   search s = {.ses = ses, .world = world, .lens = &lens, .layers = &layers, .pixel = pixel};
-  // Exactly under the pointer first, then almost, and last what has only a mark: lights and cameras.
-  for (int pass = 0; pass < 3 && !s.best.entity.id; pass++) {
+  // Exactly under the pointer first, then almost, and last what has only a mark.
+  for (int pass = 0; pass < 2 && !s.best.entity.id; pass++) {
     s.slop = pass == 1 ? ses->view.feel.pick_slop * ses->view.scale : 0;
-    s.places = pass == 2;
-    if (!s.places) {
-      try_type(&s, SPFX_TYPE_SPRITE);
-      try_type(&s, SPFX_TYPE_MESH);
-    } else {
-      try_type(&s, SPFX_TYPE_LIGHT);
-      try_type(&s, SPFX_TYPE_CAMERA);
-    }
+    try_type(&s, SPFX_TYPE_SPRITE);
+    try_type(&s, SPFX_TYPE_MESH);
   }
+  if (!s.best.entity.id) try_marks(&s, (spfx_entity){0});
   if (point) *point = s.best.point;
   return s.best.entity;
 }
@@ -313,8 +334,7 @@ bool ses_shape(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_o
 void ses_box_add(ses_box *box, const ses_body *body) {
   spfx_vec3 r = {0};
   for (int k = 0; k < body->axes; k++)
-    r = spfx_vec3_add(r,
-                      SPFX_VEC3(fabsf(body->half[k].x), fabsf(body->half[k].y), fabsf(body->half[k].z)));
+    r = spfx_vec3_add(r, SPFX_VEC3(fabsf(body->half[k].x), fabsf(body->half[k].y), fabsf(body->half[k].z)));
   spfx_vec3 lo = spfx_vec3_sub(body->centre, r), hi = spfx_vec3_add(body->centre, r);
   if (box->any) {
     lo = SPFX_VEC3(spfx_min(box->min.x, lo.x), spfx_min(box->min.y, lo.y), spfx_min(box->min.z, lo.z));
@@ -365,4 +385,35 @@ size_t ses_view_shapes(ses_session *ses, ses_outline_shape *out, size_t max) {
     count++;
   }
   return count;
+}
+
+typedef struct marking {
+  ses_session *ses;
+  ses_lens lens;
+  ses_marker *out;
+  size_t max, count;
+} marking;
+
+static void add_markers(marking *m, spfx_entity parent) {
+  spfx_world *world = m->ses->edit;
+  const spfx_rect r = m->ses->view.rect;
+  for (spfx_entity e = spfx_first_child(world, parent); e.id; e = spfx_next_sibling(world, e)) {
+    ses_body body;
+    spfx_vec2 p;
+    if (ses_marked(m->ses, world, e, &body) && ses_lens_to_pixel(&m->lens, body.centre, &p) && p.x >= r.x &&
+        p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h) {
+      if (m->count < m->max)
+        m->out[m->count] =
+            (ses_marker){ses_item_of(m->ses, e), ses_kind_of(m->ses, e), p, spfx_active(world, e)};
+      m->count++;
+    }
+    add_markers(m, e);
+  }
+}
+
+size_t ses_view_markers(ses_session *ses, ses_marker *out, size_t max) {
+  if (!ses->edit || ses_running(ses)) return 0;
+  marking m = {.ses = ses, .lens = ses_lens_edit(ses), .out = out, .max = max};
+  add_markers(&m, (spfx_entity){0});
+  return m.count;
 }

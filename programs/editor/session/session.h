@@ -15,8 +15,8 @@
 typedef struct ses_session ses_session;
 
 typedef struct ses_desc {
-  const char *project; // The project folder.
-  const char *scene;   // By path or "@id". NULL: the project's start scene.
+  const char *project;  // The project folder.
+  const char *scene;    // By path or "@id". NULL: the project's start scene.
   const char *user_dir; // Where cooked files are kept. NULL: the person's own app folder.
   spfx_allocator allocator;
 } ses_desc;
@@ -88,6 +88,8 @@ typedef struct ses_row {
   int problems;
 } ses_row;
 
+// The first thing with the tag "player", or zero.
+ses_item ses_player(ses_session *ses);
 // The children of an item; a zero item is the scene itself.
 size_t ses_children(ses_session *ses, ses_item parent, ses_row *out, size_t max);
 bool ses_row_of(ses_session *ses, ses_item item, ses_row *out);
@@ -119,8 +121,8 @@ bool ses_create(ses_session *ses, const char *name, ses_item parent, const spfx_
 // Each is one step that can be undone. Not while playing.
 bool ses_rename(ses_session *ses, ses_item item, const char *name);
 // It stays where it is in the world, or as close to it as a turned and unevenly scaled parent allows; below a
-// parent scaled to nothing it can't, which is refused. `after` is the sibling above it: zero puts it last, and an item with the id
-// SPFX_DOC_FIRST puts it first.
+// parent scaled to nothing it can't, which is refused. `after` is the sibling above it: zero puts it last,
+// and an item with the id SPFX_DOC_FIRST puts it first.
 bool ses_move_item(ses_session *ses, ses_item item, ses_item parent, ses_item after);
 bool ses_delete_selection(ses_session *ses);
 bool ses_duplicate_selection(ses_session *ses);
@@ -156,8 +158,9 @@ typedef struct ses_component {
 size_t ses_addable(ses_session *ses, ses_component *out, size_t max);
 bool ses_add_component(ses_session *ses, const char *name);
 bool ses_remove_component(ses_session *ses, spfx_type type);
-// Opens a script or sheet in the person's own editor, at a line (0: none). The environment variable SPFX_EDITOR
-// may name one, as in `code -g {file}:{line}`; otherwise it's what the system opens text files with.
+// Opens a script or sheet in the person's own editor, at a line (0: none). The environment variable
+// SPFX_EDITOR may name one, as in `code -g {file}:{line}`; otherwise it's what the system opens text files
+// with.
 bool ses_open_outside(ses_session *ses, spfx_id file, int line);
 
 // Values changed while playing: spfx_tune_list on this inspector, or SPFX_TUNED_ALL as the index.
@@ -182,8 +185,8 @@ void ses_play_step(ses_session *ses);
 
 // ---- The viewport ----
 
-// How the viewport feels under the hand. Change any of it at any time: it acts at once. Sizes and distances are
-// in screen points. Values outside their range are brought into it.
+// How the viewport feels under the hand. Change any of it at any time: it acts at once. Sizes and distances
+// are in screen points. Values outside their range are brought into it.
 typedef struct ses_feel {
   float drag_start;    // pt, 0 to 32: how far a press has to move before it drags.
   float pick_slop;     // pt, 0 to 32: how far beside a thing still hits it, if nothing else is there.
@@ -222,6 +225,9 @@ void ses_view_set_zoom(ses_session *ses, float zoom);
 // Brings the selection, or everything if nothing is selected, into a part of the window that no panel covers.
 // Without `zoom` it only moves, and only if it isn't inside already. `seconds` 0: at once.
 void ses_view_frame(ses_session *ses, spfx_rect free, bool zoom, float seconds);
+// Shows what the scene's own active camera sees in a window of the project's size, all of it inside `free`. A
+// scene opens like this. Without such a camera, everything is shown.
+void ses_view_frame_camera(ses_session *ses, spfx_rect free, float seconds);
 // Lines at every unit behind the scene, or on the ground in 3D, further apart when zoomed out.
 void ses_view_set_grid(ses_session *ses, bool on, spfx_color color);
 float ses_view_snap(const ses_session *ses); // World units; 0: off.
@@ -248,16 +254,17 @@ typedef struct ses_pointer {
 
 // Pointer work inside the viewport: selecting, dragging, boxes, panning and orbiting. A drag is one step.
 // Shift adds to the selection and `command` toggles; during a drag, shift keeps to one axis and `command`
-// turns snapping around. The middle button and space pan; the right button pans in 2D and orbits in 3D, as alt
-// does. What covers the whole viewport counts as empty space unless it's selected: a click selects it, a drag
-// doesn't move it. While playing, things can be selected but not dragged, and the camera is the game's.
+// turns snapping around. The middle button and space pan; the right button pans in 2D and orbits in 3D, as
+// alt does. What covers the whole viewport counts as empty space unless it's selected: a click selects it, a
+// drag doesn't move it. While playing, things can be selected but not dragged, and the camera is the game's.
 void ses_view_press(ses_session *ses, const ses_pointer *pointer);
 ses_grab ses_view_move(ses_session *ses, const ses_pointer *pointer);
 void ses_view_release(ses_session *ses, const ses_pointer *pointer);
 // Gives up a drag: everything goes back. False if nothing was held.
 bool ses_view_cancel(ses_session *ses);
-// Scroll wheel or trackpad, in points; `pinch` is the change of size, 0 if none: 0.1 is a tenth larger. In 2D,
-// scrolling pans, sideways with shift, and zooms with `command`. In 3D it moves closer, and pans with shift.
+// Scroll wheel or trackpad, in points; `pinch` is the change of size, 0 if none: 0.1 is a tenth larger. In
+// 2D, scrolling pans, sideways with shift, and zooms with `command`. In 3D it moves closer, and pans with
+// shift.
 void ses_view_scroll(ses_session *ses, const ses_pointer *pointer, spfx_vec2 delta, float pinch);
 // Arrow keys: moves the selection by one snap step (or one pixel's worth when snapping is off).
 void ses_view_nudge(ses_session *ses, int x, int y, bool ten);
@@ -271,10 +278,21 @@ typedef struct ses_outline_shape {
 
 // Outlines to draw over the scene for selected and hovered things.
 size_t ses_view_shapes(ses_session *ses, ses_outline_shape *out, size_t max);
+
+typedef struct ses_marker {
+  ses_item item;
+  ses_kind kind;
+  spfx_vec2 pixel; // Its place, in window pixels.
+  bool active;     // False: switched off, itself or through a parent.
+} ses_marker;
+
+// Where to draw the icons of lights, cameras and other things that show nothing themselves. A click on one
+// selects it. Groups have none, and while the game runs there are none.
+size_t ses_view_markers(ses_session *ses, ses_marker *out, size_t max);
 // The selection rectangle being drawn. False: none.
 bool ses_view_box(const ses_session *ses, spfx_rect *out);
-// The handles of the move tool: whether they can be grabbed, and where they start and end, in window pixels. In
-// 2D the third one has no length. False if they are off or nothing movable is selected.
+// The handles of the move tool: whether they can be grabbed, and where they start and end, in window pixels.
+// In 2D the third one has no length. False if they are off or nothing movable is selected.
 void ses_view_show_axes(ses_session *ses, bool on);
 bool ses_view_axes(ses_session *ses, spfx_vec2 *origin, spfx_vec2 ends[3]);
 bool ses_view_to_pixel(ses_session *ses, spfx_vec3 point, spfx_vec2 *out);
@@ -303,8 +321,8 @@ typedef struct ses_problem {
 size_t ses_problems(const ses_session *ses, ses_problem *out, size_t max);
 // In one step that can be undone.
 bool ses_fix_problem(ses_session *ses, size_t index);
-// Selects the thing it is about and opens a script at its line in the person's own editor. A sheet is shown by
-// `look`, at the row given by `line`. False if there is nowhere to go.
+// Selects the thing it is about and opens a script at its line in the person's own editor. A sheet is shown
+// by `look`, at the row given by `line`. False if there is nowhere to go.
 bool ses_go_to_problem(ses_session *ses, size_t index);
 
 // ---- Commands ----

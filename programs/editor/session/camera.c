@@ -104,7 +104,10 @@ ses_lens ses_lens_edit(ses_session *ses) {
 
 ses_lens ses_lens_now(ses_session *ses) {
   ses_lens lens;
-  if (ses_running(ses) && ses_lens_of_game(ses_world(ses), usable(ses->view.rect), &lens)) return lens;
+  spfx_world *world = ses_world(ses);
+  if (ses_running(ses) &&
+      ses_lens_of_camera(world, ses_game_camera(world, (spfx_entity){0}), usable(ses->view.rect), &lens))
+    return lens;
   return ses_lens_edit(ses);
 }
 
@@ -123,8 +126,8 @@ void ses_camera_pan(ses_session *ses, spfx_vec2 pixels) {
   ses_pose *pose = &ses->view.pose;
   bool flat = ses->view.mode == SES_VIEW_2D;
   float unit = 1.0f / ses_lens_scale(&lens, flat ? lens.position : pose->focus);
-  spfx_vec3 by = spfx_vec3_add(spfx_vec3_scale(lens.right, -pixels.x * unit),
-                               spfx_vec3_scale(lens.up, pixels.y * unit));
+  spfx_vec3 by =
+      spfx_vec3_add(spfx_vec3_scale(lens.right, -pixels.x * unit), spfx_vec3_scale(lens.up, pixels.y * unit));
   if (flat)
     pose->center = spfx_vec2_add(pose->center, SPFX_VEC2(by.x, by.y));
   else
@@ -154,8 +157,7 @@ static float allowed(const ses_session *ses, float factor) {
   const ses_view *v = &ses->view;
   if (v->mode == SES_VIEW_2D)
     return spfx_clamp(v->pose.zoom * factor, v->feel.zoom_min, v->feel.zoom_max) / v->pose.zoom;
-  return v->pose.distance /
-         spfx_clamp(v->pose.distance / factor, v->feel.distance_min, v->feel.distance_max);
+  return v->pose.distance / spfx_clamp(v->pose.distance / factor, v->feel.distance_min, v->feel.distance_max);
 }
 
 // Zooms so that what is under the pixel stays there.
@@ -190,12 +192,13 @@ static void zoom_towards(ses_session *ses, float doublings, spfx_vec2 pixel) {
 }
 
 static ses_pose between(const ses_pose *a, const ses_pose *b, float t) {
-  return (ses_pose){.center = {spfx_lerp(a->center.x, b->center.x, t), spfx_lerp(a->center.y, b->center.y, t)},
-                    .zoom = a->zoom * powf(b->zoom / a->zoom, t),
-                    .focus = spfx_vec3_lerp(a->focus, b->focus, t),
-                    .yaw = spfx_lerp(a->yaw, b->yaw, t),
-                    .pitch = spfx_lerp(a->pitch, b->pitch, t),
-                    .distance = a->distance * powf(b->distance / a->distance, t)};
+  return (ses_pose){
+      .center = {spfx_lerp(a->center.x, b->center.x, t), spfx_lerp(a->center.y, b->center.y, t)},
+      .zoom = a->zoom * powf(b->zoom / a->zoom, t),
+      .focus = spfx_vec3_lerp(a->focus, b->focus, t),
+      .yaw = spfx_lerp(a->yaw, b->yaw, t),
+      .pitch = spfx_lerp(a->pitch, b->pitch, t),
+      .distance = a->distance * powf(b->distance / a->distance, t)};
 }
 
 void ses_camera_update(ses_session *ses, float dt) {
@@ -208,7 +211,8 @@ void ses_camera_update(ses_session *ses, float dt) {
   if (!(dt > 0)) return;
   // Both go by the time that has passed, so they end in the same place however often this is called.
   if (v->zoom_left != 0) {
-    float step = v->feel.zoom_settle > 0 ? v->zoom_left * (1 - exp2f(-dt / v->feel.zoom_settle)) : v->zoom_left;
+    float step =
+        v->feel.zoom_settle > 0 ? v->zoom_left * (1 - exp2f(-dt / v->feel.zoom_settle)) : v->zoom_left;
     if (fabsf(v->zoom_left - step) < 1e-4f) step = v->zoom_left;
     zoom_at(ses, expf(step), v->zoom_at);
     v->zoom_left -= step;
@@ -278,8 +282,8 @@ static void frame_layers(ses_session *ses, ses_pose *to, const ses_box *box, spf
     float h = fabsf(lens.up.x) * size.x + fabsf(lens.up.y) * size.y;
     float least = 1 / pixels_per_unit(ses, spfx_min(v->feel.frame_zoom, v->feel.zoom_max));
     float unit = spfx_max(least, spfx_max(w / spfx_max(room.w, 1), h / spfx_max(room.h, 1)));
-    to->distance = spfx_clamp(unit * lens.rect.h / (2 * tan_half(ses)), v->feel.distance_min,
-                              v->feel.distance_max);
+    to->distance =
+        spfx_clamp(unit * lens.rect.h / (2 * tan_half(ses)), v->feel.distance_min, v->feel.distance_max);
     turned = lens_of(ses, to);
     lens = ses_lens_of_layers(&turned);
   }
@@ -336,8 +340,8 @@ static ses_pose framed(ses_session *ses, spfx_rect free, bool zoom, const ses_bo
   if (zoom) {
     float radius = spfx_max(spfx_vec3_distance(min, max) * 0.5f, 0.5f);
     float part = spfx_max(spfx_min(room.w, room.h), 1) / usable(v->rect).h; // Of the height that is free.
-    to.distance = spfx_clamp(radius / (sinf(atanf(tan_half(ses) * part))), v->feel.distance_min,
-                             v->feel.distance_max);
+    to.distance =
+        spfx_clamp(radius / (sinf(atanf(tan_half(ses) * part))), v->feel.distance_min, v->feel.distance_max);
   }
   ses_lens lens = lens_of(ses, &to);
   float unit = 2 * to.distance * tan_half(ses) / lens.rect.h;
@@ -346,15 +350,50 @@ static ses_pose framed(ses_session *ses, spfx_rect free, bool zoom, const ses_bo
   return to;
 }
 
-void ses_view_frame(ses_session *ses, spfx_rect free, bool zoom, float seconds) {
-  if (!ses->edit || ses_playing(ses)) return;
-  if (free.w < 1 || free.h < 1) free = ses->view.rect;
-  if (free.w < 1 || free.h < 1) return;
-  size_t count;
-  ses_item *items = ses_chosen(ses, &count);
-  ses_box box = box_of(ses, items, count);
-  if (!box.any) return;
-  ses_pose to = framed(ses, free, zoom, &box);
+// What the camera shows of a window of the project's shape, as large as fits into a part of the view.
+static bool frame_camera(ses_session *ses, spfx_rect free, ses_pose *to) {
+  const ses_view *v = &ses->view;
+  ses_lens game;
+  if (!ses_lens_of_camera(ses->edit, ses_game_camera(ses->edit, v->camera), usable(free), &game))
+    return false;
+  // A view with depth is measured where the scene is: at the plane of 2D, or around the middle of everything.
+  float depth = 10;
+  ses_box box = box_of(ses, NULL, 0);
+  if (v->mode == SES_VIEW_2D && game.forward.z < -1e-3f && game.position.z > 0) {
+    depth = -game.position.z / game.forward.z;
+  } else if (box.any) {
+    spfx_vec3 away = spfx_vec3_sub(spfx_vec3_lerp(box.min, box.max, 0.5f), game.position);
+    float along = spfx_vec3_dot(away, game.forward);
+    if (along > v->feel.distance_min) depth = along;
+  }
+  spfx_vec3 focus = spfx_vec3_add(game.position, spfx_vec3_scale(game.forward, depth));
+  float height = game.flat ? game.height : 2 * depth * tanf(game.field_of_view * SPFX_DEG_TO_RAD * 0.5f);
+  float width = height * ses->window_shape;
+  float unit = spfx_max(width / free.w, height / free.h); // World units for each pixel.
+  spfx_vec2 off = {free.x + free.w * 0.5f - (v->rect.x + v->rect.w * 0.5f),
+                   free.y + free.h * 0.5f - (v->rect.y + v->rect.h * 0.5f)};
+  if (!(unit > 0) || !isfinite(unit) || !isfinite(spfx_vec3_length(focus))) return false;
+  if (v->mode == SES_VIEW_2D) {
+    to->zoom = spfx_clamp(1 / (unit * pixels_per_unit(ses, 1)), v->feel.zoom_min, v->feel.zoom_max);
+    unit = 1 / pixels_per_unit(ses, to->zoom);
+    to->center = SPFX_VEC2(focus.x - off.x * unit, focus.y + off.y * unit);
+    return true;
+  }
+  // Straight up or down, the top of the picture says which way it is turned.
+  bool upright = fabsf(game.forward.y) > 0.999f;
+  spfx_vec3 ahead = upright ? spfx_vec3_scale(game.up, game.forward.y < 0 ? 1.0f : -1.0f) : game.forward;
+  to->yaw = atan2f(-ahead.x, -ahead.z) * SPFX_RAD_TO_DEG;
+  to->pitch = spfx_clamp(asinf(spfx_clamp(game.forward.y, -1, 1)) * SPFX_RAD_TO_DEG, -STEEPEST, STEEPEST);
+  to->distance =
+      spfx_clamp(unit * usable(v->rect).h / (2 * tan_half(ses)), v->feel.distance_min, v->feel.distance_max);
+  ses_lens lens = lens_of(ses, to);
+  unit = lens.height / lens.rect.h;
+  to->focus = spfx_vec3_add(focus, spfx_vec3_add(spfx_vec3_scale(lens.right, -off.x * unit),
+                                                 spfx_vec3_scale(lens.up, off.y * unit)));
+  return true;
+}
+
+static void go_to(ses_session *ses, ses_pose to, float seconds) {
   ses_camera_stop(ses);
   ses_view *v = &ses->view;
   if (!(seconds > 0)) {
@@ -368,14 +407,40 @@ void ses_view_frame(ses_session *ses, spfx_rect free, bool zoom, float seconds) 
   v->moving = memcmp(&v->from, &v->to, sizeof(ses_pose)) != 0;
 }
 
+// The part of the view that something is to be shown in. False: there is nothing to show it in.
+static bool free_part(const ses_session *ses, spfx_rect *free) {
+  if (!ses->edit || ses_playing(ses)) return false;
+  if (!(free->w >= 1) || !(free->h >= 1)) *free = ses->view.rect;
+  return free->w >= 1 && free->h >= 1;
+}
+
+void ses_view_frame(ses_session *ses, spfx_rect free, bool zoom, float seconds) {
+  if (!free_part(ses, &free)) return;
+  size_t count;
+  ses_item *items = ses_chosen(ses, &count);
+  ses_box box = box_of(ses, items, count);
+  if (box.any) go_to(ses, framed(ses, free, zoom, &box), seconds);
+}
+
+void ses_view_frame_camera(ses_session *ses, spfx_rect free, float seconds) {
+  if (!free_part(ses, &free)) return;
+  ses_pose to = ses->view.pose;
+  if (!frame_camera(ses, free, &to)) {
+    ses_box box = box_of(ses, NULL, 0);
+    if (!box.any) return;
+    to = framed(ses, free, true, &box);
+  }
+  go_to(ses, to, seconds);
+}
+
 // ---- Modes, zoom and grid ----
 
 // A scene opens in 3D if its camera has depth, or if it has models and no sprites.
-static ses_view_mode mode_of(const ses_session *ses) {
-  spfx_camera_row row = {0};
-  while (spfx_camera_next(ses->edit, &row))
-    if (row.entity.id != ses->view.camera.id)
-      return row.camera->projection == SPFX_PROJECTION_PERSPECTIVE ? SES_VIEW_3D : SES_VIEW_2D;
+static ses_view_mode mode_of(ses_session *ses) {
+  spfx_entity camera = ses_game_camera(ses->edit, ses->view.camera);
+  if (camera.id)
+    return spfx_camera_get(ses->edit, camera)->projection == SPFX_PROJECTION_PERSPECTIVE ? SES_VIEW_3D
+                                                                                         : SES_VIEW_2D;
   return spfx_count(ses->edit, SPFX_TYPE_MESH) && !spfx_count(ses->edit, SPFX_TYPE_SPRITE) ? SES_VIEW_3D
                                                                                            : SES_VIEW_2D;
 }
@@ -393,14 +458,13 @@ void ses_camera_reset(ses_session *ses) {
   v->shown = false;
 }
 
-// The first look at a scene shows all of it. What it shows may still be loading, so this is tried again until
-// all sizes are known or the person moves the camera.
-static void show_all(ses_session *ses) {
+// The first look at a scene is that of its camera. What it shows may still be loading, so this is tried again
+// until all sizes are known or the person moves the camera.
+static void first_look(ses_session *ses) {
   ses_view *v = &ses->view;
-  if (v->shown || !ses->edit || v->rect.w < 1 || v->rect.h < 1) return;
-  ses_box box = box_of(ses, NULL, 0);
-  if (box.any) v->pose = framed(ses, v->rect, true, &box);
-  v->shown = !ses->waiting;
+  if (v->shown || ses_playing(ses)) return;
+  ses_view_frame_camera(ses, v->rect, 0);
+  v->shown = !ses->waiting && v->rect.w >= 1 && v->rect.h >= 1;
 }
 
 void ses_view_set_rect(ses_session *ses, spfx_rect r) {
@@ -409,7 +473,7 @@ void ses_view_set_rect(ses_session *ses, spfx_rect r) {
   spfx_rect rect = {x, y, floorf(r.x + r.w + 0.5f) - x, floorf(r.y + r.h + 0.5f) - y};
   if (!isfinite(rect.x) || !isfinite(rect.y) || !isfinite(rect.w) || !isfinite(rect.h)) return;
   ses->view.rect = rect;
-  show_all(ses);
+  first_look(ses);
 }
 
 ses_view_mode ses_view_get_mode(const ses_session *ses) {
@@ -426,12 +490,12 @@ void ses_view_set_mode(ses_session *ses, ses_view_mode mode) {
   float pixels = usable(v->rect).h / (2 * tan_half(ses));
   if (mode == SES_VIEW_3D) {
     pose->focus = SPFX_VEC3(pose->center.x, pose->center.y, 0);
-    pose->distance = spfx_clamp(pixels / pixels_per_unit(ses, pose->zoom), v->feel.distance_min,
-                                v->feel.distance_max);
+    pose->distance =
+        spfx_clamp(pixels / pixels_per_unit(ses, pose->zoom), v->feel.distance_min, v->feel.distance_max);
   } else {
     pose->center = SPFX_VEC2(pose->focus.x, pose->focus.y);
-    pose->zoom = spfx_clamp(pixels / pose->distance / pixels_per_unit(ses, 1), v->feel.zoom_min,
-                            v->feel.zoom_max);
+    pose->zoom =
+        spfx_clamp(pixels / pose->distance / pixels_per_unit(ses, 1), v->feel.zoom_min, v->feel.zoom_max);
   }
   v->mode = mode;
 }
@@ -497,24 +561,20 @@ void ses_view_draw(ses_session *ses) {
   }
   ses_lens lens = ses_lens_edit(ses);
   spfx_transform place = {.position = lens.position,
-                          .rotation = lens.flat ? SPFX_VEC3(0, 0, 0) : SPFX_VEC3(v->pose.pitch, v->pose.yaw, 0),
+                          .rotation =
+                              lens.flat ? SPFX_VEC3(0, 0, 0) : SPFX_VEC3(v->pose.pitch, v->pose.yaw, 0),
                           .scale = {1, 1, 1}};
   float near_plane = lens.flat ? 0.1f : spfx_clamp(v->pose.distance * 0.01f, 0.001f, 0.1f);
-  spfx_camera camera = {
-      .projection = lens.flat ? SPFX_PROJECTION_ORTHOGRAPHIC : SPFX_PROJECTION_PERSPECTIVE,
-      .fov = lens.field_of_view,
-      .height = lens.height,
-      .near_plane = near_plane,
-      .far_plane = lens.flat ? 2 * FLAT_DISTANCE : spfx_max(1000, v->pose.distance * 20),
-      .priority = INT32_MIN,
-      .background = spfx_camera_get(ses->edit, v->camera)->background};
+  spfx_camera camera = {.projection = lens.flat ? SPFX_PROJECTION_ORTHOGRAPHIC : SPFX_PROJECTION_PERSPECTIVE,
+                        .fov = lens.field_of_view,
+                        .height = lens.height,
+                        .near_plane = near_plane,
+                        .far_plane = lens.flat ? 2 * FLAT_DISTANCE : spfx_max(1000, v->pose.distance * 20),
+                        .priority = INT32_MIN,
+                        .background = spfx_camera_get(ses->edit, v->camera)->background};
   // The scene is shown on the background its own camera gives it.
-  spfx_camera_row row = {0};
-  while (spfx_camera_next(ses->edit, &row))
-    if (row.entity.id != v->camera.id) {
-      camera.background = row.camera->background;
-      break;
-    }
+  spfx_entity own = ses_game_camera(ses->edit, v->camera);
+  if (own.id) camera.background = spfx_camera_get(ses->edit, own)->background;
   if (memcmp(&place, spfx_transform_get(ses->edit, v->camera), sizeof(place)) != 0)
     *spfx_transform_edit(ses->edit, v->camera) = place;
   if (memcmp(&camera, spfx_camera_get(ses->edit, v->camera), sizeof(camera)) != 0)

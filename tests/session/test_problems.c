@@ -59,7 +59,8 @@ TEST(a_flood_of_different_problems_ends_somewhere) {
   rig r;
   rig_start(&r, "flood");
   spfx_diag_sink sink = ses_diag(r.ses);
-  spfx_diag d = {.severity = SPFX_ERROR, .code = "script.error", .message = "Broken.", .asset = id_of(WALKER)};
+  spfx_diag d = {
+      .severity = SPFX_ERROR, .code = "script.error", .message = "Broken.", .asset = id_of(WALKER)};
   sink.fn(sink.user, &d);
   for (int i = 0; i < 3000; i++) {
     char message[64];
@@ -73,11 +74,10 @@ TEST(a_flood_of_different_problems_ends_somewhere) {
 
 TEST(a_script_that_fails_in_every_tick_is_one_line) {
   rig r;
-  rig_start_with(&r, "failing",
-                 "\n[entity." FOX "]\nname = \"Fox\"\nscript.clumsy.source = \"@" CLUMSY_ID
-                 " scripts/clumsy.luau\"\n"
-                 "\n[entity." OAK "]\nname = \"Oak\"\nscript.clumsy.source = \"@" CLUMSY_ID
-                 " scripts/clumsy.luau\"\n");
+  rig_start_with(
+      &r, "failing",
+      "\n[entity." FOX "]\nname = \"Fox\"\nscript.clumsy.source = \"@" CLUMSY_ID " scripts/clumsy.luau\"\n"
+      "\n[entity." OAK "]\nname = \"Oak\"\nscript.clumsy.source = \"@" CLUMSY_ID " scripts/clumsy.luau\"\n");
   rig_write(&r, "scripts/clumsy.luau",
             "-- spfx:id " CLUMSY_ID "\nlocal Clumsy = {}\n\nfunction Clumsy.start(self)\n"
             "    print(\"here\")\nend\n\nfunction Clumsy.tick(self, dt)\n    error(\"I fell.\")\nend\n\n"
@@ -204,6 +204,52 @@ TEST(a_warning_goes_when_its_line_is_repaired) {
   rig_end(&r);
 }
 
+TEST(a_misspelt_field_gets_its_right_name) {
+  rig r;
+  rig_start_with(&r, "misspelt",
+                 "\n[entity." FOX "]\nname = \"Fox\"\nsprite.colour = \"#ff8800\"\nsprite.wobble = 3\n"
+                 "\n[entity." OAK
+                 "]\nname = \"Oak\"\nsprite.color = \"#112233\"\nsprite.colour = \"#ff8800\"\n");
+  char *before = scene_text(&r);
+  ses_problem p[8] = {0};
+  CHECK_INT(list(&r, p, 8), 3);
+  size_t colour = 99;
+  for (size_t i = 0; i < 3; i++) {
+    bool mine = p[i].item.id.value == id_of(FOX).value && strstr(p[i].what, "sprite.colour");
+    if (mine) colour = i;
+    CHECK_STR(p[i].fix ? p[i].fix : "", mine ? "Use color" : ""); // Oak has a color already.
+  }
+  CHECK(ses_fix_problem(r.ses, colour));
+  CHECK_STR(spfx_doc_get(r.ses->store, (spfx_at){id_of(SCENE), id_of(FOX)}, "sprite.color"), "\"#ff8800\"");
+  CHECK(spfx_doc_get(r.ses->store, (spfx_at){id_of(SCENE), id_of(FOX)}, "sprite.colour") == NULL);
+  CHECK_INT(list(&r, p, 8), 2); // The wobble and Oak's are still there.
+  CHECK_UNDO(&r, before, "Use color");
+  free(before);
+  rig_end(&r);
+}
+
+TEST(a_warning_about_a_name_or_a_tag_goes_with_it) {
+  rig r;
+  rig_start_with(&r, "name-tag",
+                 "\n[entity." FOX
+                 "]\nname = \"Fox/Vixen\"\ntags = 5\nscript.none.speed = 3\nspirte.size = 2\n");
+  ses_problem p[8] = {0};
+  CHECK_INT(list(&r, p, 8), 4);
+  CHECK(ses_rename(r.ses, item_of(FOX), "Fox"));
+  CHECK_INT(list(&r, p, 8), 3);
+  // Without its last field a component is still there, so that goes too.
+  static const char *const keys[][2] = {
+      {"tags", NULL}, {"script.none.speed", "script.none"}, {"spirte.size", "spirte"}};
+  for (int i = 0; i < 3; i++) {
+    CHECK(spfx_doc_begin(r.ses->store, "Repair"));
+    for (int k = 0; k < 2 && keys[i][k]; k++)
+      CHECK(spfx_doc_set(r.ses->store, (spfx_at){id_of(SCENE), id_of(FOX)}, keys[i][k], NULL));
+    CHECK(spfx_doc_commit(r.ses->store));
+    CHECK_INT(list(&r, p, 8), 2 - i);
+  }
+  rig_end(&r);
+}
+
 // ---- Commands ----
 
 typedef struct printed {
@@ -300,3 +346,60 @@ TEST(opens_scripts_in_the_named_editor) {
   rig_end(&r);
 }
 #endif
+
+// ---- Event sheets ----
+
+#define RULES "5s9vfeb62khg"
+
+TEST(a_sheet_reads_as_sentences) {
+  rig r;
+  rig_start(&r, "sheet");
+  rig_write(&r, "sheets/rules.sheet.toml",
+            "spfx = \"sheet 1\"\nid = \"" RULES "\"\n"
+            "\n[variable.000000000v01]\nname = \"score\"\nvalue = 0\n"
+            "\n[row.1111111111r1]\n"
+            "\n[do.222222222a01]\nparent = \"1111111111r1\"\nop = \"add\"\ntarget = \"score\"\nvalue = 1\n"
+            "\n[if.222222222c01]\nparent = \"1111111111r1\"\nop = \"compare\"\nleft = \"score\"\n"
+            "is = \"<\"\nright = \"7\"\n"
+            "\n[row.1111111111r2]\nparent = \"1111111111r1\"\n"
+            "\n[row.1111111111r3]\n");
+  rig_close(&r);
+  rig_open(&r);
+  ses_sheet_line line[8] = {0};
+  static const struct {
+    const char *object;
+    ses_sheet_part part;
+    int row;
+  } wanted[] = {
+      {"1111111111r1", SES_SHEET_ROW, 1},
+      {"222222222c01", SES_SHEET_CONDITION, 1}, // Before what then happens, though later in the file.
+      {"222222222a01", SES_SHEET_ACTION, 1},
+      {"1111111111r2", SES_SHEET_ROW, 2},
+      {"1111111111r3", SES_SHEET_ROW, 3}};
+  CHECK_INT(ses_sheet(r.ses, id_of(RULES), line, 8), 5);
+  for (int i = 0; i < 5; i++) {
+    CHECK_INT(line[i].at.doc.value, id_of(RULES).value);
+    CHECK_INT(line[i].at.object.value, id_of(wanted[i].object).value);
+    CHECK_INT(line[i].part, wanted[i].part);
+    CHECK_INT(line[i].row, wanted[i].row);
+    CHECK_INT(line[i].problems, 0);
+  }
+  CHECK(strstr(line[1].sentence, "score") != NULL && strstr(line[1].sentence, "7") != NULL);
+  CHECK_STR(line[4].sentence, "Always: do nothing yet.");
+  // Problems count where they are: at a block, or at the row whose number is all that's known.
+  spfx_diag d = {.severity = SPFX_ERROR, .code = "sheet.wrong", .message = "Wrong.", .asset = id_of(RULES)};
+  spfx_diag_sink sink = ses_diag(r.ses);
+  d.object = id_of("222222222a01");
+  sink.fn(sink.user, &d);
+  d.object = (spfx_id){0};
+  d.line = 3;
+  sink.fn(sink.user, &d);
+  CHECK_INT(ses_sheet(r.ses, id_of(RULES), line, 8), 5);
+  for (int i = 0; i < 5; i++) CHECK_INT(line[i].problems, i == 2 || i == 4);
+  // Fewer lines than there are, and what isn't a sheet.
+  CHECK_INT(ses_sheet(r.ses, id_of(RULES), line, 2), 5);
+  CHECK_INT(ses_sheet(r.ses, id_of(RULES), NULL, 0), 5);
+  CHECK_INT(ses_sheet(r.ses, id_of(SCENE), line, 8), 0);
+  CHECK_INT(ses_sheet(r.ses, (spfx_id){0}, line, 8), 0);
+  rig_end(&r);
+}
