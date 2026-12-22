@@ -57,6 +57,7 @@ typedef struct spfx_app_desc {
   spfx_graphics graphics;
   bool manual_views;        // Draw only what spfx_render_view asks for, not the active camera. For editors.
   bool hidden;              // Draw, but keep the window out of sight. For tests.
+  float scale;              // Pixels per point of a hidden window, for pictures and tests; 0: 1.
   bool on_demand;           // Draws only after input, a change of the UI or an asset, or spfx_app_redraw. For
                             // tools; a game leaves it off.
   bool headless;            // No window, graphics or sound. For tests and servers.
@@ -67,8 +68,9 @@ typedef struct spfx_app_desc {
 
 // Runs a program until it quits and returns its exit code: 0, or 1 if it could not start, which has been
 // reported. In a browser it returns only on failure. Understands --graphics=metal|vulkan|opengl|opengles,
-// --scene=PATH, and --capture=FILE.bmp with --ticks=N, which saves the picture after N ticks and quits. If
-// the scene or anything it needs can't be loaded, it saves no picture and returns 1.
+// --scene=PATH, and --capture=FILE.bmp with --ticks=N and --scale=N, which saves the picture after N ticks,
+// with N pixels per point, and quits. If the scene or anything it needs can't be loaded, it saves no picture
+// and returns 1.
 SPFX_API int spfx_run(int argc, char **argv, const spfx_app_desc *desc);
 
 // A whole program: SPFX_GAME(.title = "Coins", .state_size = sizeof(game), .start = start, .tick = tick)
@@ -115,11 +117,15 @@ SPFX_API void spfx_step(spfx_app *app);
 // Seconds of game time since the start: ticks times the tick length.
 SPFX_API double spfx_time(const spfx_app *app);
 
+// The graphics API in use. SPFX_GRAPHICS_AUTO: there is none, as when headless.
+SPFX_API spfx_graphics spfx_app_graphics(const spfx_app *app);
+
 // Assets by project path, or "@id" which survives renames. An unknown one is reported, and drawing it shows a
 // placeholder.
 SPFX_API spfx_image_ref spfx_find_image(spfx_app *app, const char *path);
 SPFX_API spfx_mesh_ref spfx_find_mesh(spfx_app *app, const char *path);
 SPFX_API spfx_material_ref spfx_find_material(spfx_app *app, const char *path);
+SPFX_API spfx_id spfx_find_script(spfx_app *app, const char *path);
 // An image for use in the UI. Shows nothing until it's loaded.
 SPFX_API spfx_texture spfx_image_texture(spfx_app *app, spfx_image_ref image);
 
