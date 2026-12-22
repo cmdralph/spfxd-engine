@@ -1,0 +1,213 @@
+#include "text_util.h"
+
+#include <SDL3/SDL.h>
+
+#define KANJI "\u660E" // In one test font only,
+#define ONE   "\u4E00" // and this one in another.
+
+static float box(float px) {
+  return 0.6f * px;
+}
+
+TEST(fallback_is_chosen_for_each_cluster) {
+  fixture f = {.offers = {FONT_KANJI, FONT_ONE}};
+  fixture_open(&f, true);
+  // The kanji is as wide as an em, the other three quarters of one. The Latin letter stays in the bundled
+  // face.
+  float w = width_of(&f, KANJI ONE KANJI "n", 32);
+  CHECK_NEAR(w, 32 + 24 + 32 + 1131 / 64.0, 0.1);
+  CHECK_INT(f.asked_for_count, 2); // The second kanji is remembered.
+  CHECK_INT(f.asked_for[0], 0x660E);
+  CHECK_INT(f.asked_for[1], 0x4E00);
+  CHECK_INT(f.asked, 3); // The second character needed a second attempt.
+  int asked = f.asked;
+  width_of(&f, ONE KANJI ONE, 20);
+  CHECK_INT(f.asked, asked);
+  CHECK_INT(f.reports, 0);
+  fixture_close(&f);
+  CHECK_INT(f.destroyed, 1);
+}
+
+TEST(characters_no_font_has_become_boxes) {
+  fixture f = {.offers = {FONT_KANJI, FONT_ONE}};
+  fixture_open(&f, true);
+  CHECK_NEAR(width_of(&f, "\u05D0", 20), box(20), 0.01);
+  CHECK_INT(f.asked, 3); // Both offers, then none.
+  // A whole emoji family is one box, however many code points it has.
+  CHECK_NEAR(width_of(&f, "\U0001F468\u200D\U0001F469\u200D\U0001F467", 20), box(20), 0.01);
+  txt_glyph g[2];
+  CHECK_INT(txt_layout_glyphs(f.txt, lay_out(&f, "\u05D0", 20, 0, 0), 0, 0, g, 2), 1);
+  CHECK_NEAR(g[0].w, 10, 0);
+  CHECK_NEAR(g[0].h, 14, 0);
+  txt_atlas a;
+  txt_atlas_get(f.txt, &a);
+  const uint8_t *top = a.pixels + g[0].v * a.width + g[0].u;
+  CHECK_INT(top[0], 255);
+  CHECK_INT(top[5 * a.width + 5], 0); // Hollow.
+  fixture_close(&f);
+}
+
+TEST(a_provider_that_repeats_itself_is_not_asked_forever) {
+  fixture f = {.offers = {FONT_ONE}, .repeats = true};
+  fixture_open(&f, true);
+  CHECK_NEAR(width_of(&f, KANJI, 20), box(20), 0.01);
+  CHECK_INT(f.asked, 2);
+  fixture_close(&f);
+}
+
+TEST(unusable_system_fonts_are_skipped_and_reported_once) {
+  fixture f = {
+      .offers = {"tests/data/fonts/missing.ttf", "tests/data/fonts/OFL.txt", FONT_EMOJI, FONT_KANJI}};
+  fixture_open(&f, true);
+  CHECK_NEAR(width_of(&f, KANJI, 32), 32, 0.1);
+  // One report each for the missing and the damaged file. The font of pictures is fine, only not for us.
+  CHECK_INT(f.reports, 2);
+  CHECK_STR(f.last_code, "text.font-unreadable");
+  width_of(&f, "\u6E05", 32);
+  CHECK_INT(f.reports, 2);
+  fixture_close(&f);
+}
+
+TEST(the_system_face_is_used_when_it_works) {
+  fixture f = {.ui_face = FONT_ARABIC};
+  fixture_open(&f, true);
+  float arabic_n = width_of(&f, "n", 32);
+  CHECK(fabsf(arabic_n - 1131 / 64.0f) > 0.1f);
+  fixture_close(&f);
+  fixture broken = {.ui_face = "tests/data/fonts/README.md"};
+  fixture_open(&broken, true);
+  CHECK_NEAR(width_of(&broken, "n", 32), 1131 / 64.0, 1e-3);
+  CHECK_INT(broken.reports, 1);
+  fixture_close(&broken);
+}
+
+TEST(added_fonts_come_before_the_system) {
+  fixture f = {.offers = {FONT_ONE}};
+  fixture_open(&f, true);
+  const txt_layout *before = lay_out(&f, KANJI, 32, 0, 0);
+  CHECK_NEAR(txt_layout_size(before).width, box(32), 0.01);
+  txt_font kanji = add_font(&f, FONT_KANJI);
+  CHECK(kanji.id != 0);
+  // Texts laid out before are looked at again.
+  const txt_layout *after = lay_out(&f, KANJI, 32, 0, 0);
+  CHECK(after != before);
+  CHECK_NEAR(txt_layout_size(after).width, 32, 0.1);
+  CHECK_NEAR(txt_layout_size(before).width, box(32), 0.01); // Still valid this frame.
+  fixture_close(&f);
+}
+
+TEST(a_font_can_be_asked_for) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  txt_font arabic = add_font(&f, FONT_ARABIC);
+  txt_layout_desc d = {.text = SPFX_STR("n"), .px = 32, .font = arabic};
+  float asked = txt_layout_size(txt_layout_get(f.txt, &d)).width;
+  CHECK(fabsf(asked - 1131 / 64.0f) > 0.1f);
+  // What the font lacks comes from the bundled face.
+  d.text = SPFX_STR("\u0416");
+  CHECK_NEAR(txt_layout_size(txt_layout_get(f.txt, &d)).width, width_of(&f, "\u0416", 32), 0.01);
+  // An unknown number draws with the default face. So does the number of the bundled face, which isn't given
+  // out.
+  d.text = SPFX_STR("n");
+  for (uint16_t id = 1; id < 50; id = (uint16_t)(id + 48)) {
+    d.font.id = id;
+    CHECK_NEAR(txt_layout_size(txt_layout_get(f.txt, &d)).width, 1131 / 64.0, 1e-3);
+  }
+  fixture_close(&f);
+}
+
+TEST(unreadable_fonts_are_refused) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  CHECK_INT(txt_font_add(f.txt, (spfx_bytes){0}).id, 0);
+  CHECK_INT(txt_font_add(f.txt, (spfx_bytes){"nonsense", 8}).id, 0);
+  CHECK_INT(add_font(&f, FONT_EMOJI).id, 0);
+  CHECK_INT(f.reports, 3);
+  CHECK_STR(f.last_code, "text.font-unreadable");
+  // Cut short anywhere, a font is refused or works; it never crashes.
+  size_t size = 0;
+  void *data = SDL_LoadFile(FONT_ARABIC, &size);
+  for (size_t cut = 0; cut < size; cut += size / 40) {
+    txt_font font = txt_font_add(f.txt, (spfx_bytes){data, cut});
+    txt_layout_desc d = {.text = SPFX_STR("n\u0644\u0627"), .px = 20, .font = font};
+    txt_glyph g[8];
+    txt_layout_glyphs(f.txt, txt_layout_get(f.txt, &d), 0, 0, g, 8);
+  }
+  SDL_free(data);
+  fixture_close(&f);
+}
+
+static void count_report(void *user, const spfx_diag *diag) {
+  (void)diag;
+  ++*(int *)user;
+}
+
+TEST(a_system_needs_its_bundled_face) {
+  int reports = 0;
+  txt_desc desc = {.builtin_ui = {"nonsense", 8}, .diag = {count_report, &reports}};
+  CHECK(txt_create(&desc) == NULL);
+  CHECK_INT(reports, 1);
+  txt_destroy(NULL);
+}
+
+TEST(weight_changes_a_variable_font_only) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  txt_font variable = add_font(&f, FONT_VARIABLE);
+  txt_layout_desc d = {.text = SPFX_STR("abc"), .px = 200, .font = variable, .weight = 400};
+  float regular = txt_layout_size(txt_layout_get(f.txt, &d)).width;
+  d.weight = 0;
+  CHECK_NEAR(txt_layout_size(txt_layout_get(f.txt, &d)).width, regular, 0);
+  d.weight = 900;
+  float heavy = txt_layout_size(txt_layout_get(f.txt, &d)).width;
+  CHECK(fabsf(heavy - regular) > 0.5f);
+  d.weight = 65535; // Beyond the axis counts as its end.
+  CHECK_NEAR(txt_layout_size(txt_layout_get(f.txt, &d)).width, heavy, 0.01);
+  // The drawn shape changes too: more ink.
+  long ink[2] = {0, 0};
+  for (int i = 0; i < 2; i++) {
+    d.weight = i ? 900 : 400;
+    d.text = SPFX_STR("b");
+    txt_glyph g;
+    CHECK_INT(txt_layout_glyphs(f.txt, txt_layout_get(f.txt, &d), 0, 0, &g, 1), 1);
+    txt_atlas a;
+    txt_atlas_get(f.txt, &a);
+    for (int y = 0; y < g.vh; y++)
+      for (int x = 0; x < g.uw; x++) ink[i] += a.pixels[(g.v + y) * a.width + g.u + x];
+  }
+  CHECK(ink[1] > ink[0] * 5 / 4);
+  // The bundled face has one weight, so both share a glyph.
+  d.font.id = 0;
+  txt_glyph g[2];
+  for (int i = 0; i < 2; i++) {
+    d.weight = i ? 900 : 400;
+    txt_layout_glyphs(f.txt, txt_layout_get(f.txt, &d), 0, 0, &g[i], 1);
+  }
+  CHECK(g[0].u == g[1].u && g[0].v == g[1].v);
+  fixture_close(&f);
+}
+
+TEST(vowel_signs_stay_with_their_letter) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  add_font(&f, FONT_DEVANAGARI);
+  // A letter with a sign, twice: two steps for the caret, six bytes each.
+  const txt_layout *l = lay_out(&f, "\u0930\u0941\u0930\u0947", 32, 0, 0);
+  CHECK_INT(txt_layout_move(l, (txt_pos){0}, TXT_RIGHT, NULL).byte, 6);
+  CHECK_INT(txt_layout_move(l, (txt_pos){6}, TXT_RIGHT, NULL).byte, 12);
+  CHECK_INT(txt_layout_hit(l, txt_layout_size(l).width * 0.55f, 0).byte, 6);
+  fixture_close(&f);
+}
+
+TEST(accents_combine_or_fall_back_as_a_whole) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  CHECK_NEAR(width_of(&f, "e\u0301", 32), width_of(&f, "\u00E9", 32), 0.1);
+  // The bundled face has the letter but not this mark (a Hebrew point), so neither is drawn from it.
+  CHECK_NEAR(width_of(&f, "e\u05B8", 20), box(20), 0.01);
+  CHECK_INT(f.reports, 1);
+  CHECK_STR(f.last_code, "text.no-system-fonts");
+  width_of(&f, "\u4E8C", 20);
+  CHECK_INT(f.reports, 1); // Said once.
+  fixture_close(&f);
+}
