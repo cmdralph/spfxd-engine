@@ -57,6 +57,7 @@ typedef struct spfx_app_desc {
   spfx_graphics graphics;
   bool manual_views;        // Draw only what spfx_render_view asks for, not the active camera. For editors.
   bool hidden;              // Draw, but keep the window out of sight. For tests.
+  float scale;              // Pixels per point of a hidden window, for pictures and tests; 0: 1.
   bool on_demand;           // Draws only after input, a change of the UI or an asset, or spfx_app_redraw. For
                             // tools; a game leaves it off.
   bool headless;            // No window, graphics or sound. For tests and servers.
@@ -67,8 +68,9 @@ typedef struct spfx_app_desc {
 
 // Runs a program until it quits and returns its exit code: 0, or 1 if it could not start, which has been
 // reported. In a browser it returns only on failure. Understands --graphics=metal|vulkan|opengl|opengles,
-// --scene=PATH, and --capture=FILE.bmp with --ticks=N, which saves the picture after N ticks and quits. If
-// the scene or anything it needs can't be loaded, it saves no picture and returns 1.
+// --scene=PATH, and --capture=FILE.bmp with --ticks=N and --scale=N, which saves the picture after N ticks,
+// with N pixels per point, and quits. If the scene or anything it needs can't be loaded, it saves no picture
+// and returns 1.
 SPFX_API int spfx_run(int argc, char **argv, const spfx_app_desc *desc);
 
 // A whole program: SPFX_GAME(.title = "Coins", .state_size = sizeof(game), .start = start, .tick = tick)

@@ -2,8 +2,7 @@
 #include "app/app.h"
 #include "support.h"
 
-#include <SDL3/SDL_filesystem.h>
-#include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL.h>
 #include <spfx/camera.h>
 #include <stdlib.h>
 
@@ -260,8 +259,10 @@ TEST(no_picture_is_saved_of_a_scene_that_could_not_be_loaded) {
 }
 
 TEST(options_that_make_no_sense_are_refused) {
-  const char *const wrong[] = {"--graphics=glide", "--capture=", "--ticks=3", "--ticks=many", "--ticks=-1"};
-  for (int i = 0; i < 5; i++) {
+  const char *const wrong[] = {"--graphics=glide", "--capture=",  "--ticks=3",   "--ticks=many",
+                               "--ticks=-1",       "--scale=2",   "--scale=",    "--scale=big",
+                               "--scale=0.4",      "--scale=4.1", "--scale=nan", "--scale=2x"};
+  for (int i = 0; i < BAS_COUNT(wrong); i++) {
     play p;
     CHECK_INT(run_with(&p, 1, &wrong[i]), 1);
     CHECK_INT(p.starts, 0);
@@ -276,5 +277,53 @@ TEST(a_picture_that_cannot_be_saved_is_an_error) {
   play p;
   CHECK_INT(run_with(&p, 1, (const char *[]){"--capture=no/such/folder/here.bmp"}), 1);
   play_expect(&p, "app.picture-not-saved");
+  play_close(&p);
+}
+
+TEST(a_hidden_window_can_have_more_pixels_per_point) {
+  graphics_test g = {0};
+  if (!graphics_next(&g)) return;
+  const char *folder = getenv("SPFX_TEST_OUTPUT");
+  char file[1024], capture[1100];
+  snprintf(file, sizeof(file), "%s/app-scaled.bmp", folder && folder[0] ? folder : ".");
+  snprintf(capture, sizeof(capture), "--capture=%s", file);
+  SDL_Point sizes[2] = {0};
+  for (int i = 0; i < 2; i++) {
+    play p;
+    CHECK_INT(
+        run_with(&p, 3,
+                 (const char *[]){"--scene=scenes/sample.scene", capture, i ? "--scale=2" : "--scale=1"}),
+        0);
+    play_close(&p);
+    SDL_Surface *picture = SDL_LoadBMP(file);
+    CHECK(picture != NULL);
+    if (picture) sizes[i] = (SDL_Point){picture->w, picture->h};
+    SDL_DestroySurface(picture);
+  }
+  CHECK(sizes[0].x > 0 && sizes[0].y > 0);
+  CHECK_INT(sizes[1].x, sizes[0].x * 2);
+  CHECK_INT(sizes[1].y, sizes[0].y * 2);
+
+  play p;
+  spfx_app_desc desc = play_prepare(&p);
+  desc.headless = false;
+  desc.hidden = true;
+  desc.width = 301;
+  desc.height = 200;
+  desc.scale = 1.5f;
+  play_start(&p, &desc);
+  spfx_window_info info = spfx_get_window(p.app);
+  CHECK_INT(info.width, 301);
+  CHECK_INT(info.pixel_width, 452);
+  CHECK_INT(info.pixel_height, 300);
+  CHECK_NEAR(info.scale, 1.5, 0);
+  play_close(&p);
+
+  desc = play_prepare(&p);
+  desc.headless = false;
+  desc.hidden = true;
+  desc.scale = 5;
+  CHECK(!spfx_app_create(&desc));
+  play_expect(&p, "app.bad-scale");
   play_close(&p);
 }

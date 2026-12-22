@@ -144,6 +144,9 @@ int app_action_find(spfx_app *app, const char *name);
 
 // ---- window.c, events.c ----
 
+#define APP_LEAST_SCALE 0.5f // Of a hidden window.
+#define APP_MOST_SCALE  4.0f
+
 typedef struct app_window {
   SDL_Window *handle; // NULL without a window, and for hidden programs.
   spfx_window_info info;
@@ -162,6 +165,29 @@ void app_events_take(spfx_app *app);
 
 // title_bar_*.{c,m}
 void app_title_bar(SDL_Window *window, spfx_color color, bool dark);
+
+// ---- prefs.c, system_prefs_*.{c,m} ----
+
+typedef struct app_prefs {
+  bool dark, high_contrast, reduced_motion;
+  spfx_color accent; // See-through: the system doesn't say.
+} app_prefs;
+
+typedef struct app_system {
+  app_prefs prefs;      // All off without a window.
+  _Atomic bool changed; // Look again. Set from any thread.
+  void *watch;
+} app_system;
+
+void app_prefs_open(spfx_app *app);
+void app_prefs_close(spfx_app *app);
+void app_prefs_refresh(spfx_app *app); // Looks again if something changed.
+void app_prefs_take(spfx_app *app, const app_prefs *now);
+// Fills in what the system knows and leaves the rest. On the main thread.
+void app_system_read(app_prefs *prefs);
+// Sets `changed` whenever one of them does, until unwatched. NULL if the system can't tell.
+void *app_system_watch(_Atomic bool *changed);
+void app_system_unwatch(void *watch);
 
 // ---- views.c ----
 
@@ -253,6 +279,7 @@ struct spfx_app {
   spfx_scripts *scripts;
 
   app_window window;
+  app_system system;
   app_input input;
   app_ui ui;
   app_scenes scenes;
