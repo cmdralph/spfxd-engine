@@ -140,3 +140,32 @@ TEST(open_refuses_a_folder_without_a_project) {
   CHECK(f.said[0]);
   fixture_end(&f);
 }
+
+static void rename_game(spfx_store *store, spfx_at settings, const char *name) {
+  CHECK(spfx_doc_begin(store, "Rename"));
+  CHECK(spfx_doc_set_string(store, settings, "name", name));
+  spfx_doc_merge_key(store, "name");
+  CHECK(spfx_doc_commit(store));
+}
+
+TEST(open_joins_quick_steps_into_one_undo) {
+  fixture f;
+  start(&f, "open-steps");
+  spfx_store *store = spfx_project_store(f.project);
+  spfx_at settings = {.doc = spfx_project_find(f.project, "project.toml")};
+  char before[64] = "", after[64] = "";
+  CHECK(spfx_doc_get_string(store, settings, "name", before, sizeof(before)));
+  // Steps join when less than 500 ms lie between them, so a machine that stalls for longer gets another try.
+  for (;;) {
+    Uint64 began = SDL_GetTicks();
+    rename_game(store, settings, "F");
+    rename_game(store, settings, "Fo");
+    rename_game(store, settings, "Fox");
+    if (SDL_GetTicks() - began < 500) break;
+    while (spfx_doc_undo(store, (spfx_id){0})) continue;
+  }
+  CHECK(spfx_doc_undo(store, (spfx_id){0}));
+  CHECK(spfx_doc_get_string(store, settings, "name", after, sizeof(after)));
+  CHECK_STR(after, before);
+  fixture_end(&f);
+}

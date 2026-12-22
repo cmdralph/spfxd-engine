@@ -75,13 +75,31 @@ static void number_drop(spfx_ui *ui, void *state) {
   BAS_DELETE(ui->allocator, d);
 }
 
-// Where the value shows: between the prefix and the unit.
-static spfx_rect number_area(spfx_ui *ui, const ui_surface *s, const ui_node *n) {
+// The points the value takes: its text, or the dash that stands for several values.
+static float value_span(spfx_ui *ui, const ui_surface *s, const ui_node *n) {
+  const ui_number *d = n->widget;
+  if ((n->decl.box.flags & SPFX_UI_MIXED) && !d->typing) return spfx_ui_points(ui, SPFX_UI_N_MARK);
+  return ui_text_span(ui, s, n, d->view.text) + (d->typing ? UI_CARET_W : 0);
+}
+
+// The room the prefix and the unit take, with their gap. A number must never look like another one, so when
+// room lacks the unit goes first, then the prefix, and only then is the value cut, which shows.
+void ui_number_sides(spfx_ui *ui, const ui_surface *s, const ui_node *n, float *before, float *after) {
   const ui_number *d = n->widget;
   float gap = spfx_ui_points(ui, UI_XS);
-  float before = ui_text_span(ui, s, n, d->prefix), after = ui_text_span(ui, s, n, d->unit);
-  float left = (float)n->pad[UI_X][0] + (before > 0 ? before + gap : 0);
-  float right = (float)n->pad[UI_X][1] + (after > 0 ? after + gap : 0);
+  float room = n->rect.w - (float)(n->pad[UI_X][0] + n->pad[UI_X][1]) + 0.5f / s->scale;
+  float value = value_span(ui, s, n);
+  *before = d->prefix && d->prefix[0] ? ui_text_span(ui, s, n, d->prefix) + gap : 0;
+  *after = d->unit && d->unit[0] ? ui_text_span(ui, s, n, d->unit) + gap : 0;
+  if (value + *before + *after > room) *after = 0;
+  if (value + *before > room) *before = 0;
+}
+
+// Where the value shows: between the prefix and the unit.
+static spfx_rect number_area(spfx_ui *ui, const ui_surface *s, const ui_node *n) {
+  float before, after;
+  ui_number_sides(ui, s, n, &before, &after);
+  float left = (float)n->pad[UI_X][0] + before, right = (float)n->pad[UI_X][1] + after;
   return (spfx_rect){n->rect.x + left, n->rect.y, BAS_MAX(n->rect.w - left - right, 0.0f), n->rect.h};
 }
 
@@ -119,8 +137,10 @@ static void number_paint(spfx_ui_draw *draw, const ui_node *n) {
     spfx_ui_draw_rect(draw, r, (spfx_color){0}, ui_points(ui, ui_style_of(ui, n)->radius),
                       spfx_ui_points(ui, SPFX_UI_N_BORDER_W), danger);
   }
-  if (d->prefix) draw_side(draw, n, d->prefix, r.x + (float)n->pad[UI_X][0]);
-  if (d->unit)
+  float before, after;
+  ui_number_sides(ui, s, n, &before, &after);
+  if (before > 0) draw_side(draw, n, d->prefix, r.x + (float)n->pad[UI_X][0]);
+  if (after > 0)
     draw_side(draw, n, d->unit, r.x + r.w - (float)n->pad[UI_X][1] - ui_text_span(ui, s, n, d->unit));
   if (d->typing) {
     ui_line_paint(draw, n, &d->line, &d->view, area, focused);
@@ -417,13 +437,17 @@ uint32_t spfx_ui_number(spfx_ui *ui, const char *name, double *value, const spfx
       n->decl.value = d->unit ? bas_arena_printf(ui->arena, "%s %s", d->shown, d->unit)
                               : bas_arena_strdup(ui->arena, bas_str(d->shown));
   }
+  float digits = c.mixed && !d->typing ? spfx_ui_points(ui, SPFX_UI_N_MARK)
+                                       : ui_text_span(ui, s, n, d->view.text) + UI_CARET_W;
   if (fits) {
     float gap = spfx_ui_points(ui, UI_XS);
     float before = ui_text_span(ui, s, n, d->prefix), after = ui_text_span(ui, s, n, d->unit);
-    float content =
-        c.mixed && !d->typing ? spfx_ui_points(ui, SPFX_UI_N_MARK) : ui_text_span(ui, s, n, d->view.text);
-    content += (before > 0 ? before + gap : 0) + (after > 0 ? after + gap : 0);
-    ui_fit_width(ui, n, content, &d->kept, d->editing || d->typing);
+    digits += (before > 0 ? before + gap : 0) + (after > 0 ? after + gap : 0);
+    ui_fit_width(ui, n, digits, &d->kept, d->editing || d->typing);
+  } else {
+    // It keeps room for its own digits, and while it is edited it doesn't give any up.
+    d->kept = d->editing || d->typing ? BAS_MAX(d->kept, digits) : digits;
+    ui_keep_room(ui, n, d->kept);
   }
   n->decl.keys = UI_KEYS_TEXT | UI_KEYS_X | UI_KEYS_Y;
   n->decl.actions |= 1u << SPFX_UI_ACT_SET_VALUE | 1u << SPFX_UI_ACT_INCREMENT | 1u << SPFX_UI_ACT_DECREMENT;
@@ -449,26 +473,36 @@ static void slider_drop(spfx_ui *ui, void *state) {
   BAS_DELETE(ui->allocator, (ui_slider *)state);
 }
 
+bool ui_slider_handle(const spfx_ui *ui, const ui_node *node, spfx_rect *out) {
+  if (node->widget_free != slider_drop) return false;
+  const ui_slider *d = node->widget;
+  if (d->mixed) return false;
+  spfx_rect r = node->rect;
+  float side = BAS_MIN(spfx_ui_points(ui, SPFX_UI_N_MARK), r.h), travel = BAS_MAX(r.w - side, 0.0f);
+  *out = (spfx_rect){r.x + travel * d->fraction, r.y + (r.h - side) / 2, side, side};
+  return true;
+}
+
 static void slider_paint(spfx_ui_draw *draw, const ui_node *n) {
-  const ui_slider *d = n->widget;
   spfx_ui *ui = draw->ui;
-  spfx_rect r = n->rect;
-  float side = BAS_MIN(spfx_ui_points(ui, SPFX_UI_N_MARK), r.h), half = side / 2;
-  float travel = BAS_MAX(r.w - side, 0.0f), middle = r.y + r.h / 2, at = r.x + half + travel * d->fraction;
-  spfx_color track = ui_color(ui, SPFX_UI_C_BORDER);
-  spfx_color accent = ui_color(ui, n->disabled ? SPFX_UI_C_TEXT_DISABLED : SPFX_UI_C_ACCENT);
-  spfx_ui_draw_rect(draw, (spfx_rect){r.x, middle - UI_TRACK_H / 2, r.w, UI_TRACK_H}, track, UI_TRACK_H / 2,
-                    0, track);
-  if (d->mixed) {
-    ui_draw_icon(draw, SPFX_UI_ICON_DASH, (spfx_rect){r.x + (r.w - side) / 2, middle - half, side, side},
+  spfx_rect r = n->rect, handle;
+  bool outlined = ui->prefs.high_contrast, has_handle = ui_slider_handle(ui, n, &handle);
+  float middle = r.y + r.h / 2;
+  spfx_color filled = ui_color(ui, n->disabled ? SPFX_UI_C_TEXT_DISABLED
+                                   : outlined  ? SPFX_UI_C_ACCENT_FILL
+                                               : SPFX_UI_C_ACCENT);
+  ui_draw_track(draw, (spfx_rect){r.x, middle - UI_TRACK_H / 2, r.w, UI_TRACK_H},
+                has_handle ? handle.x + handle.w / 2 - r.x : 0, ui_color(ui, SPFX_UI_C_BORDER), filled,
+                outlined);
+  if (!has_handle) {
+    float side = BAS_MIN(spfx_ui_points(ui, SPFX_UI_N_MARK), r.h);
+    ui_draw_icon(draw, SPFX_UI_ICON_DASH, (spfx_rect){r.x + (r.w - side) / 2, middle - side / 2, side, side},
                  ui_muted(ui, n));
     return;
   }
-  spfx_ui_draw_rect(draw, (spfx_rect){r.x, middle - UI_TRACK_H / 2, at - r.x, UI_TRACK_H}, accent,
-                    UI_TRACK_H / 2, 0, accent);
   bool held = draw->surface->active == n->id;
-  spfx_ui_draw_rect(draw, (spfx_rect){at - half, middle - half, side, side},
-                    ui_color(ui, SPFX_UI_C_SURFACE_1), half, 1,
+  spfx_color accent = ui_color(ui, n->disabled ? SPFX_UI_C_TEXT_DISABLED : SPFX_UI_C_ACCENT);
+  spfx_ui_draw_rect(draw, handle, ui_color(ui, SPFX_UI_C_ON_ACCENT), handle.w / 2, 1,
                     held ? accent : ui_color(ui, SPFX_UI_C_BORDER_FIELD));
 }
 

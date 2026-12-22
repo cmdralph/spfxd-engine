@@ -41,8 +41,9 @@ static void paragraphs(spfx_ui *ui) {
                         .flags = SPFX_UI_WRAP, .gap = SPFX_UI_TOKEN(SPACE_XS)));
   static double height = 2.5;
   spfx_ui_label(ui, "When you press Jump, the fox jumps", NULL);
-  spfx_ui_number(ui, "height", &height, &(spfx_ui_number_desc){.unit = "m"});
-  spfx_ui_label(ui, "high,", BOX(.flags = SPFX_UI_GLUE));
+  spfx_ui_number(ui, "height", &height, &(spfx_ui_number_desc){.box = {.width = {.min = 1}}, .unit = "m"});
+  spfx_ui_label(ui, "high", NULL);
+  spfx_ui_label(ui, ",", BOX(.flags = SPFX_UI_GLUE));
   spfx_ui_label(ui, "as long as it stands on the ground.", BOX(.flags = SPFX_UI_WRAP));
   spfx_ui_end(ui);
   spfx_ui_end(ui);
