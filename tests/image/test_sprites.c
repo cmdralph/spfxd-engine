@@ -46,11 +46,14 @@ IMAGE_TEST(alpha_blends_display_values) {
   rig_reset(t, 16, 16, &environment);
   rig_sprite(t, rig_image(t, 16, 16, pixels), 0, 0, 16, 16);
   rig_draw(t);
+  // Half a step of rounding, and a twentieth for the hardware's own arithmetic. Mesa's software drivers blend
+  // in steps of the 8-bit target, which the graphics standards allow: each of the two products is rounded as
+  // well.
+  float tolerance = gfx_get_caps(t->gfx)->software ? 1.5f : 0.55f;
   for (int i = 0; i < 256; i++) {
-    // Half a step of rounding, and a twentieth for the hardware's own arithmetic.
     float a = (float)i / 255.0f;
     CHECK_PIXEL(i % 16, i / 16, 200 * a + 40 * (1 - a), 90 * a + 100 * (1 - a), 255 * a + 200 * (1 - a),
-                0.55f);
+                tolerance);
   }
 }
 
