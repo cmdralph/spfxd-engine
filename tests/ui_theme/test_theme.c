@@ -124,3 +124,24 @@ TEST(classes_have_their_names) {
   CHECK(memcmp(&tab->pad_x, &active->pad_x, sizeof(tab->pad_x)) == 0);
   spfx_ui_destroy(ui);
 }
+
+TEST(values_and_buttons_look_different) {
+  spfx_ui *ui = open();
+  if (!ui) return;
+  const ui_node choice = {.decl.widget = UI_W_COMBO};
+  const spfx_ui_style *field = &ui->styles.items[SPFX_UI_STYLE_FIELD].style;
+  CHECK(ui_style_of(ui, &choice) == field);
+  CHECK_INT(field->normal.fill.token, SPFX_UI_C_SURFACE_2);
+  CHECK_INT(ui->styles.items[SPFX_UI_STYLE_BUTTON].style.normal.fill.token, SPFX_UI_C_NONE);
+  CHECK_INT(ui->styles.items[SPFX_UI_STYLE_BUTTON].style.normal.border.token, SPFX_UI_C_BORDER_FIELD);
+  // Switched off, a button that never had an edge doesn't get one.
+  static const int bare[] = {SPFX_UI_STYLE_QUIET, SPFX_UI_STYLE_TAB, SPFX_UI_STYLE_MENU_ITEM};
+  for (int i = 0; i < BAS_COUNT(bare); i++)
+    CHECK_INT(ui->styles.items[bare[i]].style.disabled.border.token, SPFX_UI_C_NONE);
+  spfx_ui_theme theme;
+  spfx_ui_theme_default(&theme);
+  for (int mode = 0; mode < SPFX_UI_MODE_COUNT; mode++)
+    CHECK(memcmp(&theme.color[mode][SPFX_UI_C_SURFACE_1], &theme.color[mode][SPFX_UI_C_SURFACE_2],
+                 sizeof(spfx_color)) != 0);
+  spfx_ui_destroy(ui);
+}
