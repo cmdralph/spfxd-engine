@@ -76,6 +76,11 @@ void ses_lens_ray(const ses_lens *lens, spfx_vec2 pixel, spfx_vec3 *origin, spfx
 // Where the ray under a pixel meets a plane. False if it doesn't.
 bool ses_lens_on_plane(const ses_lens *lens, spfx_vec2 pixel, spfx_vec3 point, spfx_vec3 normal,
                        spfx_vec3 *out);
+// Widens a box in pixels, from `least` to `most`, to hold a flat convex shape of three or four corners. What
+// lies behind the eye is cut off, and with `in_view` everything outside the view as well. `any` tells whether
+// the box holds something yet.
+void ses_lens_see(const ses_lens *lens, const spfx_vec3 *corners, int count, bool in_view, bool *any,
+                  spfx_vec2 *least, spfx_vec2 *most);
 // Pixels that one unit at a place takes up.
 float ses_lens_scale(const ses_lens *lens, spfx_vec3 at);
 // The lens of the 2D layers, which look down -Z whatever the camera does.
