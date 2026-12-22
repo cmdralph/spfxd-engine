@@ -100,6 +100,11 @@ bool ses_marked(ses_session *ses, spfx_world *world, spfx_entity entity, ses_bod
 
 // ---- Picking ----
 
+static bool in_view(const ses_session *ses, spfx_vec2 pixel) {
+  spfx_rect r = ses->view.rect;
+  return pixel.x >= r.x && pixel.y >= r.y && pixel.x < r.x + r.w && pixel.y < r.y + r.h;
+}
+
 typedef struct hit {
   spfx_entity entity;
   bool front; // A layer in front of the 3D world.
@@ -186,7 +191,8 @@ static bool hits(ses_session *ses, const ses_body *body, const ses_lens *lens, c
   if (!body->axes) {
     spfx_vec2 at;
     float reach = ses->view.feel.marker_size * ses->view.scale * 0.5f;
-    if (!ses_lens_to_pixel(lens, body->centre, &at)) return false;
+    // A mark whose middle is outside the view isn't drawn.
+    if (!ses_lens_to_pixel(lens, body->centre, &at) || !in_view(ses, at)) return false;
     *distance = spfx_vec3_distance(origin, body->centre);
     return fabsf(at.x - pixel.x) <= reach && fabsf(at.y - pixel.y) <= reach;
   }
@@ -249,18 +255,20 @@ static void try_marks(search *s, spfx_entity parent) {
 
 spfx_entity ses_pick(ses_session *ses, spfx_vec2 pixel, spfx_vec3 *point) {
   spfx_world *world = ses_world(ses);
-  spfx_rect r = ses->view.rect;
-  if (!world || pixel.x < r.x || pixel.y < r.y || pixel.x >= r.x + r.w || pixel.y >= r.y + r.h)
-    return (spfx_entity){0};
+  if (!world || !in_view(ses, pixel)) return (spfx_entity){0};
   ses_lens lens = ses_lens_now(ses), layers = ses_lens_of_layers(&lens);
   search s = {.ses = ses, .world = world, .lens = &lens, .layers = &layers, .pixel = pixel};
-  // Exactly under the pointer first, then almost, and last what has only a mark.
+  // Icons are drawn over the scene, so they are in front for the pointer too. A running game draws none, and
+  // there what has only a mark comes last.
+  bool icons = !ses_running(ses);
+  if (icons) try_marks(&s, (spfx_entity){0});
+  // Exactly under the pointer first, then almost.
   for (int pass = 0; pass < 2 && !s.best.entity.id; pass++) {
     s.slop = pass == 1 ? ses->view.feel.pick_slop * ses->view.scale : 0;
     try_type(&s, SPFX_TYPE_SPRITE);
     try_type(&s, SPFX_TYPE_MESH);
   }
-  if (!s.best.entity.id) try_marks(&s, (spfx_entity){0});
+  if (!icons && !s.best.entity.id) try_marks(&s, (spfx_entity){0});
   if (point) *point = s.best.point;
   return s.best.entity;
 }
@@ -503,12 +511,11 @@ typedef struct marking {
 
 static void add_markers(marking *m, spfx_entity parent) {
   spfx_world *world = m->ses->edit;
-  const spfx_rect r = m->ses->view.rect;
   for (spfx_entity e = spfx_first_child(world, parent); e.id; e = spfx_next_sibling(world, e)) {
     ses_body body;
     spfx_vec2 p;
-    if (ses_marked(m->ses, world, e, &body) && ses_lens_to_pixel(&m->lens, body.centre, &p) && p.x >= r.x &&
-        p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h) {
+    if (ses_marked(m->ses, world, e, &body) && ses_lens_to_pixel(&m->lens, body.centre, &p) &&
+        in_view(m->ses, p)) {
       if (m->count < m->max)
         m->out[m->count] =
             (ses_marker){ses_item_of(m->ses, e), ses_kind_of(m->ses, e), p, spfx_active(world, e)};

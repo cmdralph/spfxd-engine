@@ -293,3 +293,93 @@ TEST(the_scene_can_go_away_under_a_held_button) {
     for (int then = BY_LETTING_GO; then <= BY_OPENING_ANOTHER; then++)
       hold_and_lose((held_as)how, (ending)then);
 }
+
+// ---- Marks, which are drawn over the scene ----
+
+static spfx_vec2 seen(rig *r, spfx_vec3 place) {
+  spfx_vec2 out = {NAN, NAN};
+  ses_view_to_pixel(r->ses, place, &out);
+  return out;
+}
+
+static const char *under_pointer(rig *r, float x, float y) {
+  move(r, x, y);
+  ses_item item = ses_hovered(r->ses);
+  return item.entity.id ? name_of(r, item) : "";
+}
+
+#define SKY                                                                                                  \
+  "\n[entity." OAK "]\nname = \"Sky\"\nsprite.size = [100.0, 100.0]\nsprite.layer = -5\n"
+
+TEST(a_mark_lies_in_front_of_what_is_drawn_under_it) {
+  rig r;
+  rig_start_with(&r, "mark-front",
+                 SKY "\n[entity." SUN "]\nname = \"Sun\"\nlight.kind = \"sun\"\n"
+                     "\n[entity." FOX "]\nname = \"Fox\"\nsprite.size = [1.0, 1.0]\n"
+                     "transform.position = [0.25, 0.0, 0.0]\n");
+  r.ses->view.pose = (ses_pose){.zoom = 1, .distance = 10};
+  CHECK_STR(under_pointer(&r, 400, 300), "Sun"); // Over the sky and over the fox.
+  CHECK_STR(under_pointer(&r, 389, 311), "Sun");
+  CHECK_STR(under_pointer(&r, 420, 300), "Fox"); // Beside the mark.
+  CHECK_STR(under_pointer(&r, 300, 300), "Sky");
+  click(&r, 400, 300);
+  CHECK_STR(only_selected(&r), "Sun");
+  click(&r, 400, 300); // Also when it is selected already.
+  CHECK_STR(only_selected(&r), "Sun");
+  drag(&r, 400, 300, 464, 300);
+  CHECK_VEC3(local_of(&r, SUN), 2, 0, 0, 1e-3);
+  CHECK_VEC3(local_of(&r, OAK), 0, 0, 0, 0);
+  CHECK_VEC3(local_of(&r, FOX), 0.25, 0, 0, 0);
+  // A mark whose middle is outside the view isn't drawn, so what is seen there is what is taken.
+  r.ses->view.pose.center = SPFX_VEC2(2 + 12.5f + 0.2f, 0);
+  CHECK_INT(ses_view_markers(r.ses, NULL, 0), 0);
+  CHECK_STR(under_pointer(&r, 3, 300), "Sky");
+  rig_end(&r);
+}
+
+TEST(a_mark_is_no_backdrop_even_with_one_inside) {
+  rig r;
+  rig_start_with(&r, "mark-sky",
+                 "\n[entity." CAMERA "]\nname = \"Camera\"\ncamera.projection = \"orthographic\"\n"
+                 "transform.position = [0.0, 0.0, 10.0]\n"
+                 "\n[entity." OAK "]\nname = \"Sky\"\nparent = \"" CAMERA "\"\n"
+                 "transform.position = [0.0, 0.0, -10.0]\nsprite.size = [100.0, 100.0]\n");
+  r.ses->view.pose = (ses_pose){.zoom = 1, .distance = 10};
+  drag(&r, 400, 300, 464, 300);
+  CHECK_VEC3(world_of(&r, CAMERA), 2, 0, 10, 1e-3);
+  CHECK_STR(only_selected(&r), "Camera");
+  rig_end(&r);
+}
+
+TEST(a_mark_lies_in_front_of_the_ground) {
+  rig r;
+  rig_start_with(&r, "mark-ground",
+                 "\n[entity." FOX "]\nname = \"Ground\"\nmesh.mesh = \"@" KNIGHT " models/knight.glb\"\n"
+                 "transform.scale = [30.0, 0.01, 30.0]\n"
+                 "\n[entity." SUN "]\nname = \"Lamp\"\nlight.kind = \"point\"\n"
+                 "transform.position = [0.0, -0.5, 0.0]\n"); // Below the ground, and still its icon is seen.
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  look_from(&r, SPFX_VEC3(0, 6, 8), -35, 0);
+  spfx_vec2 lamp = seen(&r, SPFX_VEC3(0, -0.5f, 0));
+  CHECK_STR(under_pointer(&r, lamp.x, lamp.y), "Lamp");
+  CHECK_STR(under_pointer(&r, lamp.x + 40, lamp.y), "Ground");
+  click(&r, lamp.x, lamp.y);
+  CHECK_STR(only_selected(&r), "Lamp");
+  rig_end(&r);
+}
+
+TEST(a_game_draws_no_marks_so_they_stay_behind) {
+  rig r;
+  rig_start_with(&r, "mark-play",
+                 "\n[entity." SUN "]\nname = \"Sun\"\nlight.kind = \"sun\"\n"
+                 "\n[entity." FOX "]\nname = \"Fox\"\nsprite.size = [1.0, 1.0]\n"
+                 "\n[entity." CAMERA "]\nname = \"Camera\"\ntransform.position = [0.0, 0.0, 10.0]\n"
+                 "camera.projection = \"orthographic\"\ncamera.height = 18.75\n");
+  r.ses->view.pose = (ses_pose){.zoom = 1, .distance = 10};
+  CHECK_STR(under_pointer(&r, 400, 300), "Camera"); // While editing, the later of two marks in one place.
+  rig_play(&r);
+  CHECK(ses_play_start(r.ses));
+  rig_playing(&r);
+  CHECK_STR(under_pointer(&r, 400, 300), "Fox");
+  rig_end(&r);
+}

@@ -391,8 +391,11 @@ void ses_view_press(ses_session *ses, const ses_pointer *p) {
   item = ses_item_of(ses, ses_pick(ses, p->position, &point));
   ses_lens lens = ses_lens_now(ses);
   ses_outline_shape shape;
+  ses_body body;
+  // A mark is small whatever lies inside its thing, so it is never a backdrop.
   if (!item.entity.id ||
-      (!ses_selected(ses, item) && ses_shape(ses, item.entity, &lens, &shape) && is_backdrop(ses, &shape)))
+      (!ses_selected(ses, item) && !ses_marked(ses, ses->edit, item.entity, &body) &&
+       ses_shape(ses, item.entity, &lens, &shape) && is_backdrop(ses, &shape)))
     press_empty(ses, item);
   else
     press_item(ses, item, point);
