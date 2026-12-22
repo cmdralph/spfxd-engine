@@ -143,6 +143,12 @@ SPFX_API void spfx_store_saved(spfx_store *store, spfx_id doc, const void *text,
 // MISSING. True if it was closed. If the file comes back, spfx_store_reload takes it in as usual. Undoing a
 // step that touched a closed document reports and drops that step.
 SPFX_API bool spfx_store_removed(spfx_store *store, spfx_id doc);
+// Writes up to capacity IDs of the open documents, lowest ID first, and returns how many there are.
+SPFX_API size_t spfx_store_documents(const spfx_store *store, spfx_id *out, size_t capacity);
+// The path a document was loaded or created with, or moved to since; NULL for an unknown ID.
+SPFX_API const char *spfx_store_path(const spfx_store *store, spfx_id doc);
+// Tells the store that the document's file was renamed. Only diagnostics and hints use the path.
+SPFX_API void spfx_store_moved(spfx_store *store, spfx_id doc, const char *path);
 
 // ---- Reading ----
 
@@ -182,6 +188,8 @@ SPFX_API void spfx_doc_merge_key(spfx_store *store, const char *key);
 SPFX_API bool spfx_doc_commit(spfx_store *store);
 // Reverts the whole open step.
 SPFX_API void spfx_doc_cancel(spfx_store *store);
+// True between a begin and the matching commit or cancel. Reload and removed refuse to work then.
+SPFX_API bool spfx_doc_step_open(const spfx_store *store);
 
 // Sets a field to TOML text, or unsets it with NULL. A value equal to the default unsets it. Setting the
 // same field again within one step keeps the first previous value, so a drag is one undo.
