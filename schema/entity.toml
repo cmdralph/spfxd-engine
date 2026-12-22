@@ -1,0 +1,13 @@
+schema = 1
+
+# Every event is about one entity: the generator adds `entity` as the first field.
+[event.despawned]
+id = 1
+doc = "An entity is going away. Its data can still be read while this is handled."
+sheet = "{entity} is destroyed"
+
+[function.despawn]
+c = "spfx_despawn"
+doc = "Removes an entity and its children."
+sheet = "Destroy {entity}"
+params = [{ name = "entity", type = "entity" }]
