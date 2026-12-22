@@ -1,4 +1,4 @@
-// What renderer.c, draw.c and pipelines.c share. Nothing else includes it.
+// What renderer.c, draw.c, pipelines.c and gather.c share. Nothing else includes it.
 #ifndef RND_INTERNAL_H
 #define RND_INTERNAL_H
 
