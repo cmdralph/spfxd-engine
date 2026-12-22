@@ -174,6 +174,9 @@ typedef struct app_ui {
   spfx_ui *ui;
   spfx_ui_surface screen;
   spfx_ui_surface_desc desc;
+  spfx_ui_build_fn build, overlay; // The game's, and a tool's on top of it.
+  void *build_user, *overlay_user;
+  bool on_demand; // What the game asked for.
   double wake_at; // app->clock when it wants its next update.
   bool redraw;
 } app_ui;
@@ -188,7 +191,7 @@ typedef struct app_scenes {
   bool waiting;     // `wanted` replaces the world's contents when it has arrived.
   bool started;     // `start` has been called.
   bool incomplete;  // The current scene lacks scripts that couldn't be loaded.
-  bool said_change; // That the current scene changed.
+  uint64_t content; // Hash of the current scene's payload.
   bool said_camera; // That it has none.
   spfx_id settings; // Their asset.
   bas_map scripts;  // Those that are loaded.

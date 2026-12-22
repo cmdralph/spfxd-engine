@@ -1,5 +1,6 @@
 // The UI on the game's screen: what it needs from the system, its size and its input.
 #include "app/app.h"
+#include "app/overlay.h"
 
 #include <SDL3/SDL.h>
 #include <spfx/math.h>
@@ -103,17 +104,50 @@ static void fill_size(spfx_app *app) {
   }
 }
 
-spfx_ui_surface spfx_app_ui_screen(spfx_app *app, const spfx_ui_surface_desc *desc) {
-  spfx_ui *ui = spfx_app_ui(app);
-  if (!ui) return (spfx_ui_surface){0};
-  app->ui.desc = *desc;
+static void build_screen(spfx_ui *ui, void *user) {
+  // Copied, because either may be replaced while it runs.
+  app_ui parts = ((spfx_app *)user)->ui;
+  if (parts.build) parts.build(ui, parts.build_user);
+  if (parts.overlay) parts.overlay(ui, parts.overlay_user);
+}
+
+static void set_screen(spfx_app *app) {
+  app->ui.desc = (spfx_ui_surface_desc){
+      .on_demand = app->ui.on_demand && !app->ui.overlay, .build = build_screen, .user = app};
   fill_size(app);
   app->stale = true;
   if (app->ui.screen.id)
-    spfx_ui_surface_set(ui, app->ui.screen, &app->ui.desc);
+    spfx_ui_surface_set(app->ui.ui, app->ui.screen, &app->ui.desc);
   else
-    app->ui.screen = spfx_ui_surface_create(ui, &app->ui.desc);
+    app->ui.screen = spfx_ui_surface_create(app->ui.ui, &app->ui.desc);
+}
+
+spfx_ui_surface spfx_app_ui_screen(spfx_app *app, const spfx_ui_surface_desc *desc) {
+  spfx_ui *ui = spfx_app_ui(app);
+  if (!ui) return (spfx_ui_surface){0};
+  if (!desc->build && !app->ui.build) return spfx_ui_surface_create(ui, desc); // Which says what's wrong.
+  if (desc->build) {
+    app->ui.build = desc->build;
+    app->ui.build_user = desc->user;
+  }
+  app->ui.on_demand = desc->on_demand;
+  set_screen(app);
   return app->ui.screen;
+}
+
+void app_ui_overlay(spfx_app *app, spfx_ui_build_fn build, void *user) {
+  if (!build && !app->ui.overlay) return;
+  if (!spfx_app_ui(app)) return;
+  app->ui.overlay = build;
+  app->ui.overlay_user = user;
+  if (build || app->ui.build) {
+    set_screen(app);
+    return;
+  }
+  // Nothing is left to show.
+  spfx_ui_surface_destroy(app->ui.ui, app->ui.screen);
+  app->ui.screen = (spfx_ui_surface){0};
+  app->stale = true;
 }
 
 void app_ui_resize(spfx_app *app) {
