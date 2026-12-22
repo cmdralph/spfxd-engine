@@ -1,5 +1,5 @@
-// The backend on SDL's GPU API, which runs on Metal and Vulkan: the device, resources and windows. sdl_draw.c
-// records frames.
+// The backend on SDL's GPU API, which runs on Metal and Vulkan: the device, resources and windows.
+// sdl_upload.c brings data to the GPU, sdl_draw.c records frames.
 //
 // SDL counts the uses of every buffer and texture, so releasing one is safe while the GPU still reads it.
 // "Cycling" is SDL's word for giving a buffer or texture fresh memory while the GPU still uses the old one.
@@ -7,12 +7,7 @@
 // size.
 #include "gfx/sdl_gpu.h"
 
-#define STAGING_BYTES (4u << 20)
-#define STAGING_SMALL (1u << 20) // Larger writes get staging memory of their own.
-#define STAGING_SHARED_MAX                                                                                   \
-  (16u << 20)                   // Beyond this per frame too, so that a loading peak isn't kept forever.
-#define LOADING_MAX (64u << 20) // Loading waits for the GPU after this much, which bounds memory.
-#define BUFFER_MAX  (1u << 30)  // What every supported device can allocate at once.
+#define BUFFER_MAX (1u << 30) // What every supported device can allocate at once.
 
 // SDL fills shader sets by these numbers, and its Vulkan backend shows 4 KB of a uniform slot.
 _Static_assert(SPFX_SHADER_MAX_TEXTURES == 16 && SPFX_SHADER_UNIFORM_SLOTS == 4, "SDL's limits per stage");
@@ -116,7 +111,7 @@ static SDL_GPUVertexElementFormat vertex_format(gfx_vertex_format format) {
   return SDL_GPU_VERTEXELEMENTFORMAT_INVALID;
 }
 
-// ---- Staging ----
+// ---- Transfer buffers ----
 
 SDL_GPUTransferBuffer *gfx_sdl_transfer_buffer(sdl_ctx *ctx, SDL_GPUTransferBufferUsage usage,
                                                uint32_t bytes) {
@@ -130,43 +125,6 @@ SDL_GPUTransferBuffer *gfx_sdl_transfer_buffer(sdl_ctx *ctx, SDL_GPUTransferBuff
   if (bytes > BUFFER_MAX) SDL_SetError("%u bytes in one piece is more than graphics memory allows", bytes);
   // On Metal a failed allocation still gives an object, which SDL would crash on, even when releasing it.
   return capture_end(&capture, buffer != NULL) ? buffer : NULL;
-}
-
-typedef struct staged {
-  SDL_GPUTransferBuffer *buffer;
-  uint32_t offset;
-  bool own; // To be released after the copy is recorded.
-} staged;
-
-// Copies data to memory the GPU can read, padded with zeros. Call it before opening a copy pass, because
-// while loading it may wait for the GPU.
-static bool stage(sdl_ctx *ctx, const void *data, size_t bytes, uint32_t padded, staged *out) {
-  if (!ctx->commands && ctx->staged_bytes > LOADING_MAX && !gfx_sdl_idle(ctx)) return false;
-  *out = (staged){.own = padded > STAGING_SMALL || ctx->staged_bytes > STAGING_SHARED_MAX};
-  if (out->own) {
-    out->buffer = gfx_sdl_transfer_buffer(ctx, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, padded);
-  } else {
-    if (padded > STAGING_BYTES - ctx->staging_used) ctx->staging_used = 0;
-    out->buffer = ctx->staging;
-    out->offset = ctx->staging_used;
-  }
-  if (!out->buffer) return false;
-  uint8_t *memory = SDL_MapGPUTransferBuffer(ctx->device, out->buffer, !out->own && out->offset == 0);
-  if (!memory) {
-    if (out->own) SDL_ReleaseGPUTransferBuffer(ctx->device, out->buffer);
-    return false;
-  }
-  memcpy(memory + out->offset, data, bytes);
-  memset(memory + out->offset + bytes, 0, padded - bytes);
-  SDL_UnmapGPUTransferBuffer(ctx->device, out->buffer);
-  // Texture copies need offsets that are a multiple of the texel size, at most 16.
-  if (!out->own) ctx->staging_used += (padded + 15) & ~15u;
-  ctx->staged_bytes += padded;
-  return true;
-}
-
-static void unstage(sdl_ctx *ctx, const staged *from) {
-  if (from->own) SDL_ReleaseGPUTransferBuffer(ctx->device, from->buffer);
 }
 
 // ---- Buffers ----
@@ -209,15 +167,15 @@ static bool buffer_write(void *context, void *object, uint32_t offset, const voi
   sdl_ctx *ctx = context;
   sdl_buffer *buffer = object;
   uint32_t padded = (bytes + 3) & ~3u; // Metal copies whole words.
-  staged from;
-  if (!stage(ctx, data, bytes, padded, &from)) return false;
+  sdl_staged from;
+  if (!gfx_sdl_stage(ctx, data, bytes, padded, &from)) return false;
   SDL_GPUCopyPass *copy = gfx_sdl_copy_begin(ctx);
   if (copy)
     SDL_UploadToGPUBuffer(
         copy, &(SDL_GPUTransferBufferLocation){.transfer_buffer = from.buffer, .offset = from.offset},
         &(SDL_GPUBufferRegion){.buffer = buffer->gpu, .offset = offset, .size = padded},
         padded == buffer->bytes);
-  unstage(ctx, &from);
+  gfx_sdl_unstage(ctx, &from);
   return copy && gfx_sdl_copy_end(ctx);
 }
 
@@ -272,8 +230,8 @@ static bool texture_write(void *context, void *object, const gfx_region *region,
   sdl_texture *texture = object;
   uint64_t bytes = (uint64_t)region->width * region->height * gfx_sdl_texel_bytes(texture->format);
   if (bytes > BUFFER_MAX) return SDL_SetError("More than 1 GB of pixels at once. Write them in parts");
-  staged from;
-  if (!stage(ctx, pixels, (size_t)bytes, (uint32_t)bytes, &from)) return false;
+  sdl_staged from;
+  if (!gfx_sdl_stage(ctx, pixels, (size_t)bytes, (uint32_t)bytes, &from)) return false;
   SDL_GPUCopyPass *copy = gfx_sdl_copy_begin(ctx);
   if (copy)
     SDL_UploadToGPUTexture(copy,
@@ -289,7 +247,7 @@ static bool texture_write(void *context, void *object, const gfx_region *region,
                                                    .h = region->height,
                                                    .d = 1},
                            region->discard && !texture->target);
-  unstage(ctx, &from);
+  gfx_sdl_unstage(ctx, &from);
   return copy && gfx_sdl_copy_end(ctx);
 }
 
@@ -730,7 +688,7 @@ static void destroy(void *context) {
       if (ctx->samplers[i / 2][i % 2]) SDL_ReleaseGPUSampler(ctx->device, ctx->samplers[i / 2][i % 2]);
     if (ctx->shadow_sampler) SDL_ReleaseGPUSampler(ctx->device, ctx->shadow_sampler);
     if (ctx->empty_fragment) SDL_ReleaseGPUShader(ctx->device, ctx->empty_fragment);
-    if (ctx->staging) SDL_ReleaseGPUTransferBuffer(ctx->device, ctx->staging);
+    gfx_sdl_staging_release(ctx);
     SDL_DestroyGPUDevice(ctx->device);
   }
   BAS_ARRAY_FREE(ctx->allocator, &ctx->showing);
@@ -794,8 +752,7 @@ static bool set_up(sdl_ctx *ctx, bool hardware_only) {
                                SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
   ctx->depth_format = full ? SDL_GPU_TEXTUREFORMAT_D32_FLOAT : SDL_GPU_TEXTUREFORMAT_D24_UNORM;
   ctx->caps.samples = find_samples(ctx);
-  ctx->staging = gfx_sdl_transfer_buffer(ctx, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, STAGING_BYTES);
-  return ctx->staging && create_samplers(ctx) && create_dummies(ctx);
+  return create_samplers(ctx) && create_dummies(ctx);
 }
 
 void *gfx_sdl_open(const gfx_desc *desc, bool hardware_only, const gfx_ops **ops) {

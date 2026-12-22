@@ -1,4 +1,4 @@
-// The recording half of the SDL GPU backend: frames, streams, passes, draws and readbacks.
+// The recording half of the SDL GPU backend: frames, passes, draws and readbacks.
 //
 // One command buffer holds a whole frame. Writes come between render passes and are recorded there in a copy
 // pass, so the GPU sees them in the order the caller made them: a draw reads what was written before it, also
@@ -101,6 +101,7 @@ bool gfx_sdl_frame_begin(void *context) {
   if (!ctx->commands) return lose(ctx);
   ctx->frame = frame;
   ctx->staged_bytes = 0;
+  gfx_sdl_staging_age(ctx);
   return true;
 }
 
@@ -116,58 +117,6 @@ bool gfx_sdl_frame_end(void *context) {
   // After the frame, so that the screens get what it drew. Also when it failed: the images must go back.
   while (ctx->showing.count) gfx_sdl_show(ctx, ctx->showing.items[0]);
   return !ctx->lost;
-}
-
-// ---- Streams ----
-
-void *gfx_sdl_stream_create(void *context, uint32_t capacity, bool index) {
-  sdl_ctx *ctx = context;
-  if (capacity > UINT32_MAX / GFX_FRAMES_IN_FLIGHT) {
-    SDL_SetError("A stream of %u bytes is too large", capacity);
-    return NULL;
-  }
-  sdl_buffer *stream = gfx_sdl_buffer_new(ctx, capacity, index, "stream");
-  if (!stream) return NULL;
-  stream->staging =
-      gfx_sdl_transfer_buffer(ctx, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, capacity * GFX_FRAMES_IN_FLIGHT);
-  if (!stream->staging) {
-    gfx_sdl_buffer_destroy(ctx, stream);
-    return NULL;
-  }
-  return stream;
-}
-
-static uint32_t stream_region(const sdl_ctx *ctx, const sdl_buffer *stream) {
-  return (uint32_t)(ctx->frame % GFX_FRAMES_IN_FLIGHT) * stream->bytes;
-}
-
-void *gfx_sdl_stream_map(void *context, void *object) {
-  sdl_ctx *ctx = context;
-  sdl_buffer *stream = object;
-  // The frame that last used this region is finished, so SDL needn't cycle.
-  uint8_t *memory = SDL_MapGPUTransferBuffer(ctx->device, stream->staging, false);
-  return memory ? memory + stream_region(ctx, stream) : NULL;
-}
-
-void gfx_sdl_stream_flush(void *context, void *object, uint32_t from, uint32_t to) {
-  sdl_ctx *ctx = context;
-  sdl_buffer *stream = object;
-  SDL_UnmapGPUTransferBuffer(ctx->device, stream->staging);
-  // Metal copies whole words.
-  from &= ~3u;
-  to = BAS_MIN((to + 3) & ~3u, stream->bytes);
-  if (from >= to) return;
-  SDL_GPUCopyPass *copy = gfx_sdl_copy_begin(ctx);
-  if (!copy) return;
-  // The previous frame may still be drawing from the buffer. Its first write in a frame therefore gets a
-  // fresh copy; later ones must keep what this frame already wrote.
-  bool cycle = stream->flushed_frame != ctx->frame;
-  stream->flushed_frame = ctx->frame;
-  SDL_UploadToGPUBuffer(copy,
-                        &(SDL_GPUTransferBufferLocation){.transfer_buffer = stream->staging,
-                                                         .offset = stream_region(ctx, stream) + from},
-                        &(SDL_GPUBufferRegion){.buffer = stream->gpu, .offset = from, .size = to - from},
-                        cycle);
 }
 
 // ---- Passes ----
