@@ -247,6 +247,10 @@ uint32_t spfx_count(const spfx_world *w, spfx_type type) {
 
 bool spfx_page(const spfx_world *w, spfx_type type, uint32_t index, spfx_span *span) {
   const wld_pool *pool = type < SPFX_MAX_TYPES ? w->pools[type] : NULL;
+  if (type == SPFX_TYPE_TRANSFORM)
+    wld_report(w, "world.no-pages", (spfx_entity){0}, NULL, 0, "Loop over transforms with spfx_next.",
+               "%s asked for the pages of the transforms, which are not stored in runs.",
+               wld_site_text(w, NULL, 0).text);
   if (!pool || index >= (uint32_t)pool->pages.count) return false;
   uint32_t before = index < 5 ? 8 * ((1u << index) - 1) : 248 + (index - 5) * 256;
   if (before >= pool->used) return false;

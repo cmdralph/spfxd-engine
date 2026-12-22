@@ -234,7 +234,8 @@ typedef struct spfx_span {
   uint32_t count;
 } spfx_span;
 
-// Fills span with run number `page` of a type; false past the last one.
+// Fills span with run number `page` of a type; false past the last one. Transforms are not stored in runs:
+// asking for theirs is reported and returns false, so loop over them with spfx_next.
 SPFX_API bool spfx_page(const spfx_world *world, spfx_type type, uint32_t page, spfx_span *span);
 
 // ---- Transforms ----

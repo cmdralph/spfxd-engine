@@ -304,6 +304,16 @@ TEST(a_loop_does_not_visit_rows_that_come_back_during_it) {
   core_close(&c);
 }
 
+TEST(asking_for_the_pages_of_transforms_is_reported) {
+  core c;
+  core_open(&c);
+  spfx_spawn(c.w, NULL);
+  spfx_span span;
+  CHECK(!spfx_page(c.w, SPFX_TYPE_TRANSFORM, 0, &span));
+  CHECK(core_told(&c, "world.no-pages"));
+  core_close(&c);
+}
+
 TEST(different_mistakes_without_a_line_are_each_told) {
   core c;
   core_open(&c);
