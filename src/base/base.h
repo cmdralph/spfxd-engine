@@ -6,6 +6,11 @@
 #include <stdarg.h>
 #include <string.h>
 
+#ifdef __cplusplus
+extern "C" {
+#define _Noreturn [[noreturn]]
+#endif
+
 #ifdef NDEBUG
 #define BAS_ASSERT(cond, message) ((void)sizeof(cond))
 #else
@@ -84,6 +89,12 @@ char *bas_arena_vprintf(bas_arena *arena, const char *format, va_list args) SPFX
 #define BAS_ARRAY_FREE(a, array)                                                                             \
   (bas_free((a), (array)->items, sizeof((array)->items[0]) * (size_t)(array)->capacity),                     \
    (array)->items = NULL, (array)->count = (array)->capacity = 0)
+// C++ has no implicit conversion from void *, so shims reserve with this one.
+#define BAS_RESERVE_CXX(a, array, n)                                                                         \
+  ((n) > (array)->capacity                                                                                   \
+       ? (void)((array)->items = static_cast<decltype((array)->items)>(bas_array_grow(                       \
+                    (a), (array)->items, &(array)->capacity, (n), sizeof((array)->items[0]))))               \
+       : (void)0)
 void *bas_array_grow(spfx_allocator a, void *items, int *capacity, int needed, size_t item_size);
 
 // ---- Hash map from a non-zero 64-bit key to a 64-bit value
@@ -147,4 +158,7 @@ uint64_t bas_hash_u64(uint64_t value);
 // Fills in the message from a format and delivers the diagnostic. A sink without a function prints to stderr.
 void bas_report(spfx_diag_sink sink, spfx_diag diag, const char *format, ...) SPFX_PRINTF(3, 4);
 
+#ifdef __cplusplus
+}
+#endif
 #endif

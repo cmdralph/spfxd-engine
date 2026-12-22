@@ -26,3 +26,8 @@ foreach(folder IN LISTS folders)
   set_tests_properties(${name} PROPERTIES TIMEOUT 60 ENVIRONMENT "SPFX_TEST_OUTPUT=${CMAKE_BINARY_DIR}/test-output")
 endforeach()
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/test-output")
+
+# The tools load the shader compiler from the folder of the program that uses them.
+foreach(library IN LISTS SPFX_SLANG_LIBRARIES)
+  file(COPY "${library}" DESTINATION "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+endforeach()
