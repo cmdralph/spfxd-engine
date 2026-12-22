@@ -109,7 +109,8 @@ static void begin_row(spfx_ui *ui, const char *id) {
 }
 
 static void inspector(spfx_ui *ui, screen_page *page) {
-  spfx_ui_begin(ui, BOX(.id = "inspector", .style = SPFX_UI_STYLE_PANEL, .width = SPFX_UI_PT(300),
+  spfx_ui_begin(ui, BOX(.id = "inspector", .style = SPFX_UI_STYLE_PANEL,
+                        .width = SPFX_UI_PT(2.5f * spfx_ui_points(ui, SPFX_UI_N_LABEL_W)),
                         .height = SPFX_UI_GROW, .pad_x = SPFX_UI_TOKEN(SPACE_M),
                         .pad_y = SPFX_UI_TOKEN(SPACE_M), .gap = SPFX_UI_TOKEN(SPACE_XS)));
   spfx_ui_label(ui, "Fox",
@@ -173,8 +174,7 @@ static void popups(spfx_ui *ui, screen_page *page) {
   page->opened = true;
   bool dialog = page->popup == DIALOG_POPUP;
   if (!spfx_ui_popup_begin(ui, name,
-                           BOX(.flags = dialog ? SPFX_UI_MODAL : 0,
-                               .width = dialog ? SPFX_UI_PT(340) : (spfx_ui_size){0},
+                           BOX(.flags = dialog ? SPFX_UI_MODAL : 0, .width = SPFX_UI_PT(dialog ? 340 : 260),
                                .pad_x = SPFX_UI_TOKEN(SPACE_L), .pad_y = SPFX_UI_TOKEN(SPACE_L),
                                .gap = SPFX_UI_TOKEN(SPACE_S))))
     return;
