@@ -89,8 +89,9 @@ TEST(command_scene_new_adds_a_filled_scene) {
   char *made = text_of(&r, scene);
   CHECK(strstr(made, "name = \"Camera\"") != NULL);
   CHECK(strstr(made, "camera.projection = \"orthographic\"") != NULL);
-  CHECK(strstr(made, "light.kind = \"sun\"") != NULL);
-  CHECK(strstr(made, "sprite.size = [2.0, 2.0]") != NULL);
+  CHECK(strstr(made, "camera.background = \"#3e4a61\"") != NULL);
+  // Only a new project's first scene has things in it.
+  CHECK(strstr(made, "sprite.") == NULL);
   r.context.focus = scene;
   CHECK(run(&r, "undo"));
   char *undone = text_of(&r, scene);
@@ -138,6 +139,10 @@ TEST(command_every_one_is_described) {
     CHECK(strcmp(previous, command->name) < 0);
     previous = command->name;
     CHECK(command->title && *command->title);
+    // Titles are read on screen in sentence case.
+    for (const char *word = strchr(command->title, ' '); word; word = strchr(word + 1, ' '))
+      if (word[1] >= 'A' && word[1] <= 'Z' && strncmp(word + 1, "ID", 2) != 0)
+        test_fail(__FILE__, __LINE__, "\"%s\" is not in sentence case", command->title);
     CHECK(command->summary && command->summary[strlen(command->summary) - 1] == '.');
     CHECK(strlen(command->summary) <= 60); // One line of "spfx help".
     for (int p = 0; p < SPFX_COMMAND_PARAMS && command->params[p].name; p++)
@@ -150,7 +155,7 @@ TEST(command_every_one_is_described) {
 
   char *docs = spfx_commands_write_docs(all, (spfx_allocator){0});
   CHECK(docs != NULL);
-  CHECK(strstr(docs, "## entity.add\n\nAdd Entity. Adds an empty entity") != NULL);
+  CHECK(strstr(docs, "## entity.add\n\nAdd entity. Adds an empty entity") != NULL);
   CHECK(strstr(docs, "spfx entity.add <doc> <name> [parent]") != NULL);
   CHECK(strstr(docs, "| `name` | What to call it. |") != NULL);
   CHECK(strstr(docs, "Example: `spfx set scenes/level1.scene.toml Lights/Torch light.range 8`") != NULL);
@@ -232,7 +237,13 @@ TEST(command_new_names_the_project) {
   snprintf(path, sizeof(path), "%s/Caf\xc3\xa9 \xf0\x9f\x8e\xae/project.toml", folder);
   char *settings = read_text(path);
   CHECK(strstr(settings, "name = \"Caf\xc3\xa9 \xf0\x9f\x8e\xae\"") != NULL);
+  CHECK(strstr(settings, "scenes/main.scene.toml") != NULL);
   SDL_free(settings);
+  snprintf(path, sizeof(path), "%s/Caf\xc3\xa9 \xf0\x9f\x8e\xae/scenes/main.scene.toml", folder);
+  char *scene = read_text(path);
+  CHECK(strstr(scene, "name = \"Camera\"") && strstr(scene, "name = \"Ground\"") &&
+        strstr(scene, "name = \"Square\""));
+  SDL_free(scene);
 
   CHECK(!spfx_command_run(commands, &context, line)); // It holds a project already.
   snprintf(line, sizeof(line), "new \"%s/two\" \"Second Game\"", folder);

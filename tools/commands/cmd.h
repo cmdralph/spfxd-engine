@@ -57,8 +57,9 @@ bool cmd_run(spfx_commands *commands, const spfx_command_context *context, spfx_
 
 // ---- scene.c ----
 
-// Puts a camera, a light and a square into an empty scene. False if the store refused.
-bool cmd_fill_scene(spfx_store *store, spfx_id scene);
+// Puts a camera into an empty scene, and for a new project's first scene (starter) the ground and the square
+// too. False if the store refused.
+bool cmd_fill_scene(spfx_store *store, spfx_id scene, bool starter);
 extern const spfx_command cmd_scene_new_command;
 
 // The ones that change documents: builtin.c.

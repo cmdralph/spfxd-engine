@@ -4,27 +4,32 @@
 
 #define SCENE_SUFFIX ".scene.toml"
 
-bool cmd_fill_scene(spfx_store *store, spfx_id scene) {
-  // Enough that the first run shows something. All else stays at the components' own defaults, so that this
-  // decides nothing about looks.
+bool cmd_fill_scene(spfx_store *store, spfx_id scene, bool starter) {
+  // What each holds is the design's choice: docs/design/first-scene.md. All else stays at the components'
+  // own defaults. The camera comes first, as every scene has it.
   static const struct {
-    const char *name, *component, *key[2], *value[2];
+    const char *name, *component, *key[3], *value[3];
   } START[] = {
       {"Camera",
        "camera",
-       {"transform.position", "camera.projection"},
-       {"[0.0, 0.0, 10.0]", "\"orthographic\""}},
-      {"Sun", "light", {"transform.rotation", "light.kind"}, {"[-50.0, 30.0, 0.0]", "\"sun\""}},
-      // A sprite with no picture is a white square, and would be one pixel large without a size.
-      {"Square", "sprite", {"sprite.size", NULL}, {"[2.0, 2.0]", NULL}},
+       {"transform.position", "camera.projection", "camera.background"},
+       {"[0.0, 0.0, 10.0]", "\"orthographic\"", "\"#3E4A61\""}},
+      {"Ground",
+       "sprite",
+       {"transform.position", "sprite.size", "sprite.color"},
+       {"[0.0, -4.0, 0.0]", "[100.0, 4.0]", "\"#5F7186\""}},
+      {"Square",
+       "sprite",
+       {"transform.position", "sprite.size", "sprite.color"},
+       {"[0.0, -1.0, 0.0]", "[2.0, 2.0]", "\"#F2A65A\""}},
   };
   spfx_id after = {0};
-  for (int i = 0; i < BAS_COUNT(START); i++) {
+  for (int i = 0; i < (starter ? BAS_COUNT(START) : 1); i++) {
     spfx_at at = spfx_doc_add(store, (spfx_at){scene, {0}}, "entity", after);
     if (!at.object.value || !spfx_doc_set_string(store, at, "name", START[i].name) ||
         !spfx_doc_add_component(store, at, START[i].component))
       return false;
-    for (int k = 0; k < 2 && START[i].key[k]; k++)
+    for (int k = 0; k < 3; k++)
       if (!spfx_doc_set(store, at, START[i].key[k], START[i].value[k])) return false;
     after = at.object;
   }
@@ -62,15 +67,16 @@ static bool run_scene_new(spfx_call *call) {
     return spfx_call_fail(call, bas_arena_printf(&call->arena, "There is already a file %s.", normal),
                           "Give the scene another name.");
   spfx_id scene = spfx_store_new(call->store, "scene", normal);
-  if (!scene.value || !cmd_fill_scene(call->store, scene)) return false;
+  if (!scene.value || !cmd_fill_scene(call->store, scene, false)) return false;
   spfx_call_print(call, bas_arena_printf(&call->arena, "Made the scene %s.", normal));
   return true;
 }
 
 const spfx_command cmd_scene_new_command = {
     .name = "scene.new",
-    .title = "New Scene",
-    .summary = "Adds a scene with a camera, a light and a square.",
+    .title = "New scene",
+    .summary = "Adds a scene with a camera.",
+    .shortcut = "mod+n",
     .example = "scenes/level2.scene.toml",
     .params = {{"path", SPFX_PARAM_STRING, false, "The new file, ending in .scene.toml."}},
     .flags = SPFX_COMMAND_EDITS,
