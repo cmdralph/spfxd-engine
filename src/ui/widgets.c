@@ -48,8 +48,8 @@ uint16_t ui_class(const spfx_ui *ui, const char *name, uint16_t fallback) {
   return found ? found : fallback;
 }
 
-const txt_layout *ui_plain_text(spfx_ui *ui, const ui_surface *surface, const ui_node *node,
-                                const char *text) {
+static const txt_layout *line_of(spfx_ui *ui, const ui_surface *surface, const ui_node *node,
+                                 const char *text, float max_width) {
   const spfx_ui_style *style = ui_style_of(ui, node);
   uint32_t box = node->decl.box.flags, flags = 0;
   bool mono = box & SPFX_UI_MONOSPACE;
@@ -65,9 +65,37 @@ const txt_layout *ui_plain_text(spfx_ui *ui, const ui_surface *surface, const ui
       .px = points * surface->scale,
       .points = points,
       .weight = style->weight,
-      .flags = flags,
+      .flags = max_width > 0 ? flags | TXT_ELLIPSIS : flags,
+      .max_width = max_width,
   };
   return txt_layout_get(ui->text, &desc);
+}
+
+const txt_layout *ui_plain_text(spfx_ui *ui, const ui_surface *surface, const ui_node *node,
+                                const char *text) {
+  return line_of(ui, surface, node, text, 0);
+}
+
+const txt_layout *ui_cut_text(spfx_ui *ui, const ui_surface *surface, const ui_node *node, const char *text,
+                              float width) {
+  const txt_layout *whole = line_of(ui, surface, node, text, 0);
+  float room = floorf(width * surface->scale + 0.5f);
+  if (ceilf(txt_layout_size(whole).width) <= room) return whole;
+  return line_of(ui, surface, node, text, BAS_MAX(room, 1.0f));
+}
+
+spfx_color ui_muted(const spfx_ui *ui, const ui_node *node) {
+  return ui_color(ui, node->disabled ? SPFX_UI_C_TEXT_DISABLED : SPFX_UI_C_TEXT_MUTED);
+}
+
+void ui_clip(spfx_ui_draw *draw, spfx_rect area) {
+  float scale = draw->surface->scale;
+  float edges[4] = {area.x, area.y, area.x + area.w, area.y + area.h};
+  for (int i = 0; i < 4; i++) {
+    float px = floorf(edges[i] * scale + 0.5f);
+    uint16_t at = (uint16_t)(px > 0 ? BAS_MIN(px, 65535.0f) : 0.0f); // Zero for NaN.
+    draw->clip[i] = i < 2 ? BAS_MAX(draw->clip[i], at) : BAS_MIN(draw->clip[i], at);
+  }
 }
 
 float ui_text_span(spfx_ui *ui, const ui_surface *surface, const ui_node *node, const char *text) {

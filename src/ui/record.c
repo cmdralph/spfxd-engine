@@ -337,7 +337,9 @@ static look react(const spfx_ui *ui, const ui_node *node, const spfx_ui_style *s
   hover.fill = over(ui_color(ui, SPFX_UI_C_HOVER), normal.fill);
   press.fill = over(ui_color(ui, SPFX_UI_C_PRESSED), normal.fill);
   if (node->hover_t > 0) out = blend(out, look_in(ui, &style->hover, hover), node->hover_t);
-  if (node->press_t > 0) out = blend(out, look_in(ui, &style->pressed, press), node->press_t);
+  // Holding the button in a field selects text, which has to stay readable for as long as that takes.
+  if (node->press_t > 0 && node->decl.widget != UI_W_FIELD)
+    out = blend(out, look_in(ui, &style->pressed, press), node->press_t);
   return out;
 }
 
@@ -347,8 +349,10 @@ static look look_of(const spfx_ui *ui, const ui_node *node, spfx_color inherited
   if ((node->decl.state & UI_IS_SELECTED) && node->decl.widget != UI_W_TAB) // Tabs show it with a line.
     l.fill = over(ink(ui, ui->styles.items[SPFX_UI_STYLE_SELECTED].style.normal.fill, l.fill), l.fill);
   if (node->disabled) return look_in(ui, &style->disabled, l);
-  // A check box answers with its square instead, and a plain box doesn't answer at all.
-  if (!(node->decl.box.flags & SPFX_UI_CLICKABLE) || node->decl.widget == UI_W_CHECKBOX) return l;
+  // A check box answers with its square and a slider with its handle, and a plain box doesn't answer at all.
+  ui_widget widget = (ui_widget)node->decl.widget;
+  if (!(node->decl.box.flags & SPFX_UI_CLICKABLE) || widget == UI_W_CHECKBOX || widget == UI_W_SLIDER)
+    return l;
   return react(ui, node, style, l);
 }
 
@@ -361,8 +365,9 @@ static void draw_checkbox(spfx_ui_draw *draw, const ui_node *node, spfx_rect at,
   look square = look_in(ui, &field->normal, (look){.text = text});
   if (node->disabled) {
     square = look_in(ui, &field->disabled, square);
-    square.border = square.text;
   } else {
+    // An empty square has nothing but its edge to be found by.
+    square.border = ui_color(ui, SPFX_UI_C_BORDER_FIELD);
     if (on) square = look_in(ui, &primary->normal, (look){.text = text});
     square = react(ui, node, on ? primary : field, square);
   }
@@ -449,22 +454,37 @@ static void draw_scrollbar(spfx_ui_draw *draw, const ui_node *node, int axis) {
 }
 
 // Just outside the box, or inside it where that would be cut off or lie on the next row.
-static void draw_focus(spfx_ui_draw *draw, const ui_node *node) {
-  float r[4], width = border_px(draw, spfx_ui_points(draw->ui, SPFX_UI_N_FOCUS_W));
-  float radius = to_px(draw, ui_points(draw->ui, ui_style_of(draw->ui, node)->radius));
-  snap(draw, node->rect, r);
-  if (node->decl.widget != UI_W_ROW && node->decl.widget != UI_W_TREE_ROW) {
+static void draw_focus(spfx_ui_draw *draw, ui_node *node) {
+  spfx_ui *ui = draw->ui;
+  ui_widget widget = (ui_widget)node->decl.widget;
+  const spfx_ui_style *style = ui_style_of(ui, node);
+  bool row = widget == UI_W_ROW || widget == UI_W_TREE_ROW;
+  bool filled = style->normal.fill.token == SPFX_UI_C_ACCENT_FILL;
+  spfx_rect box = node->rect, text;
+  float corner = ui_points(ui, style->radius);
+  if (widget == UI_W_CHECKBOX) { // Its label would touch a ring around all of it.
+    ui_content_of(ui, draw->surface, node, &box, &text);
+    filled = (node->decl.state & UI_IS_CHECKED) || (node->decl.box.flags & SPFX_UI_MIXED);
+  }
+  // Boxes without a shape of their own get the corners of all other controls.
+  if (!row && !(corner > 0)) corner = spfx_ui_points(ui, SPFX_UI_N_RADIUS_S);
+
+  float r[4], width = border_px(draw, spfx_ui_points(ui, SPFX_UI_N_FOCUS_W)), radius = to_px(draw, corner);
+  // On a fill of nearly its own colour the ring would only make the box look larger.
+  float out = width + (filled ? border_px(draw, 1) : 0);
+  snap(draw, box, r);
+  if (!row) {
     const uint16_t *clip = draw->clip;
     for (int i = 0; i < 2; i++) {
-      if (r[i] - width >= (float)clip[i]) r[i] -= width;
-      if (r[i + 2] + width <= (float)clip[i + 2]) r[i + 2] += width;
+      if (r[i] - out >= (float)clip[i]) r[i] -= out;
+      if (r[i + 2] + out <= (float)clip[i + 2]) r[i + 2] += out;
     }
-    if (radius > 0) radius += width;
+    radius += out;
   }
-  push_box(draw, r, (spfx_color){0}, radius, width, ui_color(draw->ui, SPFX_UI_C_FOCUS_RING));
+  push_box(draw, r, (spfx_color){0}, radius, width, ui_color(ui, SPFX_UI_C_FOCUS_RING));
 }
 
-static void finish_node(spfx_ui_draw *draw, const ui_node *node) {
+static void finish_node(spfx_ui_draw *draw, ui_node *node) {
   if (!shows(node)) return;
   clip_to(draw, node->clip);
   draw_scrollbar(draw, node, UI_X);
@@ -493,7 +513,7 @@ static void draw_scrim(spfx_ui_draw *draw) {
 void ui_record(spfx_ui *ui, ui_surface *surface) {
   // The boxes around the current one, and what those inside inherit.
   struct {
-    const ui_node *node;
+    ui_node *node;
     spfx_color text;
     float alpha;
   } open[UI_MAX_DEPTH + 4]; // The root, the overlay and a popup come on top of the limit.

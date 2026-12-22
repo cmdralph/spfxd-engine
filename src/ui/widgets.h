@@ -45,6 +45,13 @@ uint16_t ui_class(const spfx_ui *ui, const char *name, uint16_t fallback);
 // One uncut line in the node's font. Valid until the next update.
 const txt_layout *ui_plain_text(spfx_ui *ui, const ui_surface *surface, const ui_node *node,
                                 const char *text);
+// One line in the node's font, with an ellipsis if it is wider than `width` points.
+const txt_layout *ui_cut_text(spfx_ui *ui, const ui_surface *surface, const ui_node *node, const char *text,
+                              float width);
+// The colour of what stands beside a value: muted, and as pale as the value itself when disabled.
+spfx_color ui_muted(const spfx_ui *ui, const ui_node *node);
+// Keeps what is drawn from here on inside `area`, on top of what clips it already.
+void ui_clip(spfx_ui_draw *draw, spfx_rect area);
 // The width in points of one line in the node's font; 0 for no text.
 float ui_text_span(spfx_ui *ui, const ui_surface *surface, const ui_node *node, const char *text);
 // A width of kind FIT with a minimum asks for a value as wide as its text, as one in a sentence is.

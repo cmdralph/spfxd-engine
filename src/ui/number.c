@@ -98,7 +98,7 @@ static void draw_side(spfx_ui_draw *draw, const ui_node *n, const char *text, fl
   const txt_layout *layout = ui_plain_text(draw->ui, draw->surface, n, text);
   float scale = draw->surface->scale, height = txt_layout_size(layout).line_height / scale;
   spfx_vec2 at = {x, n->rect.y + (n->rect.h - height) / 2};
-  ui_draw_layout(draw, layout, at, ui_color(draw->ui, SPFX_UI_C_TEXT_MUTED));
+  ui_draw_layout(draw, layout, at, ui_muted(draw->ui, n));
 }
 
 static void number_paint(spfx_ui_draw *draw, const ui_node *n) {
@@ -127,9 +127,9 @@ static void number_paint(spfx_ui_draw *draw, const ui_node *n) {
   } else if (mixed) {
     float side = spfx_ui_points(ui, SPFX_UI_N_MARK);
     ui_draw_icon(draw, SPFX_UI_ICON_DASH, (spfx_rect){area.x, area.y + (area.h - side) / 2, side, side},
-                 ui_color(ui, SPFX_UI_C_TEXT_MUTED));
+                 ui_muted(ui, n));
   } else {
-    const txt_layout *layout = ui_plain_text(ui, s, n, d->shown);
+    const txt_layout *layout = ui_cut_text(ui, s, n, d->shown, area.w);
     float height = txt_layout_size(layout).line_height / s->scale;
     spfx_color color = n->disabled ? ui_color(ui, SPFX_UI_C_TEXT_DISABLED)
                                    : ui_ink(ui, ui_style_of(ui, n)->normal.text, SPFX_UI_C_TEXT);
@@ -420,8 +420,8 @@ uint32_t spfx_ui_number(spfx_ui *ui, const char *name, double *value, const spfx
   if (fits) {
     float gap = spfx_ui_points(ui, UI_XS);
     float before = ui_text_span(ui, s, n, d->prefix), after = ui_text_span(ui, s, n, d->unit);
-    float content = c.mixed && !d->typing ? spfx_ui_points(ui, SPFX_UI_N_MARK)
-                                          : ui_text_span(ui, s, n, d->view.text) + UI_CARET_W;
+    float content =
+        c.mixed && !d->typing ? spfx_ui_points(ui, SPFX_UI_N_MARK) : ui_text_span(ui, s, n, d->view.text);
     content += (before > 0 ? before + gap : 0) + (after > 0 ? after + gap : 0);
     ui_fit_width(ui, n, content, &d->kept, d->editing || d->typing);
   }
@@ -461,7 +461,7 @@ static void slider_paint(spfx_ui_draw *draw, const ui_node *n) {
                     0, track);
   if (d->mixed) {
     ui_draw_icon(draw, SPFX_UI_ICON_DASH, (spfx_rect){r.x + (r.w - side) / 2, middle - half, side, side},
-                 ui_color(ui, SPFX_UI_C_TEXT_MUTED));
+                 ui_muted(ui, n));
     return;
   }
   spfx_ui_draw_rect(draw, (spfx_rect){r.x, middle - UI_TRACK_H / 2, at - r.x, UI_TRACK_H}, accent,

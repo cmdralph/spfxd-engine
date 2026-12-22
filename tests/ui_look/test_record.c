@@ -407,6 +407,50 @@ TEST(a_check_box_shows_its_state) {
   spfx_ui_destroy(s.ui);
 }
 
+TEST(the_ring_of_a_check_box_keeps_off_its_label_and_its_fill) {
+  screen s;
+  check_state c = {.flags = SPFX_UI_FOCUSABLE};
+  open_screen(&s, a_checkbox, &c, (spfx_ui_surface_desc){.on_demand = true});
+  draw(&s);
+  press_tab(&s);
+  float w = spfx_ui_points(s.ui, SPFX_UI_N_FOCUS_W);
+  for (int on = 0; on < 2; on++) {
+    c.state = on ? UI_IS_CHECKED : 0;
+    spfx_ui_invalidate(s.ui, s.surface);
+    const ui_draw_list *list = draw(&s);
+    const ui_quad *square = quad_of(list, UI_QUAD_BOX, 0), *ring = quad_of(list, UI_QUAD_BOX, 1);
+    // A pixel lies between the ring and a square that is filled in nearly the same colour.
+    CHECK_NEAR(ring->rect[2] - square->rect[2], w + (float)on, 0);
+    CHECK(ring->rect[2] < quad_of(list, UI_QUAD_GLYPH, on)->rect[0]);
+    CHECK_INT(ring->border, (int)w * 4);
+  }
+  spfx_ui_destroy(s.ui);
+}
+
+static void a_slider_and_a_field(spfx_ui *ui, void *user) {
+  (void)user;
+  const spfx_ui_box box = {.style = SPFX_UI_STYLE_FIELD, .flags = SPFX_UI_CLICKABLE, SIZE_PT(100, 30)};
+  ui_open(ui, &box, UI_W_SLIDER, "slider");
+  ui_close(ui);
+  ui_open(ui, &box, UI_W_FIELD, "field");
+  ui_close(ui);
+}
+
+TEST(a_wash_never_hides_a_track_or_text_being_selected) {
+  screen s;
+  open_screen(&s, a_slider_and_a_field, NULL, (spfx_ui_surface_desc){0});
+  draw(&s);
+  spfx_color rest = ui_color(s.ui, SPFX_UI_C_SURFACE_2);
+  feed(&s, (spfx_ui_event){.type = SPFX_UI_EVENT_POINTER_MOVE, .x = 50, .y = 15});
+  CHECK_COLOR(quad_of(settle(&s), UI_QUAD_BOX, 0)->color, rest);
+  feed(&s, (spfx_ui_event){.type = SPFX_UI_EVENT_POINTER_MOVE, .x = 50, .y = 45});
+  uint8_t hovered[4];
+  memcpy(hovered, quad_of(settle(&s), UI_QUAD_BOX, 1)->color, 4);
+  feed(&s, (spfx_ui_event){.type = SPFX_UI_EVENT_POINTER_DOWN, .x = 50, .y = 45});
+  CHECK(memcmp(quad_of(settle(&s), UI_QUAD_BOX, 1)->color, hovered, 4) == 0);
+  spfx_ui_destroy(s.ui);
+}
+
 static void scrolling(spfx_ui *ui, void *user) {
   (void)user;
   uint16_t style = boxed(ui, "plain", 0);
