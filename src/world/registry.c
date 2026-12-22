@@ -44,6 +44,15 @@ spfx_type spfx_registry_find(const spfx_registry *r, const char *name) {
   return (spfx_type)id;
 }
 
+spfx_type wld_type_renamed_from(const spfx_registry *r, const char *name) {
+  for (uint32_t id = 1; id < SPFX_MAX_TYPES; id++) {
+    const char *const *was = r->types[id] ? r->types[id]->info.was : NULL;
+    for (; was && *was; was++)
+      if (!strcmp(*was, name)) return (spfx_type)id;
+  }
+  return 0;
+}
+
 // ---- Adding a schema: check everything, then change everything ----
 
 typedef struct reg_batch {
@@ -159,7 +168,8 @@ static bool batch_place(const spfx_registry *r, reg_batch *b) {
     }
     const spfx_type_info *old = wld_type_info(r, b->old[i]);
     if (!old) {
-      b->rebinds |= info->was && *info->was; // Files may know it by an earlier name.
+      // Files may know it by an earlier name, or mean it by a name that another type was bound under.
+      b->rebinds |= (info->was && *info->was) || (r->engine_ready && wld_type_renamed_from(r, info->name));
       continue;
     }
     b->rebinds |= reg_same_layout(old, info) && !reg_same_binding(old, info);

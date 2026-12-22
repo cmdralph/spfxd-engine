@@ -288,10 +288,10 @@ declare stay in its own Luau table and are not saved.
 
 **Changing a layout** (reload) converts every attached world at once by the rules of section 16. Surviving
 values stay, new fields take defaults, handles and subscriptions remain, rows are stamped, and prefabs rebind.
-It is refused while any attached world is inside a tick or frame; adding a new type is always allowed.
-Queued events of a changed type are dropped. A changed default, `was` or transient flag, or a new type with
-`was`, also makes prefabs rebind; it changes no data in a world, so it is not refused inside a tick. A reload that fails to compile registers nothing and the old code
-keeps running.
+It is refused while any attached world is inside a tick or frame; adding a new type is always allowed. Queued
+events of a changed type are dropped. A changed default, `was` or transient flag, or a new type with `was` or
+that takes a name listed in one, also makes prefabs rebind; it changes no data in a world, so it is not refused
+inside a tick. A reload that fails to compile registers nothing and the old code keeps running.
 
 ## 13. Strings, names and references
 

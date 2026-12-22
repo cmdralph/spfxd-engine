@@ -57,17 +57,6 @@ typedef struct binder {
   BAS_ARRAY(spfx_asset_use) uses;
 } binder;
 
-// The type that was called `name` before it was renamed, or zero.
-static spfx_type find_renamed(const spfx_registry *registry, const char *name) {
-  for (spfx_type t = 0; (t = spfx_registry_next(registry, t)) != 0;) {
-    const char *const *was = wld_type_info(registry, t)->was;
-    for (; was && *was; was++) {
-      if (!strcmp(*was, name)) return t;
-    }
-  }
-  return 0;
-}
-
 // What a type of the blob is here. Neither: unknown, and its column is left out.
 typedef struct type_match {
   spfx_type type;
@@ -87,7 +76,7 @@ static type_match *match_types(binder *b) {
   for (uint32_t i = 0; i < view->type_count; i++) {
     const char *name = view->types[i].info.name;
     if (types[i].type) continue;
-    spfx_type renamed = find_renamed(b->registry, name);
+    spfx_type renamed = wld_type_renamed_from(b->registry, name);
     if (renamed && !taken[renamed]) {
       types[i].type = renamed;
       taken[renamed] = true;

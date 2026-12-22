@@ -238,6 +238,20 @@ TEST(a_loaded_prefab_finds_a_type_that_arrives_under_a_new_name) {
   core_close(&c);
 }
 
+TEST(a_loaded_prefab_returns_to_a_type_when_its_old_name_is_taken_again) {
+  core c;
+  core_open(&c);
+  spfx_registry *r = spfx_world_registry(c.w);
+  static const char *const was[] = {"speedy", NULL};
+  declare_one(r, "fast", was, "speed", NULL, 1, 0);
+  spfx_prefab *prefab = load_blob(&c, blob_with("speedy", "speed", 7));
+  CHECK_NEAR(placed_value(&c, prefab, "fast"), 7, 0);
+  declare_one(r, "speedy", NULL, "speed", NULL, 1, 0);
+  CHECK_NEAR(placed_value(&c, prefab, "speedy"), 7, 0);
+  spfx_prefab_destroy(prefab);
+  core_close(&c);
+}
+
 TEST(a_loaded_prefab_takes_changed_defaults_and_transient_flags) {
   core c;
   core_open(&c);
