@@ -6,14 +6,15 @@ static const char *const gen_labels_sprite_mode[] = {"2D layer", "3D world"};
 
 static const char *const gen_labels_sprite_filter[] = {"Automatic", "Sharp pixels", "Smooth"};
 
-static const char *const gen_labels_sprite_billboard[] = {"Fixed", "Turns, staying upright",
+static const char *const gen_labels_sprite_billboard[] = {"Stays as it is", "Turns, staying upright",
   "Always faces the camera"};
 
 static const spfx_field_meta gen_fields_sprite[] = {
   {.doc = "The picture to draw.", .says = "Looks like {}", .sheet = "{entity} image"},
   {.doc = "Multiplied with the picture. White leaves it unchanged.", .says = "Is tinted {}",
    .sheet = "{entity} color"},
-  {.doc = "Part of the picture to show; all zero: all of it.", .unit = "px"},
+  {.doc = "Part of the picture to show; all zero: all of it.", .unit = "px",
+   .says = "Shows the part {} of its picture"},
   {.doc = "Size in the world; zero: from the project's pixels per unit.", .unit = "m", .says = "Measures {}"},
   {.doc = "Moves the picture away from the entity's position.", .unit = "m",
    .says = "Its picture is moved by {}"},
@@ -24,8 +25,10 @@ static const spfx_field_meta gen_fields_sprite[] = {
   {.doc = "Order within a layer.", .says = "Is number {} within its layer"},
   {.doc = "A 2D layer, or an object in the 3D world.", .says = "Belongs to the {}",
    .value_labels = gen_labels_sprite_mode},
-  {.doc = "How pixels are sampled.", .value_labels = gen_labels_sprite_filter},
-  {.doc = "3D world only: turning to the camera.", .value_labels = gen_labels_sprite_billboard},
+  {.doc = "How pixels are sampled.", .says = "Look when scaled: {}",
+   .value_labels = gen_labels_sprite_filter},
+  {.doc = "3D world only: turning to the camera.", .says = "When the camera moves: {}",
+   .value_labels = gen_labels_sprite_billboard},
   {.label = "Flip horizontally", .doc = "Mirror left to right.", .says = "Is mirrored left to right: {}",
    .sheet = "{entity} is mirrored"},
   {.label = "Flip vertically", .doc = "Mirror top to bottom.", .says = "Is mirrored top to bottom: {}"},

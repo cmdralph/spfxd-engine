@@ -23,12 +23,12 @@ enum {
 
 // Lights meshes and lit sprites. It points along the entity's -Z.
 typedef struct spfx_light {
-  spfx_light_kind kind;
+  spfx_light_kind kind; // Shines from a point in all directions, from a point in a cone, or from far away like the sun.
   uint8_t reserved_[3];
   spfx_color color;
-  float energy; // To switch the light off, hide it.
-  float range;  // Point and spot: how far it reaches. (m)
-  float angle;  // Spot: the full width of the cone. (deg)
+  float energy;         // To switch the light off, hide it.
+  float range;          // Point and spot: how far it reaches. (m)
+  float angle;          // Spot: the full width of the cone. (deg)
   bool hidden;
   uint8_t reserved2_[3];
 } spfx_light;

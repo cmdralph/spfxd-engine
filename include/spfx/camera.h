@@ -22,13 +22,13 @@ enum {
 
 // What the player sees. It looks along the entity's -Z.
 typedef struct spfx_camera {
-  spfx_projection projection;
+  spfx_projection projection; // Whether distant things look smaller.
   uint8_t reserved_[3];
-  float fov;        // Vertical field of view (perspective). (deg)
-  float height;     // Visible height (orthographic). (m)
-  float near_plane; // (m)
-  float far_plane;  // (m)
-  int32_t priority; // The camera with the highest priority is used.
+  float fov;                  // Vertical field of view (perspective). (deg)
+  float height;               // Visible height (orthographic). (m)
+  float near_plane;           // (m)
+  float far_plane;            // (m)
+  int32_t priority;           // The camera with the highest priority is used.
   spfx_color background;
 } spfx_camera;
 
