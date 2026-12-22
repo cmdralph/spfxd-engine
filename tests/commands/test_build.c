@@ -470,6 +470,7 @@ TEST(command_licenses_prints_what_the_program_contains) {
                                       "\ntomlc17 ",
                                       "\ncgltf ",
                                       "Johannes Kuhlmann",
+                                      "Serge A. Zaitsev", // His jsmn is inside cgltf.h.
                                       "\nslang ",
                                       "Yann Collet"};
   for (size_t i = 0; i < sizeof(HOLDS) / sizeof(HOLDS[0]); i++)

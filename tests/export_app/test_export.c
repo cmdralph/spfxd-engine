@@ -369,6 +369,30 @@ TEST(export_licences_stop_the_build_when_a_listed_file_is_not_there) {
   CHECK(strstr(text, "the second file\n") != NULL);
   SDL_free(text);
 
+  // A notice that stands inside a source file: only the comment that holds it is taken.
+  snprintf(path, sizeof(path), "%s/one/code.h", root);
+  write_text(path, "/* first */\nint a;\n/*\n * Copyright (c) Somebody Else\n * Keep this; please.\n */\nint b;\n");
+  snprintf(path, sizeof(path), "%s/deps.json", root);
+  char *list = read_text(path), *files = list ? strstr(list, "\"LICENSE\"") : NULL, *with = NULL;
+  CHECK(files != NULL);
+  SDL_asprintf(&with, "%.*s\"code.h#Copyright (c) Somebody Else\", %s", (int)(files - list), list, files);
+  write_text(path, with);
+  CHECK_INT(compose(script, out, sizeof(out)), 0);
+  snprintf(path, sizeof(path), "%s/out.txt", root);
+  text = read_text(path);
+  CHECK(strstr(text, "Keep this; please.") != NULL);
+  CHECK(!strstr(text, "int a;") && !strstr(text, "int b;") && !strstr(text, "first"));
+  SDL_free(text);
+  // Words that are in no comment stop the build, as a missing file does.
+  snprintf(path, sizeof(path), "%s/one/code.h", root);
+  write_text(path, "/* first */\nCopyright (c) Somebody Else\n");
+  CHECK(compose(script, out, sizeof(out)) != 0);
+  CHECK(strstr(out, "no comment of code.h holds \"Copyright (c) Somebody Else\"") != NULL);
+  snprintf(path, sizeof(path), "%s/deps.json", root);
+  write_text(path, list);
+  SDL_free(list);
+  SDL_free(with);
+
   snprintf(path, sizeof(path), "%s/one/docs/TERMS", root);
   CHECK(SDL_RemovePath(path));
   CHECK(compose(script, out, sizeof(out)) != 0);

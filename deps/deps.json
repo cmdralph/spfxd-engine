@@ -94,7 +94,8 @@
       "version": "1.15",
       "license": "MIT",
       "license_files": [
-        "LICENSE"
+        "LICENSE",
+        "../include/cgltf.h#Copyright (c) 2010 Serge A. Zaitsev"
       ],
       "ships": "tools",
       "url": "https://github.com/jkuhlmann/cgltf/archive/refs/tags/v1.15.tar.gz",
