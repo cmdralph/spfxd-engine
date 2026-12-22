@@ -49,6 +49,29 @@ TEST(project_create_keeps_files_and_fails_cleanly) {
   fixture_end(&f);
 }
 
+// Events are forgotten once there are too many, and none of those from opening may be left behind.
+TEST(project_opens_with_more_files_than_events_are_kept) {
+  fixture f;
+  fixture_empty(&f, "open-many");
+  CHECK(spfx_project_create(f.root, "Many", fixture_sink(&f)));
+  int files = PRJ_MAX_EVENTS + 10;
+  for (int i = 0; i < files; i++) {
+    char path[64];
+    snprintf(path, sizeof(path), "%d/%d.ttf", i / 256, i);
+    put(&f, path, "a");
+  }
+  spfx_project *project = fixture_open(&f);
+  CHECK_INT(spfx_project_assets(project, NULL, 0), files + 1);
+  spfx_project_event event;
+  CHECK(!spfx_project_next_event(project, &event));
+  put(&f, "late.ttf", "b");
+  prj_sync(project, (const char *const[]){"late.ttf"}, 1);
+  CHECK(spfx_project_next_event(project, &event));
+  CHECK_INT(event.type, SPFX_PROJECT_RELOADED);
+  CHECK(!spfx_project_next_event(project, &event));
+  fixture_end(&f);
+}
+
 TEST(project_open_refuses_other_folders) {
   fixture f;
   fixture_empty(&f, "open-refuses");

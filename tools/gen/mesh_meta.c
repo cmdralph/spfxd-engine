@@ -13,7 +13,7 @@ static const spfx_field_meta gen_fields_mesh[] = {
 };
 
 static const spfx_item_meta gen_types[] = {
-  {.name = "mesh", .label = "Mesh", .doc = "A 3D model.", .field_count = 5, .fields = gen_fields_mesh},
+  {.name = "mesh", .label = "Model", .doc = "A 3D model.", .field_count = 5, .fields = gen_fields_mesh},
 };
 
 const spfx_meta spfx_mesh_meta = {

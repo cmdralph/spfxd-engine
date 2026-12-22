@@ -2,7 +2,7 @@ schema = 1
 
 [component.mesh]
 id = 3
-label = "Mesh"
+label = "Model"
 doc = "A 3D model."
 
 [component.mesh.fields]
