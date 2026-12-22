@@ -92,20 +92,42 @@ static const char *short_number(look *l, double number) {
   return look_text(l, "%s", strcmp(text, "-0") ? text : "0");
 }
 
+ses_choice *look_choices(look *l, const spfx_property *p, size_t *count) {
+  size_t room = ses_choices(l->ses, p, NULL, 0);
+  ses_choice *out = look_keep(l, (room + 1) * sizeof(*out));
+  size_t got = ses_choices(l->ses, p, out, room);
+  *count = got < room ? got : room;
+  return out;
+}
+
+// Text knows files only by their ID.
+static const char *file_names(look *l, const spfx_property *p, const char *text) {
+  uint32_t slots = p->info->count > 1 ? p->info->count : 1;
+  spfx_id *ids = look_keep(l, slots * sizeof(*ids));
+  if (!spfx_property_parse(p, text, ids)) return "a file that is gone";
+  size_t count;
+  const ses_choice *files = look_choices(l, p, &count);
+  const char *out = "";
+  for (uint32_t i = 0; i < slots; i++) {
+    if (!ids[i].value) continue;
+    const char *name = "a file that is gone";
+    for (size_t k = 0; k < count; k++)
+      if (files[k].id.value == ids[i].value)
+        name = files[k].missing ? look_text(l, "Missing: %s", files[k].name) : files[k].name;
+    out = look_text(l, "%s%s%s", out, out[0] ? ", " : "", name);
+  }
+  return out[0] ? out : "nothing";
+}
+
 const char *look_readable(look *l, const spfx_property *p, const char *text) {
   if (!text) return "";
+  if (p->info->kind == SPFX_KIND_ASSET) return file_names(l, p, text);
   if (p->info->kind == SPFX_KIND_BOOL) return strcmp(text, "true") ? "off" : "on";
   size_t length = strlen(text);
   if (length >= 2 && (text[0] == '"' || text[0] == '[')) text++, length -= 2;
   for (uint32_t i = 0; p->info->kind == SPFX_KIND_ENUM && i < p->info->value_count; i++) {
     const char *name = p->info->values[i].name;
     if (strlen(name) == length && !strncmp(name, text, length)) return p->choices[i];
-  }
-  if (p->info->kind == SPFX_KIND_ASSET) { // "@id art/fox.png"
-    const char *slash = text;
-    for (size_t i = 0; i < length; i++)
-      if (text[i] == '/' || text[i] == ' ') slash = text + i + 1;
-    return length ? look_text(l, "%.*s", (int)(length - (size_t)(slash - text)), slash) : "nothing";
   }
   if (p->info->kind == SPFX_KIND_STRING || p->info->kind == SPFX_KIND_COLOR)
     return look_text(l, "%.*s", (int)length, text);

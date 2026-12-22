@@ -24,8 +24,8 @@ Common rules are in `../design.md`. This file says only what is different here.
   Dragging its header moves it, and it opens there from then on, until a double click on the header sends it back.
   Its ground takes the pointer: a click on it neither chooses nor lets go of anything in the scene.
   * Header: kind icon, name (click to rename), "..." for the rest.
-  * First the position, then the script's fields. Every other component is one closed line, "Sprite, 4 set". "All 32
-    values" opens everything.
+  * First the position, then the script's fields. Without a script, what was set of the thing's first component, such
+    as a model's file. Every other component is one closed line, "Sprite, 4 set". "All 32 values" opens everything.
 * **Outline**, a card of 264 at the left, by O or the pill. Choosing something keeps it open. Escape or O closes it.
 * **Add**, a card above the pill with pictures of what can be added. Choose, then click the scene. Escape stops.
 * Several things selected: one card with what they share, beside their common outline.

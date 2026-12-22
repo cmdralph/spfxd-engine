@@ -3,6 +3,8 @@
 
 #include "session/internal.h"
 
+#include <SDL3/SDL.h>
+
 #define JUMP "script.fox.jump_height"
 
 static void select_only(desk *d, const char *name) {
@@ -456,17 +458,28 @@ TEST(another_arrangement_shows_the_same_stretch) {
 
 // An outline that ends where the view ends is left open there: the thing goes on.
 TEST(an_outline_is_open_where_the_view_ends) {
-  const spfx_rect view = {100, 50, 800, 600};
-  bool side[4];
-  const spfx_vec2 inside[4] = {{200, 100}, {300, 100}, {300, 200}, {200, 200}};
-  look_sides(inside, view, side);
-  CHECK(side[0] && side[1] && side[2] && side[3]);
-  const spfx_vec2 half_out[4] = {{100, 100}, {300, 100}, {300, 650}, {100, 650}};
-  look_sides(half_out, view, side);
-  CHECK(side[0] && side[1] && !side[2] && !side[3]);
-  const spfx_vec2 everything[4] = {{100, 50}, {900, 50}, {900, 650}, {100, 650}};
-  look_sides(everything, view, side);
-  CHECK(!side[0] && !side[1] && !side[2] && !side[3]);
+  look_line line[SES_OUTLINE_POINTS];
+  ses_outline_point p[4] = {{{0, 0}, false}, {{9, 0}, false}, {{9, 5}, false}, {{0, 5}, false}};
+  CHECK_INT(look_outline_lines(p, 4, line), 1);
+  CHECK_INT(line[0].count, 5); // Back to where it began.
+  CHECK_NEAR(line[0].at[4].x, 0, 0);
+  CHECK_NEAR(line[0].at[4].y, 0, 0);
+
+  p[1].cut = true; // One line from the third point round to the second.
+  CHECK_INT(look_outline_lines(p, 4, line), 1);
+  CHECK_INT(line[0].count, 4);
+  CHECK_NEAR(line[0].at[0].y, 5, 0);
+  CHECK_NEAR(line[0].at[3].x, 9, 0);
+  CHECK_NEAR(line[0].at[3].y, 0, 0);
+
+  p[3].cut = true; // Two sides that don't touch.
+  CHECK_INT(look_outline_lines(p, 4, line), 2);
+  CHECK_INT(line[0].count, 2);
+  CHECK_INT(line[1].count, 2);
+
+  p[0].cut = p[2].cut = true; // It covers the whole view.
+  CHECK_INT(look_outline_lines(p, 4, line), 0);
+  CHECK_INT(look_outline_lines(p, 0, line), 0);
 }
 
 // In 3D, a model that is larger than the view, as the ground under a player is.
@@ -492,6 +505,79 @@ TEST(a_model_that_goes_on_outside_can_be_seen_to_be_chosen) {
     size_t got = ses_view_shapes(d.ses, shapes, 4), chosen = 0;
     for (size_t i = 0; i < got && i < 4; i++) chosen += shapes[i].selected;
     CHECK_INT(chosen, 1);
+    desk_picture(&d, names[way]);
+  }
+  desk_close(&d);
+}
+
+static spfx_id model_of(desk *d) {
+  spfx_id out = {0};
+  size_t count = ses_properties(d->ses, NULL, 0);
+  spfx_property *all = look_grow(NULL, count, sizeof(*all));
+  ses_properties(d->ses, all, count);
+  for (size_t i = 0; i < count; i++)
+    if (!strcmp(all[i].key, "mesh.mesh")) memcpy(&out, ses_property_get(d->ses, &all[i], NULL), sizeof(out));
+  free(all);
+  return out;
+}
+
+// Opens the list of models with the pointer and goes to another line of it with the keys.
+static void choose_model(desk *d, uint32_t key, int times) {
+  desk_press(d, "mesh.mesh/Model");
+  desk_frames(d, 20);
+  for (int i = 0; i < times; i++) desk_key(d, 0, key);
+  desk_key(d, 0, SPFX_UI_KEY_ENTER);
+  desk_frames(d, 20);
+}
+
+TEST(a_model_is_chosen_by_its_name) {
+  desk d;
+  if (!desk_open(&d, "models", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  static const char *const names[] = {"model-canvas", "model-bench", "model-pages"};
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    look_set_way(d.look, (look_way)way);
+    select_only(&d, "Well");
+    desk_settle(&d);
+    CHECK(desk_shows(&d, "well.glb"));
+    const spfx_id well = model_of(&d);
+    CHECK(well.value != 0);
+
+    desk_press(&d, "mesh.mesh/Model");
+    desk_frames(&d, 20);
+    CHECK(desk_shows(&d, "arch.glb") && desk_shows(&d, "gate.glb") && desk_shows(&d, "None"));
+    desk_picture(&d, names[way]);
+    desk_key(&d, 0, SPFX_UI_KEY_ENTER); // The one it has already.
+    CHECK(model_of(&d).value == well.value);
+    CHECK(!ses_unsaved(d.ses));
+
+    choose_model(&d, SPFX_UI_KEY_UP, 2); // None, arch, gate, well.
+    CHECK(desk_shows(&d, "arch.glb") && !desk_shows(&d, "well.glb"));
+    CHECK(model_of(&d).value != well.value && model_of(&d).value != 0);
+    desk_key(&d, SPFX_UI_MOD_PRIMARY, 'z');
+    CHECK(model_of(&d).value == well.value);
+    choose_model(&d, SPFX_UI_KEY_UP, 3);
+    CHECK(model_of(&d).value == 0);
+    desk_key(&d, SPFX_UI_MOD_PRIMARY, 'z');
+    CHECK(model_of(&d).value == well.value);
+  }
+  desk_close(&d);
+}
+
+TEST(a_model_whose_file_is_gone_is_marked) {
+  desk d;
+  if (!desk_open(&d, "gone", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  char file[1000];
+  snprintf(file, sizeof(file), "%s/models/well.glb", d.root);
+  CHECK(SDL_RemovePath(file));
+  snprintf(file, sizeof(file), "%s/models/well.glb.meta.toml", d.root);
+  CHECK(SDL_RemovePath(file));
+  if (!desk_open_again(&d)) return;
+  static const char *const names[] = {"gone-canvas", "gone-bench", "gone-pages"};
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    look_set_way(d.look, (look_way)way);
+    select_only(&d, "Well");
+    desk_settle(&d);
+    CHECK(desk_shows(&d, "Missing: well.glb, well"));
     desk_picture(&d, names[way]);
   }
   desk_close(&d);

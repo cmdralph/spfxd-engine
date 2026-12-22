@@ -132,7 +132,14 @@ static void closed_name(look *l, const look_section *s) {
 }
 
 static bool is_main(const look *l, const look_section *s) {
-  return is_place(l, s) || s->script;
+  if (is_place(l, s) || s->script) return true;
+  // Without a script, what makes the thing what it is: the model of a model, the picture of a picture.
+  const look_section *first = NULL;
+  for (size_t i = 0; i < l->section_count; i++) {
+    if (l->sections[i].script) return false;
+    if (!first && !is_place(l, &l->sections[i])) first = &l->sections[i];
+  }
+  return s == first && s->folded < s->count;
 }
 
 static bool shows(const look *l, const look_section *s, size_t prop, bool few) {

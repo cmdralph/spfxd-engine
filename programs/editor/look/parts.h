@@ -219,6 +219,8 @@ spfx_ui_icon look_kind_icon(ses_kind kind);
 void look_open_section(look *l, spfx_type type, bool open);
 bool look_shown(const look *l, const look_section *s, const look_prop *p);
 // A stored value as a person reads it: "2.5 m", "on", "Smooth".
+// What a property that points at a file can be set to. Valid until the next frame.
+ses_choice *look_choices(look *l, const spfx_property *p, size_t *count);
 const char *look_readable(look *l, const spfx_property *p, const char *text);
 const char *look_formatted(look *l, const spfx_property *p, const void *value);
 
@@ -286,9 +288,14 @@ void look_scene(look *l, const spfx_ui_box *box);
 // Where a falling thing is caught, it is lifted onto the ground within one step, and that bends the end of
 // its path. This moves such points to where the path meets the ground.
 void look_land(spfx_vec2 *points, int count);
-// Which sides of an outline to draw. Those along the edge of the view are left out, because the thing goes on
-// outside; around everything there would be a frame that means nothing.
-void look_sides(const spfx_vec2 corner[4], spfx_rect view, bool side[4]);
+typedef struct look_line {
+  spfx_vec2 at[SES_OUTLINE_POINTS + 1];
+  int count;
+} look_line;
+
+// The lines to draw for an outline, without its cut sides: the thing goes on there, and a line along the edge
+// of the view would frame the view. Writes at most `count` lines and returns how many.
+int look_outline_lines(const ses_outline_point *point, size_t count, look_line *line);
 void look_scene_event(look *l, const spfx_event *event);
 spfx_rect look_scene_pixels(const look *l);
 // The part of the scene the selected things cover, in points. False: nothing is selected or it isn't in view.

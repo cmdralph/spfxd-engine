@@ -25,5 +25,6 @@ Mockups don't count.
 | 2026-12-22 | Pages, the index | Columns of three widths, and no use below 1000 points | Equal columns; in a narrow window the page goes under the scene |
 | 2026-12-22 | Canvas, 1280 × 720 | The card opened in the middle of the picture, just where the next jump goes | A place counts against itself the nearer it is to the middle |
 | 2026-12-22 | All three, switching between them | The zoom stayed, so in a narrower scene the fox was cut off | The same stretch of the scene stays in view |
-| 2026-12-22 | All three, a chosen model that goes on outside the view | A line along the view's edge would look like a frame | The outline stays open where the view ends; asked for: the shape of the model's own box instead of an upright rectangle |
-| 2026-12-22 | All three, a chosen model | "Looks like", and nothing behind it | Says that the list has no name for it; asked for: the names of the parts of a file |
+| 2026-12-22 | All three, a chosen model that goes on outside the view | A line along the view's edge would look like a frame | The outline follows the model's own turned box and stays open where the view ends |
+| 2026-12-22 | All three, a chosen model | "Looks like", and nothing behind it | Names the model, offers the others, and marks one whose file is gone with a sign and "Missing:", which comes first so that a narrow cell can't cut it off |
+| 2026-12-22 | Canvas, a chosen model | The card showed where it is, but not which model | Without a script, the thing's first component is open |

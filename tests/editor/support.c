@@ -335,12 +335,13 @@ static void take(void *user, const uint8_t *rgba, int width, int height) {
   // SDL writes from it only, though it asks for memory it could change.
   SDL_Surface *surface =
       SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32, (void *)(uintptr_t)rgba, width * 4);
-  SDL_IOStream *memory = SDL_IOFromDynamicMem();
+  size_t room = (size_t)width * (size_t)height * 4 + 1024; // The pixels and what stands before them.
+  void *bytes = SDL_malloc(room);
+  SDL_IOStream *memory = SDL_IOFromMem(bytes, room);
   CHECK(surface && memory && SDL_SaveBMP_IO(surface, memory, false));
-  const void *bytes =
-      SDL_GetPointerProperty(SDL_GetIOProperties(memory), SDL_PROP_IOSTREAM_DYNAMIC_MEMORY_POINTER, NULL);
-  CHECK(put_file(s->file, bytes, (size_t)SDL_max(SDL_GetIOSize(memory), 0)));
+  CHECK(put_file(s->file, bytes, (size_t)SDL_max(SDL_TellIO(memory), 0)));
   SDL_CloseIO(memory);
+  SDL_free(bytes);
   SDL_DestroySurface(surface);
   s->colors = count_colors(rgba, (size_t)width * (size_t)height);
 }
@@ -431,6 +432,29 @@ void desk_check_drawn(desk *d, const char *when, const char *name, spfx_vec2 low
 
 static void write_out(void *user, const char *bytes, size_t length) {
   fwrite(bytes, 1, length, user);
+}
+
+typedef struct search {
+  char *text;
+  size_t length;
+} search;
+
+static void collect(void *user, const char *text, size_t length) {
+  search *s = user;
+  s->text = look_grow(s->text, s->length + length + 1, 1);
+  memcpy(s->text + s->length, text, length);
+  s->length += length;
+  s->text[s->length] = 0;
+}
+
+bool desk_shows(desk *d, const char *text) {
+  search s = {0};
+  spfx_ui_dump(d->look->ui, d->look->screen, collect, &s);
+  char quoted[256];
+  snprintf(quoted, sizeof(quoted), "\"%s\"", text);
+  bool found = s.text && strstr(s.text, quoted);
+  free(s.text);
+  return found;
 }
 
 void desk_dump(desk *d) {

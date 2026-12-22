@@ -149,38 +149,29 @@ static void choice(look *l, const look_prop *p, look_shape shape) {
 
 // ---- Files ----
 
-static const char *file_name(const char *path) {
-  const char *slash = strrchr(path, '/');
-  return slash ? slash + 1 : path;
-}
-
 static void file_of(look *l, const look_prop *p, look_shape shape) {
   spfx_id now;
   memcpy(&now, p->value, sizeof(now));
-  size_t count = ses_files(l->ses, NULL, 0), fits = 1;
-  spfx_asset_info *files = look_grow(NULL, count + 1, sizeof(*files));
-  const char **names = look_grow(NULL, count + 1, sizeof(*names));
-  size_t got = ses_files(l->ses, files + 1, count);
-  if (got < count) count = got;
+  size_t count;
+  ses_choice *files = look_choices(l, &p->p, &count);
+  const char **names = look_keep(l, (count + 1) * sizeof(*names));
   names[0] = "None";
-  files[0] = (spfx_asset_info){0};
-  int index = 0;
-  for (size_t i = 1; i <= count; i++) {
-    if (files[i].missing || strcmp(files[i].type, p->p.info->asset) != 0) continue;
-    if (files[i].id.value == now.value) index = (int)fits;
-    files[fits] = files[i];
-    names[fits++] = look_text(l, "%s", file_name(files[i].path));
+  int index = now.value ? -1 : 0;
+  bool gone = false;
+  for (size_t i = 0; i < count; i++) {
+    names[i + 1] = files[i].missing ? look_text(l, "Missing: %s", files[i].name) : files[i].name;
+    if (files[i].id.value != now.value) continue;
+    index = (int)i + 1;
+    gone = files[i].missing && !p->mixed;
   }
-  bool listed = !now.value || index;
-  // A file that is gone, or a part of one: not in the list, so there is nothing to choose between.
-  if (!listed) look_plain_value(l, "something the list has no name for", NULL);
-  if (listed && spfx_ui_combo(l->ui, p->p.label, &index, names, (int)fits,
-                              &(spfx_ui_box){.style = class_of(l, p, shape),
-                                             .width = width_of(shape),
-                                             .flags = p->mixed ? SPFX_UI_MIXED : 0}))
-    ses_property_set(l->ses, &p->p, &files[index].id, SES_EDIT_DONE);
-  free(names);
-  free(files);
+  int chosen = index;
+  spfx_ui_box box = {.style = class_of(l, p, shape),
+                     .width = width_of(shape),
+                     .icon = gone ? SPFX_UI_ICON_PROBLEM : SPFX_UI_ICON_NONE,
+                     .tip = gone ? "This file, or this part of it, is gone. Choose another one." : NULL,
+                     .flags = p->mixed ? SPFX_UI_MIXED : 0};
+  if (!spfx_ui_combo(l->ui, p->p.label, &chosen, names, (int)count + 1, &box) || chosen < 0) return;
+  ses_property_set(l->ses, &p->p, chosen ? &files[chosen - 1].id : &(spfx_id){0}, SES_EDIT_DONE);
 }
 
 // ---- The rest ----
@@ -216,7 +207,8 @@ void look_value(look *l, const look_prop *p, look_shape shape) {
   if (!p->value) return;
   if (p->p.info->count > 1) { // Lists can't be changed here yet, so they don't look as if they could.
     const char *text = look_formatted(l, &p->p, p->value);
-    look_plain_value(l, text[strspn(text, "\", ")] ? text : "None", NULL); // Only quotes: all are empty.
+    bool empty = !text[strspn(text, "\", ")] || !strcmp(text, "nothing"); // Only quotes: all are empty.
+    look_plain_value(l, empty ? "None" : text, NULL);
     return;
   }
   switch (p->p.info->kind) {

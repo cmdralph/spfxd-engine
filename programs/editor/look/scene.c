@@ -193,7 +193,7 @@ static void read_shapes(look *l, overlay *o, float k) {
     // The sky is always under the pointer. Lines around it would come and go at the edges of the view.
     bool backdrop = s.bounds.w >= l->scene.w * k * 0.7f && !s.selected;
     if (backdrop) continue;
-    for (int c = 0; c < 4; c++) s.corner[c] = to_points(s.corner[c], k);
+    for (size_t c = 0; c < s.point_count; c++) s.point[c].at = to_points(s.point[c].at, k);
     o->shapes[o->shape_count++] = s;
   }
 }
@@ -220,39 +220,33 @@ static overlay *read_overlay(look *l) {
   return o;
 }
 
-static bool on_edge(float a, float b, float low, float high) {
-  return (fabsf(a - low) < 1 && fabsf(b - low) < 1) || (fabsf(a - high) < 1 && fabsf(b - high) < 1);
-}
-
-void look_sides(const spfx_vec2 corner[4], spfx_rect view, bool side[4]) {
-  for (int i = 0; i < 4; i++) {
-    spfx_vec2 a = corner[i], b = corner[(i + 1) % 4];
-    side[i] = !on_edge(a.x, b.x, view.x, view.x + view.w) && !on_edge(a.y, b.y, view.y, view.y + view.h);
-  }
-}
-
-static void draw_outline(spfx_ui_draw *draw, const spfx_vec2 corner[4], float width, spfx_rect view) {
-  bool side[4];
-  look_sides(corner, view, side);
-  if (side[0] + side[1] + side[2] + side[3] == 1) return; // One line across the picture outlines nothing.
-  int first = 0; // Behind a side that is left out, so that what is drawn is one line.
-  for (int i = 0; i < 4; i++)
-    if (!side[i]) first = i + 1;
-  spfx_vec2 path[5];
-  for (int pass = 0; pass < 2; pass++) {
-    float wide = pass ? width : width + 2;
-    spfx_color color = spfx_ui_draw_color(draw, pass ? SPFX_UI_C_OVERLAY : SPFX_UI_C_OVERLAY_EDGE);
-    int count = 0;
-    for (int i = 0; i < 4; i++) {
-      int s = (first + i) % 4;
-      if (side[s] && !count) path[count++] = corner[s];
-      if (side[s]) path[count++] = corner[(s + 1) % 4];
-      if (count && (!side[s] || i == 3)) {
-        spfx_ui_draw_path(draw, path, count, wide, color, 0, 0);
-        count = 0;
-      }
+int look_outline_lines(const ses_outline_point *point, size_t count, look_line *line) {
+  size_t first = 0; // Behind a side that is left out, so that what is drawn is as few lines as possible.
+  for (size_t i = 0; i < count; i++)
+    if (point[i].cut) first = i + 1;
+  int lines = 0;
+  bool going = false;
+  for (size_t i = 0; i < count; i++) {
+    const ses_outline_point *from = &point[(first + i) % count], *to = &point[(first + i + 1) % count];
+    if (from->cut) {
+      going = false;
+      continue;
     }
+    if (!going) line[lines++] = (look_line){.at = {from->at}, .count = 1};
+    going = true;
+    look_line *l = &line[lines - 1];
+    l->at[l->count++] = to->at;
   }
+  return lines;
+}
+
+static void draw_outline(spfx_ui_draw *draw, const ses_outline_shape *shape, float width) {
+  look_line lines[SES_OUTLINE_POINTS];
+  int count = look_outline_lines(shape->point, shape->point_count, lines);
+  spfx_color edge = spfx_ui_draw_color(draw, SPFX_UI_C_OVERLAY_EDGE);
+  spfx_color fill = spfx_ui_draw_color(draw, SPFX_UI_C_OVERLAY);
+  for (int i = 0; i < count; i++) spfx_ui_draw_path(draw, lines[i].at, lines[i].count, width + 2, edge, 0, 0);
+  for (int i = 0; i < count; i++) spfx_ui_draw_path(draw, lines[i].at, lines[i].count, width, fill, 0, 0);
 }
 
 static void draw_trail(spfx_ui_draw *draw, const trail *t, bool newest) {
@@ -300,8 +294,7 @@ static void draw_overlay(spfx_ui_draw *draw, spfx_rect r, void *user) {
     draw_marker(draw, &o->markers[i], o->marker_size, look_node_id(o->markers[i].item) == o->lit);
   for (int selected = 0; selected < 2; selected++)
     for (size_t i = 0; i < o->shape_count; i++)
-      if (o->shapes[i].selected == (selected != 0))
-        draw_outline(draw, o->shapes[i].corner, selected ? 1.5f : 1, r);
+      if (o->shapes[i].selected == (selected != 0)) draw_outline(draw, &o->shapes[i], selected ? 1.5f : 1);
   if (o->axes) {
     static const spfx_ui_color colors[] = {SPFX_UI_C_AXIS_X, SPFX_UI_C_AXIS_Y, SPFX_UI_C_AXIS_Z};
     for (int i = 0; i < (o->deep ? 3 : 2); i++)
