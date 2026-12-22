@@ -252,6 +252,52 @@ TEST(export_blames_the_name_for_a_name_the_disk_refuses) {
   rig_stop(&r);
 }
 
+typedef struct spelled {
+  const char *name;
+  int exact, all;
+} spelled;
+
+static SDL_EnumerationResult SDLCALL find_spelling(void *user, const char *folder, const char *name) {
+  (void)folder;
+  spelled *found = user;
+  found->all++;
+  found->exact += strcmp(name, found->name) == 0;
+  return SDL_ENUM_CONTINUE;
+}
+
+// A disk that ignores letter case keeps the spelling an entry has, unless the export sees to it.
+TEST(export_spells_the_app_as_the_game_is_now_called) {
+  rig r;
+  rig_start(&r, "export-respelled", "name = \"Coin Cave\"", "name = \"coin cave \xc3\xa4\"");
+  CHECK(export_done(&r));
+  spfx_project_close(r.project);
+  char path[1200];
+  snprintf(path, sizeof(path), "%s/project.toml", r.root);
+  char *text = read_text(path), *name = strstr(text, "coin cave");
+  CHECK(name != NULL);
+  if (name) {
+    memcpy(name, "Coin Cave", 9);
+    write_text(path, text);
+  }
+  SDL_free(text);
+  r.project = open_project(r.root, &r.seen);
+  CHECK(export_done(&r));
+  spelled found = {"Coin Cave \xc3\xa4.app", 0, 0};
+  CHECK(SDL_EnumerateDirectory(r.out, find_spelling, &found));
+  CHECK_INT(found.exact, 1);
+  // Where letter case tells files apart, the earlier app is another one and stays.
+  snprintf(path, sizeof(path), "%s/coin cave \xc3\xa4.app", r.out);
+  tls_os_info first, second;
+  tls_os os = tls_os_system();
+  CHECK_INT(os.info(os.user, r.out, "coin cave \xc3\xa4.app", &first) == TLS_OS_OK &&
+                    os.info(os.user, r.out, "Coin Cave \xc3\xa4.app", &second) == TLS_OS_OK &&
+                    first.file != second.file
+                ? 2
+                : 1,
+            found.all);
+  rig_stop(&r);
+}
+
 TEST(export_checks_the_identifier) {
   rig r;
   rig_start(&r, "export-bad-id", "com.example.coincave", "com.example coin cave");

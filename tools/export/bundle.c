@@ -284,10 +284,37 @@ static bool move(builder *b, const char *from, const char *to) {
               "%s/%s can't be moved into place: %s.", b->out_dir, from, tls_os_explain(status));
 }
 
+// How the entry that stands where the app goes is spelled: a disk that ignores letter case finds "my game.app"
+// under "My Game.app".
+typedef struct spelling {
+  builder *builder;
+  const char *found; // An entry that differs from the app's name in letter case only.
+  bool exact;
+} spelling;
+
+static SDL_EnumerationResult SDLCALL match_spelling(void *user, const char *folder, const char *name) {
+  (void)folder;
+  spelling *s = user;
+  if (strcmp(name, s->builder->app) == 0)
+    s->exact = true;
+  else if (tls_path_compare_folded(name, s->builder->app) == 0)
+    s->found = bas_arena_strdup(&s->builder->arena, bas_str(name));
+  return SDL_ENUM_CONTINUE;
+}
+
+// Replacing an app keeps the spelling of its entry, so an earlier export under another one is renamed first.
+static bool respell(builder *b) {
+  spelling s = {.builder = b};
+  // A folder that can't be listed leaves the old spelling, which is no reason to fail the export.
+  if (!SDL_EnumerateDirectory(b->out_dir, match_spelling, &s) || s.exact || !s.found) return true;
+  return move(b, s.found, b->app);
+}
+
 static bool publish(builder *b, const char *suffix) {
   bool exists;
   if (!may_replace(b, &exists)) return false;
   if (!exists) return move(b, b->partial, b->app);
+  if (!respell(b)) return false;
 #ifdef __APPLE__
   // Exchanging the two leaves no moment without an app. Some disks can't; they get the two moves below.
   const char *from = bas_arena_printf(&b->arena, "%s/%s", b->out_dir, b->partial);
