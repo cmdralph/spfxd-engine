@@ -317,11 +317,20 @@ struct translator {
 };
 
 // Finds entities used as conditions. Only nil and false are false in Luau, so an entity field that isn't set
-// and an entity that is gone both count as true. Values that can be nil are fine: they have another type.
+// and an entity that is gone both count as true. Values that can be nil are fine: they have another type, or
+// they are locals that begin as nil, as the variables of a compiled sheet do.
 struct condition_finder : AstVisitor {
   const Module &module;
   std::vector<AstExpr *> found;
+  std::vector<const AstLocal *> begin_as_nil;
   explicit condition_finder(const Module &checked) : module(checked) {}
+
+  bool visit(AstStatLocal *node) override {
+    for (size_t i = 0; i < node->vars.size; i++)
+      if (!node->values.size || (i < node->values.size && sct_plain(node->values.data[i])->is<AstExprConstantNil>()))
+        begin_as_nil.push_back(node->vars.data[i]);
+    return true;
+  }
 
   void look(AstExpr *condition) {
     AstExpr *expr = sct_plain(condition);
@@ -330,6 +339,9 @@ struct condition_finder : AstVisitor {
       look(both->right); // visit() looks at the left one.
       return;
     }
+    if (AstExprLocal *local = expr->as<AstExprLocal>();
+        local && std::find(begin_as_nil.begin(), begin_as_nil.end(), local->local) != begin_as_nil.end())
+      return;
     const TypeId *type = module.astTypes.find(expr);
     const ExternType *known = type ? get<ExternType>(follow(*type)) : nullptr;
     if (known && known->name == "Entity") found.push_back(expr);

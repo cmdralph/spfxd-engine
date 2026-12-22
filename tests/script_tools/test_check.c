@@ -186,6 +186,17 @@ TEST(problems_in_a_sheet_name_the_row) {
   fixture_close(f);
 }
 
+// The approved example of the documented `nearest` pattern must not be told to do what would break it.
+TEST(a_compiled_sheet_is_not_warned_about_its_own_variables) {
+  fixture *f = fixture_open();
+  size_t size;
+  char *source = load_file("sheet/golden/collect.luau", &size);
+  CHECK_INT(fixture_check(f, source), 0);
+  for (int i = 0; i < f->count; i++) test_fail(__FILE__, __LINE__, "%s", f->seen[i].message);
+  SDL_free(source);
+  fixture_close(f);
+}
+
 // Entities count as true in Luau, whether they are there or not.
 TEST(entities_as_conditions_are_pointed_out) {
 #define TARGET(body)                                                                                         \
@@ -229,6 +240,12 @@ TEST(entities_as_conditions_are_pointed_out) {
       TARGET("local up = self.entity.parent\nif not up then return end\nprint(up.x)"),
       TARGET("if self.entity.sprite then print(1) end"),
       TARGET("local all = { self.target }\nif all[1].alive or self.on then print(1) end"),
+      // A local that begins as nothing can really be nothing: this is how a sheet's row holds what it found,
+      // and asking such a local for its `alive` would stop the script.
+      TARGET("local coin: Entity = nil :: any\ncoin = nearest('coin', self.entity.position) :: Entity\n"
+             "if coin and self.on then coin:despawn() end"),
+      TARGET("local coin: Entity\nif self.on then coin = self.target end\nif coin then print(1) end"),
+      TARGET("local a: Entity, b: Entity = (nil) :: any, nil :: any\nif a or not b then print(1) end"),
   };
   for (int i = 0; i < BAS_COUNT(right); i++) {
     fixture *f = fixture_open();
