@@ -188,6 +188,7 @@ void wld_site(const spfx_world *w, const char **file, int *line);
 typedef struct wld_site_label {
   char text[64];
 } wld_site_label;
+wld_site_label wld_entity_text(const spfx_world *w, uint32_t slot); // "\"Coin\"" or "an unnamed entity".
 wld_site_label wld_site_text(const spfx_world *w, const char *file, int line);
 void wld_despawn_note(spfx_world *w, uint32_t slot, const char *file, int line); // For later messages.
 void wld_dead_write(const spfx_world *w, spfx_entity e, const char *file, int line, const char *doing);
@@ -212,8 +213,27 @@ void wld_components_despawn(spfx_world *w, uint32_t slot); // Marks rows removed
 void wld_components_set_off(spfx_world *w, uint32_t slot, bool off);
 void wld_pools_compact(spfx_world *w); // Before wld_reclaim.
 void wld_pools_clear(spfx_world *w);   // Drops every row and keeps the memory.
-// Gives types other ids: remap[old] is the new one. `remap` has SPFX_MAX_TYPES entries, each id once.
+// Gives types other ids: remap[old] is the new one. `remap` has SPFX_MAX_TYPES entries, no two in use the
+// same.
 void wld_pools_rekey(spfx_world *w, const spfx_type *remap);
+// The page a row is on, and its place there.
+static inline uint32_t wld_page_of(uint32_t row, uint32_t *at) {
+  if (row >= 248) { // 8 + 16 + 32 + 64 + 128
+    *at = (row - 248) % 256;
+    return 5 + (row - 248) / 256;
+  }
+  uint32_t page = 31u - (uint32_t)__builtin_clz(row / 8 + 1);
+  *at = row - 8 * ((1u << page) - 1);
+  return page;
+}
+// The row of an entity plus one, or zero. It may be a removed one.
+static inline uint32_t wld_row_of(const wld_pool *pool, uint32_t slot) {
+  uint32_t page = slot / WLD_PAGE;
+  return pool && page < pool->sparse_pages && pool->sparse[page] ? pool->sparse[page][slot % WLD_PAGE] : 0;
+}
+// Appends a row without setting its data. The entity must not have one.
+uint32_t wld_row_add(spfx_world *w, wld_pool *pool, uint32_t slot);
+void wld_row_remove(spfx_world *w, wld_pool *pool, uint32_t row);
 wld_pool *wld_pool_of(spfx_world *w, spfx_type type); // Makes it on first use.
 bool wld_types_have(const wld_types *types, spfx_type type);
 static inline spfx_type wld_types_at(const wld_types *types, uint32_t i) {
