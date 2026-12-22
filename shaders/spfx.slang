@@ -167,7 +167,7 @@ public float3 spfx_light_surface(Surface surface_in, float2 pixel) {
     Light l = spfx_light(spfx_light_number(cell.x + i));
     float3 to = l.position - s.world_position;
     float d2 = dot(to, to);
-    float3 toward = to * inversesqrt(max(d2, 1e-6));
+    float3 toward = to * rsqrt(max(d2, 1e-6));
     float power = spfx_falloff(d2, l.range);
     if (l.kind == 3) power *= spfx_cone(dot(-toward, l.direction), l);
     sum += spfx_brdf(s, v, toward, l.color * power);
