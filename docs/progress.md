@@ -27,7 +27,7 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 | Graphics on Vulkan and OpenGL ES | done; every drawing test passes with software drivers |
 | Text: shaping, mixed directions, wrapping, fallback fonts, glyph atlas | done, faults of a review fixed; asking the system for fonts takes at most 8 ms a frame, and letters that waited for one appear without any input |
 | Choosing the graphics backend | done; prefers a real graphics card with OpenGL over software Vulkan, tested only with a stand-in |
-| Renderer: lit and unlit sprites, meshes, cut-out materials, lights, several views, editor grid | done; checked pixel by pixel on Metal and OpenGL |
+| Renderer: lit and unlit sprites, meshes, cut-out materials, lights, smooth 3D edges, several views, editor grid | done; checked pixel by pixel on Metal and OpenGL; Vulkan is only seen by the software driver in CI |
 | Script tools: declared fields, type checks in plain words, compiling | done |
 | Event sheets: rows as sentences, compiled to Luau people can read | done; compiled sheets are played in the runtime in tests; words for touch, sound and tweens say "not yet" |
 | Project folders: finding files, saving safely, cooking with a cache, packs, changes by other programs | done, faults of a review fixed; IDs survive copies, renames and reopening; files are handled in the same order every run |
@@ -41,7 +41,7 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 | Editor logic: scenes, selection, properties, playing, tuning, viewport tools, problems with fixes | done, tested without a window; how it feels is for the design owner to judge; what reaches behind the eye, like the ground, is outlined by the part in view |
 | Sample project | runs, checks, packs and exports, with smooth edges and its final light |
 | Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; controls approved, art for the sample drawn; three directions in the engine |
-| Benchmarks: `./dev bench`, results in `benchmarks.md` | run on a busy M5; a changed script is live in 77 ms (goal 100); moving 50,000 entities takes twice its goal and an empty game uses 101 of 80 MB (`benchmarks.md` says why): both being worked on |
+| Benchmarks: `./dev bench`, results in `benchmarks.md` | run on a busy M5; a changed script is live in 77 ms (goal 100); an empty game takes 61 MB (goal 80), but 92 MB once something moves (`benchmarks.md` says why and what would help); moving 50,000 entities takes twice its goal, being worked on |
 | Editor screen in three directions | running in the engine, with the lit fox and the 3D well together; in their second round |
 
 ## Needs a person to check
