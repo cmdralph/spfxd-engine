@@ -16,6 +16,7 @@ static spfx_ui_box floating(look *l, const char *id, const char *label, float wi
                        .label = label,
                        .style = l->classes[LOOK_FLOAT],
                        .width = width > 0 ? SPFX_UI_PT(width) : (spfx_ui_size){0},
+                       .flags = SPFX_UI_CLICKABLE, // Its ground is no part of the scene behind it.
                        .role = SPFX_UI_ROLE_GROUP};
 }
 
@@ -154,26 +155,34 @@ static float clamped(float v, float lo, float hi) {
   return v > hi && hi >= lo ? hi : v < lo ? lo : v;
 }
 
-// How much of the last jumps a card at this place would hide.
-static int hidden_trail(look *l, spfx_rect card) {
+// How much a card at this place would hide, in things: a small one that vanishes weighs as much as a large
+// one. The last jumps count too, and what the card is about most of all.
+static float hidden_by(look *l, spfx_rect card, const ses_thing_shape *things, size_t count) {
   spfx_window_info window = spfx_get_window(l->app);
-  float k = (window.scale > 0 ? window.scale : 1) * l->zoom;
-  int hidden = 0;
+  float k = (window.scale > 0 ? window.scale : 1) * l->zoom, hidden = 0;
+  for (size_t i = 0; i < count; i++) {
+    spfx_rect r = things[i].bounds;
+    r = (spfx_rect){r.x / k, r.y / k, r.w / k, r.h / k};
+    if (r.w >= l->scene.w * 0.7f || r.w * r.h <= 0) continue; // A backdrop is behind everything.
+    float w = fminf(r.x + r.w, card.x + card.w) - fmaxf(r.x, card.x);
+    float h = fminf(r.y + r.h, card.y + card.h) - fmaxf(r.y, card.y);
+    if (w <= 0 || h <= 0) continue;
+    hidden += w * h / (r.w * r.h) * (look_node_id(things[i].item) == look_node_id(l->chosen) ? 20 : 1);
+  }
   for (int run = 0; run < 2; run++) {
-    size_t count = ses_view_trail(l->ses, run, NULL, 0);
-    spfx_vec2 *points = look_keep(l, (count + 1) * sizeof(*points));
-    size_t got = ses_view_trail(l->ses, run, points, count);
-    for (size_t i = 0; i < count && i < got; i++) {
+    size_t length = ses_view_trail(l->ses, run, NULL, 0);
+    spfx_vec2 *points = look_keep(l, (length + 1) * sizeof(*points));
+    size_t got = ses_view_trail(l->ses, run, points, length);
+    for (size_t i = 0; i < length && i < got; i++) {
       float x = points[i].x / k - card.x, y = points[i].y / k - card.y;
-      hidden += x > 0 && y > 0 && x < card.w && y < card.h;
+      if (x > 0 && y > 0 && x < card.w && y < card.h) hidden += 4 / (float)length;
     }
   }
   return hidden;
 }
 
-// Beside the thing, on the side with more room, level with its top, unless that hides its jump. While the
-// game runs the thing leaves, so the card waits in the corner. In between it stays, so that a value being
-// dragged isn't pulled away by the thing it moves.
+// Where the card opens: beside the thing or in an upper corner, whichever hides least. It is asked once.
+// After that the card stays, whatever runs, grows or moves, because a hand goes back to where a thing was.
 static void place_card(look *l, uint64_t now, spfx_vec2 size) {
   look_card *card = &l->card;
   if (card->placed && l->card_for == now) return;
@@ -182,19 +191,29 @@ static void place_card(look *l, uint64_t now, spfx_vec2 size) {
   if (card->moved) return;
   float left = l->outline_open ? MARGIN + OUTLINE_W + MARGIN : MARGIN, right = l->scene.w - CARD_W - MARGIN;
   float lowest = l->scene.h - size.y - 2 * MARGIN - PILL_H;
+  spfx_vec2 places[4] = {{right, MARGIN}, {left, MARGIN}};
+  int count = 2;
   spfx_rect thing;
-  card->at = (spfx_vec2){right, MARGIN};
-  if (l->play != SES_EDITING || !look_chosen_rect(l, &thing)) return;
-  float before = thing.x - left, after = l->scene.w - (thing.x + thing.w);
-  spfx_vec2 beside[2] = {{thing.x + thing.w + MARGIN, thing.y}, {thing.x - MARGIN - CARD_W, thing.y}};
-  bool first = after < before;
-  for (int i = 0; i < 2; i++) {
-    spfx_vec2 at = beside[(i != 0) != first];
-    if (at.x < left || at.x > right) continue;
-    at.y = clamped(at.y, MARGIN, lowest);
-    if (hidden_trail(l, (spfx_rect){at.x, at.y, CARD_W, size.y}) > 4) continue;
-    card->at = at;
-    return;
+  bool seen = l->play == SES_EDITING && look_chosen_rect(l, &thing);
+  if (seen) {
+    float level = clamped(thing.y, MARGIN, lowest);
+    places[count++] = (spfx_vec2){thing.x + thing.w + MARGIN, level};
+    places[count++] = (spfx_vec2){thing.x - MARGIN - CARD_W, level};
+  }
+  size_t known = ses_view_things(l->ses, NULL, 0);
+  ses_thing_shape *things = look_keep(l, (known + 1) * sizeof(*things));
+  size_t got = ses_view_things(l->ses, things, known);
+  if (got < known) known = got;
+  float best = INFINITY,
+        high = size.y + spfx_ui_points(l->ui, SPFX_UI_N_ROW_H); // A tried value takes a line.
+  for (int i = 0; i < count; i++) {
+    if (places[i].x < left || places[i].x > right) continue;
+    float cost = hidden_by(l, (spfx_rect){places[i].x, places[i].y, CARD_W, high}, things, known);
+    // Between places that hide as much, the nearest one.
+    if (seen) cost += 0.5f * fabsf(places[i].x + CARD_W / 2 - thing.x - thing.w / 2) / l->scene.w;
+    if (cost >= best) continue;
+    best = cost;
+    card->at = places[i];
   }
 }
 
@@ -229,8 +248,9 @@ static void card_head(look *l) {
 }
 
 static void card(look *l) {
+  if (!l->chosen_count) l->card_for = 0;
   if (!l->chosen_count || l->scene.w <= 0) return;
-  uint64_t now = (look_node_id(l->chosen) + l->chosen_count) * 2 + (l->play != SES_EDITING);
+  uint64_t now = look_node_id(l->chosen) + l->chosen_count;
   spfx_vec2 size = l->card_size;
   bool known = l->card_for == now && l->card.placed;
   if (known || size.y > 0) place_card(l, now, size);
@@ -238,7 +258,7 @@ static void card(look *l) {
       l->scene_held && l->grab != SES_GRAB_NONE && l->grab != SES_GRAB_PAN && l->play == SES_EDITING;
 
   spfx_ui_box box = floating(l, "card", l->title, CARD_W);
-  box.key = now / 2;
+  box.key = now;
   box.offset = l->card.at;
   box.pad_x = box.pad_y = LOOK_TOKEN(SPACE_S);
   // Until its height is known it can't be placed, and while the thing is carried it would be in the way.

@@ -5,15 +5,8 @@
 
 #define JUMP "script.fox.jump_height"
 
-static ses_item find(desk *d, const char *name) {
-  for (size_t i = 1; i < d->look->node_count; i++)
-    if (!strcmp(d->look->nodes[i].row.name, name)) return d->look->nodes[i].row.item;
-  test_fail(__FILE__, __LINE__, "there is no \"%s\" in the outline", name);
-  return (ses_item){0};
-}
-
 static void select_only(desk *d, const char *name) {
-  ses_select_item(d->ses, find(d, name), SES_SELECT_ONLY);
+  ses_select_item(d->ses, desk_item(d, name), SES_SELECT_ONLY);
   spfx_ui_invalidate(d->look->ui, d->look->screen);
   desk_frames(d, 20);
 }
@@ -208,39 +201,6 @@ TEST(values_read_as_a_person_writes_them) {
   desk_close(&d);
 }
 
-static ses_item named(desk *d, const char *name) {
-  for (size_t i = 1; i < d->look->node_count; i++)
-    if (!strcmp(d->look->nodes[i].row.name, name)) return d->look->nodes[i].row.item;
-  test_fail(__FILE__, __LINE__, "nothing is called %s", name);
-  return (ses_item){0};
-}
-
-static spfx_entity subject; // What the two below hide, in the world that is on the screen.
-
-static void hide(desk *d) {
-  spfx_set_active(ses_world(d->ses), subject, false);
-  spfx_app_redraw(d->app);
-  desk_frames(d, 2);
-}
-
-static void leave(desk *d) {
-  desk_frames(d, 2);
-}
-
-// The picture changes where a thing stands when it is hidden, and doesn't change by itself.
-static void check_drawn(desk *d, const char *when, const char *name, spfx_vec2 low, spfx_vec2 high) {
-  subject = ses_entity(d->ses, named(d, name));
-  CHECK(subject.id != 0);
-  spfx_vec2 a = desk_place(d, low.x, high.y), b = desk_place(d, high.x, low.y);
-  spfx_rect piece = {a.x, a.y, b.x - a.x, b.y - a.y};
-  float restless = desk_changed_by(d, piece, leave), gone = desk_changed_by(d, piece, hide);
-  if (restless > 0.2f || gone < 0.5f)
-    test_fail(__FILE__, __LINE__, "way %d, %s: %s fills %.2f of its place, and %.2f of it changes alone",
-              look_get_way(d->look), when, name, (double)gone, (double)restless);
-  spfx_set_active(ses_world(d->ses), subject, true);
-  desk_frames(d, 2);
-}
-
 static void check_all_drawn(desk *d, const char *when) {
   static const struct {
     const char *name;
@@ -255,16 +215,16 @@ static void check_all_drawn(desk *d, const char *when) {
     if (playing) { // The game's camera follows the fox, and never as far as the well in a narrow view.
       if (i < 2) continue;
       spfx_world *world = ses_world(d->ses);
-      spfx_transform_edit(world, ses_entity(d->ses, named(d, "Fox")))->position.x = 9;
+      spfx_transform_edit(world, ses_entity(d->ses, desk_item(d, "Fox")))->position.x = 9;
       desk_frames(d, 120);
     } else {
-      ses_select_item(d->ses, named(d, all[i].name), SES_SELECT_ONLY);
+      ses_select_item(d->ses, desk_item(d, all[i].name), SES_SELECT_ONLY);
       desk_key(d, 0, 'f');
       desk_frames(d, 30);
       ses_select_none(d->ses);
       desk_frames(d, 20);
     }
-    check_drawn(d, when, all[i].name, all[i].low, all[i].high);
+    desk_check_drawn(d, when, all[i].name, all[i].low, all[i].high);
   }
 }
 
@@ -274,7 +234,7 @@ TEST(sprites_and_models_are_in_the_picture_at_any_time) {
     desk d;
     if (!desk_open(&d, "both", (look_way)way, LOOK_DARK, 1)) return;
     desk_move(&d, d.look->scene.x + 4, d.look->scene.y + 4);
-    check_drawn(&d, "first", "Well", SPFX_VEC2(-8.5f, 0.2f), SPFX_VEC2(-7.5f, 0.8f));
+    desk_check_drawn(&d, "first", "Well", SPFX_VEC2(-8.5f, 0.2f), SPFX_VEC2(-7.5f, 0.8f));
     check_all_drawn(&d, "at rest");
     desk_key(&d, SPFX_UI_MOD_PRIMARY, 'r');
     desk_until(&d, SES_PLAYING);
@@ -311,7 +271,7 @@ TEST(a_key_alone_opens_the_card) {
   desk_key(&d, 0, SPFX_UI_KEY_F8);
   desk_frames(&d, 30);
   spfx_rect card;
-  if (desk_find(&d, "card", &card)) CHECK(d.look->card.placed && card.x > 100 && card.h > 60);
+  if (desk_find(&d, "card", &card)) CHECK(d.look->card.placed && card.x > 10 && card.y > 10 && card.h > 60);
   desk_close(&d);
 }
 
@@ -358,4 +318,83 @@ TEST(a_path_ends_on_the_ground_without_a_bend) {
   look_land(other, 7);
   for (int i = 0; i < 7; i++) CHECK_NEAR(other[i].x, before[i].x, 0);
   look_land(other, 1);
+}
+
+static spfx_rect card_of(desk *d) {
+  spfx_rect card = {0};
+  desk_find(d, "card", &card);
+  return card;
+}
+
+static void check_same(spfx_rect a, spfx_rect b) {
+  CHECK_NEAR(a.x, b.x, 0.5);
+  CHECK_NEAR(a.y, b.y, 0.5);
+}
+
+static bool over(spfx_rect card, spfx_vec2 p) {
+  return p.x > card.x && p.y > card.y && p.x < card.x + card.w && p.y < card.y + card.h;
+}
+
+TEST(the_card_opens_where_it_hides_least_and_stays_there) {
+  desk d;
+  if (!desk_open(&d, "card", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  spfx_vec2 fox = desk_place(&d, -6, 0.8f);
+  desk_click(&d, fox.x, fox.y);
+  desk_frames(&d, 20);
+  spfx_rect card = card_of(&d);
+  // The fox, both ledges with their coins, and the sign: what a jump is about.
+  static const spfx_vec2 seen[] = {{-6, 0.8f}, {-1, 2}, {-1, 2.7f}, {3, 4}, {3, 4.7f}, {-3.5f, 0.6f}};
+  for (size_t i = 0; i < LOOK_COUNT(seen); i++) CHECK(!over(card, desk_place(&d, seen[i].x, seen[i].y)));
+  try_jump(&d, 3.4f);
+  check_same(card_of(&d), card);
+  desk_key(&d, SPFX_UI_MOD_PRIMARY, 'r');
+  desk_until(&d, SES_PLAYING);
+  check_same(card_of(&d), card);
+  desk_key(&d, SPFX_UI_MOD_PRIMARY, 'r');
+  desk_until(&d, SES_EDITING);
+  // Its ground is not the scene behind it.
+  desk_click(&d, card.x + 4, card.y + card.h - 4);
+  CHECK_INT(ses_selection(d.ses, NULL, 0), 1);
+  // A place it was dragged to wins, also for other things.
+  desk_drag(&d, card.x + 150, card.y + 20, card.x + 450, card.y + 60);
+  card = card_of(&d);
+  select_only(&d, "Signpost");
+  check_same(card_of(&d), card);
+  select_only(&d, "Fox");
+  check_same(card_of(&d), card);
+  desk_close(&d);
+}
+
+static spfx_entity sky; // For the callback below.
+
+static void hide_sky(desk *d) {
+  spfx_set_active(ses_world(d->ses), sky, false);
+  desk_frames(d, 1);
+}
+
+// The game's camera shows sky up to its upper edge wherever it can go, and no gap below the ground.
+TEST(the_sample_has_sky_everywhere) {
+  desk d;
+  if (!desk_open(&d, "sky", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  desk_key(&d, SPFX_UI_MOD_PRIMARY, 'r');
+  desk_until(&d, SES_PLAYING);
+  // Both ends, and as high as a jump from the high ledge goes.
+  static const spfx_vec2 places[] = {{-11, 0}, {30, 0}, {3, 6.5f}};
+  static const char *const names[] = {"sky-left", "sky-right", "sky-high"};
+  for (int i = 0; i < 3; i++) {
+    for (int frame = 0; frame < 120; frame++) { // Held there until the camera has come.
+      spfx_transform *fox = spfx_transform_edit(ses_world(d.ses), ses_entity(d.ses, desk_item(&d, "Fox")));
+      fox->position = SPFX_VEC3(places[i].x, places[i].y, 0);
+      desk_frames(&d, 1);
+    }
+    desk_picture(&d, names[i]);
+    sky = ses_entity(d.ses, desk_item(&d, "Sky"));
+    float w = d.look->scene.w, h = d.look->scene.h;
+    CHECK(desk_changed_by(&d, (spfx_rect){4, 4, w - 8, 60}, hide_sky) > 0.95f);
+    spfx_set_active(ses_world(d.ses), sky, true);
+    // The earth reaches the lower edge: without the sky nothing changes there.
+    CHECK(desk_changed_by(&d, (spfx_rect){4, h - 40, 300, 30}, hide_sky) < 0.05f);
+    spfx_set_active(ses_world(d.ses), sky, true);
+  }
+  desk_close(&d);
 }

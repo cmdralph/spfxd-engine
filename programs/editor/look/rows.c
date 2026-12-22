@@ -23,6 +23,7 @@ void look_set_mark(look *l, size_t prop) {
 static void was_line(look *l, const look_prop *p) {
   const look_tried *c = &l->tried[p->change];
   const char *word, *other = look_other(l, p, &word);
+  (void)word; // It begins a line here.
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "was",
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,
@@ -30,7 +31,7 @@ static void was_line(look *l, const look_prop *p) {
                                       .gap = LOOK_TOKEN(SPACE_XS),
                                       .width = SPFX_UI_GROW,
                                       .height = LOOK_TOKEN(ROW_H)});
-  spfx_ui_label(l->ui, look_text(l, "%s %s", word, other),
+  spfx_ui_label(l->ui, look_text(l, "%s %s", p->live ? "Was" : "Tried", other),
                 &(spfx_ui_box){.id = "before",
                                .style = p->live ? l->classes[LOOK_SMALL] : SPFX_UI_STYLE_CHANGED,
                                .text_size = spfx_ui_points(l->ui, SPFX_UI_N_TEXT_S)});

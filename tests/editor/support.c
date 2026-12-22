@@ -1,5 +1,7 @@
 #include "support.h"
 
+#include "session/internal.h"
+
 #include <SDL3/SDL.h>
 
 #define SAMPLE "examples/lantern"
@@ -62,6 +64,7 @@ static bool open_there(desk *d, look_way way, look_shade shade) {
                                             .manual_views = true,
                                             .hidden = true,
                                             .scale = (float)d->scale,
+                                            .graphics = d->graphics,
                                             .diag = ses_diag(d->ses)});
   if (!d->app) {
     test_fail(__FILE__, __LINE__, "the app does not start");
@@ -73,6 +76,11 @@ static bool open_there(desk *d, look_way way, look_shade shade) {
 }
 
 bool desk_open(desk *d, const char *name, look_way way, look_shade shade, int scale) {
+  return desk_open_on(d, name, way, shade, scale, SPFX_GRAPHICS_AUTO);
+}
+
+bool desk_open_on(desk *d, const char *name, look_way way, look_shade shade, int scale,
+                  spfx_graphics graphics) {
   *d = (desk){0};
   static int runs; // A test that is run twice at the same time gets two folders.
   snprintf(d->base, sizeof(d->base), "%s/editor/%s-%llu-%d", output(), name,
@@ -85,6 +93,7 @@ bool desk_open(desk *d, const char *name, look_way way, look_shade shade, int sc
     return false;
   }
   d->scale = scale;
+  d->graphics = graphics;
   return open_there(d, way, shade);
 }
 
@@ -341,6 +350,38 @@ float desk_changed_by(desk *d, spfx_rect piece, void (*change)(desk *d)) {
   SDL_free(before.rgba);
   SDL_free(after.rgba);
   return seen ? (float)changed / (float)seen : 0;
+}
+
+ses_item desk_item(desk *d, const char *name) {
+  for (size_t i = 1; i < d->look->node_count; i++)
+    if (!strcmp(d->look->nodes[i].row.name, name)) return d->look->nodes[i].row.item;
+  test_fail(__FILE__, __LINE__, "there is no \"%s\" in the outline", name);
+  return (ses_item){0};
+}
+
+static spfx_entity subject; // What `hide` hides, in the world that is on the screen.
+
+static void hide(desk *d) {
+  spfx_set_active(ses_world(d->ses), subject, false);
+  spfx_app_redraw(d->app);
+  desk_frames(d, 2);
+}
+
+static void leave(desk *d) {
+  desk_frames(d, 2);
+}
+
+void desk_check_drawn(desk *d, const char *when, const char *name, spfx_vec2 low, spfx_vec2 high) {
+  subject = ses_entity(d->ses, desk_item(d, name));
+  CHECK(subject.id != 0);
+  spfx_vec2 a = desk_place(d, low.x, high.y), b = desk_place(d, high.x, low.y);
+  spfx_rect piece = {a.x, a.y, b.x - a.x, b.y - a.y};
+  float restless = desk_changed_by(d, piece, leave), gone = desk_changed_by(d, piece, hide);
+  if (restless > 0.2f || gone < 0.5f)
+    test_fail(__FILE__, __LINE__, "way %d, %s: %s fills %.2f of its place, and %.2f of it changes alone",
+              look_get_way(d->look), when, name, (double)gone, (double)restless);
+  spfx_set_active(ses_world(d->ses), subject, true);
+  desk_frames(d, 2);
 }
 
 static void write_out(void *user, const char *bytes, size_t length) {

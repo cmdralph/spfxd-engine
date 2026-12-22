@@ -179,7 +179,7 @@ static void inside(look *l) {
   spfx_ui_end(l->ui);
 }
 
-#define MOST_LIVELY 8
+#define MOST_LIVELY 6
 
 // What has a script or an event sheet, because that is where a game happens.
 static void lively(look *l) {

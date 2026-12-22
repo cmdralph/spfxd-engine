@@ -16,11 +16,14 @@ typedef struct desk {
   spfx_vec2 pointer;
   uint8_t mods;
   int scale;
+  spfx_graphics graphics;
 } desk;
 
 // Copies examples/lantern into a fresh folder and opens it. `scale` 2 draws twice the pixels, as a Retina
 // screen does. False, failing the test, if it doesn't open. The test ends with desk_close.
 bool desk_open(desk *d, const char *name, look_way way, look_shade shade, int scale);
+bool desk_open_on(desk *d, const char *name, look_way way, look_shade shade, int scale,
+                  spfx_graphics graphics);
 // Closes everything and opens the same folder once more, as on the next day.
 bool desk_open_again(desk *d);
 void desk_close(desk *d);
@@ -52,6 +55,11 @@ double desk_number(desk *d, const char *key);
 int desk_picture(desk *d, const char *name);
 // How much of a piece of the screen (in points) looks different after `change`: 0 to 1.
 float desk_changed_by(desk *d, spfx_rect piece, void (*change)(desk *d));
+// The thing with this name in the outline. Zero, failing the test, if there is none.
+ses_item desk_item(desk *d, const char *name);
+// Fails the test unless the thing is what one sees between `low` and `high`, in metres: the picture changes
+// there when it is hidden, and doesn't change by itself. `when` is for the message.
+void desk_check_drawn(desk *d, const char *when, const char *name, spfx_vec2 low, spfx_vec2 high);
 void desk_dump(desk *d); // Every box, to stderr.
 
 #endif
