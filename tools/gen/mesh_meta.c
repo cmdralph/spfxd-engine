@@ -3,10 +3,10 @@
 #include "gen/engine_meta.h"
 
 static const spfx_field_meta gen_fields_mesh[] = {
-  {.doc = "The model to draw.", .sheet = "{entity} model"},
+  {.doc = "The model to draw.", .says = "Looks like {}", .sheet = "{entity} model"},
   {.doc = "Replaces the model's own materials; empty slots keep them."},
-  {.doc = "Multiplied with the materials.", .sheet = "{entity} color"},
-  {.doc = "Keep the model but do not draw it.", .sheet = "{entity} model is hidden"},
+  {.doc = "Multiplied with the materials.", .says = "Is tinted {}", .sheet = "{entity} color"},
+  {.doc = "Keep the model but do not draw it.", .says = "Is hidden: {}", .sheet = "{entity} model is hidden"},
   {.doc = "Hidden beyond this distance; 0 draws at any distance.", .unit = "m", .min = 0.0, .max = 100000.0},
 };
 

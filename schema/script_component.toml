@@ -10,7 +10,7 @@ base = true # never added by itself
 
 [component.script.fields]
 source = { type = "asset<script>", hidden = true }
-disabled = { type = "bool", net = true, sheet = "{entity} script is off", doc = "Keep the script's data but do not run it." }
+disabled = { type = "bool", net = true, sheet = "{entity} script is off", doc = "Keep the script's data but do not run it.", says = "Its script is off: {}" }
 started = { type = "bool", transient = true, hidden = true }
 
 [event.script_error]
