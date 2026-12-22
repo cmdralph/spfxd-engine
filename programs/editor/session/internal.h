@@ -387,5 +387,7 @@ bool ses_set_vec3(ses_session *ses, spfx_id object, const char *key, spfx_vec3 v
 // Starts another program without a shell. argv ends with NULL. (outside_*.c)
 bool ses_start_program(const char *const *argv);
 bool ses_open_with_system(const char *path);
+// Whether a word means only itself in quotes on the line of a batch file, which cmd.exe reads once more.
+bool ses_batch_can_take(const char *word);
 
 #endif

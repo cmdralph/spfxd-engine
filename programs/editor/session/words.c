@@ -102,8 +102,8 @@ size_t ses_sheet(ses_session *ses, spfx_id sheet, ses_sheet_line *out, size_t ma
 
 #define MOST_WORDS 32
 
-// A word of SPFX_EDITOR with the path and the line in their places. Neither is looked at again, so a file may be
-// called "{line}.luau".
+// A word of SPFX_EDITOR with the path and the line in their places. Neither is looked at again, so a file may
+// be called "{line}.luau".
 static const char *fill_in(ses_session *ses, const char *word, const char *path, const char *line) {
   const char *out = "";
   while (*word) {
@@ -118,6 +118,14 @@ static const char *fill_in(ses_session *ses, const char *word, const char *path,
     word += plain;
   }
   return out;
+}
+
+// Inside quotes cmd.exe leaves everything alone but variables, the quote itself and the end of a line. A file
+// in a project may be named by anyone, so a word with one of these is not handed to it.
+bool ses_batch_can_take(const char *word) {
+  for (; *word; word++)
+    if (*word == '%' || *word == '!' || *word == '"' || (unsigned char)*word < 32) return false;
+  return true;
 }
 
 bool ses_open_outside(ses_session *ses, spfx_id file, int line) {

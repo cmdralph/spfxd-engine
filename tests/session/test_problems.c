@@ -389,6 +389,15 @@ TEST(opens_scripts_in_the_named_editor) {
 }
 #endif
 
+TEST(a_word_for_a_batch_file_holds_nothing_that_cmd_would_expand) {
+  CHECK(ses_batch_can_take("C:\\games\\my game (2)\\scripts\\a&b^c.luau:7"));
+  CHECK(ses_batch_can_take("-g"));
+  CHECK(!ses_batch_can_take("C:\\%TEMP%\\walker.luau"));
+  CHECK(!ses_batch_can_take("a\" & del b & \".luau"));
+  CHECK(!ses_batch_can_take("!path!.luau"));
+  CHECK(!ses_batch_can_take("two\nlines"));
+}
+
 // ---- Event sheets ----
 
 #define RULES "5s9vfeb62khg"
