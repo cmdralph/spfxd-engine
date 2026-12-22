@@ -1,0 +1,287 @@
+// The tuning panel, driven the way a person would: by events and by what each box can do.
+#include "inspect/panel.h"
+#include "support.h"
+
+#include <stdlib.h>
+
+#define MS 1000000ull
+
+typedef struct screen {
+  fixture *game;
+  spfx_ui *ui;
+  spfx_ui_surface surface;
+  ins_panel panel;
+  char dump[32768];
+  size_t length;
+} screen;
+
+static void step(screen *s) {
+  s->panel.now_ns += 200 * MS; // Longer than any fade.
+  spfx_ui_update(s->ui, s->panel.now_ns);
+  s->panel.now_ns += 200 * MS;
+  spfx_ui_update(s->ui, s->panel.now_ns);
+}
+
+static screen *screen_over(fixture *game, float width, float height) {
+  screen *s = calloc(1, sizeof(*s));
+  s->game = game;
+  s->ui = spfx_ui_create(&(spfx_ui_desc){.bundled_fonts_only = true});
+  s->panel = (ins_panel){.inspector = s->game->inspector,
+                         .world = s->game->world,
+                         .width = width,
+                         .height = height,
+                         .now_ns = 1000 * MS};
+  s->surface = spfx_ui_surface_create(
+      s->ui,
+      &(spfx_ui_surface_desc){.width = width, .height = height, .build = ins_panel_build, .user = &s->panel});
+  step(s);
+  return s;
+}
+
+static screen *screen_open(float width, float height) {
+  return screen_over(fixture_open(), width, height);
+}
+
+static void screen_close(screen *s) {
+  spfx_ui_destroy(s->ui);
+  fixture_close(s->game);
+  free(s);
+}
+
+static bool feed_key(screen *s, uint32_t key) {
+  bool taken = spfx_ui_feed(s->ui, s->surface, &(spfx_ui_event){.type = SPFX_UI_EVENT_KEY_DOWN, .key = key});
+  spfx_ui_feed(s->ui, s->surface, &(spfx_ui_event){.type = SPFX_UI_EVENT_KEY_UP, .key = key});
+  step(s);
+  return taken;
+}
+
+static bool feed_pointer(screen *s, spfx_ui_event_type type, float x, float y) {
+  bool taken = spfx_ui_feed(s->ui, s->surface, &(spfx_ui_event){.type = (uint8_t)type, .x = x, .y = y});
+  step(s);
+  return taken;
+}
+
+static void write_dump(void *user, const char *bytes, size_t length) {
+  screen *s = user;
+  if (s->length + length < sizeof(s->dump)) {
+    memcpy(s->dump + s->length, bytes, length);
+    s->length += length;
+    s->dump[s->length] = 0;
+  }
+}
+
+static const char *dump(screen *s) {
+  s->length = 0;
+  s->dump[0] = 0;
+  spfx_ui_dump(s->ui, s->surface, write_dump, s);
+  return s->dump;
+}
+
+static bool shows(screen *s, const char *text) {
+  return strstr(dump(s), text) != NULL;
+}
+
+static spfx_ui_id box(screen *s, const char *path) {
+  return spfx_ui_find(s->ui, s->surface, path);
+}
+
+static spfx_rect rect(screen *s, const char *path) {
+  spfx_ui_id id = box(s, path);
+  if (!id.id) test_fail(__FILE__, __LINE__, "there's no box \"%s\"\n%s", path, dump(s));
+  return spfx_ui_rect_of(s->ui, id);
+}
+
+static void act(screen *s, const char *path, spfx_ui_action action, const char *value) {
+  spfx_ui_id id = box(s, path);
+  if (!id.id || !spfx_ui_perform(s->ui, s->surface, id, action, value))
+    test_fail(__FILE__, __LINE__, "\"%s\" can't do that\n%s", path, dump(s));
+  step(s);
+}
+
+static void click(screen *s, const char *path) {
+  spfx_rect r = rect(s, path);
+  float x = r.x + r.w / 2, y = r.y + r.h / 2;
+  feed_pointer(s, SPFX_UI_EVENT_POINTER_MOVE, x, y);
+  CHECK(feed_pointer(s, SPFX_UI_EVENT_POINTER_DOWN, x, y));
+  CHECK(feed_pointer(s, SPFX_UI_EVENT_POINTER_UP, x, y));
+}
+
+TEST(f1_opens_and_closes_it) {
+  screen *s = screen_open(800, 700);
+  CHECK(!shows(s, "Tuning"));
+  CHECK(feed_key(s, SPFX_UI_KEY_F1));
+  CHECK(shows(s, "Tuning"));
+  CHECK(!feed_key(s, SPFX_UI_KEY_ESCAPE)); // Escape is the game's.
+  CHECK(shows(s, "Tuning"));
+  feed_key(s, SPFX_UI_KEY_F1);
+  CHECK(!shows(s, "Tuning"));
+  feed_key(s, SPFX_UI_KEY_F1);
+  click(s, "tuning/header/close");
+  step(s);
+  CHECK(!shows(s, "Tuning"));
+  screen_close(s);
+}
+
+TEST(it_lists_what_has_a_range_scripts_first) {
+  screen *s = screen_open(800, 900);
+  feed_key(s, SPFX_UI_KEY_F1);
+  CHECK(shows(s, "Fox"));
+  CHECK(shows(s, "Running speed"));
+  CHECK(shows(s, "Jump height"));
+  CHECK(shows(s, "Direction")); // A choice of the game's own.
+  CHECK(shows(s, "Heavy"));     // A switch of the game's own.
+  CHECK(shows(s, "Layer"));     // An engine field with a range.
+  CHECK(!shows(s, "Position")); // No range.
+  CHECK(!shows(s, "Flip horizontally"));
+  CHECK(!shows(s, "Disabled"));
+  CHECK(!shows(s, "Title"));
+  const char *text = dump(s);
+  CHECK(strstr(text, "Jump height") < strstr(text, "Sprite"));
+  CHECK(strstr(text, "Sprite") < strstr(text, "Game feel"));
+  CHECK(!shows(s, "change"));
+  screen_close(s);
+}
+
+TEST(the_panel_floats_at_the_right_and_only_it_takes_the_pointer) {
+  screen *s = screen_open(800, 500);
+  feed_key(s, SPFX_UI_KEY_F1);
+  spfx_rect panel = rect(s, "tuning");
+  CHECK_NEAR(panel.x, 800 - 16 - 300, 0.01);
+  CHECK_NEAR(panel.y, 16, 0.01);
+  CHECK_NEAR(panel.w, 300, 0.01);
+  CHECK(panel.h <= 468.01f);
+  // Too much to show: the header stays and the rows scroll.
+  spfx_rect header = rect(s, "tuning/header"), body = rect(s, "tuning/body");
+  CHECK_NEAR(header.y, 16, 1.01);
+  CHECK(body.y + body.h <= panel.y + panel.h + 0.01f);
+  // The changes' buttons stay in the window too.
+  act(s, "tuning/body/feel.speed/Running speed", SPFX_UI_ACT_SET_VALUE, "7");
+  spfx_rect keep = rect(s, "tuning/footer/all/Keep");
+  panel = rect(s, "tuning");
+  CHECK_NEAR(keep.h, 26, 0.01);
+  CHECK(keep.y + keep.h <= panel.y + panel.h + 0.01f);
+  CHECK(panel.y + panel.h <= 500 - 16 + 0.01f);
+
+  CHECK(!feed_pointer(s, SPFX_UI_EVENT_POINTER_MOVE, 100, 100));
+  CHECK(!feed_pointer(s, SPFX_UI_EVENT_POINTER_DOWN, 100, 100));
+  CHECK(!feed_pointer(s, SPFX_UI_EVENT_POINTER_UP, 100, 100));
+  click(s, "tuning/header");
+  CHECK(!feed_key(s, 'a'));
+  screen_close(s);
+
+  s = screen_open(200, 500);
+  feed_key(s, SPFX_UI_KEY_F1);
+  CHECK_NEAR(rect(s, "tuning").w, 200 - 32, 0.01);
+  screen_close(s);
+}
+
+TEST(a_new_value_shows_what_it_was_and_can_be_discarded) {
+  screen *s = screen_open(800, 1200);
+  feed_key(s, SPFX_UI_KEY_F1);
+  act(s, "tuning/body/feel.speed/Running speed", SPFX_UI_ACT_SET_VALUE, "7.5");
+  CHECK_NEAR(fixture_read(s->game, s->game->fox)->speed, 7.5, 0);
+  step(s);
+  CHECK(shows(s, "was 4"));
+  CHECK(shows(s, "1 change"));
+  CHECK(shows(s, "There is no project to keep it in."));
+  CHECK(!box(s, "tuning/body/feel.speed/under/choices/Keep").id);
+
+  act(s, "tuning/body/feel.heavy/value/control/Heavy", SPFX_UI_ACT_ACTIVATE, NULL);
+  CHECK(fixture_read(s->game, s->game->fox)->heavy);
+  step(s);
+  CHECK(shows(s, "was off"));
+  CHECK(shows(s, "2 changes"));
+
+  click(s, "tuning/body/feel.speed/under/choices/Discard");
+  CHECK_NEAR(fixture_read(s->game, s->game->fox)->speed, 4, 0);
+  CHECK(!shows(s, "was 4"));
+  CHECK(!feed_key(s, 'a')); // A button that was clicked doesn't hold on to the keyboard.
+  act(s, "tuning/footer/all/Discard", SPFX_UI_ACT_ACTIVATE, NULL);
+  CHECK(!fixture_read(s->game, s->game->fox)->heavy);
+  CHECK(!shows(s, "change"));
+  screen_close(s);
+}
+
+TEST(dragging_a_number_tunes_as_it_goes_and_shows_the_old_value_afterwards) {
+  screen *s = screen_open(800, 1200);
+  feed_key(s, SPFX_UI_KEY_F1);
+  spfx_rect r = rect(s, "tuning/body/feel.speed/Running speed");
+  float x = r.x + r.w / 2, y = r.y + r.h / 2;
+  feed_pointer(s, SPFX_UI_EVENT_POINTER_MOVE, x, y);
+  feed_pointer(s, SPFX_UI_EVENT_POINTER_DOWN, x, y);
+  CHECK(feed_pointer(s, SPFX_UI_EVENT_POINTER_MOVE, x + 30, y));
+  CHECK(fixture_read(s->game, s->game->fox)->speed > 4);
+  CHECK(!shows(s, "was 4")); // The row under the hand doesn't move.
+  CHECK(!feed_key(s, 'a'));  // The game keeps the keyboard.
+  feed_pointer(s, SPFX_UI_EVENT_POINTER_UP, x + 30, y);
+  step(s);
+  CHECK(shows(s, "was 4"));
+  screen_close(s);
+}
+
+TEST(the_game_changing_a_tuned_value_is_said) {
+  screen *s = screen_open(800, 1200);
+  feed_key(s, SPFX_UI_KEY_F1);
+  act(s, "tuning/body/feel.speed/Running speed", SPFX_UI_ACT_SET_VALUE, "7");
+  fixture_feel(s->game, s->game->fox)->speed = 1;
+  spfx_tune_update(s->game->inspector, s->game->world);
+  step(s);
+  CHECK(shows(s, "The game changes this while it runs."));
+  CHECK(shows(s, "was 4"));
+  screen_close(s);
+}
+
+TEST(things_are_chosen_by_name_and_stay_chosen) {
+  screen *s = screen_open(800, 1200);
+  spfx_entity second = fixture_spawn(s->game, (spfx_id){0xf0c6});
+  fixture_feel(s->game, second)->speed = 12;
+  feed_key(s, SPFX_UI_KEY_F1);
+  act(s, "tuning/thing/Thing", SPFX_UI_ACT_SET_VALUE, "Fox 2");
+  act(s, "tuning/body/feel.speed/Running speed", SPFX_UI_ACT_SET_VALUE, "13");
+  CHECK_NEAR(fixture_read(s->game, second)->speed, 13, 0);
+  CHECK_NEAR(fixture_read(s->game, s->game->fox)->speed, 4, 0);
+
+  // A restart makes both again; the same one is still chosen.
+  spfx_world_clear(s->game->world);
+  s->game->fox = fixture_spawn(s->game, FOX_ID);
+  second = fixture_spawn(s->game, (spfx_id){0xf0c6});
+  spfx_tune_update(s->game->inspector, s->game->world);
+  step(s);
+  act(s, "tuning/body/feel.speed/Running speed", SPFX_UI_ACT_SET_VALUE, "14");
+  CHECK_NEAR(fixture_read(s->game, second)->speed, 14, 0);
+  CHECK_NEAR(fixture_read(s->game, s->game->fox)->speed, 4, 0);
+  screen_close(s);
+}
+
+TEST(with_nothing_to_tune_it_says_how_to_get_something) {
+  screen *s = screen_open(800, 600);
+  spfx_world_clear(s->game->world);
+  spfx_spawn(s->game->world, &(spfx_spawn_desc){.name = "Rock"});
+  feed_key(s, SPFX_UI_KEY_F1);
+  CHECK(shows(s, "Nothing here has a range to tune."));
+  CHECK(!shows(s, "Rock"));
+  screen_close(s);
+}
+
+TEST(keep_saves_at_once_and_says_where) {
+  screen *s = screen_over(fixture_open_project(false), 800, 1200);
+  feed_key(s, SPFX_UI_KEY_F1);
+  act(s, "tuning/body/feel.speed/Running speed", SPFX_UI_ACT_SET_VALUE, "7.5");
+  s->game->fail_writes = true;
+  click(s, "tuning/body/feel.speed/under/choices/Keep");
+  CHECK(shows(s, "Couldn't write one.scene.toml."));
+  CHECK(shows(s, "1 change"));
+  s->panel.now_ns += 5000 * MS;
+  step(s);
+  CHECK(shows(s, "Couldn't write one.scene.toml.")); // A failure stays.
+
+  s->game->fail_writes = false;
+  act(s, "tuning/footer/all/Keep", SPFX_UI_ACT_ACTIVATE, NULL);
+  CHECK(shows(s, "Kept in one.scene.toml"));
+  CHECK(!shows(s, "1 change"));
+  CHECK(strstr(fixture_file(s->game, SCENE_PATH), "feel.speed = 7.5") != NULL);
+  s->panel.now_ns += 2500 * MS;
+  step(s);
+  CHECK(!shows(s, "Kept in"));
+  screen_close(s);
+}
