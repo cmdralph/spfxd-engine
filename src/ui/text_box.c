@@ -49,8 +49,11 @@ static void limit(ui_node *node, float width, int lines) {
 
 // The icon's side and the space after it.
 static void icon_size(const spfx_ui *ui, const ui_node *node, double *side, double *space) {
-  *side = node->decl.box.icon ? (double)spfx_ui_points(ui, SPFX_UI_N_MARK) : 0;
-  *space = node->decl.box.icon && node->decl.box.text ? (double)spfx_ui_points(ui, SPFX_UI_N_SPACE_XS) : 0;
+  const spfx_ui_box *box = &node->decl.box;
+  // A check box has its focus ring around the square, which needs room beside the label.
+  spfx_ui_number_token apart = node->decl.widget == UI_W_CHECKBOX ? SPFX_UI_N_SPACE_S : SPFX_UI_N_SPACE_XS;
+  *side = box->icon ? (double)spfx_ui_points(ui, SPFX_UI_N_MARK) : 0;
+  *space = box->icon && box->text ? (double)spfx_ui_points(ui, apart) : 0;
 }
 
 double ui_text_width(spfx_ui *ui, const ui_surface *surface, ui_node *node) {

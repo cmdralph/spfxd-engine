@@ -407,6 +407,47 @@ TEST(rows_grow_with_larger_text) {
   ui_fixture_close(&f);
 }
 
+static void build_icon_buttons(spfx_ui *ui, void *user) {
+  (void)user;
+  spfx_ui_size own = SPFX_UI_PT(30);
+  const struct {
+    ui_widget widget;
+    spfx_ui_box box;
+  } made[] = {
+      {UI_W_BUTTON, {.id = "text", .text = "Play"}},
+      {UI_W_BUTTON, {.id = "icon", .icon = SPFX_UI_ICON_PLAY}},
+      {UI_W_BUTTON, {.id = "both", .text = "Play", .icon = SPFX_UI_ICON_PLAY}},
+      {UI_W_BUTTON, {.id = "own", .text = "Play", .icon = SPFX_UI_ICON_PLAY, .pad_x = own}},
+      {UI_W_CHECKBOX, {.id = "check", .text = "Play", .icon = SPFX_UI_ICON_CHECK, .pad_x = own}},
+  };
+  for (int i = 0; i < BAS_COUNT(made); i++) {
+    ui_open(ui, &made[i].box, made[i].widget, NULL);
+    ui_close(ui);
+  }
+}
+
+TEST(an_icon_sits_closer_to_the_edge_of_its_button) {
+  ui_fixture f;
+  run(&f, 400, 300, 1, build_icon_buttons);
+  spfx_ui_style style = {.pad_x = SPFX_UI_PT(30), .text_size = SPFX_UI_PT(13)};
+  spfx_ui_style_set(f.ui, "button", &style);
+  ui_step(&f);
+  float text = ui_rect_at(&f, "text").w - 60;
+  CHECK(text > 10);
+  CHECK_NEAR(ui_rect_at(&f, "icon").w, 60 + 16, 0.01);
+  CHECK_NEAR(ui_rect_at(&f, "both").w, 8 + 16 + 4 + text + 30, 0.01);
+  CHECK_NEAR(ui_rect_at(&f, "own").w, 30 + 16 + 4 + text + 30, 0.01);
+  CHECK_NEAR(ui_rect_at(&f, "check").w, 30 + 16 + 8 + text + 30, 0.01);
+  spfx_rect icon, words;
+  ui_content_of(f.ui, ui_inner(&f), ui_node_by_id(ui_inner(&f), ui_id_at(&f, "both").id), &icon, &words);
+  CHECK_NEAR(icon.x, 8, 0.01);
+  style.pad_x = SPFX_UI_PT(2); // A game's narrow buttons don't get wider.
+  spfx_ui_style_set(f.ui, "button", &style);
+  ui_step(&f);
+  CHECK_NEAR(ui_rect_at(&f, "both").w, 2 + 16 + 4 + text + 2, 0.01);
+  ui_fixture_close(&f);
+}
+
 static void build_lines(spfx_ui *ui, void *user) {
   (void)user;
   spfx_ui_leaf(ui, UI_BOX(.id = "one", .text = "One line", .text_size = 10));
