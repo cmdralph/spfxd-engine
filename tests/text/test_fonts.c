@@ -310,3 +310,41 @@ TEST(accents_combine_or_fall_back_as_a_whole) {
   CHECK_INT(f.reports, 1); // Said once.
   fixture_close(&f);
 }
+
+static float capitals_of(fixture *f, txt_font font, float px) {
+  CHECK(font.id != 0);
+  txt_layout_desc d = {.font = font, .px = px, .line_height = 20};
+  return txt_layout_size(txt_layout_get(f->txt, &d)).capitals;
+}
+
+TEST(height_of_capitals_has_two_fallbacks) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  // Large text is scaled up, and the line height of 20 above changes nothing.
+  CHECK_NEAR(txt_layout_size(lay_out(&f, "", 1024, 0, 0)).capitals, 1456 / 2.0, 0.1);
+  CHECK_NEAR(txt_layout_size(lay_out(&f, "", 0, 0, 0)).capitals, 0, 0);
+
+  // What the font states, which is 88 bytes into its OS/2 table. This one's H is 560 of 750 units high.
+  size_t size = 0;
+  uint8_t *data = SDL_LoadFile(FONT_ARABIC, &size);
+  CHECK(data != NULL);
+  size_t at = 0;
+  for (size_t i = 12; !at && i + 16 <= size && i < 12 + 16 * (size_t)data[5]; i += 16)
+    if (!memcmp(data + i, "OS/2", 4))
+      at = 88 +
+           ((size_t)data[i + 8] << 24 | (size_t)data[i + 9] << 16 | (size_t)data[i + 10] << 8 | data[i + 11]);
+  CHECK(at != 0 && at + 2 <= size);
+  struct {
+    int stated, expected;
+  } cases[] = {{300, 300}, {0, 560}, {-200, 560}, {32000, 560}};
+  for (int i = 0; i < BAS_COUNT(cases); i++) {
+    data[at] = (uint8_t)((unsigned)cases[i].stated >> 8);
+    data[at + 1] = (uint8_t)cases[i].stated;
+    txt_font font = txt_font_add(f.txt, (spfx_bytes){data, size});
+    CHECK_NEAR(capitals_of(&f, font, 48), cases[i].expected * 48 / 750.0, 0.02);
+  }
+  SDL_free(data);
+  // Neither a stated height nor an H.
+  CHECK_NEAR(capitals_of(&f, add_font(&f, FONT_KANJI), 48), 0.7 * 48, 0.001);
+  fixture_close(&f);
+}

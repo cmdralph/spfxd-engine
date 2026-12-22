@@ -126,7 +126,9 @@ const txt_layout *txt_layout_get(txt_system *txt, const txt_layout_desc *desc);
 
 typedef struct txt_size {
   float width, height;
-  float ascent, line_height; // Of the first line. An empty text still has them.
+  // Of the first line. An empty text still has them. `capitals`: how far capital letters reach above the
+  // baseline, not rounded.
+  float ascent, line_height, capitals;
   int lines;
   bool cut; // Text was left out: ellipsis, max_lines or a byte limit.
   // Some characters show as boxes or in another face for now. Ask again in later frames: the layout will

@@ -111,7 +111,9 @@ typedef struct imp_scene {
   // Told each asset a value names, with the reference as written. May be NULL.
   void (*uses)(void *user, const char *reference, spfx_id asset);
   void *uses_user;
-  bas_map entities; // Object ID -> entity.
+  // Whether a script that can't be read is reported by its own cook, with the line. NULL: it isn't.
+  bool (*reports_itself)(void *user, spfx_id script); // With uses_user.
+  bas_map entities;                                   // Object ID -> entity.
 } imp_scene;
 
 // Readies an imp_scene whose other members are set, and releases it. The world is left alone.

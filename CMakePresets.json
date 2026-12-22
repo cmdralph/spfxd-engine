@@ -39,7 +39,7 @@
     }
   ],
   "buildPresets": [
-    { "name": "dev", "configurePreset": "dev" },
+    { "name": "dev", "configurePreset": "dev", "nativeToolOptions": ["-k", "0"] },
     { "name": "asan", "configurePreset": "asan" },
     { "name": "tsan", "configurePreset": "tsan" },
     { "name": "release", "configurePreset": "release" }

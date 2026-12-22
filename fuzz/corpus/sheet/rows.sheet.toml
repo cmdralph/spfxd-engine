@@ -1,0 +1,67 @@
+spfx = "sheet 1"
+id = "5s9vfeb62khg"
+
+[variable.000000000v01]
+name = "score"
+value = 0
+
+[variable.000000000v02]
+name = "tint"
+type = "color"
+value = "#ff8800"
+
+[row.1111111111r1]
+on = "every"
+seconds = 0.5
+once = true
+busy = "restart"
+
+[variable.000000000v03]
+parent = "1111111111r1"
+name = "found"
+type = "entity"
+
+[if.222222222c01]
+parent = "1111111111r1"
+op = "compare"
+not = true
+left = "score"
+is = "<="
+right = "math.max(1, self.x)"
+
+[if.222222222c02]
+parent = "1111111111r1"
+op = "input_held"
+action = "jump"
+
+[do.222222222a01]
+parent = "1111111111r1"
+op = "set"
+target = "found"
+value = "nearest('coin', self.position)"
+
+[do.222222222a02]
+parent = "1111111111r1"
+op = "wait"
+seconds = 1
+
+[do.222222222a03]
+parent = "1111111111r1"
+op = "move"
+delta = [1, 0]
+
+[row.111111111103]
+parent = "1111111111r1"
+
+[do.222222222a04]
+parent = "111111111103"
+op = "stop"
+row = "#1111111111r1 above"
+
+[row.111111111102]
+on = "else"
+
+[do.222222222a05]
+parent = "111111111102"
+op = "log"
+text = "{score} of {{7}}"

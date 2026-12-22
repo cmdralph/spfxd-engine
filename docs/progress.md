@@ -6,7 +6,7 @@ Updated with every commit that finishes something. Newest facts replace older on
 
 | Part | State |
 |---|---|
-| Build, pinned dependencies, shared cache | done; CI passes on Linux and Windows |
+| Build, pinned dependencies, shared cache | done; OpenGL and Vulkan draw on Linux and Windows with software drivers; GitHub's Macs can only test Metal, because Apple's software OpenGL loses triangles (`verified.md`) |
 | Metal and OpenGL 4.1 from one shader | proven on an M5, identical images (`verified.md`) |
 | Sharp text | proven against CoreText (`verified.md`) |
 | IME | composition and commit proven; a real Japanese input method is untested |
@@ -25,13 +25,20 @@ Updated with every commit that finishes something. Newest facts replace older on
 | Text: shaping, mixed directions, wrapping, fallback fonts, glyph atlas | done, tested on macOS; the Windows and Linux font code hasn't run yet |
 | Choosing the graphics backend | done; prefers a real graphics card with OpenGL over software Vulkan, tested only with a stand-in |
 | Renderer: lit and unlit sprites, meshes, cut-out materials, lights, several views, editor grid | done; checked pixel by pixel on Metal and OpenGL, on macOS |
-| Script tools: declared fields, type checks in plain words, compiling | done; the importer still has to run in a real project |
+| Script tools: declared fields, type checks in plain words, compiling | done, tested on macOS |
+| Event sheets: rows as sentences, compiled to Luau people can read | done; compiled sheets are played in the runtime in tests; words for touch, sound and tweens say "not yet" |
 | Project folders: finding files, saving safely, cooking with a cache, packs, changes by other programs | done, tested on macOS |
 | Importers for images, glTF models, materials, settings and scenes; worlds that follow every edit | done, tested on macOS; no prefabs, skinning or animation yet |
-| Opening a project with its scripts known everywhere | done for scripts; event sheets follow |
-| UI, script runtime, event sheets, app loop, commands, tuning, editor logic | being built |
-| Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; three directions drafted, not yet in the engine |
-| Editor screen, player, sample project, export | next; interfaces fixed |
+| Opening a project with its scripts and event sheets known everywhere | done, tested on macOS |
+| Interface: layout, text input, controls, lists, trees, menus, light, dark and high contrast themes | done, tested on Metal and OpenGL on macOS; drawing 2,000 boxes takes 2 to 3 ms on a busy machine, the goal is 1 ms |
+| App loop: window, input, scenes, scripts, views, capture, drawing only on demand, tool overlays with their own look | done, tested hidden on Metal and OpenGL; no visible window, gamepad or input method tried yet |
+| Live tuning: F1 panel in C programs, values survive restarts and can be kept in the project | done, tested in a hidden running app on Metal and OpenGL |
+| Script runtime: sandbox, time and memory limits, bindings, fixed order of callbacks, reload | done, tested on macOS; faults from a review are being fixed; sequences and speed not yet tested |
+| Commands, the `spfx` program and macOS export | done; a new project checks, packs, exports and runs; not tried on Windows or Linux |
+| Editor logic: scenes, selection, properties, playing, tuning, viewport tools, problems with fixes | done, tested without a window; how it feels is for the design owner to judge |
+| Sample project | runs, checks, packs and exports; waiting for smooth edges and the final light |
+| Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; controls approved, art for the sample drawn; three directions drafted, not yet in the engine |
+| Editor screen in three directions | next |
 
 ## Needs a person to check
 
@@ -41,4 +48,6 @@ Updated with every commit that finishes something. Newest facts replace older on
 
 * The bundled font has one weight, so bold headings look like normal text on the web, on Linux without fonts and in
   test pictures. Recommended: bundle a variable font. It costs one download and makes programs larger.
+* Whether variables of event sheets get a unit and a range, so they can be tuned like script fields. It adds four
+  optional keys to the project format. Recommended: yes, together with the approval of the format.
 * The project format as a whole, and the git merge driver, before anything depends on them.

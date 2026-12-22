@@ -12,6 +12,7 @@ TEST(sizes_come_from_the_font) {
   txt_size size = txt_layout_size(lay_out(&f, "n", 32, 0, 0));
   CHECK_NEAR(size.ascent, 30, 0);      // 1900 / 64 = 29.7
   CHECK_NEAR(size.line_height, 38, 0); // and 500 / 64 = 7.8 below.
+  CHECK_NEAR(size.capitals, 1456 / 64.0, 1e-4);
   CHECK_NEAR(size.height, 38, 0);
   CHECK_INT(size.lines, 1);
   CHECK(!size.cut);
@@ -24,6 +25,7 @@ TEST(empty_text_still_has_a_line) {
   txt_size size = txt_layout_size(lay_out(&f, "", 32, 0, 0));
   CHECK_NEAR(size.width, 0, 0);
   CHECK_NEAR(size.line_height, 38, 0);
+  CHECK_NEAR(size.capitals, 1456 / 64.0, 1e-4);
   CHECK_INT(size.lines, 1);
   txt_layout_desc none = {.px = 32};
   CHECK_NEAR(txt_layout_size(txt_layout_get(f.txt, &none)).height, 38, 0);

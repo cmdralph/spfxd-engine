@@ -26,7 +26,8 @@ TEST(project_create_and_open) {
   CHECK_INT(spfx_project_assets(project, NULL, 0), 1);
   spfx_id settings = spfx_project_find(project, "project.toml");
   char name[64] = "";
-  CHECK(spfx_doc_get_string(spfx_project_store(project), (spfx_at){.doc = settings}, "name", name, sizeof(name)));
+  CHECK(spfx_doc_get_string(spfx_project_store(project), (spfx_at){.doc = settings}, "name", name,
+                            sizeof(name)));
   CHECK_STR(name, "Coin \"Cave\"");
   CHECK_INT(spfx_project_check(project), 0);
   fixture_end(&f);
@@ -101,8 +102,13 @@ TEST(project_assets_and_find) {
   CHECK(spfx_project_find(project, "scenes/one.scene.toml").value == id_of(SCENE_ID).value);
   CHECK_INT(spfx_store_state(store, id_of(SCENE_ID)), SPFX_DOC_OK);
   CHECK(spfx_project_find(project, "art/hero.png").value == id_of("7e6szaeavsnt").value);
-  static const char *const absent[] = {"nothing.png",   "../game/project.toml", "/etc/passwd", ".hidden/x.png",
-                                       "export/old.png", "art/hero.png.meta.toml", ""};
+  static const char *const absent[] = {"nothing.png",
+                                       "../game/project.toml",
+                                       "/etc/passwd",
+                                       ".hidden/x.png",
+                                       "export/old.png",
+                                       "art/hero.png.meta.toml",
+                                       ""};
   for (int i = 0; i < BAS_COUNT(absent); i++) CHECK(!spfx_project_find(project, absent[i]).value);
   fixture_end(&f);
 }
@@ -193,11 +199,13 @@ TEST(project_check_finds_what_is_wrong) {
   CHECK(said(&f, "project.missing-object"));
 
   // Damaged and orphaned files. Unsaved text counts, not the text on disk.
-  put(&f, "scenes/two.scene.toml", "spfx = \"scene 1\"\nid = \"3f5kznwj47ta\"\n[entity.096q14dr9gpq]\na = = 1\n");
+  put(&f, "scenes/two.scene.toml",
+      "spfx = \"scene 1\"\nid = \"3f5kznwj47ta\"\n[entity.096q14dr9gpq]\na = = 1\n");
   drop(&f, "art/hero.png");
   look_again(&f);
   spfx_id scene = spfx_project_find(f.project, "scenes/one.scene.toml");
-  CHECK(spfx_doc_set(spfx_project_store(f.project), (spfx_at){scene, id_of("25b9ee0zbgj0")}, "sprite.texture", NULL));
+  CHECK(spfx_doc_set(spfx_project_store(f.project), (spfx_at){scene, id_of("25b9ee0zbgj0")}, "sprite.texture",
+                     NULL));
   f.said[0] = 0;
   CHECK(spfx_project_check(f.project) >= 1);
   CHECK(said(&f, "project.lost-sidecar"));
@@ -251,4 +259,36 @@ TEST(project_attachments_hear_of_changes) {
   CHECK_INT(t.changed, 4);
   fixture_end(&f);
   CHECK_INT(t.closing, 1);
+}
+
+// Names that this system may not be able to hold, as another one would list them.
+static tls_os_status list_with_twins(void *user, const char *root, const char *path,
+                                     const tls_os_list_desc *desc, spfx_allocator a, tls_os_list *out) {
+  tls_os os = tls_os_system();
+  (void)user;
+  tls_os_status status = os.list(os.user, root, path, desc, a, out);
+  if (status != TLS_OS_OK) return status;
+  tls_os_info info = {.kind = TLS_KIND_FILE, .size = 1, .modified_ns = 1, .file = 1};
+  tls_os_list_add(out, "art/HERO.png", &info, true);
+  tls_os_list_add(out, "art/what?.png", &info, false);
+  tls_os_list_sort(out);
+  return status;
+}
+
+TEST(project_names_that_fail_elsewhere) {
+  fixture f;
+  fixture_new(&f, "twins");
+  put(&f, "art/hero.png", "x");
+  f.os.list = list_with_twins;
+  fixture_open(&f);
+  f.said[0] = 0;
+  CHECK_INT(spfx_project_check(f.project), 1);
+  CHECK(said(&f, "project.same-name"));
+  CHECK(said(&f, "project.bad-name"));
+  // One of the two is an asset, always the same one.
+  CHECK_INT(spfx_project_assets(f.project, NULL, 0), 3);
+  CHECK(spfx_project_find(f.project, "art/HERO.png").value != 0);
+  CHECK(!spfx_project_find(f.project, "art/hero.png").value);
+  f.os = tls_os_system();
+  fixture_end(&f);
 }

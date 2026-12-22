@@ -2,6 +2,7 @@
 // descriptions. The same code fills the scratch world that is cooked and follows edits into a live one, so
 // both hold the same thing.
 #include "document/model.h"
+#include "import/cook.h"
 #include "import/import.h"
 #include "inspect/value.h"
 #include "project/project.h"
@@ -227,16 +228,17 @@ static bool has_field(const spfx_type_info *type, const char *name) {
   return false;
 }
 
-// Says which lines of a component nothing reads. They stay in the file.
+// Says which lines of a component nothing reads, or whether the one that names `only` is among them. They
+// stay in the file.
 static void report_unknown(const imp_scene *s, spfx_id object, const char *component,
-                           const spfx_type_info *type) {
+                           const spfx_type_info *type, const char *only) {
   size_t count;
   const char **keys = keys_of(s, object, &count);
   for (size_t i = 0; i < count; i++) {
     char other[MOST_COMPONENT];
     if (!component_of(keys[i], other) || strcmp(other, component)) continue;
     const char *field = field_part(keys[i], component);
-    if (field && !has_field(type, field))
+    if (field && (!only || !strcmp(field, only)) && !has_field(type, field))
       note(s, SPFX_WARNING, object, "import.scene-unknown-field",
            "has \"%s\", which this build does not know; it is kept in the file", keys[i]);
   }
@@ -264,8 +266,9 @@ static void apply_component(const imp_scene *s, spfx_id object, spfx_entity e, c
   }
   bool added = !spfx_has(s->world, e, id);
   if (added) spfx_add(s->world, e, id, NULL);
-  write_fields(s, object, e, type, component, added ? NULL : only);
-  if (!only) report_unknown(s, object, component, type);
+  if (added) only = NULL;
+  write_fields(s, object, e, type, component, only);
+  report_unknown(s, object, component, type, only);
 }
 
 // The type of the script in one slot, or zero with the reason reported.
@@ -285,7 +288,7 @@ static spfx_type script_type(const imp_scene *s, spfx_id object, const char *com
     s->uses(s->uses_user, text, ref.asset);
   }
   spfx_type type = s->declare ? s->declare(s->declare_user, ref.asset, spfx_world_registry(s->world)) : 0;
-  if (!type)
+  if (!type && !(s->reports_itself && s->reports_itself(s->uses_user, ref.asset)))
     note(s, SPFX_WARNING, object, "import.scene-script",
          "has \"%s\", whose script or sheet cannot be read, so it is left out", component);
   return type;
@@ -343,7 +346,7 @@ static void apply_scripts(const imp_scene *s, spfx_id object, spfx_entity e, con
       only = field_part(changed, slots[k]);
     }
     write_fields(s, object, e, type, slots[k], only);
-    if (!changed) report_unknown(s, object, slots[k], type);
+    report_unknown(s, object, slots[k], type, only);
   }
 }
 
@@ -639,6 +642,13 @@ static void cook_uses(void *user, const char *reference, spfx_id asset) {
     (void)spfx_import_read(c->io, info.path, &size);
 }
 
+// The scene needs its scripts, so whoever asks for the scene has them cooked too.
+static bool cooks_itself(void *user, spfx_id script) {
+  const cooking *c = user;
+  const prj_file *file = prj_file_of(c->project, script);
+  return file && cok_exists(c->project, file) && cok_importer_for(c->project, file);
+}
+
 // The line a key stands on, or zero. Only for pointing a person at it.
 static int line_of(const char *text, size_t size, spfx_id object, const char *key) {
   char header[32], id[SPFX_ID_TEXT_SIZE];
@@ -707,6 +717,7 @@ static bool cook_scene(spfx_import *io, void *user) {
     s.declare_user = self->declare_user;
     s.uses = cook_uses;
     s.uses_user = &c;
+    s.reports_itself = cooks_itself;
     imp_scene_fill(&s);
     spfx_bytes cooked = spfx_cook(s.world, (spfx_entity){0}, spfx_import_asset(io), heap);
     good =

@@ -59,7 +59,8 @@ uint32_t rnd_material_slot_of(rnd_renderer *r, rnd_material material) {
     const rnd_material_slot *slot = &r->materials.items[index];
     if (slot->live && slot->generation == material.id >> RND_MATERIAL_INDEX_BITS) return index;
   }
-  if (r->reported_material != material.id)
+  // Once until a material is destroyed again: several dead ones in use would otherwise flood the console.
+  if (!r->reported_material)
     bas_report(r->diag,
                (spfx_diag){.code = "render.dead-material",
                            .hint = "Create the material again, or stop using it before destroying it."},
@@ -79,6 +80,7 @@ void rnd_material_destroy(rnd_renderer *r, rnd_material material) {
   if (!index) return;
   rnd_material_slot *slot = &r->materials.items[index];
   slot->live = false;
+  r->reported_material = 0; // There may be new handles to warn about.
   // A slot whose generations are used up retires, so an old handle never comes back to life.
   if (++slot->generation >> (32u - RND_MATERIAL_INDEX_BITS)) return;
   slot->next_free = r->free_material;
@@ -88,6 +90,7 @@ void rnd_material_destroy(rnd_renderer *r, rnd_material material) {
 // ---- Scene targets ----
 
 static void destroy_scene(rnd_renderer *r, rnd_scene_target *scene) {
+  if (scene->samples.id) gfx_texture_destroy(r->gfx, scene->samples);
   if (scene->color.id) gfx_texture_destroy(r->gfx, scene->color);
   if (scene->depth.id) gfx_texture_destroy(r->gfx, scene->depth);
   if (scene->overlay.id) gfx_texture_destroy(r->gfx, scene->overlay);
@@ -121,9 +124,15 @@ rnd_scene_target *rnd_scene_acquire(rnd_renderer *r, uint32_t width, uint32_t he
   gfx_texture_desc desc = {
       .width = width, .height = height, .format = r->scene_format, .target = true, .name = "scene"};
   scene->color = gfx_texture_create(r->gfx, &desc);
+  desc.samples = r->samples;
+  if (r->samples > 1) {
+    desc.name = "scene samples";
+    scene->samples = gfx_texture_create(r->gfx, &desc);
+  }
   desc.format = GFX_DEPTH;
+  desc.name = "scene depth";
   scene->depth = gfx_texture_create(r->gfx, &desc);
-  bool made = scene->color.id && scene->depth.id;
+  bool made = scene->color.id && scene->depth.id && (r->samples == 1 || scene->samples.id);
   r->failed_width = made ? 0 : width;
   r->failed_height = made ? 0 : height;
   if (!made) {
@@ -179,6 +188,9 @@ rnd_renderer *rnd_create(const rnd_desc *desc) {
   r->allocator = a;
   r->diag = desc->diag;
   r->scene_format = gfx_get_caps(r->gfx)->hdr_target ? GFX_RGBA16F : GFX_RGBA8_SRGB;
+  // Only RGBA16F holds linear light and can have several samples.
+  bool one = desc->single_sample || r->scene_format != GFX_RGBA16F;
+  r->samples = one ? 1 : gfx_get_caps(r->gfx)->samples;
   r->light_data = bas_alloc_zero(a, sizeof(r->light_data[0]) * RND_DATA_TEXELS);
   r->list = rnd_list_create(a);
   bas_arena_init(&r->arena, a, 1u << 20);
@@ -223,6 +235,11 @@ void rnd_frame_begin(rnd_renderer *r) {
   bas_arena_reset(&r->arena);
   r->draws = r->sprites = r->meshes = r->light_count = r->lights_dropped = 0;
   r->cpu_ms = 0;
+  // What couldn't be made for want of memory is tried again now and then, not in every frame.
+  if (r->frame % RND_SCENE_UNUSED_FRAMES == 0) {
+    r->failed_width = r->failed_height = 0;
+    for (int i = 0; i < RND_SCENE_TARGETS; i++) r->scenes[i].overlay_failed = false;
+  }
   free_unused_scenes(r, RND_SCENE_UNUSED_FRAMES);
 }
 

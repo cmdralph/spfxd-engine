@@ -1,63 +1,57 @@
 # Canvas
 
-The idea in one sentence: the game is the whole interface, and every control appears beside the thing it
-changes, then gets out of the way.
+**The game is the window.** Every control appears beside the thing it changes and leaves when you're done.
+Common rules are in `../design.md`. This file says only what is different here.
 
-## Layout rules
-- The scene always fills the window. Nothing docks, nothing reserves space, there are no tabs or modals.
-- Always present: the 48px top bar (project, level, search, Saved, Undo, Export, Play) and, when editing,
-  Outline and Add bottom left. The bar does not change shape while playing: Play becomes Stop in place.
-- A selection owns a name tag, a labelled tool strip 11px under it and a property sheet.
-- The sheet sits at the right edge and the camera pans so the selection and its overlays sit just left of it.
-- Surfaces are content height, never full-height walls. They scroll inside and keep their header on screen.
-- One header for every surface: title, one line of context, optional action, Pin, close. The Esc keycap is
-  shown only where Esc will act next. A surface that did not open itself has Pin lit as "Pinned".
-- One warm accent. Solid fill only for Play/Stop and the one suggested action (Use "opening", Play template).
-  Keep and Done are outlined in it. Selection, focus and unkept also carry a shape or words.
-- Game HUD is drawn by the game in its own pixel style and never follows the editor theme.
+## What changed since the mockup
 
-## Small laptop to large screen
-- 1280 x 720 (checked, shots/laptop): same widths, the camera re-frames, the event sheet is 39% of the
-  window, the view cluster steps left of a tall property sheet, the play strip steps left of the pinned sheet.
-- 1440 x 900: as drawn.
-- 2560 x 1440 and up: surfaces do not stretch; the extra room shows more level and holds more pinned ones.
-- Under 1100 wide is not designed: search would have to collapse and one surface replace another.
+* The full-width top bar is gone. Project, scene and "unsaved" are in the window's own title bar, which takes this
+  theme's colour. The rest is one pill at the bottom, near the hand and off the sky.
+* The inspector at the right edge became a **card beside the thing**. It opens with what matters and grows when asked.
+* The light theme is paper white. The beige one looked aged beside purple art.
+* Name tag, tool strip, script excerpt, notches and leader lines are gone. They said again what the card says.
 
-## How panels appear and disappear
-- Select: the sheet fades and slides 8px in 180ms. While dragging the object it fades out.
-- Deselect or Esc: it leaves. Pin keeps it as the selection changes. Esc closes the newest surface first.
-- O opens the outline as a left drawer. A opens "Add to level"; choosing something hides the selection tools
-  and puts a ghost on the cursor with its instruction beside it.
-- Popovers ("What changed this?", pick lists) attach to the row that opened them, with a notch.
-- Problems stand beside the object at fault, with a line that ends on its outline.
-- Play keeps the scene. A border, a sentence and Stop say it is a copy; the strip says keys go to the game.
-  Live changes collect in one bar: Keep or Discard. Stop asks in that bar, not in a dialog.
-- Placement order: stay in the window, keep clear of the bar, then of other surfaces, then of the subject.
-- Reduced motion: no slide or fade.
+## The screen
 
-## Keyboard
-- Cmd+K search or do anything (every command and object). Cmd+P play and stop. F6 pause, F7 one frame.
-- O outline, A add, F frame selection, arrows nudge (Shift: one tile), Cmd+D duplicate, Cmd+E script.
-- Tab goes selection, tool strip, sheet. In the event sheet it walks the underlined words; N adds a row,
-  Alt+Up/Down reorders, Cmd+F finds, Enter is Done, Esc is Cancel.
-- Cmd+. shows all properties. Cmd+Enter keeps live changes, Cmd+Backspace discards: plain letters go to the game.
-- Ctrl replaces Cmd on Windows and Linux.
+* The scene fills the window, always. While editing, dragging empty scene pans.
+* **Pill**, bottom middle, 40 high: Outline, Add | Play | grid, zoom. Playing: Pause, Step | Stop | the play time. Play
+  and Stop are the same button in the same place, exactly in the middle of the window.
+* **Card**, 288 wide, as high as its content, at most the window minus 32. It opens on selection, 16 beside the thing's
+  outline, on the side with more room, its top level with the thing. If neither side fits, the view pans just enough.
+  Then it stays where it is while the thing moves. Dragging its header moves it, and it opens there from then on, until
+  a double click on the header sends it back.
+  * Header: kind icon, name (click to rename), "..." for the rest.
+  * First the position, then the script's fields, then what was set by hand. "All 23 values" opens the rest in the card.
+* **Outline**, a card of 264 at the left, by O or the pill. Choosing something keeps it open. Escape or O closes it.
+* **Add**, a card above the pill with pictures of what can be added. Choose, then click the scene. Escape stops.
+* Several things selected: one card with what they share, beside their common outline.
 
-## What it gives up
-- No standing overview: hierarchy, assets, properties and script are never all on screen at once.
-- Surfaces cover part of the level, so camera re-framing and placement have to be very good.
-- Position is less predictable than a fixed inspector; pinning is the answer, and it costs a click.
-- Long script writing fits poorly in a floating surface; it needs a full-height mode that is not drawn here.
-- Comparing two objects means pinning one first. Dense 3D work may want docks more.
+## Playing and problems
 
-## The toolkit must support
-- Rounded rectangles, 1px and 2px borders, dashed strokes, flat fills, linear gradients, one soft shadow.
-- Text: system fonts, two weights, tabular figures, monospace, wrapping, inline word slots inside sentences.
-- Line icons from SVG paths, simple paths (notch, leader line, curve), images and thumbnails.
-- Surfaces anchored to world objects or rows, with collision-aware placement, z-order and camera panning.
-- Scrolling inside surfaces, popover lists, drawer, drag to reorder, hover and focus row actions.
-- Focus order and screen-reader names across floating surfaces. Redraw only on change.
+* The card stays with the selection and shows running values. Its border isn't touched by play.
+* Changes gather in **one bar** above the pill, one line each: "Jump height 2.5 → 3.4", Keep, Discard. From three on it
+  folds to "3 changes", Keep all, Discard all, and opens on click.
+* A problem with a thing shows **at the thing**: a small sign on its outline, with the sentence in a card beside it when
+  it is new or clicked. Problems with no place, or off the screen, are counted in the pill. F8 brings each into view.
 
-## Sources and states
-tokens.css is the single source of editor style. src/build.py inlines it, the shared CSS and src/lib.js into
-each screen. Open with #light or #dark; also scene.html#dark-outline, scene.html#dark-add, sheet.html#dark-luau.
+## Motion
+
+Cards fade in over 120 ms while moving 8 points away from the thing they belong to, and leave by fading only. While you
+drag the thing, its card fades out, and returns beside its new place when you let go. The view pans in 200 ms.
+
+## Theme
+
+Warm dark by default. Surfaces #211F28 and #2E2B37, text #EFEAE2, accent #F5C07A, filled #E9A34A. Light: #FFFFFF and
+#F0EEE9, text #221D17, accent #8A4B00, filled #F0A63C. Changed is a cool blue-green (#86D3DE, #00606C), because the
+usual amber is the accent here. Comfortable density. Floating surfaces: `RADIUS_M`, one shadow, hairline edge.
+
+## Sizes
+
+1280 × 720: the same, at most one card and the outline fit beside each other. From 1900 wide, cards keep their size and
+the scene gains. Under 900 wide the card docks to the bottom as a sheet.
+
+## What it pays with
+
+* At rest nothing shows what is in the scene except the scene. Tiny, hidden and unseen things need the outline.
+* The card's place changes with the selection, so the hand can't learn where "Speed" is.
+* Comparing two things means switching between them.

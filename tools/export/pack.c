@@ -93,7 +93,7 @@ static void receive(spfx_project *project, cok_result *result, void *user) {
 static void cook_for(packer *p, const wanted *item) {
   spfx_project *project = p->project;
   spfx_id owner = cok_owner_of(project, item->id);
-  const prj_file *file = owner.value ? prj_file_of(project, owner) : NULL;
+  prj_file *file = owner.value ? prj_file_of(project, owner) : NULL;
   if (!file || !cok_exists(project, file)) {
     refuse(p, item->from, "pack.missing-asset", "This uses an asset that isn't in the project.",
            "Choose another asset, or put the file back.");
@@ -108,6 +108,11 @@ static void cook_for(packer *p, const wanted *item) {
   if (cok_start(project, file, &p->target, receive, d)) return;
   p->running--;
   BAS_DELETE(project->allocator, d);
+  if (prj_stranger(file)) {
+    prj_report_stranger(project, file);
+    p->failed = true;
+    return;
+  }
   refuse(p, file, "cook.no-importer", "The engine can't use this kind of file.",
          "Convert it to a kind of file the engine reads, such as PNG or glTF.");
 }

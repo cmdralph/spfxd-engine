@@ -126,7 +126,7 @@ bool shd_slang_compile(shd_slang *slang, const shd_slang_desc *desc, shd_slang_r
   files.reader = desc->reader;
   files.create_blob = slang->create_blob;
 
-  CompilerOptionEntry options[3] = {};
+  CompilerOptionEntry options[4] = {};
   options[0].name = CompilerOptionName::EmitSpirvDirectly;
   options[0].value.intValue0 = 1;
   options[1].name = CompilerOptionName::Optimization;
@@ -134,12 +134,16 @@ bool shd_slang_compile(shd_slang *slang, const shd_slang_desc *desc, shd_slang_r
   options[2].name = CompilerOptionName::DisableWarning; // "SPIR-V version too old": 1.0 is what we want.
   options[2].value.kind = CompilerOptionValueKind::String;
   options[2].value.stringValue0 = "50011";
+  // Otherwise ddx and ddy alone raise the code to SPIR-V 1.4, which Vulkan 1.0 refuses. What shaders may use
+  // is checked in bind.c instead.
+  options[3].name = CompilerOptionName::IgnoreCapabilities;
+  options[3].value.intValue0 = 1;
 
   TargetDesc target = {};
   target.format = SLANG_SPIRV;
   target.profile = slang->global->findProfile("spirv_1_0");
   target.compilerOptionEntries = options;
-  target.compilerOptionEntryCount = 3;
+  target.compilerOptionEntryCount = 4;
 
   BAS_ARRAY(PreprocessorMacroDesc) macros = {};
   for (int i = 0; i < desc->macro_count; i++) {
@@ -156,7 +160,7 @@ bool shd_slang_compile(shd_slang *slang, const shd_slang_desc *desc, shd_slang_r
   session_desc.preprocessorMacros = macros.items;
   session_desc.preprocessorMacroCount = macros.count;
   session_desc.compilerOptionEntries = options + 2;
-  session_desc.compilerOptionEntryCount = 1;
+  session_desc.compilerOptionEntryCount = 2;
 
   bool ok = false;
   {
@@ -167,7 +171,8 @@ bool shd_slang_compile(shd_slang *slang, const shd_slang_desc *desc, shd_slang_r
     source[desc->source.len] = 0;
     IModule *module = nullptr; // Owned by the session.
     if (SLANG_SUCCEEDED(slang->global->createSession(session_desc, session.out())))
-      module = session->loadModuleFromSourceString("shader", desc->path, source, messages.out());
+      // The name holds a colon, which no import can spell: a file of any name stays importable.
+      module = session->loadModuleFromSourceString("spfx:root", desc->path, source, messages.out());
     report_blob(messages.ptr, desc);
     ok = module != nullptr;
 
