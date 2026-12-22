@@ -1,5 +1,5 @@
 // Draws everything the UI toolkit records (src/ui/painter_gfx.c): one instanced quad per box, shadow, glyph,
-// image, mark or line. Works in the values that are displayed, not in linear light, and gives premultiplied
+// image or line. Works in the values that are displayed, not in linear light, and gives premultiplied
 // alpha. The locations and the kinds match ui_quad in src/ui/paint.h.
 import spfx;
 
@@ -15,8 +15,7 @@ static const uint BOX = 0;
 static const uint SHADOW = 1;
 static const uint GLYPH = 2;
 static const uint IMAGE = 3;
-static const uint MARK = 4;
-static const uint LINE = 5;
+static const uint LINE = 4;
 
 struct Quad {
   [[vk::location(0)]] float2 corner : CORNER; // 0..1 from the top left.
@@ -138,41 +137,6 @@ float segment(float2 p, float2 a, float2 b) {
   return length(to - along * t);
 }
 
-float bar(float2 p, float2 center, float2 extent) {
-  float2 d = abs(p - center) - extent;
-  return max(d.x, d.y);
-}
-
-// Shapes on a square of 16 units, in the order of spfx_ui_icon. The result is a distance in pixels.
-float mark_distance(uint shape, float2 pixel, float side) {
-  float unit = side / 16.0;
-  float2 p = pixel / unit;
-  float stroke = 0.75;
-  // Level and upright strokes cover whole pixels.
-  float thick = max(floor(1.5 * unit + 0.5), 1.0);
-  float middle = floor((side - thick) * 0.5 + 0.5) + thick * 0.5;
-  float reach = floor(4.5 * unit + 0.5);
-  if (shape == 1) return (min(segment(p, float2(3.5, 8.5), float2(6.5, 11.5)),
-                              segment(p, float2(6.5, 11.5), float2(12.5, 4.75))) - stroke) * unit;
-  if (shape == 2) return bar(pixel, middle, float2(reach, thick * 0.5));
-  if (shape == 3) return (length(p - 8.0) - 2.5) * unit;
-  if (shape == 4) return min(bar(pixel, middle, float2(reach, thick * 0.5)),
-                             bar(pixel, middle, float2(thick * 0.5, reach)));
-  if (shape == 5) return (min(segment(p, float2(4.25, 4.25), float2(11.75, 11.75)),
-                              segment(p, float2(11.75, 4.25), float2(4.25, 11.75))) - stroke) * unit;
-  if (shape == 6) return (min(segment(p, float2(6.25, 4.0), float2(10.25, 8.0)),
-                              segment(p, float2(10.25, 8.0), float2(6.25, 12.0))) - stroke) * unit;
-  if (shape == 7) return (min(segment(p, float2(4.0, 6.25), float2(8.0, 10.25)),
-                              segment(p, float2(8.0, 10.25), float2(12.0, 6.25))) - stroke) * unit;
-  if (shape == 8) {
-    float2 q = float2(p.x, abs(p.y - 8.0));
-    return max(4.5 - q.x, dot(q - float2(13.5, 0.0), float2(0.5145, 0.8575))) * unit;
-  }
-  if (shape == 9) return min(bar(pixel, round(float2(5.5, 8.0) * unit), round(float2(1.5, 5.0) * unit)),
-                             bar(pixel, round(float2(10.5, 8.0) * unit), round(float2(1.5, 5.0) * unit)));
-  return bar(pixel, round(8.0 * unit), round(4.0 * unit));
-}
-
 [shader("fragment")]
 float4 fragment_main(Varyings v) : SV_Target {
   float2 p = v.pixel;
@@ -182,7 +146,7 @@ float4 fragment_main(Varyings v) : SV_Target {
   float4 color = premultiplied(v.color);
   if (kind == GLYPH) {
     float a = atlas.SampleLevel(at / view.size.zw, 0.0).r;
-    // Matches the weight that systems give text. Marks from the atlas are drawn as they are.
+    // Matches the weight that systems give text. Icons are drawn as they are.
     if (shape == 0) a += a * (1.0 - a) * view.mode.x;
     return color * a;
   }
@@ -192,7 +156,6 @@ float4 fragment_main(Varyings v) : SV_Target {
     return premultiplied(texel * v.color) * cover(box_distance(p, v.rect, v.radius));
   }
   if (kind == SHADOW) return color * draw_shadow(v, p);
-  if (kind == MARK) return color * cover(mark_distance(shape, p - v.rect.xy, v.rect.w - v.rect.y));
   float width = float((v.what >> 16) & 255) * 0.25;
   return color * cover(segment(p, v.radius.xy, v.radius.zw) - width * 0.5);
 }

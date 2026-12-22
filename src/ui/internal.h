@@ -275,6 +275,7 @@ struct spfx_ui {
   spfx_ui_host host;
   spfx_ui_theme theme;
   spfx_ui_prefs prefs;
+  spfx_color colors[SPFX_UI_C_COUNT]; // The theme's under the preferences, with the person's accent.
   bool audit;
   bool system_fonts; // Not bundled_fonts_only.
   txt_system *text;

@@ -65,6 +65,17 @@ static inline bool gpu_named(const char *list, const char *name) {
   return false;
 }
 
+// A misspelt name would quietly leave a backend untested.
+static inline void gpu_check_names(const char *list) {
+  for (const char *at = list; at; at = strchr(at, ',') ? strchr(at, ',') + 1 : NULL) {
+    int length = (int)strcspn(at, ",");
+    char name[16];
+    snprintf(name, sizeof name, "%.*s", length, at);
+    if (length >= (int)sizeof name || !length || !gpu_named("metal,vulkan,gl,es,none", name))
+      test_fail(__FILE__, __LINE__, "SPFX_GPU_TESTS=\"%s\": \"%.*s\" is no backend.", list, length, at);
+  }
+}
+
 // Closes the device of the last round and opens the next one. False when all are done.
 static inline bool gpu_next(gpu_test *g) {
   static const struct {
@@ -90,10 +101,8 @@ static inline bool gpu_next(gpu_test *g) {
     g->gfx = NULL;
     if (g->diag_count)
       test_fail(__FILE__, __LINE__, "%s: unexpected %s: %s", g->name, g->diag_code, g->diag_message);
-  } else if (!g->next && !gpu_named(meant, "none")) {
-    bool known = false;
-    for (int i = 0; i < 4; i++) known = known || gpu_named(meant, all[i].name);
-    if (!known) test_fail(__FILE__, __LINE__, "SPFX_GPU_TESTS=\"%s\" names no backend.", meant);
+  } else if (!g->next) {
+    gpu_check_names(meant);
   }
   while (g->next < 4) {
     int i = g->next++;

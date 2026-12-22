@@ -3,10 +3,9 @@
 // the names and the flipped clip space the cooker produces.
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
-#include <stdlib.h>
 
-#include "gfx/gfx.h"
-#include "test.h"
+#include "gfx/gl_device.h"
+#include "gpu_backends.h"
 
 #define SIZE 64
 
@@ -22,17 +21,62 @@ static void hear(void *user, const spfx_diag *diag) {
   snprintf(h->message, sizeof(h->message), "%s", diag->message);
 }
 
-// NULL if the tests should leave this backend alone. Fails the test if it should work and doesn't.
+// The pictures of the last frame's windows, as copied into their own framebuffers. They are read right after
+// the copy, because what a framebuffer holds after a swap is up to the system.
+#define MAX_SHOWN 4
+static struct {
+  gl_device *gl;
+  void(APIENTRY *blit)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
+  struct {
+    SDL_Window *window;
+    int width, height;
+    uint8_t *pixels; // The bottom row first, as OpenGL reads a window.
+  } shown[MAX_SHOWN];
+  int count;
+} watched;
+
+static void forget_shown(void) {
+  for (int i = 0; i < watched.count; i++) free(watched.shown[i].pixels);
+  watched.count = 0;
+}
+
+static void APIENTRY blit_and_read(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0,
+                                   GLint dx1, GLint dy1, GLbitfield mask, GLenum filter) {
+  gl_api *api = &watched.gl->api;
+  watched.blit(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
+  if (watched.count == MAX_SHOWN) return;
+  int width = abs(dx1 - dx0), height = abs(dy1 - dy0);
+  uint8_t *pixels = calloc((size_t)width * (size_t)height, 4);
+  api->BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+  api->ReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+  int i = watched.count++;
+  watched.shown[i].window = SDL_GL_GetCurrentWindow();
+  watched.shown[i].width = width;
+  watched.shown[i].height = height;
+  watched.shown[i].pixels = pixels;
+}
+
+// NULL if SPFX_GPU_TESTS leaves this backend out, by the rule of gpu_backends.h. Fails the test if it should
+// work and doesn't.
 static gfx_device *open_gl(heard *h) {
   const char *wanted = getenv("SPFX_GPU_TESTS");
-  if (wanted && !strstr(wanted, "gl")) return NULL;
+  if (wanted && wanted[0] && (gpu_named(wanted, "none") || !gpu_named(wanted, "gl"))) return NULL;
   // The tests must never come to the front or take the keyboard from whoever uses this computer.
   SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
   SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
   *h = (heard){0};
-  gfx_device *gfx = gfx_create(&(gfx_desc){.backend = GFX_GL, .debug = true, .diag = {hear, h}});
-  if (!gfx) test_fail(__FILE__, __LINE__, "OpenGL did not start: %s", h->message);
-  return gfx;
+  gfx_desc desc = {.backend = GFX_GL, .debug = true, .diag = {hear, h}};
+  const gfx_ops *ops = NULL;
+  gl_device *gl = gfx_gl_open(&desc, &ops);
+  if (!gl) {
+    test_fail(__FILE__, __LINE__, "OpenGL did not start: %s", SDL_GetError());
+    return NULL;
+  }
+  forget_shown();
+  watched.gl = gl;
+  watched.blit = gl->api.BlitFramebuffer;
+  gl->api.BlitFramebuffer = blit_and_read;
+  return gfx_create_with(&desc, ops, gl);
 }
 
 // A quad over the whole target, in one colour or multiplied by an image.
@@ -127,19 +171,31 @@ static uint32_t rgb(const uint8_t *pixels, int width, int x, int y) {
 
 static const float red[4] = {1, 0, 0, 1}, green[4] = {0, 1, 0, 1}, blue[4] = {0, 0, 1, 1};
 
-// What a window shows, read from its own framebuffer. The backend stays in the window it showed last.
-static uint32_t shown_pixel(int x, int y_from_top, int height) {
-  void(APIENTRY * bind)(GLenum, GLuint) =
-      (void(APIENTRY *)(GLenum, GLuint))SDL_GL_GetProcAddress("glBindFramebuffer");
-  void(APIENTRY * choose)(GLenum) = (void(APIENTRY *)(GLenum))SDL_GL_GetProcAddress("glReadBuffer");
-  void(APIENTRY * read)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *) = (void(APIENTRY *)(
-      GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *))SDL_GL_GetProcAddress("glReadPixels");
-  uint8_t p[4] = {0};
-  bind(GL_FRAMEBUFFER, 0);
-  choose(GL_FRONT);
-  read(x, height - 1 - y_from_top, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, p);
-  choose(GL_BACK);
-  return (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
+static uint32_t shown_pixel(const uint8_t *pixels, int width, int height, int x, int y_from_top) {
+  return rgb(pixels, width, x, height - 1 - y_from_top);
+}
+
+// Whether the last frame showed the picture of draw_window in this window, at its size and the right way up.
+static void check_shown(SDL_Window *window, bool expected) {
+  int w = 0, h = 0, found = 0;
+  SDL_GetWindowSizeInPixels(window, &w, &h);
+  for (int i = 0; i < watched.count; i++) {
+    if (watched.shown[i].window != window) continue;
+    const uint8_t *pixels = watched.shown[i].pixels;
+    found++;
+    CHECK_INT(watched.shown[i].width, w);
+    CHECK_INT(watched.shown[i].height, h);
+    if (watched.shown[i].width != w || watched.shown[i].height != h) continue;
+    CHECK_INT(shown_pixel(pixels, w, h, 2, 2), 0x00ff00);
+    CHECK_INT(shown_pixel(pixels, w, h, w - 3, 2), 0xff0000);
+    CHECK_INT(shown_pixel(pixels, w, h, 2, h - 3), 0x0000ff);
+    CHECK_INT(shown_pixel(pixels, w, h, w - 3, h - 3), 0x0000ff);
+  }
+  CHECK_INT(found, expected ? 1 : 0);
+}
+
+static bool video_driver_is(const char *name) {
+  return strcmp(SDL_GetCurrentVideoDriver(), name) == 0;
 }
 
 // Red above blue, green in the top left corner.
@@ -167,17 +223,22 @@ static void check_window(gfx_device *gfx, const scene *s, SDL_Window *window) {
   uint32_t width = 0, height = 0;
   int wanted_width = 0, wanted_height = 0;
   SDL_GetWindowSizeInPixels(window, &wanted_width, &wanted_height);
+  forget_shown();
   CHECK(gfx_frame_begin(gfx));
   CHECK(draw_window(gfx, s, window, &width, &height));
   CHECK(gfx_frame_end(gfx));
   CHECK_INT(width, wanted_width);
   CHECK_INT(height, wanted_height);
+  check_shown(window, true);
   CHECK(SDL_GL_GetCurrentWindow() == window);
-  int w = (int)width, h = (int)height;
-  CHECK_INT(shown_pixel(2, 2, h), 0x00ff00);
-  CHECK_INT(shown_pixel(w - 3, 2, h), 0xff0000);
-  CHECK_INT(shown_pixel(2, h - 3, h), 0x0000ff);
-  CHECK_INT(shown_pixel(w - 3, h - 3, h), 0x0000ff);
+  if (!video_driver_is("cocoa")) return;
+  // macOS keeps what a swap has shown in the front buffer, which proves the swap as well.
+  uint8_t top_left[4] = {0};
+  watched.gl->api.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  watched.gl->api.ReadBuffer(GL_FRONT);
+  watched.gl->api.ReadPixels(2, wanted_height - 3, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, top_left);
+  watched.gl->api.ReadBuffer(GL_BACK);
+  CHECK_INT(rgb(top_left, 1, 0, 0), 0x00ff00);
 }
 
 // Window changes arrive with the system's events, some of them after an animation.
@@ -190,13 +251,16 @@ static bool wait_for_flag(SDL_Window *window, SDL_WindowFlags flag, bool set) {
   return false;
 }
 
-// Both windows in one frame. Says which of them had an image.
+// Both windows in one frame. Says which of them had an image, and checks that exactly those were shown.
 static int draw_both(gfx_device *gfx, const scene *s, SDL_Window *a, SDL_Window *b) {
   uint32_t width, height;
+  forget_shown();
   CHECK(gfx_frame_begin(gfx));
   int drawn = draw_window(gfx, s, a, &width, &height) ? 1 : 0;
   drawn += draw_window(gfx, s, b, &width, &height) ? 2 : 0;
   CHECK(gfx_frame_end(gfx));
+  check_shown(a, drawn & 1);
+  check_shown(b, drawn & 2);
   return drawn;
 }
 
@@ -212,8 +276,12 @@ TEST(gl_windows_share_one_context) {
   check_window(gfx, &s, a);
   check_window(gfx, &s, b);
 
-  // The first frame after a resize already has the new size.
-  SDL_SetWindowSize(a, 260, 170);
+  // The first frame after a resize already has the new size. SDL's offscreen driver keeps the framebuffer a
+  // window was made with, so a larger window would be cut off there.
+  if (video_driver_is("offscreen"))
+    SDL_SetWindowSize(a, 160, 100);
+  else
+    SDL_SetWindowSize(a, 260, 170);
   SDL_SyncWindow(a);
   SDL_PumpEvents();
   check_window(gfx, &s, a);
@@ -231,7 +299,10 @@ TEST(gl_windows_share_one_context) {
   CHECK(draw_window(gfx, &s, b, &width, &height));
   gfx_window_detach(gfx, a);
   SDL_DestroyWindow(a);
+  forget_shown();
   CHECK(gfx_frame_end(gfx));
+  check_shown(b, true);
+  CHECK_INT(watched.count, 1);
   check_window(gfx, &s, b);
 
   a = make_window(gfx, 70, 70);
@@ -249,6 +320,12 @@ TEST(gl_windows_share_one_context) {
 }
 
 TEST(gl_minimised_window_is_skipped) {
+  CHECK(gfx_gl_window_visible(SDL_WINDOW_OPENGL, 200, 120));
+  CHECK(gfx_gl_window_visible(SDL_WINDOW_HIDDEN, 1, 1));
+  CHECK(!gfx_gl_window_visible(SDL_WINDOW_OPENGL | SDL_WINDOW_MINIMIZED, 200, 120));
+  CHECK(!gfx_gl_window_visible(SDL_WINDOW_OPENGL, 0, 120));
+  CHECK(!gfx_gl_window_visible(SDL_WINDOW_OPENGL, 200, 0));
+
   heard h;
   gfx_device *gfx = open_gl(&h);
   if (!gfx) return;
@@ -259,19 +336,20 @@ TEST(gl_minimised_window_is_skipped) {
   // Only a window that is on screen can be minimised, so this one is there, but fully transparent.
   CHECK(SDL_ShowWindow(a));
   CHECK_INT(draw_both(gfx, &s, a, b), 3);
-  CHECK(SDL_MinimizeWindow(a));
-  if (wait_for_flag(a, SDL_WINDOW_MINIMIZED, true)) {
+  if (SDL_MinimizeWindow(a) && wait_for_flag(a, SDL_WINDOW_MINIMIZED, true)) {
     CHECK_INT(draw_both(gfx, &s, a, b), 2);
     CHECK(SDL_RestoreWindow(a));
     CHECK(wait_for_flag(a, SDL_WINDOW_MINIMIZED, false));
-    CHECK_INT(draw_both(gfx, &s, a, b), 3);
-    check_window(gfx, &s, a);
   } else {
-    // Not every window system can minimise.
-    CHECK(strcmp(SDL_GetCurrentVideoDriver(), "cocoa") != 0 &&
-          strcmp(SDL_GetCurrentVideoDriver(), "windows") != 0);
+    // Some window systems can't minimise, or not without a window manager. These two always can.
+    CHECK(!video_driver_is("cocoa") && !video_driver_is("windows"));
+    check_window(gfx, &s, b); // A frame without the first window shows the second one alone.
+    check_shown(a, false);
   }
-  CHECK(SDL_GetKeyboardFocus() == NULL);
+  CHECK_INT(draw_both(gfx, &s, a, b), 3);
+  check_window(gfx, &s, a);
+  // Without a desktop there is nobody to take the keyboard from, and SDL hands it to any shown window.
+  if (!video_driver_is("offscreen") && !video_driver_is("dummy")) CHECK(SDL_GetKeyboardFocus() == NULL);
   gfx_window_detach(gfx, a);
   SDL_DestroyWindow(a);
   check_window(gfx, &s, b);
@@ -366,16 +444,23 @@ TEST(gl_shader_errors_quote_the_driver) {
   CHECK(strstr(h.message, "vertex shader") != NULL);
   CHECK(strstr(h.message, "no_such_name") != NULL);
 
-  // Compiles alone, but asks for something the vertex shader doesn't hand over.
-  static const char lonely[] = "#version 410 core\nin vec3 spfx_io7;\nlayout(location = 0) out vec4 result;\n"
-                               "void main() { result = vec4(spfx_io7, 1.0); }\n";
-  h = (heard){0};
+  // Each stage compiles alone, but they disagree about a value they share. Every version of GLSL makes that
+  // an error of linking. Drivers are more lenient about an input that nothing feeds.
+  static const char vertex[] = "#version 410 core\n"
+                               "uniform vec4 disputed;\n"
+                               "void main() { gl_Position = disputed; }\n";
+  static const char fragment[] = "#version 410 core\n"
+                                 "uniform float disputed;\n"
+                                 "layout(location = 0) out vec4 result;\n"
+                                 "void main() { result = vec4(disputed); }\n";
+  h.count = 0;
   shader = gfx_shader_create(
-      gfx, &(gfx_shader_desc){.vertex = stage(vertex_code, 0), .fragment = stage(lonely, 0), .name = "sea"});
+      gfx, &(gfx_shader_desc){.vertex = stage(vertex, 0), .fragment = stage(fragment, 0), .name = "sea"});
   CHECK_INT(shader.id, 0);
   CHECK_INT(h.count, 1);
+  CHECK(strstr(h.message, "sea") != NULL);
   CHECK(strstr(h.message, "link") != NULL);
-  CHECK(strstr(h.message, "spfx_io7") != NULL);
+  CHECK(strstr(h.message, "disputed") != NULL);
   gfx_destroy(gfx);
 }
 

@@ -1,6 +1,8 @@
 // Tokens, themes and style classes: from a name to a value under the current preferences.
 #include "ui/internal.h"
 
+#include <math.h>
+
 // ---- Theme ----
 
 void spfx_ui_theme_default(spfx_ui_theme *out) {
@@ -29,24 +31,79 @@ void spfx_ui_theme_default(spfx_ui_theme *out) {
     for (int i = 1; i < SPFX_UI_N_COUNT; i++) out->number[density][i] = numbers[i][density];
   for (int motion = 0; motion < 2; motion++)
     for (int i = 1; i < SPFX_UI_D_COUNT; i++) out->duration_ms[motion][i] = durations[i][motion];
+  out->line_spacing = 1.4f;
+}
+
+// ---- The person's accent ----
+
+static float luminance(spfx_color c) {
+  const float v[3] = {c.r, c.g, c.b};
+  float linear[3];
+  for (int i = 0; i < 3; i++)
+    linear[i] = v[i] <= 0.04045f ? v[i] / 12.92f : powf((v[i] + 0.055f) / 1.055f, 2.4f);
+  return 0.2126f * linear[0] + 0.7152f * linear[1] + 0.0722f * linear[2];
+}
+
+static float contrast(spfx_color a, spfx_color b) {
+  float x = luminance(a), y = luminance(b);
+  return (BAS_MAX(x, y) + 0.05f) / (BAS_MIN(x, y) + 0.05f);
+}
+
+// The colour moved towards black (`end` 0) or white (1) by as little as gives it `least` contrast on every
+// colour in `on`.
+static spfx_color readable(spfx_color c, const spfx_color *on, int count, float end, float least) {
+  for (int step = 0;; step++) {
+    float part = (float)step / 50, worst = 100;
+    spfx_color moved = {c.r + (end - c.r) * part, c.g + (end - c.g) * part, c.b + (end - c.b) * part, 1};
+    for (int i = 0; i < count; i++) worst = BAS_MIN(worst, contrast(moved, on[i]));
+    if (worst >= least || step == 50) return moved;
+  }
+}
+
+// Whatever a person picked in the system has to work as text, as a line and as a fill.
+static void apply_accent(spfx_ui *ui, spfx_color accent) {
+  spfx_color *c = ui->colors;
+  const spfx_color white = {1, 1, 1, 1}, black = {0, 0, 0, 1};
+  const spfx_color surfaces[] = {c[SPFX_UI_C_SURFACE_0], c[SPFX_UI_C_SURFACE_1], c[SPFX_UI_C_SURFACE_2],
+                                 c[SPFX_UI_C_SURFACE_POPUP]};
+  float text = ui->prefs.high_contrast ? 7.0f : 4.5f;
+  spfx_color line = readable(accent, surfaces, BAS_COUNT(surfaces), ui->prefs.dark ? 1.0f : 0.0f, text);
+  c[SPFX_UI_C_ACCENT] = line;
+  c[SPFX_UI_C_SELECTION] = (spfx_color){line.r, line.g, line.b, c[SPFX_UI_C_SELECTION].a};
+  if (!ui->prefs.high_contrast)
+    c[SPFX_UI_C_FOCUS_RING] = line; // There the theme's is stronger than any accent.
+  // A middling accent gets a little darker so that its text can be white, as on the system's own buttons.
+  // That would turn a light one, such as yellow, brown, so there the text is black.
+  bool light = contrast(accent, white) < 3;
+  spfx_color on = light ? black : white;
+  c[SPFX_UI_C_ON_ACCENT] = on;
+  c[SPFX_UI_C_ACCENT_FILL] = readable(accent, &on, 1, light ? 1.0f : 0.0f, text);
+}
+
+// ---- What is in force ----
+
+static void resolve_colors(spfx_ui *ui) {
+  int mode = (ui->prefs.dark ? SPFX_UI_DARK : SPFX_UI_LIGHT) +
+             (ui->prefs.high_contrast ? SPFX_UI_LIGHT_CONTRAST - SPFX_UI_LIGHT : 0);
+  memcpy(ui->colors, ui->theme.color[mode], sizeof(ui->colors));
+  if (ui->prefs.accent.a > 0) apply_accent(ui, ui->prefs.accent);
 }
 
 void spfx_ui_set_theme(spfx_ui *ui, const spfx_ui_theme *theme) {
   ui->theme = *theme;
+  resolve_colors(ui);
   ui_changed(ui);
 }
 
 void spfx_ui_set_prefs(spfx_ui *ui, const spfx_ui_prefs *prefs) {
   ui->prefs = *prefs;
   if (ui->prefs.density >= SPFX_UI_DENSITY_COUNT) ui->prefs.density = SPFX_UI_COMFORTABLE;
+  resolve_colors(ui);
   ui_changed(ui);
 }
 
 spfx_color ui_color(const spfx_ui *ui, spfx_ui_color token) {
-  if ((unsigned)token >= SPFX_UI_C_COUNT) return (spfx_color){0};
-  int mode = (ui->prefs.dark ? SPFX_UI_DARK : SPFX_UI_LIGHT) +
-             (ui->prefs.high_contrast ? SPFX_UI_LIGHT_CONTRAST - SPFX_UI_LIGHT : 0);
-  return ui->theme.color[mode][token];
+  return (unsigned)token < SPFX_UI_C_COUNT ? ui->colors[token] : (spfx_color){0};
 }
 
 float spfx_ui_points(const spfx_ui *ui, spfx_ui_number_token token) {
@@ -62,55 +119,92 @@ float ui_points(const spfx_ui *ui, spfx_ui_size size) {
 
 // ---- Style classes ----
 
-#define INK(name)   ((spfx_ui_ink){.token = SPFX_UI_C_##name})
-#define TEXT_SIZE_M SPFX_UI_TOKEN(TEXT_M)
+#define INK(name) ((spfx_ui_ink){.token = SPFX_UI_C_##name})
 
+// docs/design.md says what each is for.
 void ui_styles_init(spfx_ui *ui) {
+  resolve_colors(ui);
   const spfx_ui_look disabled = {.text = INK(TEXT_DISABLED)};
-  const spfx_ui_style control = {
-      .normal = {.fill = INK(SURFACE_2), .text = INK(TEXT), .border = INK(BORDER_FIELD)},
-      .disabled = disabled,
-      .radius = SPFX_UI_TOKEN(RADIUS_S),
-      .border_width = SPFX_UI_TOKEN(BORDER_W),
-      .pad_x = SPFX_UI_TOKEN(SPACE_S),
-      .text_size = TEXT_SIZE_M,
-  };
-  spfx_ui_style plain = {.normal = {.text = INK(TEXT)}, .disabled = disabled, .text_size = TEXT_SIZE_M};
+  const spfx_ui_style text = {
+      .normal = {.text = INK(TEXT)}, .disabled = disabled, .text_size = SPFX_UI_TOKEN(TEXT_M)};
+  // The fill says that it can be pressed or changed. The quiet edge becomes a full one in high contrast.
+  spfx_ui_style control = text;
+  control.normal = (spfx_ui_look){.fill = INK(SURFACE_2), .text = INK(TEXT), .border = INK(BORDER)};
+  control.radius = SPFX_UI_TOKEN(RADIUS_S);
+  control.border_width = SPFX_UI_TOKEN(BORDER_W);
 
-  spfx_ui_style panel = plain, popup = plain, primary = control, danger = control, quiet = control;
-  spfx_ui_style field = control, heading = plain, muted = plain, changed = plain, selected = plain;
+  spfx_ui_style button = control;
+  button.pad_x = SPFX_UI_TOKEN(SPACE_M);
+  button.weight = 500;
+  spfx_ui_style primary = button;
+  primary.normal = (spfx_ui_look){.fill = INK(ACCENT_FILL), .text = INK(ON_ACCENT)};
+  primary.disabled = (spfx_ui_look){.fill = INK(SURFACE_2), .text = INK(TEXT_DISABLED)};
+  spfx_ui_style danger = button;
+  danger.normal.text = INK(DANGER);
+  spfx_ui_style quiet = button;
+  quiet.normal = (spfx_ui_look){.text = INK(TEXT)};
+  quiet.pad_x = SPFX_UI_TOKEN(SPACE_S);
+
+  spfx_ui_style field = control;
+  field.hover.border = INK(BORDER_FIELD);
+  field.pad_x = SPFX_UI_TOKEN(SPACE_S);
+
+  spfx_ui_style panel = text;
   panel.normal.fill = INK(SURFACE_1);
-  popup.normal.fill = INK(SURFACE_POPUP);
-  popup.normal.border = INK(BORDER);
+  spfx_ui_style popup = text;
+  popup.normal = (spfx_ui_look){.fill = INK(SURFACE_POPUP), .text = INK(TEXT), .border = INK(BORDER)};
   popup.border_width = SPFX_UI_TOKEN(BORDER_W);
   popup.radius = SPFX_UI_TOKEN(RADIUS_M);
+  popup.pad_x = popup.pad_y = SPFX_UI_TOKEN(SPACE_XS);
   popup.shadow = SPFX_UI_TOKEN(SHADOW_BLUR);
-  primary.normal = (spfx_ui_look){.fill = INK(ACCENT_FILL), .text = INK(ON_ACCENT)};
-  danger.normal.text = INK(DANGER);
-  quiet.normal = (spfx_ui_look){.text = INK(TEXT)};
-  field.pad_x = SPFX_UI_TOKEN(SPACE_XS);
+  spfx_ui_style tooltip = popup;
+  tooltip.radius = SPFX_UI_TOKEN(RADIUS_S);
+  tooltip.pad_x = SPFX_UI_TOKEN(SPACE_S);
+  tooltip.text_size = SPFX_UI_TOKEN(TEXT_S);
+  tooltip.shadow = SPFX_UI_PT(8);
+
+  spfx_ui_style heading = text;
   heading.text_size = SPFX_UI_TOKEN(TEXT_L);
   heading.weight = 600;
+  spfx_ui_style muted = text;
   muted.normal.text = INK(TEXT_MUTED);
+  spfx_ui_style changed = text;
   changed.normal.text = INK(CHANGED);
+  spfx_ui_style selected = text;
   selected.normal.fill = INK(SELECTION);
-  spfx_ui_style tooltip = popup, tab = quiet, menu_item = quiet, keycap = muted, link = plain;
-  tooltip.radius = SPFX_UI_TOKEN(RADIUS_S);
-  tooltip.pad_x = tooltip.pad_y = SPFX_UI_TOKEN(SPACE_XS);
-  keycap.text_size = SPFX_UI_TOKEN(TEXT_S);
-  link.normal.text = INK(ACCENT);
 
-  // In the order of the SPFX_UI_STYLE_ constants.
+  // Both weigh the same, so that choosing a tab doesn't move its neighbours.
+  spfx_ui_style tab = quiet;
+  tab.normal.text = INK(TEXT_MUTED);
+  tab.radius = (spfx_ui_size){0};
+  spfx_ui_style tab_active = tab;
+  tab_active.normal = (spfx_ui_look){.text = INK(TEXT), .border = INK(ACCENT)};
+  tab_active.border_width = SPFX_UI_PT(2);
+  tab_active.edges = SPFX_UI_EDGE_BOTTOM;
+
+  spfx_ui_style menu_item = quiet;
+  menu_item.weight = 0;
+  spfx_ui_style keycap = control;
+  keycap.normal.text = INK(TEXT_MUTED);
+  keycap.text_size = SPFX_UI_TOKEN(TEXT_S);
+  keycap.pad_x = SPFX_UI_TOKEN(SPACE_XS);
+  spfx_ui_style link = text;
+  link.normal = (spfx_ui_look){.text = INK(ACCENT), .border = INK(BORDER)};
+  link.hover.border = INK(ACCENT);
+  link.border_width = SPFX_UI_TOKEN(BORDER_W);
+  link.edges = SPFX_UI_EDGE_BOTTOM;
+
+  // First in the order of the SPFX_UI_STYLE_ constants, then one that is only found by name.
   const struct {
     const char *name;
     const spfx_ui_style *style;
-  } classes[] = {{"default", &plain},   {"panel", &panel},     {"popup", &popup},
-                 {"button", &control},  {"primary", &primary}, {"danger", &danger},
+  } classes[] = {{"default", &text},    {"panel", &panel},     {"popup", &popup},
+                 {"button", &button},   {"primary", &primary}, {"danger", &danger},
                  {"quiet", &quiet},     {"field", &field},     {"heading", &heading},
                  {"muted", &muted},     {"changed", &changed}, {"selected", &selected},
                  {"tooltip", &tooltip}, {"tab", &tab},         {"menu-item", &menu_item},
-                 {"keycap", &keycap},   {"link", &link}};
-  _Static_assert(sizeof(classes) / sizeof(classes[0]) == SPFX_UI_STYLE_BUILTIN_COUNT, "one entry per class");
+                 {"keycap", &keycap},   {"link", &link},       {"tab-active", &tab_active}};
+  _Static_assert(sizeof(classes) / sizeof(classes[0]) == SPFX_UI_STYLE_BUILTIN_COUNT + 1, "one per class");
   for (int i = 0; i < BAS_COUNT(classes); i++)
     BAS_PUSH(ui->allocator, &ui->styles,
              (ui_style_entry){bas_hash_str(bas_str(classes[i].name)), *classes[i].style});

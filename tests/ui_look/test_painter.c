@@ -21,9 +21,9 @@ static ui_image_info find_picture(void *user, spfx_texture texture) {
   return (ui_image_info){s->pictures[texture.id - 1], 16, 16, texture.id == 1};
 }
 
-static bool sheet_open(sheet *s, const char *backend) {
+static bool sheet_open(sheet *s, gpu_test *g) {
   *s = (sheet){0};
-  if (!canvas_open(&s->c, backend, SIDE, SIDE)) return false;
+  canvas_open(&s->c, g->gfx, SIDE, SIDE);
   s->painter = ui_painter_gfx(s->c.gfx, (spfx_allocator){0}, find_picture, s);
   CHECK(s->painter.draw != NULL);
   return s->painter.draw != NULL;
@@ -74,9 +74,9 @@ static void check_pixel(int line, const sheet *s, int x, int y, const uint8_t wa
 
 static const uint8_t nothing[4] = {0};
 
-static void boxes(const char *backend) {
+static void boxes(gpu_test *g) {
   sheet s;
-  if (!sheet_open(&s, backend)) return;
+  if (!sheet_open(&s, g)) return;
   // Two boxes that share an edge, the first with a border two pixels wide.
   ui_quad *q = add(&s, UI_QUAD_BOX, 4, 4, 20, 20, red);
   q->border = 2 * 4;
@@ -121,9 +121,9 @@ static void boxes(const char *backend) {
   sheet_close(&s);
 }
 
-static void corners(const char *backend) {
+static void corners(gpu_test *g) {
   sheet s;
-  if (!sheet_open(&s, backend)) return;
+  if (!sheet_open(&s, g)) return;
   ui_quad *q = add(&s, UI_QUAD_BOX, 8, 8, 40, 40, red);
   memcpy(q->radius, (float[4]){8, 0, 16, 0}, sizeof(q->radius)); // Top left and bottom right.
   draw_over(&s, true);
@@ -149,9 +149,9 @@ static void corners(const char *backend) {
   sheet_close(&s);
 }
 
-static void blending(const char *backend) {
+static void blending(gpu_test *g) {
   sheet s;
-  if (!sheet_open(&s, backend)) return;
+  if (!sheet_open(&s, g)) return;
   add(&s, UI_QUAD_BOX, 0, 0, SIDE, SIDE, (const uint8_t[4]){100, 200, 50, 255});
   draw_over(&s, true);
   s.quad_count = s.cmd_count = 0;
@@ -169,9 +169,9 @@ static void blending(const char *backend) {
   sheet_close(&s);
 }
 
-static void glyphs(const char *backend) {
+static void glyphs(gpu_test *g) {
   sheet s;
-  if (!sheet_open(&s, backend)) return;
+  if (!sheet_open(&s, g)) return;
   static uint8_t pixels[32 * 32];
   memset(pixels, 0, sizeof(pixels));
   const uint8_t coverage[4] = {64, 128, 192, 255};
@@ -234,9 +234,9 @@ static gfx_texture make_picture(gfx_device *gfx, bool srgb, const uint8_t *pixel
   return t;
 }
 
-static void pictures(const char *backend) {
+static void pictures(gpu_test *g) {
   sheet s;
-  if (!sheet_open(&s, backend)) return;
+  if (!sheet_open(&s, g)) return;
   uint8_t pixels[256][4];
   for (int i = 0; i < 256; i++) {
     const uint8_t texel[4] = {(uint8_t)i, (uint8_t)(255 - i), (uint8_t)(i * 7), 255};
@@ -257,8 +257,7 @@ static void pictures(const char *backend) {
   draw_over(&s, true);
   int wrong = 0;
   for (int i = 0; i < 256; i++)
-    for (int k = 0; k < 2; k++)
-      wrong += memcmp(canvas_at(&s.c, i % 16 + k * 20, i / 16), pixels[i], 4) != 0;
+    for (int k = 0; k < 2; k++) wrong += memcmp(canvas_at(&s.c, i % 16 + k * 20, i / 16), pixels[i], 4) != 0;
   CHECK_INT(wrong, 0);
   CHECK_COLOR(&s, 45, 5, nothing);
   CHECK_COLOR(&s, 41, 41, red);
@@ -266,9 +265,9 @@ static void pictures(const char *backend) {
   sheet_close(&s);
 }
 
-static void soft_shapes(const char *backend) {
+static void soft_shapes(gpu_test *g) {
   sheet s;
-  if (!sheet_open(&s, backend)) return;
+  if (!sheet_open(&s, g)) return;
   const uint8_t black[4] = {0, 0, 0, 255};
   // The shadow of a box at 20..44, moved down by 4.
   ui_quad *q = add(&s, UI_QUAD_SHADOW, 20, 24, 44, 48, black);
@@ -286,7 +285,9 @@ static void soft_shapes(const char *backend) {
     CHECK(a <= last);
     last = a;
   }
-  CHECK_NEAR(canvas_at(&s.c, 32, 47)[3], 128 + 6, 6); // Half as strong at its own edge.
+  // At its own edge half as strong, and a little less, because the box is only four times as wide as the
+  // blur.
+  CHECK_NEAR(canvas_at(&s.c, 32, 47)[3], 124, 6);
   CHECK(last <= 6);
   for (int d = 0; d < 16; d++) // The same on the left and on the right.
     CHECK_NEAR(canvas_at(&s.c, 19 - d, 36)[3], canvas_at(&s.c, 44 + d, 36)[3], 1);
@@ -299,15 +300,9 @@ static void soft_shapes(const char *backend) {
   sheet_close(&s);
 }
 
-#define ON_EVERY_BACKEND(test, name)                                                                         \
-  TEST(name##_with_sdl) {                                                                                    \
-    test("sdl");                                                                                             \
-  }                                                                                                          \
-  TEST(name##_with_opengl) {                                                                                 \
-    test("gl");                                                                                              \
-  }                                                                                                          \
-  TEST(name##_with_opengl_es) {                                                                              \
-    test("gles");                                                                                            \
+#define ON_EVERY_BACKEND(draw, name)                                                                         \
+  TEST(name) {                                                                                               \
+    for (gpu_test g = {0}; gpu_next(&g);) draw(&g);                                                          \
   }
 
 ON_EVERY_BACKEND(boxes, boxes_and_borders_cover_whole_pixels)

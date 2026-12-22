@@ -1,5 +1,6 @@
 // From the final layout to a draw list: what each box looks like in its state, and the drawing functions that
 // callbacks use. Everything here ends up on whole device pixels, so edges are sharp at any scale.
+#include "ui/icons.h"
 #include "ui/internal.h"
 
 #define RADIUS_MAX 4096.0f // Pixels. More than any box needs, and small enough to compute with.
@@ -151,6 +152,13 @@ static void push_image(spfx_ui_draw *draw, spfx_texture texture, const float rec
   BAS_PUSH(draw->ui->allocator, &s->cmds, next);
 }
 
+static void store_uv(ui_quad *quad, const txt_glyph *g) {
+  quad->uv[0] = g->u;
+  quad->uv[1] = g->v;
+  quad->uv[2] = (uint16_t)(g->u + g->uw);
+  quad->uv[3] = (uint16_t)(g->v + g->vh);
+}
+
 static void push_layout(spfx_ui_draw *draw, const txt_layout *layout, float x, float y, spfx_color color) {
   if (!(color.a > 0) || !isfinite(x) || !isfinite(y)) return;
   spfx_allocator a = draw->ui->allocator;
@@ -167,10 +175,7 @@ static void push_layout(spfx_ui_draw *draw, const txt_layout *layout, float x, f
     ui_quad *quad = push(draw, UI_QUAD_GLYPH, (float[4]){g->x, g->y, g->x + g->w, g->y + g->h});
     if (!quad) continue;
     store_color(draw, quad->color, color);
-    quad->uv[0] = g->u;
-    quad->uv[1] = g->v;
-    quad->uv[2] = (uint16_t)(g->u + g->uw);
-    quad->uv[3] = (uint16_t)(g->v + g->vh);
+    store_uv(quad, g);
   }
   if (many) BAS_FREE_ARRAY(a, many, room);
 }
@@ -229,7 +234,7 @@ void spfx_ui_draw_path(spfx_ui_draw *draw, const spfx_vec2 *points, int count, f
       push_line(draw, (float[4]){a.x, a.y, b.x, b.y}, w, color);
     } else if (piece > 0) {
       float dx = (b.x - a.x) / piece, dy = (b.y - a.y) / piece;
-      for (int k = 0; (float)k * period - phase <= piece; k++) {
+      for (int k = 0; (float)k * period - phase < piece; k++) {
         float start = (float)k * period - phase, from = BAS_MAX(start, 0.0f), to = BAS_MIN(start + on, piece);
         if (to >= from)
           push_line(draw, (float[4]){a.x + dx * from, a.y + dy * from, a.x + dx * to, a.y + dy * to}, w,
@@ -278,15 +283,32 @@ void ui_draw_layout(spfx_ui_draw *draw, const txt_layout *layout, spfx_vec2 top_
   push_layout(draw, layout, roundf(to_px(draw, top_left.x)), roundf(to_px(draw, top_left.y)), color);
 }
 
+static void fill_icon(void *user, int w, int h, uint8_t *coverage) {
+  (void)h;
+  ui_icon_coverage(*(const spfx_ui_icon *)user, w, coverage);
+}
+
 void spfx_ui_draw_icon(spfx_ui_draw *draw, spfx_ui_icon icon, spfx_vec2 position, float size,
                        spfx_color color) {
   if ((unsigned)icon >= SPFX_UI_ICON_COUNT || icon == SPFX_UI_ICON_NONE || !(color.a > 0)) return;
-  float r[4];
-  snap(draw, (spfx_rect){position.x, position.y, size, size}, r);
-  ui_quad *quad = push(draw, UI_QUAD_MARK, r);
+  float side = roundf(to_px(draw, size)), x = roundf(to_px(draw, position.x));
+  float y = roundf(to_px(draw, position.y));
+  if (!(side >= 1) || !(side <= 65535)) return;
+  int px = (int)BAS_MIN(side, (float)UI_ICON_MAX_PX); // Larger ones are drawn at that size and scaled.
+  uint64_t key = bas_hash_u64((uint64_t)icon << 32 | (uint64_t)px);
+  txt_glyph at;
+  if (!txt_atlas_picture(draw->ui->text, key, px, px, fill_icon, &icon, &at)) return;
+  ui_quad *quad = push(draw, UI_QUAD_GLYPH, (float[4]){x, y, x + side, y + side});
   if (!quad) return;
   store_color(draw, quad->color, color);
-  quad->shape = (uint8_t)icon;
+  store_uv(quad, &at);
+  quad->shape = 1; // The extra weight is for letters.
+}
+
+void ui_draw_icon(spfx_ui_draw *draw, spfx_ui_icon icon, spfx_rect rect, spfx_color color) {
+  float side = BAS_MIN(rect.w, rect.h);
+  spfx_vec2 at = {rect.x + (rect.w - side) / 2, rect.y + (rect.h - side) / 2};
+  spfx_ui_draw_icon(draw, icon, at, side, color);
 }
 
 // ---- What a box looks like ----
@@ -346,9 +368,7 @@ static void draw_checkbox(spfx_ui_draw *draw, const ui_node *node, spfx_rect at,
   }
   spfx_ui_draw_rect(draw, at, square.fill, spfx_ui_points(ui, SPFX_UI_N_RADIUS_S),
                     ui_points(ui, field->border_width), square.border);
-  if (on)
-    spfx_ui_draw_icon(draw, mixed ? SPFX_UI_ICON_DASH : SPFX_UI_ICON_CHECK, (spfx_vec2){at.x, at.y}, at.w,
-                      square.text);
+  if (on) ui_draw_icon(draw, mixed ? SPFX_UI_ICON_DASH : SPFX_UI_ICON_CHECK, at, square.text);
 }
 
 // ---- One box ----
@@ -405,7 +425,7 @@ static void draw_node(spfx_ui_draw *draw, ui_node *node, const look *l) {
   if (box->icon && node->decl.widget == UI_W_CHECKBOX)
     draw_checkbox(draw, node, icon, l->text);
   else
-    spfx_ui_draw_icon(draw, (spfx_ui_icon)box->icon, (spfx_vec2){icon.x, icon.y}, icon.w, l->text);
+    ui_draw_icon(draw, (spfx_ui_icon)box->icon, icon, l->text);
   const txt_layout *layout = ui_text_of(ui, draw->surface, node);
   if (layout) ui_draw_layout(draw, layout, (spfx_vec2){text.x, text.y}, l->text);
 }
