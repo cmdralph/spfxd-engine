@@ -40,8 +40,9 @@ field never triggers actions, because the UI takes those events.
 ## 3. Assets
 
 Each asset is an entry found by ID: state, version and the value for its type. The source is asked every update for
-entries still loading. Placeholders: a white pixel for an image not named, a magenta checkerboard for a missing one, no
-mesh, a plain material. A new version is uploaded beside the old one and swapped when complete. `ast_preload` follows the
+entries still loading. Placeholders: a white pixel for an image not named, a clear one while it loads, a magenta
+checkerboard only when it failed, no mesh, a plain material. A new version is uploaded beside the old one, in pieces of
+about 1 MB per update, and swapped when complete; if it's damaged or missing, that's reported and the last good one stays. `ast_preload` follows the
 dependency lists of blobs. The pack source reads the pack beside the program (`Contents/Resources/game.spfxpack` in a
 macOS app, else `game.spfxpack`): the file is mapped or read once, and every entry is checked before use.
 

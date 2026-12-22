@@ -1,0 +1,42 @@
+spfx = "sheet 1"
+id = "01hygcpwpq5e"
+
+[variable.1eycndy0yp57] # score
+name = "score"
+value = 0
+
+[row.6cybvn5sxs5a] # touch
+on = "touch"
+with_tag = "coin"
+as = "coin"
+
+[do.2819x9yp9810] # add
+parent = "6cybvn5sxs5a"
+op = "add"
+target = "self.score"
+value = "coin.value"
+
+[do.18vcd1gdjfmg] # sound.play
+parent = "6cybvn5sxs5a"
+op = "sound.play"
+sound = "@2vgs9zm5h3bv art/coin.wav"
+
+[do.8t83pxt891wb] # destroy
+parent = "6cybvn5sxs5a"
+op = "destroy"
+target = "coin"
+
+[row.909b9y73my63] # becomes
+on = "becomes"
+
+[if.3ch26w14wmch] # compare
+parent = "909b9y73my63"
+op = "compare"
+left = "self.score"
+is = ">="
+right = "7"
+
+[do.7yfgcw8t7swm] # log
+parent = "909b9y73my63"
+op = "log"
+text = "You found every coin!"

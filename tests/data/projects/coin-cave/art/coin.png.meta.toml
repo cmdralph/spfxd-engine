@@ -1,7 +1,7 @@
 spfx = "asset 1"
 id = "3pm5q1nxw1rn"
-size = 612
-hash = "a47c19e3b8d2f065c9e1a7b4d3f82c15"
+size = 229
+hash = "76e014b9d4e88b48d1ca480d70e77ac0"
 filter = "nearest"
 grid = [16, 16]
 
