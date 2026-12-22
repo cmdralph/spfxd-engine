@@ -358,7 +358,9 @@ void ui_content_of(spfx_ui *ui, const ui_surface *surface, ui_node *node, spfx_r
 double ui_text_width(spfx_ui *ui, const ui_surface *surface, ui_node *node);
 double ui_text_height(spfx_ui *ui, const ui_surface *surface, ui_node *node, double width, double *least);
 void ui_text_cut(spfx_ui *ui, const ui_surface *surface, ui_node *node, double height);
-// How far below the top of a box of this height the baseline of its own text is; negative without text.
+// The height of the line that fields, numbers and combos draw themselves; 0 for every other box.
+double ui_value_height(spfx_ui *ui, const ui_surface *surface, const ui_node *node);
+// How far below the top of a box of this height the baseline of its own text or value is; negative without.
 double ui_text_base(spfx_ui *ui, const ui_surface *surface, ui_node *node, double height);
 float ui_text_points(const spfx_ui *ui, const ui_node *node); // Its text size with the user's scale.
 // A row height as whole pixels, in points and exact enough to multiply by ten million. A row token grows with
