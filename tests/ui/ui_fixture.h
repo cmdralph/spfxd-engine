@@ -36,6 +36,8 @@ bool ui_feed_nav(ui_fixture *f, spfx_ui_nav nav);
 bool ui_feed_text(ui_fixture *f, const char *text);
 void ui_click(ui_fixture *f, float x, float y); // Press and release, without an update.
 
+#define UI_BOX(...) (&(spfx_ui_box){__VA_ARGS__})
+
 #define CHECK_RECT(r, x_, y_, w_, h_)                                                                        \
   do {                                                                                                       \
     spfx_rect r_ = (r);                                                                                      \
