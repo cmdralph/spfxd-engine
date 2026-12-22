@@ -94,6 +94,15 @@ static bool edits(const spfx_store *store, const ins_change *change, const spfx_
          ref.asset.value == script.value;
 }
 
+// Whether two texts say the same value. A file that was renamed has its new path written beside the same ID,
+// which changes nothing about what is referred to.
+static bool same_value(const char *a, const char *b) {
+  if (!a || !b) return a == b;
+  if (strncmp(a, "\"@", 2) != 0) return !strcmp(a, b);
+  size_t length = 1 + strcspn(a + 1, " \"");
+  return !strncmp(a, b, length) && (b[length] == ' ' || b[length] == '"');
+}
+
 // A value set in the documents, by hand, by undo or by another program, replaces the one that waits to be
 // decided on. It is judged when the step ends, so that a change which is given up leaves it.
 static void heard(void *user, const spfx_doc_edit *edit, spfx_doc_origin origin) {
@@ -101,7 +110,7 @@ static void heard(void *user, const spfx_doc_edit *edit, spfx_doc_origin origin)
   spfx_inspector *inspector = user;
   const spfx_store *store = spfx_project_store(inspector->project);
   if (edit) {
-    if (edit->kind != SPFX_DOC_EDIT_SET || !edit->key[0]) return;
+    if (edit->kind != SPFX_DOC_EDIT_SET || !edit->key[0] || same_value(edit->before, edit->after)) return;
     spfx_id stable = spfx_id_derive(edit->at.doc, edit->at.object);
     for (int i = 0; i < inspector->changes.count; i++) {
       ins_change *change = inspector->changes.items[i];
@@ -117,7 +126,7 @@ static void heard(void *user, const spfx_doc_edit *edit, spfx_doc_origin origin)
     ins_change *change = inspector->changes.items[i];
     if (!change->edited) continue;
     const char *now = spfx_doc_get(store, change->at, change->key);
-    bool same = now && change->was ? !strcmp(now, change->was) : !now && !change->was;
+    bool same = same_value(change->was, now);
     change->edited = false;
     free_text(inspector, change->was);
     change->was = NULL;

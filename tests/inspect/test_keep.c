@@ -181,3 +181,23 @@ TEST(a_value_changed_in_the_document_replaces_the_one_that_waits) {
   CHECK_STR(left.property.key, "feel.lives");
   fixture_close(f);
 }
+
+TEST(a_renamed_file_leaves_the_values_that_wait) {
+  fixture *f = fixture_open_project(false);
+  tune(f, f->fox, "script.walker.jump_height", &(double){3.25}); // Which opens the scene.
+  spfx_at fox = fixture_object(f, f->fox);
+  CHECK(spfx_doc_set(store(f), fox, "feel.sound", "\"@0000000000a1 art/hop.wav\""));
+  tune(f, f->fox, "feel.sound", &(spfx_id){0x1234});
+  // Renaming a file writes its new path beside the same ID, wherever it is used.
+  CHECK(spfx_doc_set(store(f), fox, "feel.sound", "\"@0000000000a1 art/jump.wav\""));
+  char source[256];
+  snprintf(source, sizeof(source), "%s", spfx_doc_get(store(f), fox, "script.walker.source"));
+  char *folder = strstr(source, "scripts/");
+  CHECK(folder != NULL);
+  snprintf(folder, sizeof(source) - (size_t)(folder - source), "moved/walker.luau\"");
+  CHECK(spfx_doc_set(store(f), fox, "script.walker.source", source));
+  CHECK_INT(fixture_changes(f, NULL, 0), 2);
+  CHECK(spfx_doc_set(store(f), fox, "feel.sound", "\"@0000000000a2 art/jump.wav\"")); // Another file.
+  CHECK_INT(fixture_changes(f, NULL, 0), 1);
+  fixture_close(f);
+}
