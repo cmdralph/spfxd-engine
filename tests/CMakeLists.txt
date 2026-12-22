@@ -1,7 +1,7 @@
 # Every folder here is one test program over the files inside it, and one CTest entry of the same name.
-add_library(test_main OBJECT test_main.c)
+add_library(test_main OBJECT test_main.c image_compare.c)
 target_include_directories(test_main PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(test_main PRIVATE spfx_flags)
+target_link_libraries(test_main PRIVATE spfx_flags dep::sdl)
 
 # Programs may only use public headers. Tests may also reach the private ones.
 add_library(test_private INTERFACE)
