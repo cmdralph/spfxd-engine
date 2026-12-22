@@ -90,8 +90,8 @@ typedef struct gfx_ops {
 
   bool (*frame_begin)(void *ctx);
   bool (*frame_end)(void *ctx);
-  // The viewport and scissor of the whole target always follow at once. Later scissors lie inside the target
-  // and are never empty; a viewport may reach beyond it.
+  // The viewport and scissor of the whole target always follow at once. Later ones lie inside the target and
+  // are never empty.
   void (*pass_begin)(void *ctx, const gfx_pass_desc *desc, void *color, void *depth);
   void (*pass_end)(void *ctx);
   void (*viewport)(void *ctx, int32_t x, int32_t y, uint32_t width, uint32_t height);

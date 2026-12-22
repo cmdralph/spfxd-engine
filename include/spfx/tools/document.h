@@ -68,7 +68,8 @@ typedef enum spfx_doc_field_type {
   SPFX_DOC_FIELD_ENUM,
   SPFX_DOC_FIELD_ASSET,
   SPFX_DOC_FIELD_OBJECT,
-  SPFX_DOC_FIELD_LIST
+  SPFX_DOC_FIELD_LIST,
+  SPFX_DOC_FIELD_DOUBLE // Like FLOAT, keeping all 64 bits: script numbers.
 } spfx_doc_field_type;
 
 typedef struct spfx_doc_field_rule {
@@ -108,7 +109,7 @@ SPFX_API spfx_store *spfx_store_create(const spfx_store_desc *desc);
 SPFX_API void spfx_store_destroy(spfx_store *store);
 // Frees memory returned by the store.
 SPFX_API void spfx_store_free(const spfx_store *store, void *memory);
-// A new ID, not yet used by any open document.
+// A new ID, not yet used by any open document. Zero if the system gives no random number.
 SPFX_API spfx_id spfx_store_new_id(spfx_store *store);
 
 typedef enum spfx_doc_state {

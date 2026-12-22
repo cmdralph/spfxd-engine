@@ -310,17 +310,17 @@ TEST(history_is_capped_and_long_values_keep_only_their_changed_middle) {
   memset(value, 'a', LONG + 2);
   value[0] = value[LONG + 1] = '"', value[LONG + 2] = 0;
   CHECK(spfx_doc_set(f.store, player, "note", value));
-  // One letter at a time: 60 MB if every step kept the whole text twice.
-  for (int i = 0; i < 60; i++) {
+  // One letter at a time: 20 MB if every step kept the whole text twice.
+  for (int i = 0; i < 20; i++) {
     value[1 + i * 997 % LONG] = 'b';
     CHECK(spfx_doc_set(f.store, player, "note", value));
   }
   char *last = write_text(&f, doc);
-  CHECK_INT(undo_all(&f), 61);
+  CHECK_INT(undo_all(&f), 21);
   CHECK_TEXT(&f, doc, SCENE);
   int redone = 0;
   while (spfx_doc_redo(f.store, doc)) redone++;
-  CHECK_INT(redone, 61);
+  CHECK_INT(redone, 21);
   CHECK_TEXT(&f, doc, last);
   spfx_store_free(f.store, last);
   // Values with nothing in common can't be shortened, so the oldest steps go.

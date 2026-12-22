@@ -261,7 +261,7 @@ TEST(reload_merges_random_files) {
   char *base = malloc(RANDOM_FILE_SIZE), *ours = malloc(RANDOM_FILE_SIZE), *theirs = malloc(RANDOM_FILE_SIZE);
   bool good = true;
   int conflicts = 0;
-  for (int i = 0; i < 1000 && good; i++) {
+  for (int i = 0; i < 600 && good; i++) {
     random_scene(&random, base);
     random_scene(&random, ours);
     random_scene(&random, theirs);

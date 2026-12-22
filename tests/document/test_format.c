@@ -339,6 +339,10 @@ TEST(damage_of_every_kind_names_its_line) {
       {HEAD "[entity." A "] x\n", 3},
       {HEAD "id = \"2f5kznwj47ta\"\n", 3},
       {HEAD "a.b.c.d.e.f.g.h.i.j.k = 1\n", 3},
+      // Half a line ending at the end of the file is none.
+      {HEAD "name = 1\r", 3},
+      {HEAD "# comment\r", 3},
+      {HEAD "\r", 3},
       {HEAD "text = \"\"\"never closed\n[entity." A "]\n", 5},
   };
   for (int i = 0; i < BAS_COUNT(cases); i++) {

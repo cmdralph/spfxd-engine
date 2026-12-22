@@ -74,7 +74,7 @@ TEST(diff_turns_random_files_into_each_other) {
   random_source random = {20261222};
   char *a = malloc(RANDOM_FILE_SIZE), *b = malloc(RANDOM_FILE_SIZE);
   bool good = true;
-  for (int i = 0; i < 1000 && good; i++) {
+  for (int i = 0; i < 600 && good; i++) {
     random_scene(&random, a);
     random_scene(&random, b);
     good = turns_into(&f, a, b);

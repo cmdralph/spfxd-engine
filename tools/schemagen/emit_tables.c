@@ -344,6 +344,7 @@ static void put_field_meta(tables *tb, const char *array, const gen_field *field
     if (f->label) PART(&p, a, ".label = %s", literal(a, f->label));
     if (f->doc) PART(&p, a, ".doc = %s", literal(a, f->doc));
     if (f->unit) PART(&p, a, ".unit = %s", literal(a, f->unit));
+    if (f->says) PART(&p, a, ".says = %s", literal(a, f->says));
     if (f->sheet) PART(&p, a, ".sheet = %s", literal(a, f->sheet));
     if (f->has_range) {
       PART(&p, a, ".min = %s", number(a, f->min, false));

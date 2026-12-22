@@ -129,6 +129,9 @@ typedef struct spfx_window_info {
 SPFX_API spfx_window_info spfx_get_window(const spfx_app *app);
 SPFX_API void spfx_set_title(spfx_app *app, const char *title);
 SPFX_API void spfx_set_fullscreen(spfx_app *app, bool fullscreen);
+// Colours the system's own title bar to go with what's below it, with light or dark text. Does nothing where
+// the system doesn't offer that: it works on macOS and Windows 11.
+SPFX_API void spfx_set_title_bar(spfx_app *app, spfx_color color, bool dark);
 
 typedef void (*spfx_capture_fn)(void *user, const uint8_t *rgba, int width, int height);
 // Hands over the next frame's picture as RGBA8, top row first. `done` runs once, during a later update; its

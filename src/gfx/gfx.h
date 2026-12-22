@@ -249,6 +249,7 @@ typedef struct gfx_pass_desc {
 // Passes do not nest. Viewport and scissor start as the whole target; bindings start empty.
 void gfx_pass_begin(gfx_device *gfx, const gfx_pass_desc *desc);
 void gfx_pass_end(gfx_device *gfx);
+// The viewport lies inside the target, or draws are skipped with a diagnostic. The scissor is clipped to it.
 void gfx_viewport(gfx_device *gfx, int32_t x, int32_t y, uint32_t width, uint32_t height);
 void gfx_scissor(gfx_device *gfx, int32_t x, int32_t y, uint32_t width, uint32_t height);
 
