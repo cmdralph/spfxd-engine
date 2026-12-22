@@ -89,8 +89,15 @@ static void check_two_windows(gfx_device *gfx) {
   SDL_MinimizeWindow(windows[0]);
   SDL_SyncWindow(windows[0]);
   SDL_PumpEvents();
-  if (SDL_GetWindowFlags(windows[0]) & SDL_WINDOW_MINIMIZED)
-    for (int i = 0; i < 4; i++) CHECK_INT(draw_frame(gfx, windows, 2), 2);
+  if (SDL_GetWindowFlags(windows[0]) & SDL_WINDOW_MINIMIZED) {
+    int shown = 0; // Of the other window. As above, single frames may find no image ready.
+    for (Uint64 end = SDL_GetTicks() + 10000; shown < 4 && SDL_GetTicks() < end;) {
+      unsigned drawn = draw_frame(gfx, windows, 2);
+      CHECK(!(drawn & 1));
+      shown += drawn == 2;
+    }
+    CHECK_INT(shown, 4);
+  }
   SDL_RestoreWindow(windows[0]);
   SDL_SyncWindow(windows[0]);
   draw_until_shown(gfx, windows, 2, __LINE__);
