@@ -63,6 +63,82 @@ TEST(the_ui_gets_input_first_and_releases_follow_their_press) {
   play_close(&p);
 }
 
+TEST(a_stick_pushed_slowly_moves_the_focus_not_the_game) {
+  graphics_test g = {0};
+  play p;
+  panel s = {0};
+  if (!graphics_next(&g) || !play_open_hidden(&p, &g) || !add_panel(&p, &s)) return;
+  spfx_ui_focus(s.ui, spfx_ui_find(s.ui, p.app->ui.screen, "button"));
+  spfx_app_update(p.app, 0.02);
+  app_pad *pad = &p.app->input.pads[0];
+  for (int i = 1; i <= 10; i++)
+    app_pads_axis(p.app, pad, SPFX_PAD_LEFT_Y, -0.1f * (float)i); // As real ones do.
+  CHECK(p.app->input.ui_stick);
+  CHECK_INT(p.app->input.nav, SPFX_UI_NAV_DOWN);
+  CHECK_NEAR(spfx_pad_axis_value(p.app, SPFX_PAD_LEFT_Y), 0, 0);
+  for (int i = 10; i >= 0; i--) app_pads_axis(p.app, pad, SPFX_PAD_LEFT_Y, -0.1f * (float)i);
+  CHECK(!p.app->input.ui_stick);
+
+  // A push that began in the game stays there, even if something gets the focus meanwhile.
+  spfx_ui_focus(s.ui, (spfx_ui_id){0});
+  spfx_app_update(p.app, 0.02);
+  for (int i = 1; i <= 8; i++) app_pads_axis(p.app, pad, SPFX_PAD_LEFT_Y, -0.1f * (float)i);
+  CHECK(spfx_pad_axis_value(p.app, SPFX_PAD_LEFT_Y) < -0.5f);
+  spfx_ui_focus(s.ui, spfx_ui_find(s.ui, p.app->ui.screen, "button"));
+  spfx_app_update(p.app, 0.02);
+  app_pads_axis(p.app, pad, SPFX_PAD_LEFT_Y, -1);
+  CHECK_NEAR(spfx_pad_axis_value(p.app, SPFX_PAD_LEFT_Y), -1, 1e-5);
+  play_close(&p);
+}
+
+// ---- Typing ----
+
+static char name[32];
+
+static void build_field(spfx_ui *ui, void *user) {
+  (void)user;
+  spfx_ui_field(ui, "name", name, sizeof(name), NULL);
+}
+
+static void tap(play *p, spfx_key key) {
+  send_key(p, key, true);
+  spfx_app_update(p->app, 0.02);
+  CHECK(!spfx_key_held(p->app, key));
+  send_key(p, key, false);
+  spfx_app_update(p->app, 0.02);
+}
+
+TEST(what_is_typed_into_a_field_stays_there) {
+  graphics_test g = {0};
+  play p;
+  if (!graphics_next(&g) || !play_open_hidden(&p, &g)) return;
+  spfx_ui_surface screen =
+      spfx_app_ui_screen(p.app, &(spfx_ui_surface_desc){.on_demand = true, .build = build_field});
+  spfx_ui *ui = spfx_app_ui(p.app);
+  spfx_app_update(p.app, 0.02);
+  send_key(&p, SPFX_KEY_RIGHT_SHIFT, true); // Down before anyone types: the game hears of its release.
+  spfx_app_update(p.app, 0.02);
+  CHECK(spfx_key_held(p.app, SPFX_KEY_RIGHT_SHIFT));
+  spfx_ui_focus(ui, spfx_ui_find(ui, screen, "name"));
+  for (int i = 0; i < 3; i++) spfx_app_update(p.app, 0.02);
+  send_key(&p, SPFX_KEY_RIGHT_SHIFT, false);
+  spfx_app_update(p.app, 0.02);
+  CHECK(!spfx_key_held(p.app, SPFX_KEY_RIGHT_SHIFT));
+  CHECK_INT(p.events[SPFX_EVENT_KEY_UP], 1);
+  int downs = p.events[SPFX_EVENT_KEY_DOWN], ups = p.events[SPFX_EVENT_KEY_UP];
+  tap(&p, SPFX_KEY_A);
+  tap(&p, SPFX_KEY_PAD_8);
+  tap(&p, SPFX_KEY_LEFT_SHIFT);
+  CHECK_INT(p.events[SPFX_EVENT_KEY_DOWN], downs);
+  CHECK_INT(p.events[SPFX_EVENT_KEY_UP], ups);
+  spfx_ui_focus(ui, (spfx_ui_id){0});
+  for (int i = 0; i < 3; i++) spfx_app_update(p.app, 0.02);
+  send_key(&p, SPFX_KEY_PAD_8, true);
+  spfx_app_update(p.app, 0.02);
+  CHECK(spfx_key_held(p.app, SPFX_KEY_PAD_8)); // Nobody types any more.
+  play_close(&p);
+}
+
 // ---- A tool's UI over the game's ----
 
 typedef struct layer {

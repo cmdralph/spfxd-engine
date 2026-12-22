@@ -20,11 +20,17 @@ void app_input_init(spfx_app *app) {
   bas_map_init(&app->input.unknown, app->allocator);
 }
 
+static void free_early(spfx_app *app, const spfx_event *event) {
+  if (event->text) bas_free(app->allocator, (void *)(uintptr_t)event->text, strlen(event->text) + 1);
+}
+
 void app_input_free(spfx_app *app) {
   app_input *in = &app->input;
   for (int i = 0; i < APP_MAX_PADS; i++)
     if (in->pads[i].id) SDL_CloseGamepad(in->pads[i].handle); // The game has stopped and hears of nothing.
   BAS_ARRAY_FREE(app->allocator, &in->actions);
+  for (int i = 0; i < in->early.count; i++) free_early(app, &in->early.items[i]);
+  BAS_ARRAY_FREE(app->allocator, &in->early);
   BAS_ARRAY_FREE(app->allocator, &in->sent);
   BAS_ARRAY_FREE(app->allocator, &in->texts);
   bas_map_free(&in->action_names);
@@ -33,8 +39,46 @@ void app_input_free(spfx_app *app) {
 
 // ---- Passing on ----
 
-static void tell_game(spfx_app *app, const spfx_event *event) {
-  if (app->desc.event) app->desc.event(app, app->state, event);
+static void keep(spfx_app *app, const spfx_event *event) {
+  app_input *in = &app->input;
+  switch (event->kind) {
+  case SPFX_EVENT_WINDOW_RESIZED:
+  case SPFX_EVENT_FOCUS_GAINED:
+  case SPFX_EVENT_FOCUS_LOST:
+  case SPFX_EVENT_CLOSE_REQUESTED: return; // Over by then. How the window is now can be asked.
+  default: break;
+  }
+  spfx_event *last = in->early.count ? &in->early.items[in->early.count - 1] : NULL;
+  if (last && event->kind == SPFX_EVENT_POINTER_MOVE && last->kind == event->kind) {
+    last->position = event->position;
+    last->delta = spfx_vec2_add(last->delta, event->delta);
+    return;
+  }
+  spfx_event kept = *event;
+  if (event->text) {
+    size_t size = strlen(event->text) + 1;
+    char *text = bas_alloc(app->allocator, size);
+    memcpy(text, event->text, size);
+    kept.text = text;
+  }
+  BAS_PUSH(app->allocator, &in->early, kept);
+}
+
+void app_input_tell(spfx_app *app, const spfx_event *event) {
+  if (!app->desc.event) return;
+  if (app->scenes.started)
+    app->desc.event(app, app->state, event);
+  else
+    keep(app, event);
+}
+
+void app_input_tell_early(spfx_app *app) {
+  app_input *in = &app->input;
+  for (int i = 0; i < in->early.count; i++) {
+    app->desc.event(app, app->state, &in->early.items[i]);
+    free_early(app, &in->early.items[i]);
+  }
+  BAS_ARRAY_FREE(app->allocator, &in->early);
 }
 
 static bool tell_ui(spfx_app *app, const app_event *e) {
@@ -70,7 +114,8 @@ static bool tell_ui(spfx_app *app, const app_event *e) {
   }
   if (out.type == SPFX_UI_EVENT_NONE) return false;
   bool key = out.type == SPFX_UI_EVENT_KEY_DOWN || out.type == SPFX_UI_EVENT_KEY_UP;
-  if (key && !out.key) return false;
+  // The UI has no name for modifiers, the number pad and dead keys, but typing takes them.
+  if (key && !out.key) return app->ui.typing;
   if (event->kind == SPFX_EVENT_BUTTON_DOWN || event->kind == SPFX_EVENT_BUTTON_UP)
     if (event->button > SPFX_BUTTON_MIDDLE) return false;
   return spfx_ui_feed(app->ui.ui, app->ui.screen, &out);
@@ -92,12 +137,12 @@ static void take_press(spfx_app *app, const app_event *e, app_press *press, bool
   }
   app_press_set(press, down);
   app_actions_refresh(app);
-  tell_game(app, &e->event);
+  app_input_tell(app, &e->event);
 }
 
 static void take_close(spfx_app *app, const spfx_event *event) {
   app->keep_open = false;
-  tell_game(app, event);
+  app_input_tell(app, event);
   if (!app->keep_open) app->quit = true;
 }
 
@@ -124,11 +169,11 @@ void app_input_take(spfx_app *app, const app_event *e) {
   case SPFX_EVENT_POINTER_MOVE:
     in->pointer = event->position;
     // A drag that began in the game goes on over the UI.
-    if (!tell_ui(app, e) || any_button_held(in)) tell_game(app, event);
+    if (!tell_ui(app, e) || any_button_held(in)) app_input_tell(app, event);
     break;
   case SPFX_EVENT_WHEEL:
   case SPFX_EVENT_TEXT:
-    if (!tell_ui(app, e)) tell_game(app, event);
+    if (!tell_ui(app, e)) app_input_tell(app, event);
     break;
   case SPFX_EVENT_PAD_DOWN:
   case SPFX_EVENT_PAD_UP:
@@ -138,12 +183,12 @@ void app_input_take(spfx_app *app, const app_event *e) {
   case SPFX_EVENT_FOCUS_LOST:
     tell_ui(app, e);
     app_input_release_all(app);
-    tell_game(app, event);
+    app_input_tell(app, event);
     break;
   case SPFX_EVENT_CLOSE_REQUESTED: take_close(app, event); break;
   case SPFX_EVENT_WINDOW_RESIZED:
   case SPFX_EVENT_FOCUS_GAINED:
-  case SPFX_EVENT_FILE_DROPPED: tell_game(app, event); break;
+  case SPFX_EVENT_FILE_DROPPED: app_input_tell(app, event); break;
   case SPFX_EVENT_NONE: tell_ui(app, e); break;
   }
 }

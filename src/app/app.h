@@ -101,12 +101,14 @@ typedef struct app_input {
   app_pad pads[APP_MAX_PADS + 1];     // The last one is what spfx_input_send presses.
   bool ui_pad[SPFX_PAD_BUTTON_COUNT]; // Pressed for the UI, so the game doesn't hear of it.
   bool ui_stick;                      // The left stick moves the UI's focus until it comes back.
+  spfx_ui_nav stick_nav;              // Which way the stick points, whoever has it.
   spfx_ui_nav nav;                    // Which way it or the cross points, held.
   double nav_again;                   // app->clock at which that repeats.
 
   BAS_ARRAY(app_action) actions;
-  bas_map action_names; // Hash of the name to index.
-  bas_map unknown;      // Hashes of names already reported.
+  bas_map action_names;        // Hash of the name to index.
+  bas_map unknown;             // Hashes of names already reported.
+  BAS_ARRAY(spfx_event) early; // For the game, which hasn't started. Their text is owned.
   BAS_ARRAY(app_sent) sent;
   BAS_ARRAY(char) texts;
   int sent_next;
@@ -118,6 +120,9 @@ void app_input_free(spfx_app *app);
 void app_input_take(spfx_app *app, const app_event *event);
 // The same for everything spfx_input_send and spfx_action_send left.
 void app_input_take_sent(spfx_app *app);
+// Gives an event to the game, or keeps it until the game has started.
+void app_input_tell(spfx_app *app, const spfx_event *event);
+void app_input_tell_early(spfx_app *app); // All that was kept. The game has started now.
 void app_input_release_all(spfx_app *app);
 // After a tick or a frame: it has seen everything until now.
 void app_input_tick_done(spfx_app *app);
@@ -160,6 +165,8 @@ bool app_window_open(spfx_app *app);
 void app_window_close(spfx_app *app);
 // Reads size, scale and state from the system. True if the size or scale changed.
 bool app_window_refresh(spfx_app *app);
+// The same, and fits the UI and tells the game if it did.
+void app_window_follow(spfx_app *app);
 // Takes in what the system has to say.
 void app_events_take(spfx_app *app);
 
@@ -203,6 +210,7 @@ typedef struct app_ui {
   spfx_ui_build_fn build, overlay; // The game's, and a tool's on top of it.
   void *build_user, *overlay_user;
   bool on_demand; // What the game asked for.
+  bool typing;    // A text field has the keyboard.
   double wake_at; // app->clock when it wants its next update.
   bool redraw;
 } app_ui;
@@ -212,26 +220,28 @@ void app_ui_update(spfx_app *app);
 
 // ---- scenes.c ----
 
+#define APP_SETTINGS_WAIT_MS 10000 // For a project that cooks its settings when they're first asked for.
+
 typedef struct app_scenes {
   spfx_id current, wanted;
   bool waiting;               // `wanted` replaces the world's contents when it has arrived.
+  bool chosen;                // The game asked for a scene itself.
+  bool settings_late;         // The settings are still being loaded.
   bool started;               // `start` has been called.
   bool missing;               // The scene asked for last isn't there or can't be read.
   bool unknown;               // A scene just read has a script that isn't loaded.
   uint64_t content;           // Hash of the current scene's payload.
   bool said_camera;           // That it has none.
-#define APP_SETTINGS_WAIT_MS 10000 // For a project that cooks its settings when they're first asked for.
-
   spfx_id settings;           // Their asset.
   bas_map scripts;            // Those tried so far, and how it went.
   BAS_ARRAY(spfx_id) needed;  // Scripts of the scene last looked at.
-  bool chosen;                // The game asked for a scene itself.
-  bool settings_late;         // The settings are still being loaded.
   BAS_ARRAY(spfx_id) lacking; // What the scene in place has to do without. It starts over with the scripts.
 } app_scenes;
 
 // Takes in what arrived or changed. Between ticks, and inside a frame if there are graphics.
 void app_assets_take(spfx_app *app);
+// Asks for the scene the program or the project starts with.
+void app_scenes_first(spfx_app *app);
 // Puts the wanted scene in place if everything it needs is there. Between ticks and frames.
 void app_scenes_update(spfx_app *app);
 // Waits this long for the project's settings and applies them. Without a project the defaults stay.
@@ -240,8 +250,6 @@ void app_settings_find(spfx_app *app, uint32_t wait_ms);
 bool app_scenes_complete(spfx_app *app);
 // A sink for what the assets report, with the app as `user`.
 void app_scenes_report(void *user, const spfx_diag *diag);
-// Asks for the scene the program or the project starts with.
-void app_scenes_first(spfx_app *app);
 void app_scenes_free(spfx_app *app);
 
 // ---- capture.c ----

@@ -216,6 +216,58 @@ TEST(events_reach_the_game) {
   play_close(&p);
 }
 
+static char heard[64];
+
+static void hear_after_start(play *p, const spfx_event *event) {
+  CHECK_INT(p->starts, 1);
+  if (event->text) snprintf(heard, sizeof(heard), "%s", event->text);
+}
+
+TEST(events_wait_for_the_start) {
+  play p;
+  spfx_app_desc desc = play_prepare(&p);
+  blob picture = play_item(&p, PICTURE)->data;
+  play_item(&p, PICTURE)->data = (blob){0};
+  play_item(&p, PICTURE)->state = SPFX_LOAD_PENDING;
+  p.hooks.event = hear_after_start;
+  heard[0] = 0;
+  play_start(&p, &desc);
+  char text[] = "early";
+  spfx_input_send(p.app, &(spfx_event){.kind = SPFX_EVENT_TEXT, .text = text});
+  text[0] = '!';
+  send_key(&p, SPFX_KEY_SPACE, true);
+  spfx_input_send(p.app, &(spfx_event){.kind = SPFX_EVENT_PAD_DOWN, .pad_button = SPFX_PAD_SOUTH});
+  spfx_input_send(p.app, &(spfx_event){.kind = SPFX_EVENT_WINDOW_RESIZED}); // spfx_get_window says it all.
+  for (int i = 0; i < 1000; i++)
+    spfx_input_send(
+        p.app, &(spfx_event){.kind = SPFX_EVENT_POINTER_MOVE, .position = {(float)i, 1}, .delta = {1, 0}});
+  spfx_app_update(p.app, 0.1);
+  spfx_app_update(p.app, 0.1);
+  CHECK_INT(p.starts, 0);
+  CHECK_STR(p.log, "");
+  fake_put(p.source, PICTURE, SPFX_LOAD_READY, picture);
+  fake_announce(p.source, PICTURE);
+  spfx_app_update(p.app, 0);
+  CHECK_STR(p.log, "seeee"); // Text, key, button and one move, before any tick.
+  CHECK_STR(heard, "early");
+  CHECK_INT(p.events[SPFX_EVENT_POINTER_MOVE], 1);
+  CHECK(spfx_action_held(p.app, "jump"));
+  play_close(&p);
+}
+
+TEST(closing_while_the_first_scene_loads_ends_the_program) {
+  play p;
+  spfx_app_desc desc = play_prepare(&p);
+  fake_put(p.source, PICTURE, SPFX_LOAD_PENDING, (blob){0});
+  play_start(&p, &desc);
+  send_key(&p, SPFX_KEY_SPACE, true); // Never delivered, and its memory comes back.
+  spfx_input_send(p.app, &(spfx_event){.kind = SPFX_EVENT_TEXT, .text = "unheard"});
+  spfx_input_send(p.app, &(spfx_event){.kind = SPFX_EVENT_CLOSE_REQUESTED});
+  CHECK(!spfx_app_update(p.app, 0));
+  CHECK_STR(p.log, "");
+  play_close(&p);
+}
+
 TEST(events_with_impossible_numbers_are_ignored) {
   play p;
   play_open(&p);

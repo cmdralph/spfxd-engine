@@ -75,7 +75,7 @@ void app_pads_button(spfx_app *app, app_pad *pad, spfx_pad_button button, bool d
   app_press_set(&in->pad[button], after);
   app_actions_refresh(app);
   spfx_event event = {.kind = after ? SPFX_EVENT_PAD_DOWN : SPFX_EVENT_PAD_UP, .pad_button = button};
-  if (app->desc.event) app->desc.event(app, app->state, &event);
+  app_input_tell(app, &event);
 }
 
 // ---- Sticks and triggers ----
@@ -119,11 +119,12 @@ void app_pads_axis(spfx_app *app, app_pad *pad, spfx_pad_axis axis, float value)
   } else if (in->ui_stick && nav != in->nav) {
     feed_nav(app, nav, false);
     hold_nav(app, nav);
-  } else if (!in->ui_stick && in->axes[SPFX_PAD_LEFT_X] == 0 && in->axes[SPFX_PAD_LEFT_Y] == 0 &&
-             feed_nav(app, nav, false)) {
+  } else if (!in->ui_stick && in->stick_nav == SPFX_UI_NAV_NONE && feed_nav(app, nav, false)) {
+    // Offered when it's pushed far enough to mean a direction. A push the game got stays the game's.
     in->ui_stick = true;
     hold_nav(app, nav);
   }
+  in->stick_nav = nav;
   if (in->ui_stick) sticks[0] = SPFX_VEC2(0, 0);
 
   const float now[SPFX_PAD_AXIS_COUNT] = {sticks[0].x, sticks[0].y, sticks[1].x,

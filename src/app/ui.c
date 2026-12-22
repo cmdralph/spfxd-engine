@@ -6,7 +6,7 @@
 #include <spfx/math.h>
 
 // ---- What the toolkit asks for ----
-// A hidden program gets none of this, so that tests leave the clipboard and the pointer alone.
+// A hidden program leaves the clipboard, the pointer and the keyboard alone, so that tests disturb nobody.
 
 static void clipboard_write(void *user, const char *text) {
   (void)user;
@@ -22,7 +22,10 @@ static void clipboard_read(void *user, spfx_ui_surface surface) {
 
 static void text_input(void *user, spfx_ui_surface surface, const spfx_rect *caret) {
   (void)surface;
-  SDL_Window *window = ((spfx_app *)user)->window.handle;
+  spfx_app *app = user;
+  app->ui.typing = caret != NULL;
+  SDL_Window *window = app->window.handle;
+  if (!window) return;
   if (!caret) {
     SDL_StopTextInput(window);
     SDL_FlushEvent(SDL_EVENT_TEXT_INPUT);
@@ -76,7 +79,7 @@ spfx_ui *spfx_app_ui(spfx_app *app) {
                "A program without graphics can't show UI.");
     return NULL;
   }
-  spfx_ui_host host = {.user = app};
+  spfx_ui_host host = {.user = app, .text_input = text_input};
   if (app->window.handle)
     host = (spfx_ui_host){app, clipboard_write, clipboard_read, text_input, show_cursor, pointer_lock};
   ui_painter painter = ui_painter_gfx(app->gfx, app->allocator, app_ui_image, app);

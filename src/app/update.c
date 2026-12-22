@@ -156,7 +156,7 @@ static void finish(spfx_app *app, double seconds) {
 void app_update_held_up(spfx_app *app) {
   bool inside = app->in_frame;
   // The picture must fit the window as it is now, or it's stretched while the edge is dragged.
-  if (app_window_refresh(app)) app_ui_resize(app);
+  app_window_follow(app);
   app->pumping = false;
   if (!inside) begin(app);
   app->stale = true;

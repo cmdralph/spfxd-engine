@@ -264,6 +264,7 @@ static void start(spfx_app *app) {
   if (app->scenes.started) return;
   app->scenes.started = true;
   if (app->desc.start) app->desc.start(app, app->state);
+  app_input_tell_early(app);
 }
 
 void app_scenes_update(spfx_app *app) {
