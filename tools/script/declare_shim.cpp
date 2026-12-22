@@ -6,6 +6,8 @@
 
 #include <cmath>
 
+#include <spfx/tools/document.h>
+
 using namespace Luau;
 
 namespace {
@@ -214,13 +216,25 @@ struct reader : sct_reporter {
     if (call->args.size > 1 || (call->args.size && !path)) return usage(call, "spfx.image(\"art/hero.png\")");
     f.kind = SPFX_KIND_ASSET;
     f.asset_kind = "image";
-    if (!path || !path->value.size || !names.find) return true;
+    if (!path || !path->value.size) return true;
     const char *name = keep(path->value);
+    if (name[0] == '@') return image_reference(f, path->location, name);
+    if (!names.find) return true;
     f.asset = names.find(names.user, name);
     if (!f.asset.value)
       report(SPFX_WARNING, "script.missing-asset", path->location,
              "Check the path. It starts at the project folder, not at the script.",
              std::string("There's no file ") + quoted(name) + ", so " + quoted(f.name) + " starts empty.");
+    return true;
+  }
+
+  // Generated code names an image by its ID, which stays right when the file moves.
+  bool image_reference(field &f, const Location &at, const char *text) {
+    spfx_ref ref;
+    if (!spfx_ref_parse(text, &ref) || !ref.asset.value || ref.depth)
+      return wrong(at, "Write the path of the image, like \"art/hero.png\".",
+                   quoted(text) + " doesn't refer to an image.");
+    f.asset = ref.part[0] ? spfx_id_derive_name(ref.asset, ref.part) : ref.asset;
     return true;
   }
 
@@ -386,9 +400,10 @@ struct reader : sct_reporter {
 
   // ---- The declaration ----
 
-  // The comment lines right above a line that starts with the field's name.
-  const char *comment_above(const Location &key) {
-    if (!first_on_line(key.begin)) return nullptr;
+  // The comment lines right above a line that starts with the field's name. The one with {} in it is how the
+  // field reads as a sentence; the others explain it.
+  void comment_above(const Location &key, field &f) {
+    if (!first_on_line(key.begin)) return;
     const std::vector<Comment> &comments = parsed.commentLocations;
     size_t next = comments.size(), low = 0;
     while (low < next) { // The first comment that starts at the key or after it.
@@ -398,21 +413,43 @@ struct reader : sct_reporter {
       else
         next = middle;
     }
-    std::vector<spfx_str> parts;
+    size_t after = next;
     unsigned line = key.begin.line;
     for (; next > 0; next--) {
       const Comment &comment = comments[next - 1];
       if (comment.location.end.line + 1 != line || !first_on_line(comment.location.begin)) break;
       line = comment.location.begin.line;
-      spfx_str part = comment_text(comment);
-      if (part.len) parts.push_back(part);
     }
     std::string doc;
-    for (size_t i = parts.size(); i > 0; i--) {
-      if (!doc.empty()) doc += ' ';
-      doc.append(parts[i - 1].ptr, parts[i - 1].len);
+    for (; next < after; next++) {
+      spfx_str rest = comment_text(comments[next]);
+      while (rest.len) {
+        const void *end = memchr(rest.ptr, '\n', rest.len);
+        size_t length = end ? static_cast<size_t>(static_cast<const char *>(end) - rest.ptr) : rest.len;
+        comment_line(trimmed(spfx_str{rest.ptr, length}), doc, f);
+        length += end != nullptr;
+        rest = spfx_str{rest.ptr + length, rest.len - length};
+      }
     }
-    return doc.empty() ? nullptr : bas_arena_strdup(arena, spfx_str{doc.data(), doc.size()});
+    if (!doc.empty()) f.doc = bas_arena_strdup(arena, spfx_str{doc.data(), doc.size()});
+  }
+
+  void comment_line(spfx_str text, std::string &doc, field &f) {
+    std::string line(text.ptr, text.len);
+    size_t hole = line.find("{}");
+    if (!f.says && hole != std::string::npos && line.find("{}", hole + 2) == std::string::npos) {
+      if (line.back() == '.') line.pop_back();
+      f.says = bas_arena_strdup(arena, spfx_str{line.data(), line.size()});
+      return;
+    }
+    if (!doc.empty() && !line.empty()) doc += ' ';
+    doc += line;
+  }
+
+  static spfx_str trimmed(spfx_str text) {
+    while (text.len && static_cast<unsigned char>(text.ptr[0]) <= ' ') text.ptr++, text.len--;
+    while (text.len && static_cast<unsigned char>(text.ptr[text.len - 1]) <= ' ') text.len--;
+    return text;
   }
 
   size_t offset(const Position &at) const {
@@ -438,9 +475,7 @@ struct reader : sct_reporter {
     } else {
       begin = BAS_MIN(begin + 2, end);
     }
-    while (begin < end && static_cast<unsigned char>(t[begin]) <= ' ') begin++;
-    while (end > begin && static_cast<unsigned char>(t[end - 1]) <= ' ') end--;
-    return spfx_str{t + begin, end - begin};
+    return trimmed(spfx_str{t + begin, end - begin});
   }
 
   bool field_name(const Location &at, const char *name) {
@@ -482,7 +517,7 @@ struct reader : sct_reporter {
       field f = {};
       f.name = keep(key->value);
       f.line = key->location.begin.line + 1;
-      f.doc = comment_above(key->location);
+      comment_above(key->location, f);
       bool stored = true;
       if (value(f, item.value, false, &stored) && stored) fields.push_back(f);
     }

@@ -2,6 +2,7 @@
 #include "support.h"
 
 #include <SDL3/SDL.h>
+#include <spfx/tools/document.h>
 
 static const spfx_script_declared_field *field(const spfx_script_declaration *d, const char *name) {
   static const spfx_script_declared_field none = {.name = "(missing)"};
@@ -68,7 +69,8 @@ TEST(every_kind_of_field) {
 TEST(other_ways_to_write_values) {
   fixture *f = fixture_open();
   const spfx_script_declaration *d = fixture_declare(
-      f, FIELDS("a = -2, b = (3), c = vector.zero, d = vector.one, e = color.yellow, f = color.rgb(0, 0.5, 1, 0.25),\n"
+      f, FIELDS("a = -2, b = (3), c = vector.zero, d = vector.one, e = color.yellow, f = color.rgb(0, 0.5, "
+                "1, 0.25),\n"
                 "g = color.hex('#FF000080'), h = [[long]], i = 0x10, j = 'x' :: string, k = spfx.image(),\n"
                 "l = spfx.int(1, 1), m = vector.create(1, -2), n = -0"));
   CHECK_INT(d->field_count, 14);
@@ -150,6 +152,9 @@ TEST(rejected_forms_name_their_line) {
       {"a = spfx.choice('x', '')", 2, "from 1 to 64 bytes"},
       {"a = spfx.choice('x', 2)", 2, "Write this as spfx.choice("},
       {"a = spfx.image(5)", 2, "Write this as spfx.image("},
+      {"a = spfx.image('@nonsense')", 2, "\"@nonsense\" doesn't refer to an image."},
+      {"a = spfx.image('@')", 2, "doesn't refer to an image."},
+      {"a = spfx.image('@4kdjwbhp1g20#4c0nv7hg2m5t')", 2, "doesn't refer to an image."},
       {"a = spfx.entity(5)", 2, "Write this as spfx.entity()"},
       {"a = color.rgb(255, 0, 0)", 2, "go from 0 to 1"},
       {"a = color.rgb(1, 0)", 2, "Write this as color.rgb("},
@@ -301,5 +306,44 @@ TEST(too_many_fields_are_refused) {
     if (count == 253) CHECK(spfx_script_declare_type(f->env, SCRIPT_ID, f->registry) != 0);
     spfx_script_free(f->env, payload);
   }
+  fixture_close(f);
+}
+
+TEST(a_comment_line_with_a_hole_is_the_sentence) {
+  fixture *f = fixture_open();
+  const spfx_script_declaration *d = fixture_declare(f, FIELDS("-- How high the fox jumps.\n"
+                                                               "-- Jumps {} high.\n"
+                                                               "jump_height = 2,\n"
+                                                               "-- From {} to {}\n"
+                                                               "a = 1,\n"
+                                                               "--[[ Runs at {}\n"
+                                                               "  and tires. ]]\n"
+                                                               "b = 1,\n"
+                                                               "-- Only {}.\n"
+                                                               "c = 1,"));
+  CHECK_STR(field(d, "jump_height")->doc, "How high the fox jumps.");
+  CHECK_STR(field(d, "jump_height")->says, "Jumps {} high");
+  CHECK_STR(field(d, "a")->doc, "From {} to {}"); // Two holes: just text.
+  CHECK(!field(d, "a")->says);
+  CHECK_STR(field(d, "b")->says, "Runs at {}");
+  CHECK_STR(field(d, "b")->doc, "and tires.");
+  CHECK_STR(field(d, "c")->says, "Only {}");
+  CHECK(!field(d, "c")->doc);
+  fixture_close(f);
+}
+
+TEST(an_image_can_be_named_by_reference) {
+  fixture *f = fixture_open();
+  spfx_ref ref;
+  CHECK(spfx_ref_parse("@4kdjwbhp1g20", &ref));
+  const char *source =
+      FIELDS("a = spfx.image('@4kdjwbhp1g20'), b = spfx.image('@4kdjwbhp1g20:tiles/3 hero')");
+  spfx_bytes payload = fixture_compile(f, source);
+  CHECK(payload.len > 0);
+  CHECK_INT(f->count, 0); // The project's paths aren't asked, so nothing is missing.
+  const spfx_script_declaration *d = spfx_script_declared(f->env, SCRIPT_ID);
+  CHECK_INT(field(d, "a")->asset.value, ref.asset.value);
+  CHECK_INT(field(d, "b")->asset.value, spfx_id_derive_name(ref.asset, "tiles/3").value);
+  spfx_script_free(f->env, payload);
   fixture_close(f);
 }

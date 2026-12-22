@@ -16,6 +16,14 @@ struct use_finder : AstVisitor {
     node->func->visit(this);
     return false;
   }
+  bool visit(AstStatAssign *node) override {
+    for (AstExpr *target : node->vars) {
+      AstExprIndexName *index = target->as<AstExprIndexName>();
+      (index ? index->expr : target)->visit(this);
+    }
+    for (AstExpr *value : node->values) value->visit(this);
+    return false;
+  }
   bool has(const char *name) const {
     for (const std::string &other : used)
       if (other == name) return true;

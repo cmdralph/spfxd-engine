@@ -109,6 +109,19 @@ bool spfx_script_env_set_file(spfx_script_env *env, spfx_id script, const char *
   return true;
 }
 
+void sct_env_set_lines(spfx_script_env *env, spfx_id script, const sct_line *lines, size_t count) {
+  int i = file_index(env, script);
+  if (!count || i == env->files.count || env->files.items[i]->source.id.value != script.value) return;
+  sct_file *file = env->files.items[i];
+  sct_line *copy = BAS_ARENA_ARRAY(&file->arena, sct_line, count);
+  for (size_t k = 0; k < count; k++) {
+    copy[k] = lines[k];
+    if (lines[k].label) copy[k].label = bas_arena_strdup(&file->arena, bas_str(lines[k].label));
+  }
+  file->lines = copy;
+  file->line_count = count;
+}
+
 const spfx_script_declaration *spfx_script_declared(const spfx_script_env *env, spfx_id script) {
   const sct_file *file = sct_env_file(env, script);
   return file ? &file->declaration : NULL;
@@ -159,6 +172,25 @@ spfx_bytes spfx_script_definitions(spfx_script_env *env) {
   return (spfx_bytes){copy, text.len};
 }
 
+typedef struct sheet_sink {
+  const sct_file *file;
+  spfx_diag_sink next;
+} sheet_sink;
+
+// Nobody sees the code made from a sheet, so a problem in it names the row instead of the line.
+static void report_row(void *user, const spfx_diag *diag) {
+  const sheet_sink *sheet = user;
+  spfx_diag row = *diag;
+  row.line = row.column = 0;
+  const char *label = NULL;
+  if (diag->line > 0 && (size_t)diag->line <= sheet->file->line_count) {
+    const sct_line *line = &sheet->file->lines[diag->line - 1];
+    row.object = line->block.value ? line->block : line->row;
+    label = line->label;
+  }
+  bas_report(sheet->next, row, "%s%s%s", label ? label : "", label ? ": " : "", diag->message);
+}
+
 size_t spfx_script_check(spfx_script_env *env, spfx_id script) {
   const sct_file *file = known_file(env, script);
   if (!file) return 1;
@@ -174,8 +206,10 @@ size_t spfx_script_check(spfx_script_env *env, spfx_id script) {
   }
   bas_arena_free(&scratch);
   if (!env->checker) return 1;
-  sct_check_callbacks(&file->source, env->diag);
-  return sct_checker_run(env->checker, &file->source, env->diag);
+  sheet_sink sheet = {file, env->diag};
+  spfx_diag_sink diag = file->lines ? (spfx_diag_sink){report_row, &sheet} : env->diag;
+  sct_check_callbacks(&file->source, diag);
+  return sct_checker_run(env->checker, &file->source, diag);
 }
 
 // ---- Names ----

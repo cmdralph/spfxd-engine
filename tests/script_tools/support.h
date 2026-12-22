@@ -11,7 +11,7 @@ typedef struct seen_diag {
   spfx_severity severity;
   int line, column;
   char code[48], message[320], hint[320], path[64];
-  spfx_id asset;
+  spfx_id asset, object;
 } seen_diag;
 
 typedef struct fixture {
@@ -41,7 +41,6 @@ void expect_first(const char *file, int line, const fixture *f, const char *sour
 char *load_file(const char *name, size_t *size);
 
 // For lines of Luau: LUA("a", "b") is two lines.
-#define FIELDS(body)                                                                                         \
-  "local fields = spfx.fields({\n" body "\n})\nlocal M = { fields = fields }\nreturn M\n"
+#define FIELDS(body) "local fields = spfx.fields({\n" body "\n})\nlocal M = { fields = fields }\nreturn M\n"
 
 #endif

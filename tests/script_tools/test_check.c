@@ -1,0 +1,179 @@
+// The type checker: good scripts are clean, and mistakes are named in plain words.
+#include "support.h"
+
+#include <SDL3/SDL.h>
+
+#define SCRIPT(body)                                                                                         \
+  "local fields = spfx.fields({ speed = 6, title = 'a', sprite = spfx.need.sprite })\n"                      \
+  "type Self = typeof(fields)\n"                                                                             \
+  "local M = { fields = fields }\n"                                                                          \
+  "function M.tick(self: Self, dt: number)\n" body "\nend\nreturn M\n"
+
+TEST(a_good_script_is_clean) {
+  fixture *f = fixture_open();
+  char *source = load_file("scripts/walker.luau", NULL);
+  size_t errors = fixture_check(f, source);
+  for (int i = 0; i < f->count && i < BAS_COUNT(f->seen); i++)
+    printf("  %d:%d %s %s\n", f->seen[i].line, f->seen[i].column, f->seen[i].message, f->seen[i].hint);
+  CHECK_INT(errors, 0);
+  CHECK_INT(f->count, 0);
+  SDL_free(source);
+  fixture_close(f);
+}
+
+TEST(mistakes_are_named_in_plain_words) {
+  static const struct {
+    const char *body, *message, *hint;
+  } wrong[] = {
+      {"self.sped = 3", "This script has no field \"sped\".", "Did you mean `speed`?"},
+      {"print(self.sped)", "This script has no field \"sped\".", "Did you mean `speed`?"},
+      {"self.elephant = 3", "This script has no field \"elephant\".", "Add it to spfx.fields to use it."},
+      {"self.speed = 'fast'", "This has to be a number, but it's a text.", ""},
+      {"self.speed = nil", "This has to be a number, but it's nothing (nil).", ""},
+      {"self.sprite.colour = color.red", "A Sprite has no \"colour\".", "Did you mean `color`?"},
+      {"self.sprite.color = 5", "This has to be a color, but it's a number.", ""},
+      {"self.entity.positoin = vector.zero", "An entity has no \"positoin\".", "Did you mean `position`?"},
+      {"self.entity.alive = true", "\"alive\" can only be read.", ""},
+      {"self.entity.position.x = 1", "\"x\" can only be read.", "A vector can't be changed in place."},
+      {"self.entity.sprite.flip_x = true", "`self.entity.sprite` can be nothing (nil).",
+       "Check it first: `if self.entity.sprite then`."},
+      {"local e = self.entity:find('a')\ne:despawn()", "`e` can be nothing (nil).", "`if e then`"},
+      {"self.entity.parent.parent.x = 1", "`self.entity.parent` can be nothing (nil).", ""},
+      {"self:run_onec('a', function() end)", "This script has no field \"run_onec\".",
+       "Did you mean `run_once`?"},
+      {"self:stop()", "`self:stop` needs 1 value, but gets 0.", ""},
+      {"wiat(1)", "There's nothing called \"wiat\".", "Did you mean `wait`?"},
+      {"local target = 1\nprint(tarket)", "There's nothing called \"tarket\".", "Did you mean `target`?"},
+      {"local x: Sprit = 1", "There's no type called \"Sprit\".", ""},
+      {"for enemy in each('enemy') do enemy.xx = 1 end", "An entity has no \"xx\".", ""},
+      {"self.speed()", "Only functions can be called, and this is a number.", ""},
+      {"local M2 = require('./x')", "Scripts can't use require yet.", ""},
+      {"getfenv()", "There's nothing called \"getfenv\".", ""},
+      {"os.exit()", "There's nothing called \"os\".", ""},
+      {"math.randomseed(1)", "no \"randomseed\"", ""},
+      {"local r = nearest('robot', vector.zero)\nif r and r.robot_arm then r.robot_arm.mood = 'sad' end",
+       "This has to be the text \"calm\" or the text \"angry\", but it's", ""},
+  };
+  fixture *f = fixture_open();
+  for (int i = 0; i < BAS_COUNT(wrong); i++) {
+    char source[1024];
+    SDL_snprintf(source, sizeof(source), SCRIPT("%s"), wrong[i].body);
+    int line = 5 + (strchr(wrong[i].body, '\n') != NULL);
+    size_t errors = fixture_check(f, source);
+    CHECK(errors > 0);
+    CHECK_INT(f->count, errors);
+    EXPECT_FIRST(f, source, line, wrong[i].message);
+    if (!strstr(f->seen[0].hint, wrong[i].hint))
+      test_fail(__FILE__, __LINE__, "the hint for %s is \"%s\"", wrong[i].body, f->seen[0].hint);
+    CHECK_STR(f->seen[0].path, "scripts/test.luau");
+  }
+  fixture_close(f);
+}
+
+TEST(callbacks_nobody_calls_get_a_warning) {
+  static const struct {
+    const char *source;
+    const char *message, *hint; // NULL: no warning at all.
+  } cases[] = {
+      {"function M.update(self: Self, dt: number) end", "Nothing calls `update`.", "Did you mean `tick`?"},
+      {"function M._process(self: Self, dt: number) end", "Nothing calls `_process`.",
+       "Did you mean `tick`?"},
+      {"function M.FixedUpdate(self: Self) end", "Nothing calls `FixedUpdate`.", "Did you mean `tick`?"},
+      {"function M.strat(self: Self) end", "Nothing calls `strat`.", "Did you mean `start`?"},
+      {"function M.Tick(self: Self) end", "Nothing calls `Tick`.", "Did you mean `tick`?"},
+      {"function M.on_start(self: Self) end", "Nothing calls `on_start`.", "Did you mean `start`?"},
+      {"function M.on_touch(self: Self, event: any) end", "can't react to events yet",
+       "start, tick and frame"},
+      {"M.update = function(self: Self) end", "Nothing calls `update`.", "Did you mean `tick`?"},
+      {"M.update = function(self: Self) end\nfunction M.tick(self: Self) M.update(self) end", NULL, NULL},
+      {"function M.tick(self, dt) end", "`self` has no type here", "function M.tick(self: Self, dt: number)"},
+      {"function M:start() end", "`self` has no type here", "function M.start(self: Self)"},
+      {"function M.tick(dt: number) end", "is `self`, not `dt`", "function M.tick(self: Self, dt: number)"},
+      {"function M.update(self: Self) end\nfunction M.tick(self: Self) M.update(self) end", NULL, NULL},
+      {"function M.heal(self: Self, amount: number) end", NULL, NULL},
+      {"function M.update(count: number) return count end", NULL, NULL},
+      {"function M.start(self: Self) end", NULL, NULL},
+  };
+  fixture *f = fixture_open();
+  for (int i = 0; i < BAS_COUNT(cases); i++) {
+    char source[1024];
+    SDL_snprintf(source, sizeof(source),
+                 "local fields = spfx.fields({})\ntype Self = typeof(fields)\n"
+                 "local M = { fields = fields } :: any\n%s\nreturn M\n",
+                 cases[i].source);
+    CHECK_INT(fixture_check(f, source), 0);
+    if (!cases[i].message) {
+      if (f->count) test_fail(__FILE__, __LINE__, "%s\ngave \"%s\"", source, f->seen[0].message);
+      continue;
+    }
+    EXPECT_FIRST(f, source, 4, cases[i].message);
+    CHECK_INT(f->seen[0].severity, SPFX_WARNING);
+    if (!strstr(f->seen[0].hint, cases[i].hint))
+      test_fail(__FILE__, __LINE__, "the hint for %s is \"%s\"", cases[i].source, f->seen[0].hint);
+  }
+  fixture_close(f);
+}
+
+TEST(checking_runs_no_code_and_leaves_nothing_behind) {
+  fixture *f = fixture_open();
+  const char *evil = "type function forever()\n  while true do end\nend\nlocal x: forever<> = 1\nreturn {}\n";
+  CHECK_INT(fixture_check(f, evil), 1);
+  EXPECT_FIRST(f, evil, 1, "can't define type functions");
+  // A file can't change what the next one sees.
+  fixture_check(f, "export type Sprite = number\nwait = nil :: any\nreturn {}\n");
+  CHECK_INT(fixture_check(f, SCRIPT("wait(1)\nself.sprite.flip_x = true")), 0);
+  CHECK_INT(f->count, 0);
+  CHECK_INT(fixture_check(f, "local x = \n"), 1);
+  CHECK_STR(f->seen[0].code, "script.syntax");
+  CHECK_INT(fixture_check(f, "--!nocheck\nlocal x: number = 'a'\nreturn {}\n"), 0);
+  fixture_close(f);
+}
+
+TEST(a_new_component_is_known_at_once) {
+  fixture *f = fixture_open();
+  const char *source = SCRIPT("local e = self.entity.wheel\nif e then e.size = 2 end");
+  CHECK(fixture_check(f, source) > 0);
+  static const spfx_field_info size = {.name = "size", .kind = SPFX_KIND_F64};
+  CHECK(spfx_registry_declare(f->registry,
+                              &(spfx_type_info){.name = "wheel", .field_count = 1, .fields = &size}));
+  CHECK_INT(fixture_check(f, source), 0);
+  fixture_close(f);
+}
+
+TEST(names_are_suggested_only_when_close) {
+  const char *const names[] = {"tick", "position", "x"};
+  CHECK_STR(sct_nearest("tcik", names, 3), "tick");
+  CHECK_STR(sct_nearest("Position", names, 3), "position");
+  CHECK_STR(sct_nearest("postion", names, 3), "position");
+  CHECK(!sct_nearest("elephant", names, 3));
+  CHECK(!sct_nearest("", names, 3));
+  CHECK(!sct_nearest("a_name_much_longer_than_anybody_would_ever_type_by_hand", names, 3));
+}
+
+TEST(problems_in_a_sheet_name_the_row) {
+  fixture *f = fixture_open();
+  const char *source = "local M = {}\nwiat(1)\nprint(nme)\nprint(oops)\nreturn M\nlocal";
+  const char *good_until_the_end = "local M = {}\nwiat(1)\nprint(nme)\nprint(oops)\nreturn M\n";
+  char label[] = "when it starts: wait";
+  const sct_line lines[] = {{{0}, {0}, NULL}, {{11}, {12}, label}, {{11}, {0}, NULL}};
+  CHECK_INT(fixture_check(f, good_until_the_end), 3);
+  CHECK_INT(f->seen[0].line, 2);
+  sct_env_set_lines(f->env, SCRIPT_ID, lines, 3);
+  label[0] = '?'; // It has its own copy.
+  fixture_forget(f);
+  CHECK_INT(spfx_script_check(f->env, SCRIPT_ID), 3);
+  CHECK_STR(f->seen[0].message, "when it starts: wait: There's nothing called \"wiat\".");
+  CHECK_STR(f->seen[0].hint, "Did you mean `wait`?");
+  CHECK_INT(f->seen[0].object.value, 12);
+  CHECK_INT(f->seen[0].asset.value, SCRIPT_ID.value);
+  CHECK(!f->seen[0].line && !f->seen[0].column);
+  CHECK_INT(f->seen[1].object.value, 11); // No block, no label.
+  CHECK_STR(f->seen[1].message, "There's nothing called \"nme\".");
+  CHECK_INT(f->seen[2].object.value, 0); // Past the last entry.
+  CHECK_INT(f->seen[2].line, 0);
+  // New text is a plain script until it gets lines of its own.
+  CHECK_INT(fixture_check(f, source), 1);
+  CHECK_INT(f->seen[0].line, 6);
+  sct_env_set_lines(f->env, (spfx_id){99}, lines, 3);
+  fixture_close(f);
+}
