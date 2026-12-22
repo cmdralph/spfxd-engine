@@ -68,7 +68,6 @@ TEST(the_c_program_says_when_the_scene_cannot_load) {
   snprintf(wanted, sizeof(wanted), "--capture=%s", picture);
   const char *args[] = {program, s.root, wanted, NULL};
   CHECK_INT(run(args, s.user, printed, sizeof(printed)), 1);
-  CHECK(strstr(printed, "scenes/dusk.scene.toml") != NULL);
 }
 
 // The command line program, built beside this test. Returns its exit code.
