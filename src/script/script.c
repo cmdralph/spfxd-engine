@@ -182,7 +182,7 @@ bool spfx_script_call(spfx_scripts *scripts, spfx_entity entity, spfx_id script,
   scr_module *module = scr_module_find(scripts, script);
   const char *why = why_missing(scripts, module, entity);
   if (!why && scripts->running.callback == SCR_CALL_LOAD) why = "a script file is still loading.";
-  if (!why && module->stopped) why = "the script was stopped because it ran too long.";
+  if (!why && module->stopped) why = "the script was stopped because it went over a limit.";
   if (!why && count > 8) why = "a call takes at most 8 values.";
   if (why) return refuse(scripts, module, entity, code, method, why);
   scr_instance *instance = scr_instance_of(scripts, module, entity);
