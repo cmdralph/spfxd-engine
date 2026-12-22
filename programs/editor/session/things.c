@@ -1,6 +1,7 @@
 // Adding, renaming, moving, deleting and duplicating things. Each is one step that can be undone.
 #include "internal.h"
 
+#include <float.h>
 #include <spfx/camera.h>
 #include <spfx/mesh.h>
 #include <spfx/sprite.h>
@@ -190,12 +191,17 @@ bool ses_rename(ses_session *ses, ses_item item, const char *name) {
 
 // ---- Moving in the outline ----
 
-static bool about(float a, float b) {
+static bool about(float a, float b) { // Of turns and sizes.
   return fabsf(a - b) <= 1e-4f * spfx_max(1, spfx_max(fabsf(a), fabsf(b)));
 }
 
 static bool about3(spfx_vec3 a, spfx_vec3 b) {
   return about(a.x, b.x) && about(a.y, b.y) && about(a.z, b.z);
+}
+
+// Places are written to a ten-thousandth, and far out a float can't even hold that.
+static bool same_spot(float a, float b) {
+  return fabsf(a - b) <= spfx_max(1e-4f, 4 * FLT_EPSILON * spfx_max(fabsf(a), fabsf(b)));
 }
 
 static bool is_flattened(const ses_session *ses, spfx_entity parent) {
@@ -215,7 +221,8 @@ static void keep_place(ses_session *ses, ses_item item, spfx_entity parent) {
   const spfx_transform *old = spfx_transform_get(ses->edit, item.entity);
   spfx_transform before = *old;
   // Only what really changes is written, so moving between parents that stand at the origin leaves no trace.
-  if (!about3(position, before.position))
+  if (!same_spot(position.x, before.position.x) || !same_spot(position.y, before.position.y) ||
+      !same_spot(position.z, before.position.z))
     ses_set_vec3(ses, item.id, "transform.position", ses_tidy(position, 1e-4f));
   spfx_quat was = spfx_quat_from_euler(before.rotation);
   float same = fabsf(turn.x * was.x + turn.y * was.y + turn.z * was.z + turn.w * was.w);

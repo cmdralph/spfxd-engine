@@ -641,3 +641,19 @@ TEST(a_new_thing_lands_under_the_pointer_in_a_large_parent_and_far_away) {
   CHECK_NEAR(pixel.y, 383, 0.2);
   rig_end(&r);
 }
+
+TEST(a_thing_far_out_keeps_its_place_in_another_parent) {
+  rig r;
+  rig_start_with(&r, "move-far",
+                 "\n[entity." FOX "]\nname = \"Fox\"\ntransform.position = [500.0, 0.0, 0.0]\n"
+                 "\n[entity." ELM "]\nname = \"Elm\"\ntransform.position = [5000.0, -5000.0, 0.0]\n"
+                 "\n[entity." TREES "]\nname = \"Near\"\ntransform.position = [0.045, 0.0, 0.0]\n"
+                 "\n[entity." OAK "]\nname = \"Further\"\ntransform.position = [0.4, 0.4, 0.0]\n");
+  CHECK(ses_move_item(r.ses, item_of(FOX), item_of(TREES), (ses_item){0}));
+  CHECK_VEC3(world_of(&r, FOX), 500, 0, 0, 1e-3);
+  CHECK(ses_move_item(r.ses, item_of(ELM), item_of(OAK), (ses_item){0}));
+  CHECK_VEC3(world_of(&r, ELM), 5000, -5000, 0, 1e-3);
+  CHECK(ses_move_item(r.ses, item_of(ELM), (ses_item){0}, (ses_item){0}));
+  CHECK_VEC3(world_of(&r, ELM), 5000, -5000, 0, 2e-3);
+  rig_end(&r);
+}
