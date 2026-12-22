@@ -211,7 +211,9 @@ void look_problem(look *l, size_t index, bool where) {
                                         .pad_y = LOOK_TOKEN(SPACE_XS),
                                         .width = SPFX_UI_GROW});
     if (p->fix && spfx_ui_button(l->ui, p->fix, &(spfx_ui_box){.id = "fix"})) look_ask(l, LOOK_DO_FIX, index);
-    if (goes && spfx_ui_button(l->ui, name, &(spfx_ui_box){.id = "go", .style = SPFX_UI_STYLE_QUIET}))
+    // Alone, it begins where the words above it do, which a quiet button's inner margin would push in.
+    uint16_t style = p->fix ? SPFX_UI_STYLE_QUIET : SPFX_UI_STYLE_LINK;
+    if (goes && spfx_ui_button(l->ui, name, &(spfx_ui_box){.id = "go", .style = style}))
       look_ask(l, LOOK_DO_GO, index);
     spfx_ui_end(l->ui);
   }

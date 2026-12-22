@@ -31,7 +31,7 @@ local fields = spfx.fields({
     width = spfx.range(0.7, 0.1, 4, "m"),
     -- Bumps into things as a box {} tall.
     height = spfx.range(1.2, 0.1, 4, "m"),
-    -- Has picked up {} coins.
+    -- Coins picked up so far: {}.
     coins = spfx.int(0, 0, 999),
 
     velocity_x = spfx.unsaved(spfx.hidden(0)),

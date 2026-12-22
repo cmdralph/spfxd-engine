@@ -132,7 +132,8 @@ A choice between them is a choice of structure. If someone can turn one into ano
 
 **Shared by all three**
 
-* ⌘R plays and stops. F6 pauses, F7 steps one tick, F8 goes to the next problem. G shows the grid, F fits the
+* ⌘R plays and stops. F6 pauses, F7 steps one tick, F8 goes to the next problem. G shows the grid, which is off at first and in 2D
+  lies over the pictures, or a backdrop would hide it. F fits the
   selection in view. Arrows nudge, with Shift ten times. ⌘Z undoes. ⌘D duplicates. Escape belongs to the game while it plays.
 * Playing is a copy, and it shows: a 2-point accent line around the scene, the filled button turned into Stop, and the
   words "Playing a copy" once. Nothing else moves when play starts, so the hand finds everything where it was.
@@ -142,6 +143,10 @@ A choice between them is a choice of structure. If someone can turn one into ano
 * In a component, fields that were set by hand come first and always show. Fields still at their default fold into
   "9 more", which stays open once opened. A script's own fields come right after the position, because they are what the
   person made. A field never disappears while the thing stays selected.
+* Another arrangement shows the same stretch of the scene. Where the scene gets lower, the chosen thing, or else the one
+  that is played, stays in view with the ground under it. Going back changes nothing.
+* A thing whose file is gone keeps its place in the scene as a warning sign on a light disc, the other way round from the
+  marks of cameras and lights.
 * Pointing at a row lights the thing up in the scene, and the other way round.
 * In the scene, a press selects and a drag moves. Shift adds, ⌘ toggles. During a drag Shift keeps to one axis and ⌘ turns
   snapping round. Dragging empty scene draws a box, in Canvas it pans and Shift draws the box. A thing that fills the

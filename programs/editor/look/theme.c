@@ -24,6 +24,7 @@ static void set_classes(look *l) {
   set(l, LOOK_SIDE, "look-side", side);
   spfx_ui_style floating = text;
   floating.normal = (spfx_ui_look){.fill = INK(SURFACE_1), .text = INK(TEXT), .border = INK(BORDER)};
+  floating.hover = floating.pressed = floating.normal; // It takes clicks, but is nothing to click.
   floating.border_width = SPFX_UI_TOKEN(BORDER_W);
   floating.radius = SPFX_UI_TOKEN(RADIUS_M);
   floating.shadow = SPFX_UI_TOKEN(SHADOW_BLUR);

@@ -16,8 +16,11 @@ Common rules are in `../design.md`. This file says only what is different here.
 ## The screen
 
 * Two halves with one line between them, which drags. Scene 56%, page 44%, the text at most 620 wide.
-* **Left**: the scene, 16:10 or taller. Under it a line with Play, Pause, Step and the zoom. Under that the **index**:
-  everything in the scene in rows of 30, in as many columns as fit, children after their parent. It scrolls alone. More than six
+* **Left**: the scene, 16:10 or taller. Under it a line with Play, Pause, Step and the zoom. While
+  playing it says "Playing a copy" and how many values were tried; where it gets narrow, undo and zoom go first, because
+  neither does anything then. Under that the **index**:
+  everything in the scene in rows of 30, in as many columns as fit, children after their parent. It scrolls alone and
+  fades out where it goes on; a chosen row comes up clear of that. Each level is 20 further in. More than six
   parts that are all alike, such as pieces of ground, are one row, "Ground, 12 parts", and links on its own page.
 * **Right**, one page about one thing, read from top to bottom:
   1. Its name in `TEXT_XL`, and what it is in a line: "A sprite with the script player."

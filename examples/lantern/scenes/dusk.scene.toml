@@ -14,10 +14,10 @@ script.camera.rightmost = 22.0
 [entity.2q4w6e8r0t1y] # Sky
 name = "Sky"
 parent = "1a2s3d4f5g6h"
-transform.position = [0.0, 1.7, -20.0]
+transform.position = [0.0, 5.7, -20.0]
 sprite.image = "@6s4y9w2x7a5h art/sky.png"
 sprite.layer = -30
-sprite.size = [32.0, 16.0]
+sprite.size = [32.0, 24.0]
 sprite.unlit = true
 
 [entity.3z5x7c9v1b2n] # Hills
@@ -48,84 +48,84 @@ script.solid.width = 44.0
 [entity.1ga5r7t9w3x0] # Grass 1
 name = "Grass 1"
 parent = "8d0f2g4h6j7k"
-transform.position = [-22.0, -1.3125, 0.0]
+transform.position = [-22.0, -6.3125, 0.0]
 sprite.image = "@4g2d7s0v5y3f art/ground.png"
 sprite.layer = 20
 
 [entity.1gb5r7t9w3x1] # Grass 2
 name = "Grass 2"
 parent = "8d0f2g4h6j7k"
-transform.position = [-18.0, -1.3125, 0.0]
+transform.position = [-18.0, -6.3125, 0.0]
 sprite.image = "@4g2d7s0v5y3f art/ground.png"
 sprite.layer = 20
 
 [entity.1gc5r7t9w3x2] # Grass 3
 name = "Grass 3"
 parent = "8d0f2g4h6j7k"
-transform.position = [-14.0, -1.3125, 0.0]
+transform.position = [-14.0, -6.3125, 0.0]
 sprite.image = "@4g2d7s0v5y3f art/ground.png"
 sprite.layer = 20
 
 [entity.1gd5r7t9w3x3] # Grass 4
 name = "Grass 4"
 parent = "8d0f2g4h6j7k"
-transform.position = [-10.0, -1.3125, 0.0]
+transform.position = [-10.0, -6.3125, 0.0]
 sprite.image = "@4g2d7s0v5y3f art/ground.png"
 sprite.layer = 20
 
 [entity.1ge5r7t9w3x4] # Grass 5
 name = "Grass 5"
 parent = "8d0f2g4h6j7k"
-transform.position = [-6.0, -1.3125, 0.0]
+transform.position = [-6.0, -6.3125, 0.0]
 sprite.image = "@4g2d7s0v5y3f art/ground.png"
 sprite.layer = 20
 
 [entity.1gf5r7t9w3x5] # Grass 6
 name = "Grass 6"
 parent = "8d0f2g4h6j7k"
-transform.position = [-2.0, -1.3125, 0.0]
+transform.position = [-2.0, -6.3125, 0.0]
 sprite.image = "@4g2d7s0v5y3f art/ground.png"
 sprite.layer = 20
 
 [entity.1gg5r7t9w3x6] # Grass 7
 name = "Grass 7"
 parent = "8d0f2g4h6j7k"
-transform.position = [2.0, -1.3125, 0.0]
+transform.position = [2.0, -6.3125, 0.0]
 sprite.image = "@4g2d7s0v5y3f art/ground.png"
 sprite.layer = 20
 
 [entity.1gh5r7t9w3x7] # Grass 8
 name = "Grass 8"
 parent = "8d0f2g4h6j7k"
-transform.position = [6.0, -1.3125, 0.0]
+transform.position = [6.0, -6.3125, 0.0]
 sprite.image = "@4g2d7s0v5y3f art/ground.png"
 sprite.layer = 20
 
 [entity.1gj5r7t9w3x8] # Grass 9
 name = "Grass 9"
 parent = "8d0f2g4h6j7k"
-transform.position = [10.0, -1.3125, 0.0]
+transform.position = [10.0, -6.3125, 0.0]
 sprite.image = "@4g2d7s0v5y3f art/ground.png"
 sprite.layer = 20
 
 [entity.1gk5r7t9w3x9] # Grass 10
 name = "Grass 10"
 parent = "8d0f2g4h6j7k"
-transform.position = [14.0, -1.3125, 0.0]
+transform.position = [14.0, -6.3125, 0.0]
 sprite.image = "@4g2d7s0v5y3f art/ground.png"
 sprite.layer = 20
 
 [entity.1gm5r7t9w3x0] # Grass 11
 name = "Grass 11"
 parent = "8d0f2g4h6j7k"
-transform.position = [18.0, -1.3125, 0.0]
+transform.position = [18.0, -6.3125, 0.0]
 sprite.image = "@4g2d7s0v5y3f art/ground.png"
 sprite.layer = 20
 
 [entity.1gn5r7t9w3x1] # Grass 12
 name = "Grass 12"
 parent = "8d0f2g4h6j7k"
-transform.position = [22.0, -1.3125, 0.0]
+transform.position = [22.0, -6.3125, 0.0]
 sprite.image = "@4g2d7s0v5y3f art/ground.png"
 sprite.layer = 20
 
