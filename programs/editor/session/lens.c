@@ -1,10 +1,11 @@
-// Between pixels of the window and places in the world. The same arithmetic as the renderer's, but without an app,
-// so that picking and dragging can be tested alone.
+// Between pixels of the window and places in the world. The same arithmetic as the renderer's, but without an
+// app, so that picking and dragging can be tested alone.
 #include "internal.h"
 
 #include <spfx/camera.h>
 
-static float half_height(const ses_lens *lens) { // Of what is seen, at a distance of one for a view with depth.
+static float
+half_height(const ses_lens *lens) { // Of what is seen, at a distance of one for a view with depth.
   return lens->flat ? lens->height * 0.5f : tanf(lens->field_of_view * SPFX_DEG_TO_RAD * 0.5f);
 }
 
@@ -60,21 +61,26 @@ ses_lens ses_lens_of_layers(const ses_lens *lens) {
   return out;
 }
 
-bool ses_lens_of_game(spfx_world *world, spfx_rect rect, ses_lens *out) {
-  // The one the game is drawn with: the highest priority, and the first in the scene among equals.
+spfx_entity ses_game_camera(spfx_world *world, spfx_entity but) {
   spfx_entity best = {0};
-  const spfx_camera *camera = NULL;
+  int32_t priority = 0;
   spfx_camera_row row = {0};
   while (spfx_camera_next(world, &row)) {
-    if (camera && (row.camera->priority < camera->priority ||
-                   (row.camera->priority == camera->priority &&
-                    spfx_tree_order(world, row.entity) > spfx_tree_order(world, best))))
+    if (row.entity.id == but.id) continue;
+    if (best.id && (row.camera->priority < priority ||
+                    (row.camera->priority == priority &&
+                     spfx_tree_order(world, row.entity) > spfx_tree_order(world, best))))
       continue;
     best = row.entity;
-    camera = row.camera;
+    priority = row.camera->priority;
   }
+  return best;
+}
+
+bool ses_lens_of_camera(spfx_world *world, spfx_entity entity, spfx_rect rect, ses_lens *out) {
+  const spfx_camera *camera = entity.id ? spfx_camera_get(world, entity) : NULL;
   if (!camera) return false;
-  spfx_mat4 m = spfx_render_matrix(world, best);
+  spfx_mat4 m = spfx_render_matrix(world, entity);
   spfx_vec3 back = spfx_vec3_normalize(SPFX_VEC3(m.m[8], m.m[9], m.m[10]));
   spfx_vec3 up = SPFX_VEC3(m.m[4], m.m[5], m.m[6]);
   if (spfx_vec3_length(back) == 0) back = SPFX_VEC3(0, 0, 1);

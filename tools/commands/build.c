@@ -92,15 +92,33 @@ static bool run_new(spfx_call *call) {
 
 // ---- check, id ----
 
-// The type errors in scripts, which the project's own check does not look for.
+// The errors in scripts and event sheets, which the project's own check does not look for.
 static size_t check_code(spfx_call *call, spfx_project *project) {
   spfx_script_env *env = spfx_project_script_env(project);
   size_t count = spfx_project_assets(project, NULL, 0), errors = 0;
   spfx_id *assets = BAS_ARENA_ARRAY(&call->arena, spfx_id, count);
   spfx_project_assets(project, assets, count);
+  // Sheets first: compiling one is what gives the environment the code to type-check.
   for (size_t i = 0; env && i < count; i++) {
     spfx_asset_info info;
-    if (!spfx_project_asset(project, assets[i], &info) || info.missing || strcmp(info.type, "script"))
+    if (!spfx_project_asset(project, assets[i], &info) || info.missing || strcmp(info.type, "sheet"))
+      continue;
+    // Finding it loads it. A file that does not parse has been reported by the project's check.
+    spfx_id sheet = spfx_project_find(project, info.path);
+    spfx_bytes luau = {0}, payload = {0};
+    if (spfx_store_state(call->store, sheet) != SPFX_DOC_OK) {
+      assets[i] = (spfx_id){0};
+    } else if (!spfx_sheet_compile(env, call->store, sheet, false, &luau, &payload)) {
+      assets[i] = (spfx_id){0};
+      errors++;
+    }
+    spfx_script_free(env, luau);
+    spfx_script_free(env, payload);
+  }
+  for (size_t i = 0; env && i < count; i++) {
+    spfx_asset_info info;
+    if (!spfx_project_asset(project, assets[i], &info) || info.missing ||
+        (strcmp(info.type, "script") && strcmp(info.type, "sheet")))
       continue;
     errors += spfx_script_check(env, assets[i]);
   }

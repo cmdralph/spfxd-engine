@@ -343,3 +343,19 @@ ses_item ses_hovered(const ses_session *ses) {
   item.entity = ses_entity(ses, item);
   return item.entity.id ? item : (ses_item){0};
 }
+
+static spfx_entity tagged(const spfx_world *world, spfx_entity parent, spfx_type tag) {
+  for (spfx_entity e = spfx_first_child(world, parent); e.id; e = spfx_next_sibling(world, e)) {
+    spfx_entity found = spfx_has(world, e, tag) ? e : tagged(world, e, tag);
+    if (found.id) return found;
+  }
+  return (spfx_entity){0};
+}
+
+ses_item ses_player(ses_session *ses) {
+  spfx_world *world = ses_world(ses);
+  spfx_type tag = world ? spfx_type_named(world, "player") : 0;
+  if (!tag || spfx_registry_type(spfx_world_registry(world), tag)->size) return (ses_item){0};
+  spfx_entity found = tagged(world, (spfx_entity){0}, tag);
+  return found.id ? ses_item_of(ses, found) : (ses_item){0};
+}

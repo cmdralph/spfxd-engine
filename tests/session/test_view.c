@@ -12,8 +12,9 @@ static spfx_vec2 pixel_of(rig *r, spfx_vec3 place) {
 #define CHECK_PIXEL(actual, x_, y_, tolerance)                                                               \
   do {                                                                                                       \
     spfx_vec2 v_ = (actual);                                                                                 \
-    if (!(fabsf(v_.x - (float)(x_)) <= (float)(tolerance) && fabsf(v_.y - (float)(y_)) <= (float)(tolerance)))    \
-      test_fail(__FILE__, __LINE__, "%s is (%g, %g), expected (%g, %g)", #actual, (double)v_.x,             \
+    if (!(fabsf(v_.x - (float)(x_)) <= (float)(tolerance) &&                                                 \
+          fabsf(v_.y - (float)(y_)) <= (float)(tolerance)))                                                  \
+      test_fail(__FILE__, __LINE__, "%s is (%g, %g), expected (%g, %g)", #actual, (double)v_.x,              \
                 (double)v_.y, (double)(x_), (double)(y_));                                                   \
   } while (0)
 
@@ -21,7 +22,8 @@ static spfx_vec2 pixel_of(rig *r, spfx_vec3 place) {
 static spfx_vec3 under(rig *r, spfx_vec2 pixel) {
   ses_lens lens = ses_lens_now(r->ses);
   spfx_vec3 out = {NAN, NAN, NAN};
-  ses_lens_on_plane(&lens, pixel, SPFX_VEC3(0, 0, 0), lens.flat ? SPFX_VEC3(0, 0, 1) : SPFX_VEC3(0, 1, 0), &out);
+  ses_lens_on_plane(&lens, pixel, SPFX_VEC3(0, 0, 0), lens.flat ? SPFX_VEC3(0, 0, 1) : SPFX_VEC3(0, 1, 0),
+                    &out);
   return out;
 }
 
@@ -163,7 +165,8 @@ TEST(framing_shows_the_selection_beside_the_panels) {
     ses_view_frame(r.ses, room, true, 0);
     ses_outline_shape shape = {0};
     CHECK_INT(ses_view_shapes(r.ses, &shape, 1), 1);
-    CHECK_NEAR(shape.bounds.x + shape.bounds.w / 2, 350, 0.5); // Where it is seen: 2D layers have their own view.
+    CHECK_NEAR(shape.bounds.x + shape.bounds.w / 2, 350,
+               0.5); // Where it is seen: 2D layers have their own view.
     CHECK_NEAR(shape.bounds.y + shape.bounds.h / 2, 200, 0.5);
     CHECK(shape.bounds.x >= room.x && shape.bounds.x + shape.bounds.w <= room.x + room.w);
     CHECK(shape.bounds.y >= room.y && shape.bounds.y + shape.bounds.h <= room.y + room.h);
@@ -595,5 +598,131 @@ TEST(outlines_lie_around_things) {
   ses_set_hovered(r.ses, item_of(TREES)); // Selected and hovered is one outline.
   CHECK_INT(ses_view_shapes(r.ses, shapes, 3), 1);
   CHECK(shapes[0].hovered);
+  rig_end(&r);
+}
+
+// ---- The scene's own camera, marks and the player ----
+
+TEST(a_scene_opens_at_what_its_camera_sees) {
+  rig r;
+  rig_start_with(&r, "first-look",
+                 "\n[entity." FOX "]\nname = \"Fox\"\nsprite.image = \"@" STONE " art/stone.png\"\n"
+                 "\n[entity." OAK "]\nname = \"Far away\"\ntransform.position = [500.0, 0.0, 0.0]\n"
+                 "\n[entity." SUN "]\nname = \"Other camera\"\ncamera.priority = -1\ncamera.fov = 20.0\n"
+                 "\n[entity." CAMERA "]\nname = \"Camera\"\ntransform.position = [3.0, 2.0, 10.0]\n"
+                 "camera.projection = \"orthographic\"\ncamera.height = 9.0\n");
+  rig_close(&r);
+  rig_open(&r);
+  rig_ready(&r);
+  CHECK_INT(ses_view_get_mode(r.ses), SES_VIEW_2D);
+  // A window of 1280 by 720 shows 16 by 9 units, which is as wide as the view.
+  CHECK_PIXEL(pixel_of(&r, SPFX_VEC3(3, 2, 0)), 400, 300, 0.1);
+  CHECK_PIXEL(pixel_of(&r, SPFX_VEC3(11, 6.5f, 0)), 800, 75, 0.1);
+  // Beside the panels, all of it stays visible.
+  const spfx_rect room = {200, 100, 320, 400};
+  ses_view_frame_camera(r.ses, room, 0);
+  CHECK_PIXEL(pixel_of(&r, SPFX_VEC3(3, 2, 0)), 360, 300, 0.1);
+  CHECK_PIXEL(pixel_of(&r, SPFX_VEC3(-5, 2, 0)), 200, 300, 0.1);
+  // It glides there if asked to.
+  ses_view_frame(r.ses, (spfx_rect){0}, true, 0);
+  ses_view_frame_camera(r.ses, room, 0.2f);
+  CHECK(ses_busy(r.ses));
+  for (int i = 0; i < 20; i++) ses_update(r.ses, 0.02f);
+  CHECK_PIXEL(pixel_of(&r, SPFX_VEC3(3, 2, 0)), 360, 300, 0.1);
+  // Switched off, the other one is what a game would be seen through.
+  CHECK(ses_view_get_mode(r.ses) == SES_VIEW_2D);
+  rig_end(&r);
+}
+
+TEST(a_scene_with_depth_opens_from_its_cameras_side) {
+  rig r;
+  rig_start_with(&r, "first-look-3d",
+                 "\n[entity." FOX "]\nname = \"Knight\"\nmesh.mesh = \"@" KNIGHT " models/knight.glb\"\n"
+                 "\n[entity." CAMERA "]\nname = \"Camera\"\ntransform.position = [8.0, 6.0, 8.0]\n"
+                 "transform.rotation = [-28.0, 45.0, 0.0]\ncamera.fov = 60.0\n");
+  rig_close(&r);
+  rig_open(&r);
+  rig_ready(&r);
+  CHECK_INT(ses_view_get_mode(r.ses), SES_VIEW_3D);
+  ses_lens lens = ses_lens_edit(r.ses), game;
+  CHECK(ses_lens_of_camera(r.ses->edit, ses_game_camera(r.ses->edit, (spfx_entity){0}), r.ses->view.rect,
+                           &game));
+  CHECK_VEC3(lens.forward, game.forward.x, game.forward.y, game.forward.z, 1e-3);
+  // Its picture is 16:9 and the view 4:3, so what it shows of the knight's place fills the width.
+  float depth = spfx_vec3_length(game.position) * 1.0f;
+  spfx_vec3 middle = spfx_vec3_add(game.position, spfx_vec3_scale(game.forward, depth));
+  spfx_vec2 seen = pixel_of(&r, middle);
+  CHECK_NEAR(seen.x, 400, 1);
+  CHECK_NEAR(seen.y, 300, 1);
+  CHECK(spfx_vec3_length(spfx_vec3_cross(spfx_vec3_sub(lens.position, game.position), game.forward)) < 1e-2f);
+  // Looking straight down keeps its turn.
+  select_only(&r, CAMERA);
+  spfx_property p;
+  CHECK(property_of(&r, "transform.rotation", &p));
+  CHECK(ses_property_set(r.ses, &p, &SPFX_VEC3(-90, 45, 0), SES_EDIT_DONE));
+  ses_view_frame_camera(r.ses, (spfx_rect){0}, 0);
+  CHECK_NEAR(r.ses->view.pose.yaw, 45, 0.1);
+  CHECK_NEAR(r.ses->view.pose.pitch, -89, 0.1);
+  rig_end(&r);
+}
+
+TEST(without_a_camera_everything_is_shown) {
+  rig r;
+  rig_start(&r, "no-camera");
+  select_only(&r, CAMERA);
+  CHECK(ses_delete_selection(r.ses));
+  select_only(&r, FOX); // What is selected doesn't matter.
+  ses_view_frame_camera(r.ses, (spfx_rect){0}, 0);
+  spfx_vec2 fox = pixel_of(&r, SPFX_VEC3(0, 0, 0)), oak = pixel_of(&r, SPFX_VEC3(5, 2, 0));
+  CHECK(fox.x > 0 && fox.x < 400 && oak.x > 400 && oak.x < 800);
+  rig_end(&r);
+}
+
+TEST(what_shows_nothing_has_a_marker) {
+  rig r;
+  rig_start(&r, "markers");
+  CHECK(ses_create(r.ses, "empty", (ses_item){0}, NULL));
+  ses_item empty;
+  CHECK_INT(ses_selection(r.ses, &empty, 1), 1);
+  spfx_vec2 place = pixel_of(&r, spfx_transform_get(r.ses->edit, empty.entity)->position);
+  ses_marker m[8] = {0};
+  size_t count = ses_view_markers(r.ses, m, 8);
+  CHECK_INT(count, 3); // Not the fox, nor the group of trees.
+  CHECK_INT(m[0].item.id.value, id_of(SUN).value);
+  CHECK_INT(m[0].kind, SES_KIND_LIGHT);
+  CHECK_PIXEL(m[0].pixel, 400, 300 - 6 * 32, 0.01);
+  CHECK_INT(m[1].kind, SES_KIND_CAMERA);
+  CHECK_INT(m[2].item.id.value, empty.id.value);
+  CHECK_INT(m[2].kind, SES_KIND_EMPTY);
+  CHECK_PIXEL(m[2].pixel, place.x, place.y, 0.01);
+  CHECK(m[0].active);
+  CHECK_INT(ses_view_markers(r.ses, NULL, 0), 3);
+  // Out of sight, there's nothing to draw.
+  spfx_vec2 center = r.ses->view.pose.center;
+  r.ses->view.pose.center = SPFX_VEC2(1000, 0);
+  CHECK_INT(ses_view_markers(r.ses, m, 8), 0);
+  r.ses->view.pose.center = center;
+  // A click on one selects it.
+  ses_select_none(r.ses);
+  click(&r, 400, 300 - 6 * 32);
+  CHECK_STR(only_selected(&r), "Sun");
+  rig_play(&r);
+  CHECK(ses_play_start(r.ses));
+  for (int i = 0; i < 2000 && ses_play_state(r.ses) != SES_PLAYING; i++) rig_frames(&r, 1);
+  CHECK_INT(ses_view_markers(r.ses, m, 8), 0);
+  rig_end(&r);
+}
+
+TEST(finds_the_player) {
+  rig r;
+  rig_start(&r, "no-player");
+  CHECK_INT(ses_player(r.ses).id.value, 0);
+  rig_end(&r);
+  rig_start_with(&r, "player",
+                 "\n[entity." TREES "]\nname = \"Trees\"\n"
+                 "\n[entity." OAK "]\nname = \"Hero\"\nparent = \"" TREES "\"\ntags = [\"player\"]\n"
+                 "\n[entity." FOX "]\nname = \"Second\"\ntags = [\"player\"]\n");
+  CHECK_INT(ses_player(r.ses).id.value, id_of(OAK).value);
+  CHECK(ses_player(r.ses).entity.id != 0);
   rig_end(&r);
 }

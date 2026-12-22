@@ -53,6 +53,11 @@ fixture *fixture_open(void);
 fixture *fixture_open_project(bool read_only);
 void fixture_close(fixture *f);
 
+// A new folder for a project, with its root and user folders inside; a file in it; and all of it gone again.
+void fixture_folders(char folder[900], char root[1024], char user[1024]);
+void fixture_write(const char *root, const char *path, const char *text);
+void fixture_remove(const char *folder);
+
 #define SCENE_PATH "scenes/one.scene.toml"
 // Where the fox and the pond are in the scene, and what a file of the project holds.
 spfx_at fixture_object(const fixture *f, spfx_entity entity);

@@ -18,7 +18,8 @@ static uint64_t mix_text(uint64_t sum, const char *text) {
 static void free_fix(ses_session *ses, ses_known *p) {
   ses_copy_free(ses->allocator, p->fix);
   ses_copy_free(ses->allocator, p->fix_key);
-  p->fix = p->fix_key = NULL;
+  ses_copy_free(ses->allocator, p->fix_name);
+  p->fix = p->fix_key = p->fix_name = NULL;
   p->fix_known = false;
 }
 
@@ -58,9 +59,12 @@ static size_t quote_in(const char *text, const char **out) {
   return to ? (size_t)(to - from) + 1 : 0;
 }
 
-// A bad value is noticed twice: when the document is read, which knows the line, and when it is made into a scene.
+// A bad value is noticed twice: when the document is read, which knows the line, and when it is made into a
+// scene.
 static bool said_with_line(const ses_session *ses, const spfx_diag *d) {
-  if (!d->message || !d->code || strcmp(d->code, "import.scene-value") != 0) return false;
+  if (!d->message || !d->code ||
+      (strcmp(d->code, "import.scene-value") != 0 && strcmp(d->code, "import.scene-tag") != 0))
+    return false;
   for (size_t i = 0; i < ses->problems.count; i++) {
     const ses_known *p = &ses->problems.items[i];
     const char *key;
@@ -100,7 +104,8 @@ void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *d) {
       drop(ses, old < i ? old : 0);
       i--;
     }
-    SES_PUSH(ses->allocator, &ses->problems, (ses_known){.key = key, .origin = origin, .severity = d->severity});
+    SES_PUSH(ses->allocator, &ses->problems,
+             (ses_known){.key = key, .origin = origin, .severity = d->severity});
     ses->outline++;
   }
   ses_known *p = &ses->problems.items[i];
@@ -156,18 +161,25 @@ void ses_problems_clear(ses_session *ses, ses_origin origin) {
     if (ses->problems.items[i].origin == origin) drop(ses, i);
 }
 
-// What is said about a value of a scene quotes its key.
-static bool quotes_key(const char *code) {
-  return code && (!strncmp(code, "import.scene-", 13) || !strcmp(code, "document.value"));
-}
-
-// Whether a sentence about an object is about the component that a key belongs to.
+// Whether what was said about an object is looked at again when this key changes. What isn't has to stay.
 static bool is_about(const ses_known *p, const char *key) {
-  char quoted[160];
-  if (!quotes_key(p->code)) return true;
-  const char *dot = strrchr(key, '.');
-  snprintf(quoted, sizeof(quoted), "\"%.*s", (int)(dot ? (size_t)(dot - key) : strlen(key)), key);
-  return strstr(p->what, quoted) != NULL;
+  const char *code = p->code ? p->code : "";
+  if (!strcmp(code, "import.scene-name")) return !strcmp(key, "name");
+  if (!strcmp(code, "import.scene-tag")) return !strcmp(key, "tags");
+  if (!strcmp(code, "import.scene-script")) return !strncmp(key, "script.", 7);
+  bool component = !strcmp(code, "import.scene-unknown-component");
+  if (!component && strcmp(code, "import.scene-value") != 0 && strcmp(code, "document.value") != 0 &&
+      strcmp(code, "import.scene-unknown-field") != 0)
+    return true;
+  // The others quote a key. An edit may be about all of a component, and so may the sentence.
+  size_t size = strlen(key);
+  for (const char *at = p->what; (at = strchr(at, '"')); at++) {
+    const char *word = at + 1;
+    if (!strncmp(word, key, size) && (word[size] == '"' || word[size] == '.')) return true;
+    size_t quoted = strcspn(word, "\"");
+    if (component && !strncmp(word, key, quoted) && key[quoted] == '.') return true;
+  }
+  return false;
 }
 
 void ses_problems_forget(ses_session *ses, const spfx_doc_edit *edit) {
@@ -278,10 +290,45 @@ static bool closest_file(const ses_session *ses, const char *wanted, spfx_asset_
   return least != SIZE_MAX;
 }
 
+// The field of a component that a word nobody knows was most likely meant to be. One that has a value already
+// can't be meant.
+static void find_field(ses_session *ses, ses_known *p, spfx_at at) {
+  // The sentence names the thing too, so the key is the one of its keys that is quoted.
+  size_t count = spfx_doc_keys(ses->store, at, NULL, 0);
+  const char **keys = ses_arena_alloc(ses->frame, count * sizeof(*keys)), *key = NULL;
+  spfx_doc_keys(ses->store, at, keys, count);
+  for (size_t i = 0; i < count && !key; i++)
+    if (strstr(p->what, ses_text(ses->frame, "\"%s\"", keys[i]))) key = ses_text(ses->frame, "%s", keys[i]);
+  const char *dot = key ? strrchr(key, '.') : NULL;
+  if (!dot) return;
+  const char *component = ses_text(ses->frame, "%.*s", (int)(dot - key), key);
+  spfx_type id = spfx_registry_find(ses->registry, component);
+  const spfx_type_info *type = id ? spfx_registry_type(ses->registry, id) : NULL;
+  const char *best = NULL;
+  size_t least = strlen(dot + 1) / 3 + 1;
+  for (uint32_t i = 0; type && i < type->field_count; i++) {
+    const spfx_field_info *field = &type->fields[i];
+    size_t score = apart(dot + 1, field->name);
+    if (field->flags & SPFX_FIELD_TRANSIENT || score >= least ||
+        spfx_doc_get(ses->store, at, ses_text(ses->frame, "%s.%s", component, field->name)))
+      continue;
+    least = score;
+    best = field->name;
+  }
+  if (!best) return;
+  p->fix = ses_copy(ses->allocator, ses_text(ses->frame, "Use %s", best));
+  p->fix_key = ses_copy(ses->allocator, key);
+  p->fix_name = ses_copy(ses->allocator, ses_text(ses->frame, "%s.%s", component, best));
+}
+
 static void find_fix(ses_session *ses, ses_known *p) {
   p->fix_known = true;
   if (p->origin != SES_FROM_PROJECT || !p->file.value || !spfx_store_type(ses->store, p->file)) return;
   spfx_at at = {p->file, p->object};
+  if (p->code && !strcmp(p->code, "import.scene-unknown-field")) {
+    find_field(ses, p, at);
+    return;
+  }
   size_t count = spfx_doc_keys(ses->store, at, NULL, 0);
   const char **keys = ses_arena_alloc(ses->frame, count * sizeof(*keys));
   spfx_doc_keys(ses->store, at, keys, count);
@@ -308,13 +355,24 @@ bool ses_fix_problem(ses_session *ses, size_t index) {
   ses_known *p = &ses->problems.items[index];
   if (!p->fix_known) find_fix(ses, p);
   spfx_asset_info info;
-  if (!p->fix || !spfx_project_asset(ses->project, p->fix_asset, &info) || info.missing) return false;
+  if (!p->fix) return false;
+  if (!p->fix_name && (!spfx_project_asset(ses->project, p->fix_asset, &info) || info.missing)) return false;
   spfx_ref ref = {.asset = p->fix_asset};
   spfx_at at = {p->file, p->object};
   uint64_t fixed = p->key;
+  // Copies, because an edit may drop the problem.
   const char *key = ses_text(ses->frame, "%s", p->fix_key);
+  const char *name = p->fix_name ? ses_text(ses->frame, "%s", p->fix_name) : NULL;
+  const char *value = name ? spfx_doc_get(ses->store, at, key) : NULL;
+  if (name && !value) return false;
+  if (value) value = ses_text(ses->frame, "%s", value);
   if (!spfx_doc_begin(ses->store, ses_text(ses->frame, "%s", p->fix))) return false;
-  spfx_doc_set_ref(ses->store, at, key, &ref, info.path);
+  bool good = name ? spfx_doc_set(ses->store, at, name, value) && spfx_doc_set(ses->store, at, key, NULL)
+                   : spfx_doc_set_ref(ses->store, at, key, &ref, info.path);
+  if (!good) {
+    spfx_doc_cancel(ses->store);
+    return false;
+  }
   if (!ses_finish(ses)) return false;
   for (size_t i = ses->problems.count; i-- > 0;)
     if (ses->problems.items[i].key == fixed) drop(ses, i);

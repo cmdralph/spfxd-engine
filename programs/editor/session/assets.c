@@ -1,10 +1,11 @@
-// The sizes of images and models. They are read from the cooked data the app draws, so what is picked is what is
-// seen, with or without a window.
+// The sizes of images and models. They are read from the cooked data the app draws, so what is picked is what
+// is seen, with or without a window.
 #include "internal.h"
 
 #include <spfx/asset_format.h>
 
 #define DEFAULT_PIXELS_PER_UNIT 100.0f // What a project without the setting gets.
+#define DEFAULT_WINDOW_SHAPE    (1280.0f / 720.0f)
 
 // ---- The source handed to the app ----
 
@@ -37,6 +38,7 @@ void ses_assets_init(ses_session *ses) {
   ses->source = spfx_project_source(ses->project);
   ses->watched = (spfx_asset_source){ses, watched_get, watched_find, watched_changed};
   ses->pixels_per_unit = DEFAULT_PIXELS_PER_UNIT;
+  ses->window_shape = DEFAULT_WINDOW_SHAPE;
 }
 
 const spfx_asset_source *ses_assets(ses_session *ses) {
@@ -118,7 +120,8 @@ const ses_size *ses_size_of(ses_session *ses, spfx_id asset) {
 void ses_assets_update(ses_session *ses) {
   spfx_id asset;
   // With an app, it is the app that asks for changes, and hears of each only once.
-  while (!ses->app && watched_changed(ses, &asset)) {}
+  while (!ses->app && watched_changed(ses, &asset)) {
+  }
   ses->waiting = false;
   for (size_t i = 0; i < ses->sizes.count; i++)
     if (ses->sizes.items[i].pending) ses_size_of(ses, ses->sizes.items[i].id);
@@ -128,11 +131,17 @@ void ses_assets_update(ses_session *ses) {
   bool set = settings.value &&
              spfx_doc_get_float(ses->store, (spfx_at){settings, {0}}, "world.pixels_per_unit", &number);
   ses->pixels_per_unit = set && number > 0 && isfinite(number) ? number : DEFAULT_PIXELS_PER_UNIT;
+  float size[2];
+  set = settings.value && spfx_doc_get_floats(ses->store, (spfx_at){settings, {0}}, "window.size", size, 2);
+  ses->window_shape = set && size[0] >= 1 && size[1] >= 1 && isfinite(size[0] / size[1])
+                          ? size[0] / size[1]
+                          : DEFAULT_WINDOW_SHAPE;
 }
 
 spfx_texture ses_picture(ses_session *ses, spfx_id file) {
   spfx_asset_info info;
-  if (!ses->app || !spfx_project_asset(ses->project, file, &info) || info.missing || strcmp(info.type, "image"))
+  if (!ses->app || !spfx_project_asset(ses->project, file, &info) || info.missing ||
+      strcmp(info.type, "image"))
     return (spfx_texture){0};
   return spfx_image_texture(ses->app, (spfx_image_ref){file});
 }

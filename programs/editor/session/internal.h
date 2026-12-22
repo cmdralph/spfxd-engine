@@ -1,7 +1,7 @@
 // What the files of the session share. Only the session and its tests include this.
 //
-// Two worlds are never mixed up: `edit` follows the documents through spfx_project_link and never ticks, and the
-// app's own world is the running game. ses_world() is the one the person is looking at.
+// Two worlds are never mixed up: `edit` follows the documents through spfx_project_link and never ticks, and
+// the app's own world is the running game. ses_world() is the one the person is looking at.
 #ifndef SES_INTERNAL_H
 #define SES_INTERNAL_H
 
@@ -80,8 +80,10 @@ bool ses_lens_on_plane(const ses_lens *lens, spfx_vec2 pixel, spfx_vec3 point, s
 float ses_lens_scale(const ses_lens *lens, spfx_vec3 at);
 // The lens of the 2D layers, which look down -Z whatever the camera does.
 ses_lens ses_lens_of_layers(const ses_lens *lens);
-// The camera a running game is seen through. False if it has none.
-bool ses_lens_of_game(spfx_world *world, spfx_rect rect, ses_lens *out);
+// The switched-on camera a game is seen through: the highest priority, and the first in the scene among
+// equals. `but` is passed over. Zero if there is none.
+spfx_entity ses_game_camera(spfx_world *world, spfx_entity but);
+bool ses_lens_of_camera(spfx_world *world, spfx_entity camera, spfx_rect rect, ses_lens *out);
 
 typedef struct ses_pose { // Where the editor's own camera is.
   spfx_vec2 center;       // 2D
@@ -134,9 +136,12 @@ typedef struct ses_body { // A flat or solid box, or only a place.
   int32_t layer_number, order;
 } ses_body;
 
-bool ses_body_of(ses_session *ses, spfx_world *world, spfx_entity entity, const ses_lens *lens, ses_body *out);
+bool ses_body_of(ses_session *ses, spfx_world *world, spfx_entity entity, const ses_lens *lens,
+                 ses_body *out);
 // What is seen at a pixel, and which point of it is (may be NULL).
 spfx_entity ses_pick(ses_session *ses, spfx_vec2 pixel, spfx_vec3 *point);
+// Whether something without looks has a mark in the view, and where. It may be switched off.
+bool ses_marked(ses_session *ses, spfx_world *world, spfx_entity entity, ses_body *out);
 bool ses_body_shape(ses_session *ses, const ses_body *body, const ses_lens *lens, ses_outline_shape *out);
 // Its place on the screen, with that of its children if it shows nothing itself.
 bool ses_shape(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_outline_shape *out);
@@ -173,7 +178,13 @@ typedef struct ses_dragged {
   float size;         // The longest side of the parent's unit, in the world.
 } ses_dragged;
 
-typedef enum ses_hold { SES_HOLD_NONE = 0, SES_HOLD_PRESS, SES_HOLD_MOVE, SES_HOLD_BOX, SES_HOLD_LOOK } ses_hold;
+typedef enum ses_hold {
+  SES_HOLD_NONE = 0,
+  SES_HOLD_PRESS,
+  SES_HOLD_MOVE,
+  SES_HOLD_BOX,
+  SES_HOLD_LOOK
+} ses_hold;
 
 typedef struct ses_held { // What the pointer holds in the viewport.
   ses_hold hold;
@@ -182,14 +193,14 @@ typedef struct ses_held { // What the pointer holds in the viewport.
   spfx_vec2 start, last;
   bool far; // It has moved far enough to be a drag.
   bool add, toggle;
-  bool empty; // Nothing to drag was pressed. `item` may still be a backdrop, which a click selects.
-  ses_item item;      // The one pressed.
-  bool on_click; // It was selected already, so only a click without a drag changes the selection.
-  spfx_vec3 anchor;   // The place in the world that was grabbed.
-  spfx_vec3 normal;   // Of the plane it is dragged on.
-  spfx_vec3 origin;   // Where the thing that was grabbed stood.
-  bool layer;         // It is seen the way 2D layers are.
-  float along;        // Where on a handle it was grabbed.
+  bool empty;       // Nothing to drag was pressed. `item` may still be a backdrop, which a click selects.
+  ses_item item;    // The one pressed.
+  bool on_click;    // It was selected already, so only a click without a drag changes the selection.
+  spfx_vec3 anchor; // The place in the world that was grabbed.
+  spfx_vec3 normal; // Of the plane it is dragged on.
+  spfx_vec3 origin; // Where the thing that was grabbed stood.
+  bool layer;       // It is seen the way 2D layers are.
+  float along;      // Where on a handle it was grabbed.
   SES_LIST(ses_dragged) things;
   SES_LIST(ses_item) before; // The selection when a rectangle was begun.
 } ses_held;
@@ -241,6 +252,7 @@ typedef struct ses_known { // A problem as it is kept.
   bool fix_known;
   char *fix, *fix_key; // NULL: none.
   spfx_id fix_asset;
+  char *fix_name; // The right name of a misspelt field, instead of an asset.
 } ses_known;
 
 void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *diag);
@@ -275,7 +287,7 @@ struct ses_session {
   uint32_t listener;
   const spfx_asset_source *source; // The project's.
   spfx_asset_source watched;       // Handed to the app: the same, but the session hears of changes too.
-  spfx_script_env *env; // The project's, which knows every script and sheet.
+  spfx_script_env *env;            // The project's, which knows every script and sheet.
   spfx_registry *registry;
   spfx_inspector *inspector;
   spfx_commands *commands;
@@ -298,6 +310,7 @@ struct ses_session {
   ses_item hovered;
 
   float pixels_per_unit;
+  float window_shape;       // Width over height of the window the project asks for.
   SES_LIST(ses_size) sizes; // Sorted by ID.
   bool waiting;             // For some of them.
 
@@ -313,7 +326,8 @@ struct ses_session {
 void ses_settle(ses_session *ses);
 bool ses_can_edit(ses_session *ses); // Settles. False while playing.
 bool ses_finish(ses_session *ses);   // Commits the open step.
-void ses_finish_drag(ses_session *ses); // The same for one that moves things, or gives it up if nothing moved.
+void ses_finish_drag(
+    ses_session *ses); // The same for one that moves things, or gives it up if nothing moved.
 
 spfx_world *ses_world(const ses_session *ses); // The edited one, or the running game while playing.
 bool ses_playing(const ses_session *ses);      // Not SES_EDITING.

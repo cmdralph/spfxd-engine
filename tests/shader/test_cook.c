@@ -84,6 +84,29 @@ static const shd_resource *resource(const shd_resource *items, int count, const 
   return NULL;
 }
 
+// Vulkan 1.0 takes SPIR-V 1.0 only, whose entry points list their inputs and outputs and nothing else.
+static bool is_spirv_1_0(const gfx_stage_code *code) {
+  const uint32_t *words = code->code;
+  size_t count = code->bytes / 4;
+  if (count < 5 || words[1] != 0x10000) return false;
+  enum { ENTRY_POINT = 15, VARIABLE = 59, INPUT = 1, OUTPUT = 3, INTERFACE = 32 }; // As SPIR-V numbers them.
+  uint32_t listed[INTERFACE];
+  int listed_count = 0, found = 0;
+  for (size_t at = 5; at < count && words[at] >> 16; at += words[at] >> 16) {
+    const uint32_t *w = words + at;
+    uint32_t op = w[0] & 0xFFFF, length = w[0] >> 16;
+    if (op == ENTRY_POINT) {
+      uint32_t i = 3;
+      while (i < length && w[i] >> 24) i++; // The name ends in the word whose last byte is 0.
+      for (i++; i < length && listed_count < INTERFACE; i++) listed[listed_count++] = w[i];
+    }
+    if (op != VARIABLE) continue;
+    for (int i = 0; i < listed_count; i++)
+      if (listed[i] == w[2]) found += w[3] == INPUT || w[3] == OUTPUT;
+  }
+  return listed_count > 0 && found == listed_count;
+}
+
 TEST(cook_gives_every_engine_shader_in_every_language) {
   int count = 0, cooked_count = 0;
   char **files = SDL_GlobDirectory("shaders", "*.slang", 0, &count);
@@ -102,6 +125,9 @@ TEST(cook_gives_every_engine_shader_in_every_language) {
       for (int target = SPFX_SHADER_TARGET_SPIRV; target <= SPFX_SHADER_TARGET_ESSL300; target++) {
         gfx_shader_desc d;
         CHECK(open_variant(&cooked, flags, (spfx_shader_target)target, &d) && d.fragment.code);
+        if (target != SPFX_SHADER_TARGET_SPIRV) continue;
+        if (!is_spirv_1_0(&d.vertex) || !is_spirv_1_0(&d.fragment))
+          test_fail(__FILE__, __LINE__, "%s isn't plain SPIR-V 1.0", path);
       }
     cooked_count++;
     shd_cooked_free((spfx_allocator){0}, &cooked);

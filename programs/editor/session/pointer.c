@@ -256,9 +256,8 @@ static void box_below(ses_session *ses, spfx_entity entity, const ses_lens *lens
     if (entity.id == ses->view.camera.id) continue;
     ses_body body;
     ses_outline_shape shape;
-    ses_kind kind = ses_kind_of(ses, entity);
-    bool shows = ses_body_of(ses, ses->edit, entity, lens, &body) &&
-                 (body.axes || kind == SES_KIND_LIGHT || kind == SES_KIND_CAMERA);
+    bool shows = ses_marked(ses, ses->edit, entity, &body) ||
+                 (ses_body_of(ses, ses->edit, entity, lens, &body) && body.axes);
     if (shows && ses_body_shape(ses, &body, lens, &shape) && meets(box, &shape, false)) {
       spfx_rect b = shape.bounds;
       bool inside = b.x >= box.x && b.y >= box.y && b.x + b.w <= box.x + box.w && b.y + b.h <= box.y + box.h;
@@ -361,7 +360,10 @@ void ses_view_press(ses_session *ses, const ses_pointer *p) {
     if (!left) return;
     item = ses_item_of(ses, ses_pick(ses, p->position, &point));
     if (item.entity.id)
-      ses_select_item(ses, item, held->add ? SES_SELECT_ADD : held->toggle ? SES_SELECT_TOGGLE : SES_SELECT_ONLY);
+      ses_select_item(ses, item,
+                      held->add      ? SES_SELECT_ADD
+                      : held->toggle ? SES_SELECT_TOGGLE
+                                     : SES_SELECT_ONLY);
     else if (!held->add && !held->toggle)
       ses_select_none(ses);
     return;
@@ -442,7 +444,9 @@ void ses_view_release(ses_session *ses, const ses_pointer *p) {
     if (hold == SES_HOLD_BOX) select_box(ses);
   } else if (held->on_click || (held->empty && held->item.id.value)) {
     ses_select_item(ses, held->item,
-                    held->toggle ? SES_SELECT_TOGGLE : held->add ? SES_SELECT_ADD : SES_SELECT_ONLY);
+                    held->toggle ? SES_SELECT_TOGGLE
+                    : held->add  ? SES_SELECT_ADD
+                                 : SES_SELECT_ONLY);
   } else if (held->empty && !held->add && !held->toggle) {
     ses_select_none(ses);
   }
