@@ -28,9 +28,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Linux, os: ubuntu-24.04 }
-          - { name: macOS, os: macos-15 }
-          - { name: Windows, os: windows-2025 }
+          # Linux draws on Mesa's software drivers without a display, macOS on its own virtual graphics card.
+          - { name: Linux, os: ubuntu-24.04, gpu: "sdl,gl,gles", video: offscreen }
+          - { name: macOS, os: macos-15, gpu: "sdl,gl", video: cocoa }
+          - { name: Windows, os: windows-2025, gpu: none, video: windows }
     defaults:
       run:
         shell: bash
@@ -74,6 +75,9 @@ jobs:
 
       - name: Build and test
         run: cmake --workflow --preset check
+        env:
+          SPFX_GPU_TESTS: ${{ matrix.gpu }}
+          SDL_VIDEO_DRIVER: ${{ matrix.video }}
 
       - name: Keep test output
         if: failure()
@@ -84,4 +88,61 @@ jobs:
             build/dev/test-output
             build/dev/Testing/Temporary/LastTest.log
             .cache/tmp/*.log
+          if-no-files-found: ignore
+
+  # Looks for inputs that crash a parser, guided by the code each input reaches.
+  fuzz:
+    name: Fuzz
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cache/pkg
+            .cache/ccache
+            .cache/fuzz
+          key: fuzz-${{ hashFiles('deps/**', 'cmake/SpfxDeps.cmake') }}-${{ github.sha }}
+          restore-keys: |
+            fuzz-${{ hashFiles('deps/**', 'cmake/SpfxDeps.cmake') }}-
+            fuzz-
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends clang ninja-build ccache libegl-dev libgles-dev \
+            libgl-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
+            libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libdrm-dev libgbm-dev \
+            libdbus-1-dev libibus-1.0-dev libudev-dev
+
+      - name: Build
+        run: |
+          cmake --preset asan -DSPFX_FUZZ=ON
+          cmake --build build/asan --target fuzzers
+
+      # What earlier runs found interesting is kept in the cache, so each run goes further.
+      - name: Fuzz every parser for a minute
+        run: |
+          fuzz_one() {
+            name=$(basename "$1"); name=${name#fuzz_}
+            mkdir -p ".cache/fuzz/$name" crashes
+            "$1" -max_total_time=60 -timeout=10 -rss_limit_mb=4096 -max_len=65536 -print_final_stats=1 \
+              -artifact_prefix="crashes/$name-" ".cache/fuzz/$name" "fuzz/corpus/$name" >"$name.log" 2>&1 ||
+              { echo "::error::fuzz_$name found a problem"; tail -60 "$name.log"; return 1; }
+            grep -E "stat::number_of_executed_units|cov:" "$name.log" | tail -2 | sed "s/^/$name: /"
+          }
+          export -f fuzz_one
+          find build/asan/bin -name 'fuzz_*' -type f -executable -print0 |
+            xargs -0 -P 4 -I{} bash -c 'fuzz_one "{}"'
+
+      - name: Keep crashes
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crashes
+          path: |
+            crashes
+            *.log
           if-no-files-found: ignore

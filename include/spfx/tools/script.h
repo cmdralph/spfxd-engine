@@ -46,6 +46,7 @@ SPFX_API spfx_bytes spfx_script_definitions(spfx_script_env *env);
 
 typedef struct spfx_script_declared_field {
   const char *name, *was, *doc, *unit; // doc is the comment above the line; NULL where absent
+  const char *says;                    // the line of that comment with {} in it: "Jumps {} high"
   spfx_kind kind;
   uint8_t flags;          // SPFX_FIELD_*
   const char *asset_kind; // ASSET

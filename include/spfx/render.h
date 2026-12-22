@@ -25,6 +25,9 @@ typedef struct spfx_view_desc {
   spfx_world *world;  // NULL: the app's world.
   spfx_entity camera; // Zero: the world's active camera.
   spfx_rect rect;     // In pixels. Zero: the whole window.
+  // Lines at every unit: behind everything for a flat camera, on the ground for one with perspective. Further
+  // apart when seen from afar. Zero: none. For editors and debugging.
+  spfx_color grid;
 } spfx_view_desc;
 
 // Adds a view to this frame. Call from `frame`, back to front. The active camera fills the main window first,
