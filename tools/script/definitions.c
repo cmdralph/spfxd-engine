@@ -48,6 +48,10 @@ static const char *const entity_members[] = {
     "rotation", "angle", "scale",    "despawn",        "has",      "add", "remove", "get",
     "set",      "find",  "children", "world_position", "teleport", NULL};
 
+const char *const *sct_entity_members(void) {
+  return entity_members;
+}
+
 static const char *const globals[] = {
     "assert",       "bit32",  "buffer",   "color",  "coroutine", "count",      "each",     "error",
     "getmetatable", "input",  "ipairs",   "math",   "nearest",   "newproxy",   "next",     "pairs",
@@ -94,10 +98,12 @@ static char *pascal(bas_arena *arena, const char *name, const char *suffix) {
   return out;
 }
 
-static const char *component_type(bas_arena *arena, const char *name) {
+const char *sct_component_type(bas_arena *arena, const char *name) {
   static const char *const taken[] = {"color", "entity", "image", "script_self", "self", NULL};
   // Two names that differ only in underscores would give one type.
-  bool plain = !listed(name, taken) && !strstr(name, "__") && name[strlen(name) - 1] != '_';
+  size_t length = strlen(name);
+  bool plain = !listed(name, taken) && !strstr(name, "__") && name[length - 1] != '_';
+  if (length > 6 && !strcmp(name + length - 6, "_asset")) plain = false; // audio_asset and the kind audio.
   return plain ? pascal(arena, name, "") : bas_arena_printf(arena, "Component_%s", name);
 }
 
@@ -185,7 +191,7 @@ static void put_component(def_writer *w, const spfx_type_info *info) {
   const spfx_item_meta *meta = find_meta(w, info->name, false);
   put(w, "\n");
   put_doc(w, "", meta ? meta->doc : NULL, NULL);
-  putf(w, "declare extern type %s with\n", component_type(w->arena, info->name));
+  putf(w, "declare extern type %s with\n", sct_component_type(w->arena, info->name));
   for (uint32_t i = 0; i < info->field_count; i++) {
     const spfx_field_info *field = &info->fields[i];
     if (field->count > 1 || !usable(field->name)) continue;
@@ -208,9 +214,9 @@ static bool is_method(const spfx_function_info *function) {
          function->params[0].count <= 1;
 }
 
-static bool is_offered(const spfx_function_info *function) {
-  if (!usable(function->name) || listed(function->name, is_method(function) ? entity_members : globals))
-    return false;
+bool sct_function_offered(const spfx_function_info *function, bool *method) {
+  *method = is_method(function);
+  if (!usable(function->name) || listed(function->name, *method ? entity_members : globals)) return false;
   for (uint32_t i = 0; i < function->param_count; i++)
     if (function->params[i].count > 1 || function->params[i].kind == SPFX_KIND_RECT) return false;
   return function->result != SPFX_KIND_RECT;
@@ -243,8 +249,18 @@ static void put_function(def_writer *w, const spfx_function_info *function) {
 
 static void put_functions(def_writer *w, bool methods) {
   const spfx_function_info *function;
+  bool method;
   for (uint32_t i = 0; (function = spfx_registry_function(w->registry, i)); i++)
-    if (is_method(function) == methods && is_offered(function)) put_function(w, function);
+    if (sct_function_offered(function, &method) && method == methods) put_function(w, function);
+}
+
+// A component with the name of a method: entity.name is the method, and spfx.need still gives the component.
+static bool hidden_by_method(const def_writer *w, const char *component) {
+  const spfx_function_info *function;
+  bool method;
+  for (uint32_t i = 0; (function = spfx_registry_function(w->registry, i)); i++)
+    if (!strcmp(function->name, component) && sct_function_offered(function, &method) && method) return true;
+  return false;
 }
 
 // ---- Fixed parts ----
@@ -419,14 +435,15 @@ spfx_str sct_definitions(const spfx_registry *registry, const spfx_meta *const *
 
   put(&w, entity_head);
   for (size_t i = 0; i < count; i++)
-    putf(&w, "    read %s: %s?\n", components[i], component_type(arena, components[i]));
+    if (!hidden_by_method(&w, components[i]))
+      putf(&w, "    read %s: %s?\n", components[i], sct_component_type(arena, components[i]));
   put(&w, entity_tail);
   put_functions(&w, true);
   put(&w, "end\n");
 
   put(&w, script_part);
   for (size_t i = 0; i < count; i++)
-    putf(&w, "        read %s: %s,\n", components[i], component_type(arena, components[i]));
+    putf(&w, "        read %s: %s,\n", components[i], sct_component_type(arena, components[i]));
   put(&w, tail);
   put_functions(&w, false);
 

@@ -180,6 +180,8 @@ static void name_too_long(parts *p) {
   memset(name, 'n', sizeof(name));
   put(p, CKD_FLDS, 0, add_text(p, name, sizeof(name)));
 }
+EDIT(name_with_control, put(p, CKD_TYPE, 0, add_text(p, "co\nin", 5)))
+EDIT(name_with_delete, put(p, CKD_VALS, 0, add_text(p, "slow\x7f", 5)))
 EDIT(type_reserved, put(p, CKD_TYPE, 20, 1))
 EDIT(type_twice, put(p, CKD_TYPE, TYPE_KITCHEN * 24, get(p->data[CKD_TYPE])))
 EDIT(row_too_large, put(p, CKD_TYPE, TYPE_KITCHEN * 24 + 8, SPFX_MAX_COMPONENT_SIZE + 1))
@@ -274,8 +276,10 @@ static const damage damages[] = {
     {"text count", text_count, NULL, "cooked.damaged", "promises"},
     {"name past the text", name_past_text, NULL, "cooked.damaged", "no text starts"},
     {"name inside a text", name_inside_text, NULL, "cooked.damaged", "no text starts"},
-    {"empty name", name_empty, NULL, "cooked.damaged", "empty or too long"},
-    {"long name", name_too_long, NULL, "cooked.damaged", "empty or too long"},
+    {"empty name", name_empty, NULL, "cooked.damaged", "empty, too long"},
+    {"long name", name_too_long, NULL, "cooked.damaged", "empty, too long"},
+    {"line break in a name", name_with_control, NULL, "cooked.damaged", "not plain text"},
+    {"delete in a name", name_with_delete, NULL, "cooked.damaged", "not plain text"},
     {"type reserved", type_reserved, NULL, "cooked.damaged", "is broken"},
     {"type twice", type_twice, NULL, "cooked.damaged", "is there twice"},
     {"row too large", row_too_large, NULL, "cooked.too-big", "4097 bytes"},
