@@ -84,7 +84,7 @@ static float value_span(spfx_ui *ui, const ui_surface *s, const ui_node *n) {
 
 // The room the prefix and the unit take, with their gap. A number must never look like another one, so when
 // room lacks the unit goes first, then the prefix, and only then is the value cut, which shows.
-static void number_sides(spfx_ui *ui, const ui_surface *s, const ui_node *n, float *before, float *after) {
+void ui_number_sides(spfx_ui *ui, const ui_surface *s, const ui_node *n, float *before, float *after) {
   const ui_number *d = n->widget;
   float gap = spfx_ui_points(ui, UI_XS);
   float room = n->rect.w - (float)(n->pad[UI_X][0] + n->pad[UI_X][1]) + 0.5f / s->scale;
@@ -98,7 +98,7 @@ static void number_sides(spfx_ui *ui, const ui_surface *s, const ui_node *n, flo
 // Where the value shows: between the prefix and the unit.
 static spfx_rect number_area(spfx_ui *ui, const ui_surface *s, const ui_node *n) {
   float before, after;
-  number_sides(ui, s, n, &before, &after);
+  ui_number_sides(ui, s, n, &before, &after);
   float left = (float)n->pad[UI_X][0] + before, right = (float)n->pad[UI_X][1] + after;
   return (spfx_rect){n->rect.x + left, n->rect.y, BAS_MAX(n->rect.w - left - right, 0.0f), n->rect.h};
 }
@@ -138,7 +138,7 @@ static void number_paint(spfx_ui_draw *draw, const ui_node *n) {
                       spfx_ui_points(ui, SPFX_UI_N_BORDER_W), danger);
   }
   float before, after;
-  number_sides(ui, s, n, &before, &after);
+  ui_number_sides(ui, s, n, &before, &after);
   if (before > 0) draw_side(draw, n, d->prefix, r.x + (float)n->pad[UI_X][0]);
   if (after > 0)
     draw_side(draw, n, d->unit, r.x + r.w - (float)n->pad[UI_X][1] - ui_text_span(ui, s, n, d->unit));

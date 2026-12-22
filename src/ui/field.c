@@ -416,10 +416,8 @@ ui_line_view ui_line_look(spfx_ui *ui, const ui_line *line) {
 // The caret in points, relative to the top left of the text.
 static spfx_rect caret_rect(const ui_surface *s, const txt_layout *layout, const ui_line_view *view) {
   spfx_rect c = txt_layout_caret(layout, (txt_pos){(uint32_t)view->caret, view->trailing});
-  // It ends where the letter after it begins, so that it covers none of it. After the last letter it begins
-  // where the text ends. An empty line has a placeholder or nothing after it.
-  float before = view->caret < view->len || !view->len ? UI_CARET_W : 0;
-  return (spfx_rect){c.x / s->scale - before, c.y / s->scale, UI_CARET_W, c.h / s->scale};
+  // Centred on the gap between the letters; at the very start it reaches into the padding.
+  return (spfx_rect){c.x / s->scale - UI_CARET_W / 2, c.y / s->scale, UI_CARET_W, c.h / s->scale};
 }
 
 void ui_line_follow(spfx_ui *ui, ui_surface *s, const ui_node *node, ui_line *line, const ui_line_view *view,
@@ -480,7 +478,8 @@ void ui_line_paint(spfx_ui_draw *draw, const ui_node *node, const ui_line *line,
     highlight(draw, layout, origin, view->select_from, view->select_to, 0, ui_color(ui, SPFX_UI_C_SELECTION));
   ui_draw_layout(draw, layout, origin, color);
   highlight(draw, layout, origin, view->under_from, view->under_to, 1, color);
-  if (focused && caret_shows(ui, line)) {
+  // While something is selected, the selection says where typing goes.
+  if (focused && view->select_from == view->select_to && caret_shows(ui, line)) {
     spfx_rect c = caret_rect(draw->surface, layout, view);
     c.x += origin.x;
     c.y += origin.y;

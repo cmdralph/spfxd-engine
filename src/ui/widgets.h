@@ -71,6 +71,10 @@ void ui_part(spfx_ui *ui, spfx_ui_box box);
 
 // ---- number.c ----
 
+// The room a number's prefix and unit take, with their gap, in points; 0 for one that is left out because the
+// value would be cut.
+void ui_number_sides(spfx_ui *ui, const ui_surface *s, const ui_node *n, float *before, float *after);
+
 // Where a slider's handle is, in points. False while there is none, such as for several values.
 bool ui_slider_handle(const spfx_ui *ui, const ui_node *node, spfx_rect *out);
 
