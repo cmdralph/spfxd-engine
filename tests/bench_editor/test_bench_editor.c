@@ -396,3 +396,52 @@ TEST(a_narrow_window_loses_the_step_and_then_the_word) {
     desk_close(&d);
   }
 }
+
+// The name of a file that is gone is what to look for, so it has the empty column too.
+TEST(the_name_of_a_missing_file_runs_into_the_empty_column) {
+  desk d;
+  if (!desk_open(&d, "gone", LOOK_BENCH, LOOK_LIGHT, 1)) return;
+  desk_select(&d, "Fox");
+  CHECK(desk_has(&d, "table/Image/other"));
+  char file[1000];
+  snprintf(file, sizeof(file), "%s/art/fox.png", d.root);
+  CHECK(!remove(file));
+  if (!desk_open_again(&d)) return;
+  desk_select(&d, "Fox");
+  CHECK(!desk_has(&d, "table/Image/other"));
+  CHECK(rect(&d, "table/Image/now").w > rect(&d, "table/Color/now").w + 50);
+  desk_close(&d);
+}
+
+TEST(a_line_of_the_strip_goes_and_fixes_by_the_keyboard) {
+  desk d;
+  if (!desk_open(&d, "keys", LOOK_BENCH, LOOK_LIGHT, 1)) return;
+  CHECK(desk_press(&d, "strip/latest"));
+  desk_frames(&d, 4);
+  CHECK_STR(desk_chosen(&d), "");
+  spfx_ui_focus(d.look->ui, spfx_ui_find(d.look->ui, d.look->screen, "strip/lines"));
+  desk_frames(&d, 4);
+  desk_key(&d, 0, SPFX_UI_KEY_ENTER); // On the problem's first row.
+  desk_frames(&d, 10);
+  CHECK_STR(desk_chosen(&d), "Signpost");
+  desk_key(&d, 0, SPFX_UI_KEY_DOWN); // Its second, with what to do.
+  desk_frames(&d, 4);
+  desk_key(&d, 0, SPFX_UI_KEY_ENTER);
+  desk_frames(&d, 10);
+  CHECK_INT(d.look->trouble_count, 0);
+
+  // A problem about a thing that has been deleted chooses nothing and does nothing else.
+  desk_do(&d, LOOK_DO_UNDO);
+  desk_frames(&d, 10);
+  CHECK_INT(d.look->trouble_count, 1);
+  desk_select(&d, "Signpost");
+  size_t things = desk_things(&d);
+  CHECK(ses_delete_selection(d.ses));
+  redraw(&d);
+  CHECK_INT(desk_things(&d), things - 1);
+  if (desk_has(&d, "lines/place/go")) CHECK(desk_press(&d, "lines/place/go"));
+  desk_frames(&d, 10);
+  CHECK_STR(desk_chosen(&d), "");
+  CHECK_INT(desk_things(&d), things - 1);
+  desk_close(&d);
+}

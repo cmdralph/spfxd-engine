@@ -235,8 +235,12 @@ static void list(look *l, float height) {
     spfx_ui_signal signal = spfx_ui_get_signal(l->ui, box);
     line at = all[row];
     const ses_problem *p = at.part == PLAYED ? NULL : &l->problems[at.problem];
-    // By the keyboard, the row itself goes where its link goes.
-    if (p && signal.activated && signal.focus_ring && at.part != REMEDY) look_ask(l, LOOK_DO_GO, at.problem);
+    // By the keyboard Tab passes the buttons in the rows by, so a row does what its button does: the one
+    // with the fix fixes, any other goes to the place.
+    if (p && signal.activated && signal.focus_ring) {
+      bool fix = at.part == REMEDY && p->fix && l->play == SES_EDITING;
+      look_ask(l, fix ? LOOK_DO_FIX : LOOK_DO_GO, at.problem);
+    }
     switch ((part)at.part) {
     case SAID: said(l, box, p, at.problem); break;
     case REMEDY: remedy(l, box, p, at.problem); break;
