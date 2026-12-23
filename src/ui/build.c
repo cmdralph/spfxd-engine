@@ -6,6 +6,7 @@
 #define SEED_KIND  0xc949c7dec4a0a1b3ull // used as a name.
 #define SEED_POPUP 0xb492b66fbe98f273ull
 #define SEED_ROOT  0x9ddfea08eb382d69ull
+#define SEED_CELL  0x8f14e45fceea167aull // A cell's key is none of the row numbers.
 
 // ---- Nodes ----
 
@@ -112,6 +113,17 @@ static ui_node *claim_node(spfx_ui *ui, ui_surface *s, uint64_t parent_id, uint6
     }
   }
   return n ? n : node_new(ui, s, id);
+}
+
+// The list around the open row if its cells are known by their keys alone, or NULL. A row itself, whose
+// parent is the list, is not one of them.
+static const ui_node *cells_of(const spfx_ui *ui, const ui_surface *s) {
+  for (int d = ui->depth - 1; d > 0; d--) {
+    const ui_node *n = ui_at(s, ui->stack[d]);
+    if (n->decl.widget == UI_W_LIST) return n->decl.keyed_cells ? n : NULL;
+    if (n->decl.widget == UI_W_POPUP || n->decl.widget == UI_W_MENU) break;
+  }
+  return NULL;
 }
 
 // ---- Declaring ----
@@ -236,7 +248,9 @@ ui_node *ui_open(spfx_ui *ui, const spfx_ui_box *box, ui_widget widget, const ch
     n = claim_node(ui, s, above->id, hash);
     above = overlay(ui, s);
   } else {
-    n = claim_node(ui, s, above->id, name_hash(box, widget, name));
+    const ui_node *cells = box->key ? cells_of(ui, s) : NULL;
+    n = cells ? claim_node(ui, s, cells->id, bas_hash(&box->key, sizeof(box->key), SEED_CELL))
+              : claim_node(ui, s, above->id, name_hash(box, widget, name));
   }
   if (n->born == ui->pass && floats) n->shown_t = 0;
   if (n->born == ui->pass && (box->flags & (SPFX_UI_SCROLL_X | SPFX_UI_SCROLL_Y))) recall_scroll(s, n);

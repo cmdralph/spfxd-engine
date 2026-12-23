@@ -185,7 +185,7 @@ typedef struct spfx_ui_box {
   uint64_t key; // An entity or object id.
   const char *text;
   const char *label; // Accessible name, when it is not the text.
-  const char *tip;   // Tooltip and accessible description.
+  const char *tip; // Tooltip and accessible description. One that only repeats `text` shows while it is cut.
   spfx_ui_size width, height;
   spfx_ui_size gap, pad_x, pad_y; // PT or TOKEN.
   uint32_t flags;

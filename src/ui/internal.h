@@ -104,6 +104,7 @@ typedef struct ui_decl {
   bool context_menu;   // Takes secondary clicks.
   bool no_click_focus; // A press never gives it the focus, so the keyboard stays with a game being tuned.
   bool cancels;        // While it is edited, Escape goes to it, whatever has the focus.
+  bool keyed_cells;    // A list whose rows hold boxes that are known by their keys alone.
   float grab;          // Points its hit area reaches beyond it, over its neighbours: splitters.
   // Popups only.
   uint8_t place;    // ui_place

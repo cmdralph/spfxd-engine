@@ -268,6 +268,7 @@ void spfx_ui_list_begin(spfx_ui *ui, const char *name, const spfx_ui_list_desc *
   ui_node *n = ui_open(ui, &box, UI_W_LIST, name);
   if (!n->id) return;
   ui_surface *s = ui->building;
+  n->decl.keyed_cells = desc->keyed_cells;
   ui_list *l = ui_widget_state(ui, n, sizeof(*l), list_drop);
   double height = ui_row_height(ui, s, desc->row_height);
   int64_t count = BAS_MAX(desc->count, 0);
