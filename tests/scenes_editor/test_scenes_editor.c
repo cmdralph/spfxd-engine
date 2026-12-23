@@ -33,6 +33,13 @@ TEST(another_scene_opens_without_a_question) {
     desk_select(&d, "Fox");
     desk_do(&d, LOOK_DO_DUPLICATE);
     size_t things = desk_things(&d);
+    if (way == LOOK_PAGES) {
+      // On a thing's page the scene's name leads to the page of the scene, and there it opens the list.
+      CHECK(desk_press(&d, "scenes"));
+      desk_frames(&d, 15);
+      CHECK_INT(ses_selection(d.ses, NULL, 0), 0);
+      CHECK(!desk_has(&d, "all scenes"));
+    }
     CHECK(desk_press(&d, "scenes"));
     desk_frames(&d, 5);
     CHECK(desk_has(&d, "all scenes/cave"));
@@ -47,6 +54,7 @@ TEST(another_scene_opens_without_a_question) {
     CHECK_INT(ses_selection(d.ses, NULL, 0), 0);
     CHECK(ses_unsaved(d.ses)); // Nothing was lost.
 
+    if (way == LOOK_PAGES) desk_select(&d, "Bat"); // The shortcut needs no way over the scene's page.
     desk_do(&d, LOOK_DO_SCENES);
     CHECK(desk_press(&d, "all scenes/dusk"));
     desk_settle(&d);

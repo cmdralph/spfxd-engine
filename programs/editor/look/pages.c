@@ -3,10 +3,16 @@
 #include "look/parts.h"
 
 #define PAGE_SHARE  0.44f
+#define PAGE_LEAST  380.0f
 #define TEXT_W      620.0f
 #define EDGE        40.0f
 #define NARROW      1000.0f // Below this the page is under the scene.
-#define SHORT_INDEX 106.0f  // Three rows: what is chosen, and what the fade lies on.
+#define INDEX_ROWS  7       // At every size, so that the scene keeps the rest.
+#define INDEX_LEAST 90.0f
+#define INDEX_MOST  420.0f
+#define SCENE_LEAST 200.0f // What a dragged index leaves of the scene.
+#define SHORT_INDEX 106.0f // Three rows: what is chosen, and what the fade lies on.
+#define UNSEEN      0.999f
 
 static bool about_page(const look *l, const ses_problem *p) {
   if (p->severity == SPFX_NOTE) return false;
@@ -27,20 +33,30 @@ static void troubles(look *l) {
   }
 }
 
-static void page(look *l, bool below) {
-  uint64_t about = look_node_id(l->chosen) + l->chosen_count + 1; // Another thing's page starts at its top.
+// How faded the text is: another thing's page comes in over 120 ms. `stays` is a box that is always there.
+static float fading(look *l, spfx_ui_id stays) {
+  uint64_t about = look_node_id(l->chosen) + l->chosen_count + 1;
+  if (about != l->page_about) l->page_turns++;
+  l->page_about = about;
+  float turn = (float)l->page_turns;
+  float at = spfx_ui_animate(l->ui, stays, 0, turn, SPFX_UI_D_FADE);
+  return fminf(fmaxf(turn - at, 0), UNSEEN);
+}
+
+static void page(look *l, spfx_ui_size width, float fade) {
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "page",
-                                      .key = about,
+                                      .key = l->page_about, // Another thing's page starts at its top.
                                       .label = l->title,
                                       .style = l->classes[LOOK_SIDE],
-                                      .width = below ? SPFX_UI_GROW : SPFX_UI_PT(l->side[LOOK_PAGES][1]),
+                                      .width = width,
                                       .height = SPFX_UI_GROW,
                                       .pad_x = SPFX_UI_PT(EDGE),
                                       .pad_y = SPFX_UI_PT(EDGE - 8),
                                       .flags = SPFX_UI_SCROLL_Y});
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "text",
                                       .width = {.kind = SPFX_UI_SIZE_GROW, .value = 1, .max = TEXT_W},
-                                      .gap = LOOK_TOKEN(SPACE_XL)});
+                                      .gap = LOOK_TOKEN(SPACE_XL),
+                                      .fade = fade});
   look_pages_head(l);
   troubles(l);
   if (!l->chosen_count) look_pages_scene(l);
@@ -50,35 +66,50 @@ static void page(look *l, bool below) {
 }
 
 // A narrow window: the page goes under the scene, and the index becomes a short list between them.
-static void one_below_the_other(look *l, float wide, float high) {
-  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "pages", .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
+static void one_below_the_other(look *l, float wide, float high, float fade) {
   look_scene(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_PT(floorf(high * 0.4f))});
-  look_pages_bar(l, wide);
-  look_index(l, wide, SHORT_INDEX);
+  look_pages_bar(l);
+  // The field for finding is added to the three rows, not taken from them: the page below can give it.
+  look_index(l, wide, SHORT_INDEX + (l->finding ? look_index_find_height(l) : 0));
   spfx_ui_separator(l->ui);
-  page(l, true);
+  page(l, SPFX_UI_GROW, fade);
+}
+
+static void side_by_side(look *l, float wide, float high, float fade) {
+  float *kept = l->side[LOOK_PAGES]; // The height of the index and the width of the page; 0: as it comes.
+  float most = TEXT_W + 2 * EDGE;
+  float page_width =
+      kept[1] > 0 ? fminf(fmaxf(kept[1], PAGE_LEAST), most) : floorf(fminf(wide * PAGE_SHARE, most));
+  float row = spfx_ui_points(l->ui, SPFX_UI_N_ROW_H), bar = spfx_ui_points(l->ui, SPFX_UI_N_BAR_H);
+  float rows = INDEX_ROWS * row + 2 * spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S);
+  float height = kept[0] > 0 ? kept[0] : rows;
+  height = fminf(height, fmaxf(INDEX_LEAST, high - bar - SCENE_LEAST));
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "left", .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
+  look_scene(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
+  look_pages_bar(l);
+  look_divider(l, "Height of the index", SPFX_UI_END, &kept[0], height, INDEX_LEAST, INDEX_MOST);
+  look_index(l, wide - page_width, height);
   spfx_ui_end(l->ui);
+  look_divider(l, "Width of the page", SPFX_UI_END, &kept[1], page_width, PAGE_LEAST, most);
+  page(l, SPFX_UI_PT(page_width), fade);
 }
 
 void look_pages(look *l) {
   spfx_window_info window = spfx_get_window(l->app);
-  float wide = (float)window.width / l->zoom, *side = l->side[LOOK_PAGES];
-  if (wide < NARROW) {
-    one_below_the_other(l, wide, (float)window.height / l->zoom);
-    return;
-  }
-  if (side[1] <= 0) side[1] = floorf(fminf(wide * PAGE_SHARE, TEXT_W + 2 * EDGE));
-  if (side[0] <= 0) side[0] = 226; // Seven rows, so that none is cut in two at the top.
-  spfx_ui_begin(
-      l->ui,
-      &(spfx_ui_box){.id = "pages", .layout = SPFX_UI_ROW, .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
-  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "left", .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
-  look_scene(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
-  look_pages_bar(l, wide - side[1]);
-  spfx_ui_splitter(l->ui, "Height of the index", SPFX_UI_END, &side[0], 90, 420);
-  look_index(l, wide - side[1], side[0]);
+  float wide = (float)window.width / l->zoom, high = (float)window.height / l->zoom;
+  bool narrow = wide < NARROW;
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "pages",
+                                      .layout = narrow ? SPFX_UI_COLUMN : SPFX_UI_ROW,
+                                      .width = SPFX_UI_GROW,
+                                      .height = SPFX_UI_GROW});
+  float fade = fading(l, spfx_ui_last_id(l->ui));
+  if (narrow)
+    one_below_the_other(l, wide, high, fade);
+  else
+    side_by_side(l, wide, high, fade);
   spfx_ui_end(l->ui);
-  spfx_ui_splitter(l->ui, "Width of the page", SPFX_UI_END, &side[1], 380, TEXT_W + 2 * EDGE);
-  page(l, false);
-  spfx_ui_end(l->ui);
+  if (!l->to_scene) return;
+  l->to_scene = false; // Only now, because all of the screen was built about what was chosen.
+  ses_select_none(l->ses);
+  spfx_ui_invalidate(l->ui, l->screen);
 }

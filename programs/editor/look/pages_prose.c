@@ -1,39 +1,24 @@
-// The sentences of Pages: words that wrap, links among them, and a property said as a sentence with its value
-// in it (docs/design/pages.md).
+// The sentences of Pages: words that wrap, links among them, lists said as a person says them, and a property
+// as a sentence with its value in it (docs/design/pages.md).
 #include "look/parts.h"
 
 #include <ctype.h>
+
+float look_prose_size(look *l) {
+  return spfx_ui_points(l->ui, SPFX_UI_N_TEXT_L);
+}
 
 void look_prose_heading(look *l, const char *text) {
   spfx_ui_label(l->ui, text,
                 &(spfx_ui_box){.id = "heading",
                                .role = SPFX_UI_ROLE_HEADING,
                                .style = l->classes[LOOK_STRONG],
-                               .text_size = spfx_ui_points(l->ui, SPFX_UI_N_TEXT_L)});
+                               .text_size = look_prose_size(l)});
 }
 
 void look_prose_part(look *l, const char *id, uint64_t key) {
   spfx_ui_begin(l->ui,
                 &(spfx_ui_box){.id = id, .key = key, .width = SPFX_UI_GROW, .gap = LOOK_TOKEN(SPACE_S)});
-}
-
-void look_prose_word(look *l, const char *from, size_t length, bool glued) {
-  spfx_ui_label(l->ui, look_text(l, "%.*s", (int)length, from),
-                &(spfx_ui_box){.id = "word", .role = SPFX_UI_ROLE_HIDDEN, .flags = glued ? SPFX_UI_GLUE : 0});
-}
-
-static void words_to(look *l, const char *from, const char *to) {
-  while (from < to) {
-    while (from < to && *from == ' ') from++;
-    const char *end = from;
-    while (end < to && *end != ' ') end++;
-    if (end > from) look_prose_word(l, from, (size_t)(end - from), ispunct((unsigned char)*from) != 0);
-    from = end;
-  }
-}
-
-void look_prose(look *l, const char *text) {
-  words_to(l, text, text + strlen(text));
 }
 
 void look_prose_begin(look *l, const char *id, const char *label) {
@@ -47,6 +32,77 @@ void look_prose_begin(look *l, const char *id, const char *label) {
                                       .flags = SPFX_UI_WRAP});
 }
 
+static void word(look *l, const char *from, size_t length, uint16_t style, bool glued) {
+  spfx_ui_label(l->ui, look_text(l, "%.*s", (int)length, from),
+                &(spfx_ui_box){.id = "word",
+                               .role = SPFX_UI_ROLE_HIDDEN,
+                               .style = style,
+                               .text_size = look_prose_size(l),
+                               .flags = glued ? SPFX_UI_GLUE : 0});
+}
+
+void look_prose_word(look *l, const char *from, size_t length, bool glued) {
+  word(l, from, length, 0, glued);
+}
+
+static void words_to(look *l, const char *from, const char *to, uint16_t style) {
+  while (from < to) {
+    while (from < to && *from == ' ') from++;
+    const char *end = from;
+    while (end < to && *end != ' ') end++;
+    if (end > from) word(l, from, (size_t)(end - from), style, ispunct((unsigned char)*from) != 0);
+    from = end;
+  }
+}
+
+void look_prose(look *l, const char *text) {
+  words_to(l, text, text + strlen(text), 0);
+}
+
+void look_prose_muted(look *l, const char *text) {
+  words_to(l, text, text + strlen(text), SPFX_UI_STYLE_MUTED);
+}
+
+bool look_prose_link(look *l, const char *id, uint64_t key, const char *text, const char *tip) {
+  return spfx_ui_button(
+      l->ui, text,
+      &(spfx_ui_box){
+          .id = id, .key = key, .tip = tip, .style = SPFX_UI_STYLE_LINK, .text_size = look_prose_size(l)});
+}
+
+size_t look_prose_can(const look *l, look_verb *verbs, size_t count) {
+  size_t kept = 0;
+  for (size_t i = 0; i < count; i++)
+    if (look_can(l, verbs[i].what, NULL)) verbs[kept++] = verbs[i];
+  return kept;
+}
+
+// The first letter of a sentence that begins with a verb.
+static const char *capital(look *l, const char *text) {
+  return look_text(l, "%c%s", toupper((unsigned char)text[0]), text + 1);
+}
+
+void look_prose_list(look *l, const look_verb *verbs, size_t count, bool first, bool comma) {
+  for (size_t i = 0; i < count; i++) {
+    look_verb v = verbs[i];
+    if (!i && first && v.before) v.before = capital(l, v.before);
+    if (!i && first && !v.before) v.link = capital(l, v.link);
+    if (i && i + 1 == count) look_prose(l, "or");
+    if (v.before) look_prose(l, v.before);
+    const char *id = look_action_of(v.what)->id;
+    if (look_prose_link(l, id, 0, v.link, look_tip(l, v.what, look_words(l, v.what)))) look_ask(l, v.what, 0);
+    if (v.after) look_prose(l, v.after);
+    // No comma between the last two, unless the sentence needs one to be read.
+    if (i + 2 < count || (i + 2 == count && comma)) look_prose_word(l, ",", 1, true);
+  }
+}
+
+void look_prose_stop_first(look *l) {
+  look_prose(l, "Stop the game to change more than these values.");
+  if (look_prose_link(l, "stop", 0, "Stop", look_tip(l, LOOK_DO_PLAY, "Stop and go back to editing")))
+    look_ask(l, LOOK_DO_PLAY, 0);
+}
+
 // What a tried value was, and both ways out, behind the sentence it belongs to: the eye is there already.
 static void tried(look *l, const look_prop *p) {
   if (!p->tuned || l->held == p->id) return;
@@ -54,15 +110,19 @@ static void tried(look *l, const look_prop *p) {
   const char *what, *other = look_other(l, p, &what);
   look_prose(l, p->live ? "It was" : "You tried");
   spfx_ui_label(l->ui, look_text(l, "%s.", other),
-                &(spfx_ui_box){.id = "other", .style = p->live ? 0 : SPFX_UI_STYLE_CHANGED});
+                &(spfx_ui_box){.id = "other",
+                               .style = p->live ? 0 : SPFX_UI_STYLE_CHANGED,
+                               .text_size = look_prose_size(l)});
   look_gap(l, 2);
   if (spfx_ui_button(l->ui, "Keep",
                      &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK,
+                                    .text_size = look_prose_size(l),
                                     .tip = c->cannot_keep ? c->cannot_keep : "Write it into the scene",
                                     .flags = c->cannot_keep ? SPFX_UI_DISABLED : 0}))
     look_ask(l, LOOK_DO_KEEP, p->change);
   look_gap(l, 2);
-  if (spfx_ui_button(l->ui, "Discard", &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))
+  if (spfx_ui_button(l->ui, "Discard",
+                     &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK, .text_size = look_prose_size(l)}))
     look_ask(l, LOOK_DO_DISCARD, p->change);
 }
 
@@ -71,7 +131,7 @@ static void sentence(look *l, const look_prop *p, const char *says) {
   const char *hole = strstr(says, "{}");
   if (!hole) hole = says + strlen(says);
   look_prose_begin(l, p->p.key, p->p.label);
-  words_to(l, says, hole);
+  words_to(l, says, hole, 0);
   look_value(l, p, LOOK_IN_SENTENCE);
   if (*hole) look_prose(l, hole + 2);
   // A box to tick ends no sentence.
@@ -98,10 +158,12 @@ void look_prose_prop(look *l, const look_prop *p) {
     return;
   }
   look_prose_begin(l, p->p.key, p->p.label);
-  spfx_ui_label(
-      l->ui, p->p.label,
-      &(spfx_ui_box){
-          .id = "label", .width = LOOK_TOKEN(LABEL_W), .style = SPFX_UI_STYLE_MUTED, .tip = p->p.doc});
+  spfx_ui_label(l->ui, p->p.label,
+                &(spfx_ui_box){.id = "label",
+                               .width = LOOK_TOKEN(LABEL_W),
+                               .style = SPFX_UI_STYLE_MUTED,
+                               .text_size = look_prose_size(l),
+                               .tip = p->p.doc});
   look_value(l, p, LOOK_IN_SENTENCE);
   tried(l, p);
   spfx_ui_end(l->ui);

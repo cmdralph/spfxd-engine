@@ -1,11 +1,83 @@
-// The line under the scene: playing, what was tried, what is wrong, and the tools.
+// The line under the scene. While editing: playing, what was tried, what is wrong, and the tools. While the
+// game runs, the tools leave, because none of them does anything then (docs/design/pages.md).
 #include "look/parts.h"
 
-#define ROOMY 780.0f // From this width on, every control of the bar fits with its words.
-#define TIGHT 560.0f // Below this, only what can't be done anywhere else stays.
+#define STEP_W 56.0f // The room of the size of a step, and of the zoom (parts.c).
+#define WORD_W 80.0f // More than "problem" and "problems" take.
+#define LEVELS 4     // Of what can leave.
 
-void look_pages_bar(look *l, float width) {
-  bool playing = l->play != SES_EDITING, roomy = width >= ROOMY, tight = width < TIGHT;
+// What leaves a line that is too narrow, one after the other: the size of a step and the zoom, undo and redo,
+// the magnet, and last the word behind the number of problems.
+static float freed_by(look *l, int level) {
+  float control = spfx_ui_points(l->ui, SPFX_UI_N_CONTROL_H), gap = spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S);
+  switch (level) {
+  case 1: return 2 * (STEP_W + gap);
+  case 2: return 2 * (control + gap);
+  case 3: return control + gap;
+  default: return WORD_W;
+  }
+}
+
+// Takes up what is left, and says by how little or much the line misses. Measured in the last build.
+static void room(look *l) {
+  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "room",
+                                     .width = SPFX_UI_GROW,
+                                     .height = LOOK_TOKEN(CONTROL_H),
+                                     .role = SPFX_UI_ROLE_HIDDEN});
+  spfx_rect space = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui));
+  if (space.h <= 0) return; // Not laid out yet.
+  int level = l->bar_level;
+  if (space.w < 1 && level < LEVELS)
+    level++;
+  else if (level > 0 && space.w >= freed_by(l, level) + 1)
+    level--;
+  if (level == l->bar_level) return;
+  l->bar_level = level;
+  spfx_ui_invalidate(l->ui, l->screen);
+}
+
+static void tried(look *l) {
+  if (!l->tried_count) return;
+  look_gap(l, 8);
+  spfx_ui_label(l->ui,
+                l->tried_count == 1 ? "1 value tried" : look_text(l, "%zu values tried", l->tried_count),
+                &(spfx_ui_box){.id = "tried", .style = SPFX_UI_STYLE_CHANGED});
+  if (spfx_ui_button(l->ui, l->tried_count > 1 ? "Keep all" : "Keep",
+                     &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))
+    look_ask(l, LOOK_DO_KEEP_ALL, 0);
+  if (spfx_ui_button(l->ui, l->tried_count > 1 ? "Discard all" : "Discard",
+                     &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))
+    look_ask(l, LOOK_DO_DISCARD_ALL, 0);
+}
+
+static void problems(look *l) {
+  if (!l->trouble_count) return;
+  const char *all = l->trouble_count == 1 ? "1 problem" : look_text(l, "%zu problems", l->trouble_count);
+  bool short_of_room = l->bar_level >= 4;
+  if (spfx_ui_button(l->ui, short_of_room ? look_text(l, "%zu", l->trouble_count) : all,
+                     &(spfx_ui_box){.id = "problems",
+                                    .label = all,
+                                    .tip = look_tip(l, LOOK_DO_PROBLEM, "Show the next problem"),
+                                    .icon = SPFX_UI_ICON_PROBLEM,
+                                    .style = SPFX_UI_STYLE_QUIET}))
+    look_ask(l, LOOK_DO_PROBLEM, 0);
+}
+
+static void tools(look *l) {
+  look_add_button(l);
+  if (l->bar_level < 2) look_history(l);
+  if (l->bar_level < 1) {
+    look_snap(l, false);
+    if (ses_view_snap(l->ses) <= 0) look_gap(l, STEP_W); // The number comes without moving anything.
+    look_zoom(l);
+  } else if (l->bar_level < 3) {
+    look_icon_button(l, SPFX_UI_ICON_SNAP, "Snap to steps", LOOK_DO_SNAP, ses_view_snap(l->ses) > 0);
+  }
+  look_scene_more(l);
+}
+
+void look_pages_bar(look *l) {
+  bool playing = l->play != SES_EDITING;
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "controls",
                                       .label = "Tools",
                                       .style = l->classes[LOOK_SIDE],
@@ -14,42 +86,17 @@ void look_pages_bar(look *l, float width) {
                                       .gap = LOOK_TOKEN(SPACE_S),
                                       .pad_x = LOOK_TOKEN(SPACE_L),
                                       .width = SPFX_UI_GROW,
-                                      .height = LOOK_TOKEN(BAR_H)});
+                                      .height = LOOK_TOKEN(BAR_H),
+                                      .flags = SPFX_UI_CLIP});
   look_transport(l, true, true);
-  if (playing)
+  if (playing) {
     spfx_ui_label(l->ui, "Playing a copy", &(spfx_ui_box){.id = "copy", .style = SPFX_UI_STYLE_MUTED});
-  if (l->tried_count && !(tight && playing)) {
-    look_gap(l, 8);
-    spfx_ui_label(l->ui,
-                  l->tried_count == 1 ? "1 value tried" : look_text(l, "%zu values tried", l->tried_count),
-                  &(spfx_ui_box){.id = "tried", .style = SPFX_UI_STYLE_CHANGED});
-    if (spfx_ui_button(l->ui, l->tried_count > 1 ? "Keep all" : "Keep",
-                       &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))
-      look_ask(l, LOOK_DO_KEEP_ALL, 0);
-    if (spfx_ui_button(l->ui, l->tried_count > 1 ? "Discard all" : "Discard",
-                       &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))
-      look_ask(l, LOOK_DO_DISCARD_ALL, 0);
+    spfx_ui_label(l->ui, look_play_time(l),
+                  &(spfx_ui_box){.id = "time", .style = SPFX_UI_STYLE_MUTED, .flags = SPFX_UI_TABULAR});
   }
-  look_space(l);
-  if (l->trouble_count &&
-      spfx_ui_button(l->ui,
-                     look_text(l,
-                               !roomy                  ? "%zu"
-                               : l->trouble_count == 1 ? "%zu problem"
-                                                       : "%zu problems",
-                               l->trouble_count),
-                     &(spfx_ui_box){.id = "problems",
-                                    .label = look_text(l, "%zu problems", l->trouble_count),
-                                    .tip = look_tip(l, LOOK_DO_PROBLEM, "Show the next problem"),
-                                    .icon = SPFX_UI_ICON_PROBLEM,
-                                    .style = SPFX_UI_STYLE_QUIET}))
-    look_ask(l, LOOK_DO_PROBLEM, 0);
-  if (!playing) { // None of them does anything while the game runs.
-    look_add_button(l);
-    if (!tight) look_history(l);
-    if (!tight) look_snap(l, false);
-    if (roomy) look_zoom(l);
-    look_scene_more(l);
-  }
+  tried(l);
+  room(l);
+  problems(l);
+  if (!playing) tools(l);
   spfx_ui_end(l->ui);
 }
