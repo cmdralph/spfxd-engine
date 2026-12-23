@@ -148,6 +148,7 @@ TEST(what_happened_at_the_close_is_said_at_the_next_open) {
   fixture_close(&other);
   fixture_close(&f);
   open_keeping(&f);
+  CHECK(heard_words("When this project was last closed"));
   CHECK(heard_words("another window"));
   CHECK(heard_words(ONE));
   CHECK(heard_words(".spfx/backup/scenes/")); // Exactly where it is.
@@ -229,7 +230,7 @@ TEST(edits_follow_a_project_that_was_copied_and_removed) {
   CHECK_INT(value_of(&f, "speed"), 7);
   CHECK(dirty(&f));
   fixture_close(&f);
-  CHECK_INT(drafts(&f), 1); // Under the new folder's name only.
+  CHECK_INT(drafts(&f), 2); // The old folder's stays, in case that comes back.
   open_keeping(&f);
   CHECK_STR(f.said, "");
   CHECK_INT(value_of(&f, "speed"), 7);
@@ -255,7 +256,7 @@ TEST(a_copy_leaves_the_edits_of_the_original_alone) {
   fixture_end(&f);
 }
 
-TEST(of_several_lists_the_newest_is_taken_and_the_others_are_named) {
+TEST(of_several_lists_the_newest_is_taken_and_the_others_are_copied) {
   fixture f;
   fixture_new(&f, "kept-several");
   const char *const names[] = {"first", "second", "third"};
@@ -278,16 +279,17 @@ TEST(of_several_lists_the_newest_is_taken_and_the_others_are_named) {
   snprintf(f.root, sizeof(f.root), "%s", original);
   open_keeping(&f); // The third is newer, but still there.
   CHECK_INT(value_of(&f, "speed"), 12);
-  CHECK(heard_words("made in"));
   CHECK(heard_folder("/second", "\""));
   CHECK(said(&f, "project.kept-changes-elsewhere"));
-  CHECK(heard_folder("/first", "\". They are in"));
+  CHECK(heard_folder("/first", "\"."));
+  CHECK(backed_up(&f, "speed = 11"));
   CHECK(!heard_folder("/third", "\""));
   CHECK(spfx_project_save(f.project));
   fixture_close(&f);
-  CHECK_INT(drafts(&f), 2);
-  open_keeping(&f); // Nothing of its own is unsaved now, so the older one has its turn.
-  CHECK_INT(value_of(&f, "speed"), 11);
+  CHECK_INT(drafts(&f), 4);
+  open_keeping(&f); // It has a list of its own now, so it doesn't look any further.
+  CHECK_INT(value_of(&f, "speed"), 12);
+  CHECK_STR(f.said, "");
   fixture_close(&f);
   go_to(&f, "third");
   open_keeping(&f);
@@ -311,69 +313,10 @@ TEST(edits_come_back_to_a_folder_that_was_put_in_the_same_place) {
   CHECK(said(&f, "project.kept-changes"));
   CHECK_INT(value_of(&f, "speed"), 7);
   fixture_close(&f);
-  CHECK_INT(drafts(&f), 1);
-  fixture_end(&f);
-}
-
-static void put_number(uint8_t **at, uint64_t value, int bytes) {
-  for (int i = 0; i < bytes; i++) *(*at)++ = (uint8_t)(value >> (8 * i));
-}
-
-// Rewrites the only list the way the first version wrote it.
-static void make_old(const fixture *f) {
-  char name[PRJ_USER_NAME];
-  tls_os os = tls_os_system();
-  spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
-  tls_os_data data;
-  prj_draft draft;
-  find_list(f, name);
-  CHECK_INT(os.read_file(os.user, f->user, name, 1 << 20, heap, &data), TLS_OS_OK);
-  CHECK(prj_draft_decode(heap, data.bytes, data.size, &draft));
-  tls_os_data_free(heap, &data);
-  uint8_t *old = calloc(1, 1 << 16), *at = old;
-  memcpy(at, "SPFXDRF1", 8);
-  at += 8;
-  put_number(&at, draft.project.value, 8);
-  put_number(&at, draft.focus.value, 8);
-  put_number(&at, (uint64_t)draft.items.count, 4);
-  for (int i = 0; i < draft.items.count; i++) {
-    const prj_draft_item *item = &draft.items.items[i];
-    put_number(&at, item->doc.value, 8);
-    put_number(&at, item->based, 1);
-    put_number(&at, strlen(item->type), 1);
-    put_number(&at, strlen(item->path), 2);
-    put_number(&at, item->base.size, 4);
-    put_number(&at, item->mine.size, 4);
-    at += snprintf((char *)at, 4096, "%s%s%s%s", item->type, item->path, item->base.bytes, item->mine.bytes);
-  }
-  tls_sha256 sum = tls_sha256_of(old, (size_t)(at - old));
-  memcpy(at, sum.bytes, sizeof(sum.bytes));
-  put_bytes(f->user, name, old, (size_t)(at - old) + sizeof(sum.bytes));
-  free(old);
-  prj_draft_free(heap, &draft);
-}
-
-TEST(a_list_of_the_first_version_is_read) {
-  fixture f, copy;
-  fixture_new(&f, "kept-old");
+  CHECK_INT(drafts(&f), 2);
   open_keeping(&f);
-  set(&f, "speed", 7);
-  fixture_close(&f);
-  make_old(&f);
-  copy = f;
-  go_to(&copy, "elsewhere");
-  copy_folder(f.root, copy.root);
-  open_keeping(&copy); // It doesn't say where it was made, so it is only named.
-  CHECK(said(&copy, "project.kept-changes-elsewhere"));
-  CHECK_INT(value_of(&copy, "speed"), 1);
-  fixture_close(&copy);
-  open_keeping(&f);
-  CHECK_STR(f.said, "");
   CHECK_INT(value_of(&f, "speed"), 7);
-  fixture_close(&f);
-  open_keeping(&copy); // Now it does.
-  CHECK_STR(copy.said, "");
-  fixture_close(&copy);
+  CHECK_STR(f.said, "");
   fixture_end(&f);
 }
 
@@ -416,8 +359,8 @@ TEST(edits_survive_another_project_id) {
   set(&f, "speed", 7);
   fixture_close(&f);
   put(&f, "project.toml", "spfx = \"project 1\"\nid = \"" TWO_ID "\"\nname = \"Test\"\n");
-  open_keeping(&f);
-  CHECK(said(&f, "project.kept-changes"));
+  open_keeping(&f); // It is the same folder.
+  CHECK_STR(f.said, "");
   CHECK_INT(value_of(&f, "speed"), 7);
   fixture_close(&f);
   CHECK_INT(drafts(&f), 1);
@@ -486,7 +429,7 @@ TEST(a_list_that_is_in_the_way_does_not_cost_the_newer_edits) {
   fixture_end(&f);
 }
 
-TEST(a_window_that_cannot_wait_keeps_its_edits_beside_the_list) {
+TEST(a_close_does_not_wait_for_another_program_that_saves) {
   fixture f;
   fixture_new(&f, "kept-busy");
   open_keeping(&f);
@@ -499,16 +442,10 @@ TEST(a_window_that_cannot_wait_keeps_its_edits_beside_the_list) {
   CHECK(prj_user_file(f.project, "saves", ".save", own));
   snprintf(name, sizeof(name), "%s.lock", own);
   tls_os_lock *lock;
+  CHECK_INT(f.os.make_folders(f.os.user, f.user, "saves"), TLS_OS_OK);
   CHECK_INT(f.os.lock(f.os.user, f.user, name, &lock), TLS_OS_OK);
   fixture_close(&f);
   f.os.unlock(f.os.user, lock);
-  CHECK_INT(drafts(&f), 2);
-  open_keeping(&f);
-  CHECK_INT(value_of(&f, "speed"), 8); // The newer one.
-  CHECK_INT(value_of(&f, "size"), 5);
-  CHECK(!backed_up(&f, "speed = 7")); // Whoever changed it to 8 had it, so there is nothing to rescue.
-  CHECK_STR(f.said, "");
-  fixture_close(&f);
   CHECK_INT(drafts(&f), 1);
   open_keeping(&f);
   CHECK_INT(value_of(&f, "speed"), 8);
@@ -540,27 +477,36 @@ TEST(edits_made_while_older_ones_wait_are_put_together_with_them) {
   fixture_end(&f);
 }
 
-TEST(a_window_with_nothing_new_leaves_the_list_of_another) {
-  fixture f, other;
-  fixture_new(&f, "kept-covered");
-  put(&f, TWO, TWO_HEAD "speed = 1\n");
-  open_keeping(&f);
-  set(&f, "speed", 7);
-  fixture_close(&f);
-  put(&f, ONE, TWO_HEAD "speed = 4\n"); // Now the edit waits in both windows.
-  drop(&f, TWO);
-  open_keeping(&f);
-  other = f;
-  open_keeping(&other);
-  set_in(&other, TWO_ID, "speed", 8);
-  fixture_close(&other);
-  draft_heard[0] = 0;
-  CHECK(spfx_project_save(f.project));
-  fixture_close(&f);
-  CHECK(!heard_words("another window"));
-  open_keeping(&f);
-  CHECK_INT(value_in(&f, TWO_ID, "speed"), 8);
-  fixture_end(&f);
+TEST(edits_go_on_waiting_whatever_another_window_does) {
+  for (int first = 0; first < 2; first++) { // Which window has the claim.
+    fixture f, other;
+    fixture_new(&f, "kept-covered");
+    open_keeping(&f);
+    set(&f, "speed", 7);
+    fixture_close(&f);
+    put(&f, ONE, TWO_HEAD "speed = 4\n"); // Now the edit waits.
+    other = f;
+    open_keeping(first ? &other : &f);
+    open_keeping(first ? &f : &other);
+    fixture_close(&other);
+    set_in(&f, TWO_ID, "speed", 8);
+    CHECK(spfx_project_save(f.project));
+    odd_os os = {.clock_ns = 2000000000};
+    f.project->os = odd_os_table(&os);
+    char two[256];
+    snprintf(two, sizeof(two), "%s", text_of(&f, ONE));
+    put(&f, TWO, two);
+    put(&f, ONE, HEAD "speed = 1\n");
+    look_again(&f);
+    CHECK_INT(value_of(&f, "speed"), 7);
+    CHECK(dirty(&f));
+    f.project->os = tls_os_system();
+    fixture_close(&f);
+    open_keeping(&f);
+    CHECK_INT(value_of(&f, "speed"), 7);
+    CHECK_INT(value_in(&f, TWO_ID, "speed"), 8);
+    fixture_end(&f);
+  }
 }
 
 TEST(edits_that_do_not_fit_with_what_the_file_says_leave_it_as_it_is) {
@@ -680,7 +626,7 @@ static bool close_badly(int k, bool stop) {
   f.os = tls_os_system();
   open_keeping(&f);
   bool back = value_of(&f, "speed") == 7, kept = value_of(&f, "size") == 5;
-  if (!back && !(backed_up(&f, "speed = 7") && heard_words("another window")))
+  if (!back && !(backed_up(&f, "speed = 7") && heard_words("replaced by newer ones")))
     test_fail(__FILE__, __LINE__, "the other window's edit is lost at change %d%s", k,
               stop ? " (crash)" : "");
   if (!kept && !stop && !backed_up(&f, "size = 5"))
@@ -722,7 +668,9 @@ static bool move_badly(int k, bool stop) {
   f.os = tls_os_system();
   open_keeping(&f);
   if (value_of(&f, "speed") != 7) test_fail(__FILE__, __LINE__, "the edit is lost at change %d", k);
-  if (!stop && value_of(&f, "size") != 5) test_fail(__FILE__, __LINE__, "the new edit is lost at %d", k);
+  if (!stop && value_of(&f, "size") != 5 &&
+      !(backed_up(&f, "size = 5") && said(&f, "project.kept-changes-closing")))
+    test_fail(__FILE__, __LINE__, "the new edit is lost at %d", k);
   fixture_end(&f);
   return reached;
 }

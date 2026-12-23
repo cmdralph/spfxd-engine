@@ -66,9 +66,10 @@ static inline bool dirty(fixture *f) {
   return spfx_store_dirty(spfx_project_store(f->project), spfx_project_find(f->project, ONE));
 }
 
-// The same by ID, for a document whose file may be gone.
+// The same by ID, for a document whose file may be gone. If it isn't, the document is opened.
 static inline int64_t value_in(fixture *f, const char *id, const char *key) {
   int64_t value = -1;
+  if (prj_file_of(f->project, id_of(id))) prj_load(f->project, id_of(id));
   spfx_doc_get_int(spfx_project_store(f->project), (spfx_at){.doc = id_of(id)}, key, &value);
   return value;
 }

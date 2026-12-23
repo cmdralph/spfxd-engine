@@ -465,6 +465,7 @@ static void settle_item(spfx_project *project, const save_item *item) {
   if (item->open) {
     size_t size;
     char *text = spfx_store_write(store, file->id, &size);
+    if (spfx_store_dirty(store, file->id)) prj_draft_saved(project, file->id);
     if (text) {
       spfx_store_saved(store, file->id, text, size);
       // An ID was written into it that the document doesn't have yet.
@@ -542,6 +543,7 @@ bool spfx_project_save(spfx_project *project) {
     bas_report(project->diag, diag, "Nothing was saved, because a change is still being made.");
     return false;
   }
+  prj_draft_keep(project, PRJ_KEEP_BEFORE_SAVE);
   prj_save_lock lock;
   if (!prj_save_lock_take(project, &lock)) return false;
   outcome result = prj_recover(project, &lock) ? SAVE_AGAIN : SAVE_FAILED;
@@ -557,6 +559,6 @@ bool spfx_project_save(spfx_project *project) {
   }
   if (result == SAVE_OK) remove_strays(project);
   prj_save_lock_drop(project, &lock);
-  if (result == SAVE_OK) prj_draft_keep(project); // What was kept from last time is saved now.
+  if (result == SAVE_OK) prj_draft_keep(project, PRJ_KEEP_AFTER_SAVE); // What was kept is saved now.
   return result == SAVE_OK;
 }
