@@ -592,6 +592,7 @@ void look_name_field(look *l, const spfx_ui_box *box);
 const look_node *look_off_above(const look *l, const look_node *n);
 // Behind a name: "Off", as a button that switches it on, or why it is off all the same.
 void look_off_word(look *l);
+bool look_off_sign(look *l); // The same without the word, where there is no room for it. False if it is on.
 
 // ---- Problems that were looked at (trouble.c) ----
 

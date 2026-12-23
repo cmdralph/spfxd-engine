@@ -41,7 +41,10 @@ Common rules are in `../design.md`. This file says only what is different here.
     hairline under it that every row has. It never lies over the focus: what the keyboard reaches scrolls clear of it.
     At its right end "open" for a script, and "…".
   * The last row of the table is "Add a component", as high as any row, with a plus where a section has its icon.
-* **Strip**, bottom, 26 high when closed: the latest problem in one line, its fix, and the count. It opens to 180 (100 to
+* **Strip**, bottom, 26 high when closed. From the left: the sign and "3 problems", a hairline, the latest problem in
+  one line, and at the right end its fix and the arrow that opens it. Only the sign and
+  the number have the problem colour, until they were looked at; a single problem has no number, so then the sentence
+  has it. It opens to 180 (100 to
   half the window) as a list with the newest on top. Two kinds of rows on the same three edges:
   * A problem takes two rows of 22: its sign, the sentence, and at the right end, in `TEXT_S`, the place ("dusk,
     Signpost") as a link; under the sentence, muted, what to do, and behind it the fix. A long sentence is cut, with all
@@ -68,7 +71,9 @@ Common rules are in `../design.md`. This file says only what is different here.
 * The outline keeps its rows and order. Things made by the game come at the end, with a muted name.
 * All changes together: "Discard all" and "Keep 3" stand in the header of the properties, before its "…" (with only
   one, "Discard" and "Keep"), also when what was changed is about other things or nothing is chosen. Nothing appears in
-  the table for it, so no row moves. The name gets shorter for them, but keeps 64.
+  the table for it, so no row moves. The name gets shorter for them, but keeps 64. In a panel narrower than 400 the
+  crossed eye alone says that the thing is off, in the place of the kind icon, until nothing is tried any more.
+* A value of a thing that is gone can't be kept: "Keep" is disabled and says why in its tooltip. "Discard" stays.
 * A new problem never opens the strip. Its line in the closed strip turns to the danger colour and stays until seen.
 
 ## Motion
@@ -86,6 +91,9 @@ hairlines, no shadows, corners of 4 on controls and none on panels.
 * 1280 × 720: outline 200, properties 312, the scene keeps 768.
 * 900 × 700: outline 180, properties 280, the scene keeps 440. In between, up to 1280, the
   same two widths as here; from 1440, those of "The screen".
+* Properties narrower than 300: the labels have 96 and the second column 68, instead of 32% and 27% of the width; the
+  room beside the words of that column is 4 instead of 8, and the check mark's button 18 instead of 22 wide. So a value
+  still has its unit beside it.
 * Nothing leaves the top bar while there is room. What would come closer than 16 to Play goes: at the right the step of
   the magnet, at the left the word after the scene's name. The magnet is still in the menu, "unsaved" in the
   window's title, and the frame around the scene says that a copy plays. It is

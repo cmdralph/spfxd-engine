@@ -138,26 +138,45 @@ const look_node *look_off_above(const look *l, const look_node *n) {
   return NULL;
 }
 
-void look_off_word(look *l) {
+static bool off(look *l, bool word) {
   const look_node *n = look_node_of(l, look_node_id(l->chosen));
-  if (!l->family.count || !n) return;
+  if (!l->family.count || !n) return false;
   if (l->family.off) {
-    if (spfx_ui_button(l->ui, "Off",
-                       &(spfx_ui_box){.id = "off",
-                                      .icon = SPFX_UI_ICON_EYE_OFF,
-                                      .style = SPFX_UI_STYLE_QUIET,
-                                      .label = "Switch on",
-                                      .tip = look_tip(l, LOOK_DO_SWITCH, "Switch it on"),
-                                      .flags = look_can(l, LOOK_DO_SWITCH, NULL) ? 0 : SPFX_UI_DISABLED}))
-      look_ask(l, LOOK_DO_SWITCH, 0);
-    return;
+    spfx_ui_box box = {.id = "off",
+                       .icon = SPFX_UI_ICON_EYE_OFF,
+                       .style = SPFX_UI_STYLE_QUIET,
+                       .label = "Switch on",
+                       .tip = look_tip(l, LOOK_DO_SWITCH, "Switch it on"),
+                       .flags = look_can(l, LOOK_DO_SWITCH, NULL) ? 0 : SPFX_UI_DISABLED};
+    if (!word) {
+      box.width = LOOK_TOKEN(CONTROL_H);
+      box.justify = box.text_align = SPFX_UI_CENTER;
+      box.pad_x = SPFX_UI_PT(1);
+    }
+    if (spfx_ui_button(l->ui, word ? "Off" : NULL, &box)) look_ask(l, LOOK_DO_SWITCH, 0);
+    return true;
   }
   const look_node *above = l->chosen_count == 1 ? look_off_above(l, n) : NULL;
-  if (above)
-    spfx_ui_label(l->ui, "Off",
-                  &(spfx_ui_box){.id = "off",
-                                 .style = l->classes[LOOK_SMALL],
-                                 .tip = look_text(l, "Off, because %s is off", above->row.name)});
+  if (!above) return false;
+  spfx_ui_box box = {.id = "off",
+                     .style = l->classes[LOOK_SMALL],
+                     .tip = look_text(l, "Off, because %s is off", above->row.name)};
+  if (word) {
+    spfx_ui_label(l->ui, "Off", &box);
+  } else {
+    box.icon = SPFX_UI_ICON_EYE_OFF;
+    box.label = box.tip;
+    spfx_ui_leaf(l->ui, &box);
+  }
+  return true;
+}
+
+void look_off_word(look *l) {
+  off(l, true);
+}
+
+bool look_off_sign(look *l) {
+  return off(l, false);
 }
 
 void look_off_eye(look *l, const look_node *n, float width) {

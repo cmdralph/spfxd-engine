@@ -73,3 +73,5 @@ Mockups don't count.
 | 2026-12-23 | Canvas, round 3, the pill | "70   %" and "1   m": a hole between number and unit | The fields are as wide as what stands in them |
 | 2026-12-23 | Canvas, round 3, a card at the lower edge | With all values open it reached under the pill until the next move of the mouse | It grows upwards at once, and stops at the thing it is about |
 | 2026-12-23 | Canvas, round 3, a script that can't be read | More room below the link than above the sentence | The link is one more line of the text |
+| 2026-12-23 | Workbench, 900 wide, three values tried in a thing that is off | "Off", "Discard all" and "Keep 3" left 21 points for the name | The crossed eye takes the place of the kind icon, and the name has 64 |
+| 2026-12-23 | Pages, round 2, the index | Its faded first and last rows looked switched off, and one that was off stood beside them | No fades: rows are cut in their middle where more follow |
