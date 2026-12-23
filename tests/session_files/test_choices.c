@@ -430,7 +430,7 @@ TEST(any_number_of_lists_is_kept_while_they_are_shown) {
   spfx_property mesh;
   select_only(&r, WELL);
   CHECK(property_of(&r, "mesh.mesh", &mesh));
-  static const char *const kinds[] = {"mesh", "image", "material", "script", "scene", "audio"};
+  static const char *const kinds[] = {"mesh", "image", "material", "script", "font", "audio"};
   spfx_field_info info[6];
   spfx_property all[6];
   for (int i = 0; i < 6; i++) {
@@ -449,11 +449,11 @@ TEST(any_number_of_lists_is_kept_while_they_are_shown) {
   CHECK_INT(r.ses->choices.made, made);
   // Those that nobody shows any more make room for others.
   rig_frames(&r, 3);
-  info[0].asset = "font";
-  CHECK_INT(ses_choices(r.ses, &all[0], NULL, 0), 1); // The value itself. Counting makes no list.
+  info[0].asset = "scene";
+  CHECK(ses_choices(r.ses, &all[0], NULL, 0) > 1); // Counting makes no list.
   CHECK_INT(r.ses->choices.made, made);
   listed(&r, &all[0]);
-  CHECK(r.ses->choices.made >= made);
+  CHECK_INT(r.ses->choices.made, made + 1);
   CHECK_INT(r.ses->choices.lists.count, kept);
   rig_end(&r);
 }

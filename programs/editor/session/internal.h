@@ -57,6 +57,7 @@ typedef struct ses_size {
   spfx_id id;
   ses_size_kind kind; // NONE: not known, or no such thing.
   bool pending;
+  bool answered;  // The file has been read, or can't be.
   uint64_t asked; // The update in which it was last asked for.
   uint32_t width, height;
   spfx_vec3 min, max;
@@ -156,7 +157,7 @@ spfx_entity ses_pick(ses_session *ses, spfx_vec2 pixel, spfx_vec3 *point);
 bool ses_marked(ses_session *ses, spfx_world *world, spfx_entity entity, ses_body *out);
 // Whether a light is seen by a picture or model in it, which its icon would hide.
 bool ses_seen_inside(ses_session *ses, spfx_world *world, spfx_entity entity);
-// Whether something is a model whose file, or the wanted part of it, is gone.
+// Whether something is a model that can't be shown: its file, or the wanted part of it, is gone or damaged.
 bool ses_model_gone(ses_session *ses, const spfx_world *world, spfx_entity entity);
 bool ses_body_shape(ses_session *ses, const ses_body *body, const ses_lens *lens, ses_outline_shape *out);
 // Its place on the screen, with that of its children if it shows nothing itself.
@@ -268,6 +269,7 @@ typedef struct ses_known { // A problem as it is kept.
   ses_item item; // Of a game's problem, and `scene` is the one that was played.
   spfx_id scene;
   spfx_id file, object;
+  spfx_id part;  // What the engine wanted of the file, if it isn't the file itself.
   uint64_t seen; // How often the project's events had been taken in when it was last said.
   // A missing file may have a likely replacement.
   bool fix_known;
@@ -282,7 +284,7 @@ const struct spfx_item_meta *ses_meta_of(const char *type);
 typedef struct ses_wording {
   const char *what, *hint; // Valid as long as the problem and this frame. `hint` may be NULL.
 } ses_wording;
-ses_wording ses_problem_wording(ses_session *ses, const ses_known *p, ses_item item); // (wording.c)
+ses_wording ses_problem_wording(ses_session *ses, const ses_known *p); // (wording.c)
 // Says something of the session's own.
 void ses_say(ses_session *ses, spfx_severity severity, const char *code, const char *hint, const char *format,
              ...) SPFX_PRINTF(5, 6);
@@ -299,13 +301,33 @@ void ses_problems_place(ses_session *ses);   // A scene was opened: finds the th
 void ses_problems_refresh(ses_session *ses); // Files came or went, so other ones may be the fix.
 void ses_problems_free(ses_session *ses);
 void ses_choices_free(ses_session *ses);
-// Whether the file behind an ID, or the part of the file that it means, is known to be gone.
-bool ses_asset_gone(ses_session *ses, spfx_id id);
-// The file that one of the references in the text of a field names, and the path beside it, which may be "".
-// False if there are no more than `index`.
-bool ses_named_file(ses_session *ses, spfx_at at, const char *key, size_t index, spfx_id *file,
-                    const char **path);
 int ses_problems_of(const ses_session *ses, ses_item item);
+
+// ---- What documents refer to (references.c) ----
+
+typedef enum ses_file_state {
+  SES_FILE_THERE = 0,
+  SES_FILE_GONE,
+  SES_FILE_ANOTHER,  // Its place is taken by one with another ID.
+  SES_FILE_UNUSABLE, // It is there and has a problem of its own, such as being a link.
+} ses_file_state;
+
+// `path` is where it was, or "" to go by what the project remembers.
+ses_file_state ses_look_for(ses_session *ses, spfx_id file, const char *path);
+// Whether the file behind an ID, or the part of the file that it means, is known to be gone, or to be there.
+// Neither until somebody has read the file.
+bool ses_asset_gone(ses_session *ses, spfx_id id);
+bool ses_asset_there(ses_session *ses, spfx_id id);
+// One of the references in the text of a field that name a file, and the path beside it, which may be "".
+// False if there are no more than `index`.
+bool ses_named_file(ses_session *ses, spfx_at at, const char *key, size_t index, spfx_ref *ref,
+                    const char **path);
+// The parts of a file. NULL and 0 if they aren't known (yet).
+const spfx_asset_part *ses_parts_of(ses_session *ses, spfx_id file, size_t *count);
+const char *ses_part_name(const char *part); // "Helmet" of "mesh/Helmet".
+// Looks for references that lead nowhere: in all files, or only for parts of files in the open scene.
+void ses_check_references(ses_session *ses);
+void ses_check_parts(ses_session *ses);
 
 // ---- The session ----
 
@@ -341,8 +363,9 @@ struct ses_session {
   spfx_inspector *inspector;
   spfx_commands *commands;
   char *name, *root;
-  uint64_t events; // How often they have been taken in.
-  bool unchecked;  // References may lead nowhere since the last look.
+  uint64_t events;      // How often they have been taken in.
+  bool unchecked;       // References may lead nowhere since the last look.
+  bool parts_unchecked; // The same for those to parts of files.
   bool unsaved, unsaved_known;
 
   spfx_id scene;
@@ -351,7 +374,7 @@ struct ses_session {
   SES_LIST(ses_named) names; // Of the open scene, sorted by lasting ID.
   bool names_known;
   uint64_t outline;
-  uint64_t scripts_asked; // The outline whose scripts have been asked for.
+  bool scripts_unasked; // The scene may name scripts that haven't been asked for.
   // What an undo or redo brought back, to select it.
   bool gathering;
   SES_LIST(spfx_id) returned;
@@ -396,6 +419,8 @@ bool ses_above(const spfx_world *world, spfx_entity above, spfx_entity entity);
 // "Fox", or what kind of thing it is if it has no name. "3 things" for several.
 const char *ses_call_it(ses_session *ses, ses_item item);
 const char *ses_call_all(ses_session *ses, const ses_item *items, size_t count);
+// The same of an object in the edited scene, also while a game runs. NULL if it isn't there.
+const char *ses_call_edited(ses_session *ses, spfx_id object);
 // The selected things that exist, in the order they were selected.
 ses_item *ses_chosen(const ses_session *ses, size_t *count);
 // The same without those below another selected one, in the order of the scene.
@@ -416,6 +441,7 @@ const ses_size *ses_size_of(ses_session *ses, spfx_id asset);
 void ses_assets_init(ses_session *ses);
 void ses_assets_update(ses_session *ses);
 
+const char *ses_script_type(ses_session *ses, spfx_id script); // The name of its component: "script:<ID>".
 // Where a property of a thing stands in its document.
 const char *ses_property_key(ses_session *ses, ses_item item, const spfx_property *p);
 // Writes a property that points at files or at parts of them. False if one of them is unknown to the project

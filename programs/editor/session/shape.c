@@ -100,8 +100,10 @@ bool ses_marked(ses_session *ses, spfx_world *world, spfx_entity entity, ses_bod
 
 bool ses_model_gone(ses_session *ses, const spfx_world *world, spfx_entity entity) {
   const spfx_mesh *mesh = spfx_mesh_get((spfx_world *)world, entity);
-  return mesh && !mesh->hidden && mesh->mesh.id.value && ses_kind_of(ses, entity) == SES_KIND_MESH &&
-         ses_size_of(ses, mesh->mesh.id)->kind != SES_SIZE_MESH && ses_asset_gone(ses, mesh->mesh.id);
+  if (!mesh || mesh->hidden || !mesh->mesh.id.value || ses_kind_of(ses, entity) != SES_KIND_MESH)
+    return false;
+  const ses_size *size = ses_size_of(ses, mesh->mesh.id);
+  return size->kind != SES_SIZE_MESH && (size->answered || ses_asset_gone(ses, mesh->mesh.id));
 }
 
 // Whether there is a picture or a model to see, or will be once its file has been read.

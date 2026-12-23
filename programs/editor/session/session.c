@@ -28,22 +28,14 @@ static void heard(void *user, const spfx_doc_edit *edit, spfx_doc_origin origin)
   if (edit->kind == SPFX_DOC_EDIT_INSERT && ses->gathering)
     SES_PUSH(ses->allocator, &ses->returned, edit->at.object);
   if (edit->kind != SPFX_DOC_EDIT_SET || strncmp(edit->key, "transform.", 10) != 0) ses->outline++;
+  const char *end = edit->kind == SPFX_DOC_EDIT_SET ? strrchr(edit->key, '.') : NULL;
+  ses->scripts_unasked |= edit->kind == SPFX_DOC_EDIT_INSERT || (end && !strcmp(end, ".source"));
 }
 
 static void project_diag(void *user, const spfx_diag *diag) {
   // check_references says the same with a line and a hint.
   if (diag->code && !strcmp(diag->code, "import.scene-missing")) return;
   ses_problem_add(user, SES_FROM_PROJECT, diag);
-}
-
-// Looks for references that lead nowhere, in all files.
-static void check_references(ses_session *ses) {
-  static const char *const codes[] = {"project.missing-asset", "project.missing-object",
-                                      "project.lost-sidecar"};
-  ses->unchecked = false;
-  for (int i = 0; i < 3; i++) ses_problems_forget_code(ses, codes[i]);
-  spfx_project_check(ses->project);
-  ses_problems_locate(ses);
 }
 
 // ---- Opening and closing ----
@@ -109,7 +101,7 @@ ses_session *ses_open(const ses_desc *desc) {
   ses_assets_update(ses);
   // Without a scene the project is still open, and the problems say what is wrong.
   ses_open_scene(ses, first_scene(ses, desc->scene));
-  check_references(ses);
+  ses_check_references(ses);
   return ses;
 }
 
@@ -171,7 +163,12 @@ static void take_events(ses_session *ses) {
   bool any = false;
   while (spfx_project_next_event(ses->project, &event)) {
     any = true;
-    if (event.type == SPFX_PROJECT_COOKED) ses_problems_forget_cooked(ses, event.asset);
+    if (event.type == SPFX_PROJECT_COOKED) {
+      ses_problems_forget_cooked(ses, event.asset);
+      spfx_asset_info info; // Only now it is known what is in it.
+      ses->parts_unchecked |=
+          spfx_project_asset(ses->project, event.asset, &info) && !strcmp(info.type, "model");
+    }
     if (event.type == SPFX_PROJECT_RELOADED) ses_problems_forget_file(ses, event.asset);
     ses->unchecked |= event.type == SPFX_PROJECT_RELOADED || event.type == SPFX_PROJECT_REMOVED;
     if (ses->edit && event.asset.value == ses->scene.value) take_scene_event(ses, event.type);
@@ -182,7 +179,11 @@ static void take_events(ses_session *ses) {
     if (ses->app) spfx_app_redraw(ses->app); // What is shown of files may be different now.
   }
   ses->events++;
-  if (ses->unchecked && !spfx_doc_step_open(ses->store)) check_references(ses);
+  if (spfx_doc_step_open(ses->store)) return;
+  if (ses->unchecked)
+    ses_check_references(ses);
+  else if (ses->parts_unchecked)
+    ses_check_parts(ses);
 }
 
 void ses_update(ses_session *ses, float dt) {
@@ -191,9 +192,9 @@ void ses_update(ses_session *ses, float dt) {
   ses->updates++;
   spfx_project_update(ses->project);
   take_events(ses);
-  ses_scripts_ask(ses);
   ses_assets_update(ses);
-  if (ses->edit) { // It never ticks. This only frees what was removed from it.
+  ses_scripts_ask(ses); // After the update, which finds out anew whether anything is waited for.
+  if (ses->edit) {      // It never ticks. This only frees what was removed from it.
     spfx_world_frame_begin(ses->edit, 1);
     spfx_world_frame_sync(ses->edit);
     spfx_world_frame_end(ses->edit);

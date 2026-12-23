@@ -339,7 +339,7 @@ typedef struct ses_marker {
   bool active;      // False: switched off, itself or through a parent.
   bool seen_inside; // A light with a picture in it, such as a lantern with a flame. An icon would hide that,
                     // so draw it only to point the light out: a click there takes what is seen.
-  bool missing;     // A model whose file is gone, so there is nothing else to see where it stands.
+  bool missing;     // A model whose file is gone or damaged, so there is nothing else to see where it stands.
 } ses_marker;
 
 // Where to draw the icons of lights, cameras, empty things and lost models, which show nothing themselves. A

@@ -268,7 +268,7 @@ static bool all_have(ses_session *ses, const ses_item *items, size_t count, cons
   return true;
 }
 
-static const char *script_type(ses_session *ses, spfx_id script) {
+const char *ses_script_type(ses_session *ses, spfx_id script) {
   char id[SPFX_ID_TEXT_SIZE];
   spfx_id_format(script, id);
   return ses_text(ses->frame, "script:%s", id);
@@ -301,7 +301,7 @@ size_t ses_addable(ses_session *ses, ses_component *out, size_t max) {
   for (size_t i = 0; i < files; i++) {
     spfx_asset_info info;
     if (!spfx_project_asset(ses->project, ids[i], &info) || info.missing || !is_program(info.type)) continue;
-    const char *type = script_type(ses, ids[i]);
+    const char *type = ses_script_type(ses, ids[i]);
     if (all_have(ses, items, chosen, type)) continue;
     const char *slash = strrchr(info.path, '/');
     if (count < max)

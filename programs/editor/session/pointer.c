@@ -45,15 +45,22 @@ void ses_view_show_axes(ses_session *ses, bool on) {
   ses->view.axes = on;
 }
 
-bool ses_view_axes(ses_session *ses, spfx_vec2 *origin, spfx_vec2 ends[3]) {
+// The one of the selected things that the handles stand at: the last that has a place. Surroundings have
+// none unless something is in them.
+static ses_item handled(const ses_session *ses) {
   size_t count;
-  if (!ses->view.axes || ses_playing(ses) || !ses->edit) return false;
   ses_item *items = ses_chosen(ses, &count);
-  if (!count) return false;
-  spfx_entity entity = items[count - 1].entity;
-  // Surroundings have no place, so there is nothing to move unless something is in them.
-  if (ses_kind_of(ses, entity) == SES_KIND_ENVIRONMENT && !spfx_first_child(ses->edit, entity).id)
-    return false;
+  while (count--)
+    if (ses_kind_of(ses, items[count].entity) != SES_KIND_ENVIRONMENT ||
+        spfx_first_child(ses->edit, items[count].entity).id)
+      return items[count];
+  return (ses_item){0};
+}
+
+bool ses_view_axes(ses_session *ses, spfx_vec2 *origin, spfx_vec2 ends[3]) {
+  if (!ses->view.axes || ses_playing(ses) || !ses->edit) return false;
+  spfx_entity entity = handled(ses).entity;
+  if (!entity.id) return false;
   spfx_vec3 at = spfx_world_position(ses->edit, entity);
   ses_lens lens = lens_for(ses, in_layer(ses, entity));
   if (!ses_lens_to_pixel(&lens, at, origin)) return false;
@@ -332,9 +339,7 @@ static void look(ses_session *ses, ses_grab grab) {
 
 static void press_axis(ses_session *ses, const ses_pointer *p, ses_grab axis) {
   ses_held *held = &ses->held;
-  size_t count;
-  ses_item *items = ses_chosen(ses, &count);
-  held->item = items[count - 1];
+  held->item = handled(ses);
   held->origin = spfx_world_position(ses->edit, held->item.entity);
   held->layer = in_layer(ses, held->item.entity);
   ses_lens lens = lens_for(ses, held->layer);

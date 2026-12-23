@@ -58,6 +58,7 @@ bool ses_open_scene(ses_session *ses, spfx_id scene) {
   }
   ses_scene_close(ses);
   ses->edit = world;
+  ses->scripts_unasked = ses->parts_unchecked = true;
   ses->scene = scene;
   ses->scene_name = ses_copy(ses->allocator, ses_file_stem(ses, info.path));
   ses_trails_free(ses, &ses->game.runs[0]);
@@ -148,14 +149,17 @@ bool ses_script_of(const spfx_registry *registry, spfx_type type, spfx_id *scrip
   return true;
 }
 
-ses_kind ses_kind_of(const ses_session *ses, spfx_entity entity) {
-  const spfx_world *world = ses_world(ses);
+static ses_kind kind_in(const spfx_world *world, spfx_entity entity) {
   if (spfx_has(world, entity, SPFX_TYPE_SPRITE)) return SES_KIND_SPRITE;
   if (spfx_has(world, entity, SPFX_TYPE_MESH)) return SES_KIND_MESH;
   if (spfx_has(world, entity, SPFX_TYPE_CAMERA)) return SES_KIND_CAMERA;
   if (spfx_has(world, entity, SPFX_TYPE_LIGHT)) return SES_KIND_LIGHT;
   if (spfx_has(world, entity, SPFX_TYPE_ENVIRONMENT)) return SES_KIND_ENVIRONMENT;
   return spfx_first_child(world, entity).id ? SES_KIND_GROUP : SES_KIND_EMPTY;
+}
+
+ses_kind ses_kind_of(const ses_session *ses, spfx_entity entity) {
+  return kind_in(ses_world(ses), entity);
 }
 
 static bool scripted(const spfx_world *world, spfx_entity entity) {
@@ -185,23 +189,10 @@ static void ask_named(ses_session *ses, spfx_id parent) {
   for (size_t i = 0; i < below; i++) ask_named(ses, ids[i]);
 }
 
-// What runs in its world, which holds things that only other files name.
-static void ask_present(ses_session *ses, spfx_entity parent) {
-  for (spfx_entity e = spfx_first_child(ses->edit, parent); e.id; e = spfx_next_sibling(ses->edit, e)) {
-    spfx_type types[64];
-    size_t count = spfx_components(ses->edit, e, types, 64);
-    spfx_id script;
-    for (size_t i = 0; i < count && i < 64; i++)
-      if (ses_script_of(ses->registry, types[i], &script)) ses_size_of(ses, script);
-    ask_present(ses, e);
-  }
-}
-
 void ses_scripts_ask(ses_session *ses) {
-  if (!ses->edit || ses->scripts_asked == ses->outline) return;
-  ses->scripts_asked = ses->outline;
+  if (!ses->edit || !ses->scripts_unasked) return;
+  ses->scripts_unasked = false;
   ask_named(ses, (spfx_id){0});
-  ask_present(ses, (spfx_entity){0});
 }
 
 static ses_row row_of(ses_session *ses, spfx_entity entity) {
@@ -241,12 +232,21 @@ uint64_t ses_outline_version(const ses_session *ses) {
   return ses->outline;
 }
 
-const char *ses_call_it(ses_session *ses, ses_item item) {
+static const char *call_in(ses_session *ses, const spfx_world *world, spfx_entity entity) {
   static const char *const kinds[] = {"Empty", "Sprite", "Model", "Light", "Camera", "Environment", "Group"};
-  spfx_entity entity = ses_entity(ses, item);
   if (!entity.id) return "Something";
-  const char *name = spfx_entity_name(ses_world(ses), entity);
-  return name[0] ? ses_text(ses->frame, "%s", name) : kinds[ses_kind_of(ses, entity)];
+  const char *name = spfx_entity_name(world, entity);
+  return name[0] ? ses_text(ses->frame, "%s", name) : kinds[kind_in(world, entity)];
+}
+
+const char *ses_call_it(ses_session *ses, ses_item item) {
+  return call_in(ses, ses_world(ses), ses_entity(ses, item));
+}
+
+const char *ses_call_edited(ses_session *ses, spfx_id object) {
+  spfx_entity entity =
+      ses->edit && object.value ? spfx_find_stable(ses->edit, ses_stable(ses, object)) : (spfx_entity){0};
+  return entity.id ? call_in(ses, ses->edit, entity) : NULL;
 }
 
 const char *ses_call_all(ses_session *ses, const ses_item *items, size_t count) {

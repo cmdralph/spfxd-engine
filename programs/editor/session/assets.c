@@ -112,7 +112,7 @@ const ses_size *ses_size_of(ses_session *ses, spfx_id asset) {
     ses->waiting = true;
     return entry;
   }
-  *entry = (ses_size){.id = asset, .asked = ses->updates};
+  *entry = (ses_size){.id = asset, .asked = ses->updates, .answered = state != SPFX_LOAD_UNKNOWN};
   if (state == SPFX_LOAD_READY) read_size(entry, blob, size);
   return entry;
 }

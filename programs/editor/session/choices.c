@@ -38,72 +38,15 @@ typedef struct source { // Where an ID comes from.
   const char *path; // As the project or the document says. May be empty.
 } source;
 
-// The parts of a file. NULL and 0 if they aren't known (yet).
-static const spfx_asset_part *parts_of(ses_session *ses, spfx_id file, size_t *count) {
-  size_t room = spfx_project_parts(ses->project, file, NULL, 0);
-  spfx_asset_part *parts = ses_arena_alloc(ses->frame, room * sizeof(*parts));
-  size_t now = spfx_project_parts(ses->project, file, parts, room);
-  *count = now < room ? now : room;
-  return parts;
-}
-
-// The next string in the text of a value, which is one string or a list of them. NULL after the last.
-static char *next_string(ses_session *ses, const char **text) {
-  const char *at = *text + strcspn(*text, "\"'");
-  if (!*at) return NULL;
-  char quote = *at++;
-  char *out = ses_text(ses->frame, "%s", at), *to = out;
-  // Of an escaped sign only the sign itself is kept, which is right for all that a path may hold.
-  for (; *at && *at != quote; *to++ = *at++)
-    if (quote == '"' && *at == '\\' && at[1]) at++;
-  *to = 0;
-  *text = *at ? at + 1 : at;
-  return out;
-}
-
-// What a reference in a document says behind the ID.
-static const char *path_beside(const char *reference) {
-  const char *space = strchr(reference, ' ');
-  return space ? space + strspn(space, " ") : "";
-}
-
-bool ses_named_file(ses_session *ses, spfx_at at, const char *key, size_t index, spfx_id *file,
-                    const char **path) {
-  const char *text = spfx_doc_get(ses->store, at, key);
-  for (char *one; text && (one = next_string(ses, &text));) {
-    spfx_ref ref;
-    if (!spfx_ref_parse(one, &ref) || !ref.asset.value || index--) continue;
-    *file = ref.asset;
-    *path = path_beside(one);
-    return true;
-  }
-  return false;
-}
-
-bool ses_asset_gone(ses_session *ses, spfx_id id) {
-  spfx_id file = spfx_project_file_of(ses->project, id);
-  spfx_asset_info info;
-  if (!file.value) return false; // Nothing has named it yet.
-  if (!spfx_project_asset(ses->project, file, &info) || info.missing) return true;
-  if (file.value == id.value) return false;
-  size_t count;
-  const spfx_asset_part *parts = parts_of(ses, file, &count);
-  for (size_t i = 0; i < count; i++)
-    if (parts[i].id.value == id.value) return false;
-  return count > 0;
-}
-
 // Finds the reference to an ID in what a thing's document says now.
 static bool find_written(ses_session *ses, ses_item item, const spfx_property *p, spfx_id id, source *out) {
   if (!item.id.value) return false;
-  const char *text = spfx_doc_get(ses->store, ses_at(ses, item.id), ses_property_key(ses, item, p));
-  if (!text) return false;
-  for (char *one; (one = next_string(ses, &text));) {
-    spfx_ref ref;
-    if (!spfx_ref_parse(one, &ref) || ref.depth || !ref.asset.value) continue;
-    if ((ref.part[0] ? spfx_id_derive_name(ref.asset, ref.part) : ref.asset).value != id.value) continue;
-    *out = (source){ref, path_beside(one)};
-    return true;
+  const char *key = ses_property_key(ses, item, p);
+  for (size_t i = 0; ses_named_file(ses, ses_at(ses, item.id), key, i, &out->ref, &out->path); i++) {
+    const spfx_ref *ref = &out->ref;
+    if (!ref->depth &&
+        (ref->part[0] ? spfx_id_derive_name(ref->asset, ref->part) : ref->asset).value == id.value)
+      return true;
   }
   return false;
 }
@@ -125,7 +68,7 @@ static bool find_in_project(ses_session *ses, spfx_id id, source *out) {
   *out = (source){{.asset = file}, info.path};
   if (file.value == id.value) return true;
   size_t count;
-  const spfx_asset_part *parts = parts_of(ses, file, &count);
+  const spfx_asset_part *parts = ses_parts_of(ses, file, &count);
   for (size_t i = 0; i < count; i++)
     if (parts[i].id.value == id.value) snprintf(out->ref.part, sizeof(out->ref.part), "%s", parts[i].name);
   return out->ref.part[0] != 0;
@@ -237,7 +180,7 @@ static const char *short_part(const char *part) { // "mesh/well" is a "well".
 static void add_parts(listing *l, const spfx_asset_info *file, spfx_blob_type type, const spfx_id *now,
                       size_t now_count) {
   size_t count, inside = 0;
-  const spfx_asset_part *parts = parts_of(l->ses, file->id, &count);
+  const spfx_asset_part *parts = ses_parts_of(l->ses, file->id, &count);
   const spfx_asset_part *whole = NULL;
   bool part_in_use = false;
   for (size_t i = 0; i < count; i++) {
@@ -274,7 +217,7 @@ static void add_odd(listing *l, const spfx_property *p, spfx_blob_type wanted_in
     spfx_id_format(file.value ? file : id, text);
     bool known = file.value && spfx_project_asset(ses->project, file, &info);
     size_t parts = 0;
-    if (known) parts_of(ses, file, &parts);
+    if (known) ses_parts_of(ses, file, &parts);
     add_entry(l, id, known ? info.path : ses_text(ses->frame, "@%s", text), "",
               !known || info.missing || parts > 0);
     l->entries.items[l->entries.count - 1].after = only_inside(wanted_inside) && file.value != id.value;
@@ -286,7 +229,7 @@ static void add_odd(listing *l, const spfx_property *p, spfx_blob_type wanted_in
   if (missing && !only_inside(wanted_inside)) part = "";
   if (!missing && part[0]) {
     size_t count;
-    const spfx_asset_part *parts = parts_of(ses, from.ref.asset, &count);
+    const spfx_asset_part *parts = ses_parts_of(ses, from.ref.asset, &count);
     missing = count > 0;
     for (size_t i = 0; i < count; i++) missing &= parts[i].id.value != id.value;
     // Whether the file has more than one shape is not known yet.

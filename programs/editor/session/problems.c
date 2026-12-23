@@ -60,7 +60,7 @@ static bool is(const char *code, const char *wanted) {
 // What the project's check says about references. It says all of it again when one may have changed.
 static bool from_check(const char *code) {
   return is(code, "project.missing-asset") || is(code, "project.missing-object") ||
-         is(code, "project.lost-sidecar");
+         is(code, "project.missing-part") || is(code, "project.lost-sidecar");
 }
 
 // The words in quotes that end the last `before` of a sentence, which ends with the opening quote. NULL:
@@ -77,7 +77,7 @@ static const char *quoted(ses_session *ses, const char *text, const char *before
 static const char *field_of(ses_session *ses, const spfx_diag *d) {
   const char *text = d->message;
   if (!text || !d->code) return NULL;
-  if (is(d->code, "document.value")) { // Begins with the key.
+  if (is(d->code, "document.value") || is(d->code, "project.missing-part")) { // Begins with the key.
     const char *end = *text == '"' ? strchr(text + 1, '"') : NULL;
     return end ? ses_text(ses->frame, "%.*s", (int)(end - text - 1), text + 1) : NULL;
   }
@@ -114,22 +114,23 @@ static bool names_lost_script(ses_session *ses, const ses_known *p, spfx_id file
          p->object.value == object.value && !strcmp(p->field, ses_text(ses->frame, "%s.source", slot));
 }
 
-// Whether a problem says that a field names this file, which is gone.
+// Whether a problem says that a field names this file, which is gone or lacks what is wanted of it.
 static bool names_lost(ses_session *ses, const ses_known *p, spfx_id file) {
-  if (!is(p->code, "project.missing-asset") || !p->field || !spfx_store_type(ses->store, p->file))
+  if ((!is(p->code, "project.missing-asset") && !is(p->code, "project.missing-part")) || !p->field ||
+      !spfx_store_type(ses->store, p->file))
     return false;
-  spfx_id named;
+  spfx_ref named;
   const char *path;
   for (size_t i = 0; ses_named_file(ses, (spfx_at){p->file, p->object}, p->field, i, &named, &path); i++)
-    if (named.value == file.value) return true;
+    if (named.asset.value == file.value) return true;
   return false;
 }
 
-// One file that is gone is noticed by the field that names it, by the engine that wants to draw it, by what
-// was left beside it, and a script also when the scene is made. Only the first can be repaired where it is.
+// One file that is gone is noticed by the field that names it, by the engine that wants to draw it, and a
+// script also when the scene is made. Only the first can be repaired where it is.
 static bool said_by_field(ses_session *ses, const char *code, spfx_id file, spfx_id object,
                           const char *field) {
-  bool about_file = is(code, "asset.missing") || is(code, "project.lost-sidecar");
+  bool about_file = is(code, "asset.missing");
   bool about_script = is(code, "import.scene-script") && field;
   if (!file.value || (!about_file && !about_script)) return false;
   for (size_t i = 0; i < ses->problems.count; i++) {
@@ -156,9 +157,11 @@ void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *d) {
   const char *field = origin == SES_FROM_PROJECT ? field_of(ses, d) : NULL;
   if (origin == SES_FROM_PROJECT && said_with_line(ses, d, field)) return;
   spfx_diag whole;
+  spfx_id part = {0};
   if (is(d->code, "asset.missing")) { // The engine knows only the part it wanted, and people know files.
     spfx_id file = spfx_project_file_of(ses->project, d->asset);
     whole = *d;
+    if (file.value && file.value != d->asset.value) part = d->asset;
     if (file.value) whole.asset = file;
     d = &whole;
   }
@@ -203,6 +206,7 @@ void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *d) {
   p->line = d->line;
   p->file = d->asset;
   p->object = d->object;
+  p->part = part;
   replace(ses, &p->code, d->code);
   replace(ses, &p->what, d->message ? d->message : "Something went wrong.");
   replace(ses, &p->hint, d->hint);
@@ -412,7 +416,13 @@ void ses_problems_place(ses_session *ses) {
 }
 
 void ses_problems_refresh(ses_session *ses) {
-  for (size_t i = 0; i < ses->problems.count; i++) free_fix(ses, &ses->problems.items[i]);
+  for (size_t i = ses->problems.count; i-- > 0;) {
+    ses_known *p = &ses->problems.items[i];
+    if (is(p->code, "asset.missing") && ses_asset_there(ses, p->part.value ? p->part : p->file))
+      drop(ses, i); // The engine doesn't say when it has found it.
+    else
+      free_fix(ses, p);
+  }
 }
 
 void ses_problems_free(ses_session *ses) {
@@ -585,7 +595,7 @@ size_t ses_problems(const ses_session *shared, ses_problem *out, size_t max) {
     if (!p->fix_known) find_fix(ses, p);
     ses_item item = thing_of(ses, p);
     item.entity = ses_entity(ses, item);
-    ses_wording said = ses_problem_wording(ses, p, item);
+    ses_wording said = ses_problem_wording(ses, p);
     out[i] = (ses_problem){.key = p->key,
                            .severity = p->severity,
                            .time = p->time,

@@ -21,14 +21,19 @@ static const char *from_name(ses_session *ses, const char *name) {
 }
 
 // The field a key stands for: "light.energy", "script.fox.speed". NULL if the key is only a component.
-static const char *label_of(ses_session *ses, const char *key, const spfx_field_info **field) {
+// `field` becomes NULL for one that nobody knows.
+static const char *label_of(ses_session *ses, spfx_at at, const char *key, const spfx_field_info **field) {
   *field = NULL;
   const char *dot = strrchr(key, '.');
   if (!dot || !dot[1]) return NULL;
   const char *component = ses_text(ses->frame, "%.*s", (int)(dot - key), key);
+  const spfx_item_meta *meta = ses_meta_of(component);
+  spfx_ref script;
+  if (!strncmp(component, "script.", 7) &&
+      spfx_doc_get_ref(ses->store, at, ses_text(ses->frame, "%s.source", component), &script))
+    component = ses_script_type(ses, script.asset); // The document has a name of its own for it.
   spfx_type id = spfx_registry_find(ses->registry, component);
   const spfx_type_info *type = id ? spfx_registry_type(ses->registry, id) : NULL;
-  const spfx_item_meta *meta = ses_meta_of(component);
   for (uint32_t i = 0; type && i < type->field_count; i++) {
     if (strcmp(type->fields[i].name, dot + 1) != 0) continue;
     *field = &type->fields[i];
@@ -48,48 +53,99 @@ static const char *kind_of_file(const char *asset) {
   return "file";
 }
 
-// The first file a field names that the project doesn't have. "" if its path isn't known.
-static const char *lost_path(ses_session *ses, spfx_at at, const char *key) {
-  spfx_id file;
-  const char *path;
-  for (size_t i = 0; ses_named_file(ses, at, key, i, &file, &path); i++) {
-    spfx_asset_info info;
-    bool known = spfx_project_asset(ses->project, file, &info);
-    if (known && !info.missing) continue;
-    return path[0] ? path : known ? info.path : "";
-  }
-  return "";
+static const char *kind_in_field(ses_session *ses, const ses_known *p, const spfx_field_info **field) {
+  label_of(ses, (spfx_at){p->file, p->object}, p->field, field);
+  const char *dot = strrchr(p->field, '.');
+  bool source = !strncmp(p->field, "script.", 7) && dot && !strcmp(dot, ".source");
+  return kind_of_file(source ? "script" : *field ? (*field)->asset : NULL);
 }
 
-static void say_missing(ses_session *ses, const ses_known *p, const char *name, ses_wording *out) {
+// "Gate has no picture. ", or of a field that takes several, "One material of Gate is gone. "
+static const char *without(ses_session *ses, const spfx_field_info *field, const char *kind,
+                           const char *name) {
+  return field && field->count > 1 ? ses_text(ses->frame, "One %s of %s is gone.", kind, name)
+                                   : ses_text(ses->frame, "%s has no %s.", name, kind);
+}
+
+static void say_missing_file(ses_session *ses, const ses_known *p, const char *name, ses_wording *out) {
   const spfx_field_info *field;
-  const char *label = label_of(ses, p->field, &field);
-  bool source = !strncmp(p->field, "script.", 7) && label && !strcmp(label, "Source");
-  const char *kind = kind_of_file(source ? "script" : field ? field->asset : NULL);
-  const char *path = lost_path(ses, (spfx_at){p->file, p->object}, p->field);
-  const char *gone =
-      path[0] ? ses_text(ses->frame, "%s was moved or deleted.", path) : "Its file was moved or deleted.";
-  if (field && field->count > 1)
-    out->what = ses_text(ses->frame, "One %s of %s is gone. %s", kind, name, gone);
-  else
-    out->what = ses_text(ses->frame, "%s has no %s. %s", name, kind, gone);
-  out->hint = ses_text(ses->frame, "Put the file back, or choose another %s.", kind);
+  const char *kind = kind_in_field(ses, p, &field), *no = without(ses, field, kind, name), *path = "";
+  // The first file of the field that can't be used is the one that is meant.
+  ses_file_state state = SES_FILE_THERE;
+  spfx_ref ref;
+  spfx_asset_info info;
+  for (size_t i = 0; state == SES_FILE_THERE &&
+                     ses_named_file(ses, (spfx_at){p->file, p->object}, p->field, i, &ref, &path);
+       i++) {
+    state = ses_look_for(ses, ref.asset, path);
+    if (!path[0] && spfx_project_asset(ses->project, ref.asset, &info)) path = info.path;
+  }
+  switch (state) {
+  case SES_FILE_ANOTHER:
+    out->what =
+        ses_text(ses->frame, "%s %s isn't the file that was chosen, although it has its name.", no, path);
+    out->hint = ses_text(ses->frame, "Choose it again if it is the right one, or choose another %s.", kind);
+    return;
+  case SES_FILE_UNUSABLE:
+    out->what = ses_text(ses->frame, "%s %s is there but can't be used.", no, path);
+    out->hint = ses_text(ses->frame, "See what else is said about that file, or choose another %s.", kind);
+    return;
+  case SES_FILE_THERE: // It has come back since the last look.
+  case SES_FILE_GONE:
+    out->what = ses_text(ses->frame, "%s %s was moved or deleted.", no, path[0] ? path : "Its file");
+    out->hint = ses_text(ses->frame, "Put the file back, or choose another %s.", kind);
+    return;
+  }
 }
 
-ses_wording ses_problem_wording(ses_session *ses, const ses_known *p, ses_item item) {
+static void say_missing_part(ses_session *ses, const ses_known *p, const char *name, ses_wording *out) {
+  const spfx_field_info *field;
+  const char *kind = kind_in_field(ses, p, &field), *path;
+  spfx_ref ref;
+  spfx_asset_info info;
+  for (size_t i = 0; ses_named_file(ses, (spfx_at){p->file, p->object}, p->field, i, &ref, &path); i++) {
+    if (!ref.part[0] || !ses_asset_gone(ses, spfx_id_derive_name(ref.asset, ref.part)) ||
+        !spfx_project_asset(ses->project, ref.asset, &info))
+      continue;
+    const char *part = ses_part_name(ref.part);
+    out->what = ses_text(ses->frame, "%s %s no longer contains \"%s\".", without(ses, field, kind, name),
+                         info.path, part);
+    out->hint = ses_text(ses->frame, "Choose another %s, or bring \"%s\" back in that file.", kind, part);
+    return;
+  }
+}
+
+// What the engine misses and no field of the open scene names.
+static void say_missed(ses_session *ses, const ses_known *p, ses_wording *out) {
+  spfx_asset_info info;
+  if (!spfx_project_asset(ses->project, p->file, &info)) return;
+  switch (ses_look_for(ses, p->file, "")) {
+  case SES_FILE_GONE: out->what = ses_text(ses->frame, "%s was moved or deleted.", info.path); return;
+  case SES_FILE_ANOTHER:
+    out->what = ses_text(ses->frame, "%s isn't the file that was there before.", info.path);
+    return;
+  case SES_FILE_UNUSABLE:
+    out->what = ses_text(ses->frame, "%s is there but can't be used.", info.path);
+    return;
+  case SES_FILE_THERE:
+    if (p->part.value)
+      out->what = ses_text(ses->frame, "Something that is used is no longer in %s.", info.path);
+    return;
+  }
+}
+
+ses_wording ses_problem_wording(ses_session *ses, const ses_known *p) {
   ses_wording out = {p->what, p->hint};
-  if (p->origin == SES_FROM_GAME && p->code && !strcmp(p->code, "asset.missing")) {
-    spfx_asset_info info;
-    if (spfx_project_asset(ses->project, p->file, &info))
-      out.what = ses_text(ses->frame, "%s was moved or deleted.", info.path);
-    return out;
-  }
-  if (p->origin != SES_FROM_PROJECT || !p->code || !p->field || !ses_entity(ses, item).id) return out;
-  const char *name = ses_call_it(ses, item);
-  if (!strcmp(p->code, "project.missing-asset")) say_missing(ses, p, name, &out);
+  if (!p->code) return out;
+  if (p->origin == SES_FROM_GAME && !strcmp(p->code, "asset.missing")) say_missed(ses, p, &out);
+  if (p->origin != SES_FROM_PROJECT || !p->field || p->file.value != ses->scene.value) return out;
+  // What the project says is about the edited scene, whatever a running game has made of it.
+  const char *name = ses_call_edited(ses, p->object);
   const spfx_field_info *field;
-  const char *label = label_of(ses, p->field, &field);
+  const char *label = name ? label_of(ses, (spfx_at){p->file, p->object}, p->field, &field) : NULL;
   if (!label) return out;
+  if (!strcmp(p->code, "project.missing-asset")) say_missing_file(ses, p, name, &out);
+  if (!strcmp(p->code, "project.missing-part")) say_missing_part(ses, p, name, &out);
   if (!strcmp(p->code, "project.missing-object"))
     out.what = ses_text(ses->frame, "The %s of %s is gone.", label, name);
   size_t length = strlen(p->field);
