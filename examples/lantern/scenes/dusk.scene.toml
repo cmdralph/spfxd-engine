@@ -25,7 +25,7 @@ name = "Hills"
 transform.position = [0.0, 1.7, -15.0]
 sprite.image = "@7h5s0x3y8b6j art/hills.png"
 sprite.layer = -20
-sprite.size = [32.0, 6.0]
+sprite.size = [48.0, 6.0]
 sprite.unlit = true
 script.parallax.source = "@0d2f4h6j8k1m scripts/parallax.luau"
 
@@ -126,6 +126,27 @@ sprite.layer = 20
 name = "Grass 12"
 parent = "8d0f2g4h6j7k"
 transform.position = [22.0, -6.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
+[entity.1gp5r7t9w3x2] # Grass 13
+name = "Grass 13"
+parent = "8d0f2g4h6j7k"
+transform.position = [-26.0, -6.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
+[entity.1gq5r7t9w3x3] # Grass 14
+name = "Grass 14"
+parent = "8d0f2g4h6j7k"
+transform.position = [-30.0, -6.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
+[entity.1gr5r7t9w3x4] # Grass 15
+name = "Grass 15"
+parent = "8d0f2g4h6j7k"
+transform.position = [26.0, -6.3125, 0.0]
 sprite.image = "@4g2d7s0v5y3f art/ground.png"
 sprite.layer = 20
 

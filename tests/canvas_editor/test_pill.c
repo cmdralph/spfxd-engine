@@ -1,5 +1,6 @@
 // Canvas: the pill, and the two bars that stand above it.
 #include "editor/support.h"
+#include <SDL3/SDL.h>
 #include <stdio.h>
 
 #define COUNT "pill/after/problems"
@@ -123,6 +124,41 @@ TEST(a_card_that_shows_a_problem_counts_as_looking) {
   ses_select_none(d.ses);
   redraw(&d);
   CHECK(desk_has(&d, COUNT));
+  desk_close(&d);
+}
+
+// A file that another program saved with a fault in it.
+static bool break_script(desk *d) {
+  char path[900];
+  snprintf(path, sizeof(path), "%s/scripts/fox.luau", d->root);
+  static const char broken[] = "local fox = {\n";
+  size_t had = d->look->trouble_count;
+  if (!SDL_SaveFile(path, broken, sizeof(broken) - 1)) return false;
+  uint64_t end = SDL_GetTicks() + 20000;
+  while (d->look->trouble_count == had && SDL_GetTicks() < end) {
+    desk_frames(d, 1);
+    SDL_Delay(1);
+  }
+  return d->look->trouble_count > had;
+}
+
+TEST(a_problem_of_a_file_is_said_above_the_pill) {
+  desk d;
+  if (!desk_open_sized(&d, "pill-file", LOOK_CANVAS, 1440, 900)) return;
+  CHECK(break_script(&d));
+  for (int i = 0; i < 9 && !d.look->trouble_open; i++) desk_do(&d, LOOK_DO_PROBLEM);
+  CHECK(d.look->trouble_open);
+  CHECK_STR(desk_chosen(&d), ""); // It is no thing's.
+  desk_settle(&d);
+  desk_picture(&d, "canvas-file-problem");
+  spfx_rect bar = rect(&d, "trouble"), pill = rect(&d, "pill"), what = rect(&d, "trouble/problem/words/what");
+  spfx_rect link = rect(&d, "trouble/problem/words/ways/go");
+  CHECK_NEAR(bar.y + bar.h + 8, pill.y, 0.5);
+  CHECK_NEAR(link.x, what.x, 0.5);                                // In one line with the words above it,
+  CHECK_NEAR(bar.y + bar.h - link.y - link.h, what.y - bar.y, 1); // and as far from the edge as those.
+  desk_key(&d, 0, SPFX_UI_KEY_ESCAPE);
+  desk_frames(&d, 5);
+  CHECK(!d.look->trouble_open && !desk_has(&d, "trouble/problem"));
   desk_close(&d);
 }
 

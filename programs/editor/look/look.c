@@ -115,6 +115,7 @@ static void build(spfx_ui *ui, void *user) {
   (void)ui;
   look_read(l);
   look_place_check(l);
+  if (l->held && l->held_with != look_chosen_key(l)) look_value_take(l); // Its field went with the others.
   // Something else was chosen while a name was typed: that name counts, as after a click anywhere else.
   if (l->renaming.node && (l->chosen_count != 1 || look_node_id(l->chosen) != l->renaming.node))
     l->renaming.done = true;
@@ -281,9 +282,10 @@ void look_frame(look *l, float dt) {
     look_theme(l);
     l->stale_theme = false;
   }
-  // The hole for the scene is where the last build left it. When that moves, one more frame puts it right.
+  // The hole for the scene is where the last build left it. When that moves, one more frame puts it right,
+  // and so it does for a card that has other rows now and may have to move up.
   spfx_rect scene = spfx_ui_rect_of(l->ui, l->scene_box);
-  bool moved = !same_rect(scene, l->scene);
+  bool moved = !same_rect(scene, l->scene) || look_card_grew(l);
   l->scene = scene;
   if (scene.w > 0 && scene.h > 0) {
     ses_view_set_rect(l->ses, look_scene_pixels(l));

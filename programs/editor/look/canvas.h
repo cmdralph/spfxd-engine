@@ -36,6 +36,8 @@ spfx_ui_box canvas_bar(look *l, const char *id, const char *label, float width, 
 // "Keep at the side", or "Let it float again".
 void canvas_pin(look *l, look_do what, bool pinned);
 
+void canvas_signs(
+    look *l); // Of problems, at their things. Right after the scene, so that panels lie over them.
 void canvas_card(look *l);
 // Whether the values of what is chosen are on the screen.
 bool canvas_card_shows(const look *l);

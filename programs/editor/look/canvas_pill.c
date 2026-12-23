@@ -109,9 +109,9 @@ static void all_of_them(look *l) {
   if (spfx_ui_button(
           l->ui, look_text(l, "%zu values tried", l->tried_count),
           &(spfx_ui_box){.id = "open",
-                         .icon = l->strip_open ? SPFX_UI_ICON_CHEVRON_DOWN : SPFX_UI_ICON_CHEVRON_RIGHT,
+                         .icon = l->changes_open ? SPFX_UI_ICON_CHEVRON_DOWN : SPFX_UI_ICON_CHEVRON_RIGHT,
                          .style = SPFX_UI_STYLE_QUIET}))
-    l->strip_open = !l->strip_open;
+    l->changes_open = !l->changes_open;
   look_space(l);
   if (spfx_ui_button(l->ui, "Discard all", &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET}))
     look_ask(l, LOOK_DO_DISCARD_ALL, 0);
@@ -130,7 +130,7 @@ void canvas_changes(look *l) {
   if (!count) return;
   bar_begin(l, "changes", "Tried while playing", LOOK_TOKEN(SPACE_XS));
   if (many) all_of_them(l);
-  if (!many || l->strip_open)
+  if (!many || l->changes_open)
     for (size_t i = 0; i < count; i++) look_change(l, shown[i], true);
   bar_end(l);
 }

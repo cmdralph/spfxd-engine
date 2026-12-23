@@ -167,6 +167,9 @@ SPFX_API bool spfx_doc_get_string(const spfx_store *store, spfx_at at, const cha
                                   size_t size);
 SPFX_API bool spfx_doc_get_ref(const spfx_store *store, spfx_at at, const char *key, spfx_ref *out);
 
+// Copies the comment lines right above the object's header, without their "#", to `out` and ends it with a
+// zero byte. Returns how long they are in full, which may be more than fits; 0 if there are none.
+SPFX_API size_t spfx_doc_comment(const spfx_store *store, spfx_at at, char *out, size_t size);
 // "entity", "row", ...; NULL if the object does not exist.
 SPFX_API const char *spfx_doc_kind(const spfx_store *store, spfx_at at);
 // Zero for top-level objects.

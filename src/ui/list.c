@@ -159,6 +159,7 @@ typedef struct ui_list {
   ui_rows rows;
   uint64_t (*key)(void *user, int64_t row);
   void *user;
+  uint16_t row_style;
   int64_t cursor; // The row that has, or last had, the focus.
   uint64_t cursor_key;
   bool has_cursor;
@@ -272,6 +273,7 @@ void spfx_ui_list_begin(spfx_ui *ui, const char *name, const spfx_ui_list_desc *
   int64_t count = BAS_MAX(desc->count, 0);
   l->key = desc->key;
   l->user = desc->user;
+  l->row_style = desc->row_style;
 
   ui_node *held = ui_rows_holding(s, n, s->focus), *edited = ui_rows_holding(s, n, s->editing);
   if (held) {
@@ -355,7 +357,10 @@ bool spfx_ui_list_next(spfx_ui *ui, int64_t *row) {
   ui_list *l = n->widget;
   int64_t at;
   if (!ui_rows_next(&l->rows, &at)) return false;
-  spfx_ui_box box = {.key = row_key(l, at), .pad_x = UI_TOKEN_SIZE(UI_S), .gap = UI_TOKEN_SIZE(UI_XS)};
+  spfx_ui_box box = {.key = row_key(l, at),
+                     .style = l->row_style,
+                     .pad_x = UI_TOKEN_SIZE(UI_S),
+                     .gap = UI_TOKEN_SIZE(UI_XS)};
   ui_node *r = ui_rows_open(ui, &l->rows, at, box, UI_W_ROW, NULL);
   if (!r->id) {
     ui_close(ui);

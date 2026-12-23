@@ -176,6 +176,8 @@ const void *ses_property_get(ses_session *ses, const spfx_property *property, bo
 // The value in the edited scene, also while playing: what a tried one goes back to. An entity in it is the
 // running game's. NULL if the scene has no such thing or component. Valid until the next update or change.
 const void *ses_property_saved(ses_session *ses, const spfx_property *property, bool *mixed);
+// Whether two values of a property are the same to the last bit.
+bool ses_property_same(const spfx_property *property, const void *a, const void *b);
 // True if it was set by hand rather than being the default.
 bool ses_property_is_set(ses_session *ses, const spfx_property *property);
 
@@ -238,8 +240,15 @@ bool ses_open_outside(ses_session *ses, spfx_id file, int line);
 spfx_inspector *ses_inspector(ses_session *ses);
 bool ses_tune_keep(ses_session *ses, size_t index);
 void ses_tune_discard(ses_session *ses, size_t index);
-// Whether this property of the selection is among them, and where.
-bool ses_property_tuned(ses_session *ses, const spfx_property *property, size_t *index);
+// On how many of the chosen things this property is among them, and where. The thing that is shown comes
+// first. Writes up to max.
+size_t ses_property_tuned(ses_session *ses, const spfx_property *property, size_t *out, size_t max);
+// Keeps or discards it for everything chosen. Keeping is one step; false if none of them could be kept.
+bool ses_property_keep(ses_session *ses, const spfx_property *property);
+void ses_property_discard(ses_session *ses, const spfx_property *property);
+// Discards it and puts back what ses_property_saved says, for each its own. What the game made has nothing
+// saved and gets back what it had before the change.
+void ses_property_restore(ses_session *ses, const spfx_property *property);
 
 // ---- Playing ----
 
@@ -431,7 +440,8 @@ size_t ses_view_trail(ses_session *ses, int run, spfx_vec2 *out, size_t max);
 
 typedef struct ses_problem {
   uint64_t key;           // The same for as long as it's the same problem.
-  spfx_severity severity; // SPFX_NOTE: something a script printed.
+  spfx_severity severity; // SPFX_NOTE: something a script printed, or `computer`.
+  bool computer;          // A note about this computer: it draws slowly, or lacks a font. Nobody printed it.
   bool earlier;           // Printed by the play before the last one.
   double time;            // Seconds into its play, of the last time it happened; 0 while editing.
   const char *what;       // A sentence or two that make sense alone, naming the thing and the field.
