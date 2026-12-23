@@ -47,6 +47,7 @@ void ui_pointer_lock(spfx_ui *ui, ui_surface *surface, bool locked) {
 
 // The innermost box around the pointer that has something to say about it.
 static spfx_ui_cursor wanted_cursor(const ui_surface *s) {
+  if (s->drag_cursor) return (spfx_ui_cursor)s->drag_cursor;
   const ui_node *n = ui_node_by_id(s, s->active ? s->active : s->under);
   if (!s->active && s->under_bar) return SPFX_UI_CURSOR_ARROW;
   if (!n) n = ui_node_by_id(s, s->through);

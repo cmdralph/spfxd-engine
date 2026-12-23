@@ -86,6 +86,7 @@ typedef struct ui_decl {
   spfx_ui_box box;
   const char *value;   // Shown in dumps and to screen readers.
   ui_paint_fn paint;   // Drawn over the box's own look.
+  ui_paint_fn over;    // Drawn over the box and all it holds: where a dragged row would go.
   ui_placed_fn placed; // Called after each layout, when the rectangles are known.
   int32_t level, position, set_size;
   uint8_t widget;      // ui_widget
@@ -272,6 +273,11 @@ struct ui_surface {
   spfx_vec2 pan_speed, pan_moved; // Points per second; points since the last update.
   uint64_t pan_ns;
 
+  // Set by each build for a row that is being dragged: Escape gives it up, and the cursor says whether the
+  // place it is over takes it.
+  uint64_t carrying;
+  uint8_t drag_cursor; // spfx_ui_cursor; 0: nothing is dragged.
+
   uint64_t reveal; // Scrolled into view after the next layout.
   bool dirty;      // Build at the next update, or once more in this one.
   bool force_present, built, doomed, fading;
@@ -424,8 +430,9 @@ void ui_hover(spfx_ui *ui, ui_surface *surface); // Finds `hot` and `over` in th
 
 typedef enum ui_use { // What a key or pad press does, decided the same way when fed and when routed.
   UI_USE_NONE = 0,
-  UI_USE_FOCUS,  // The focused box handles it itself.
-  UI_USE_CANCEL, // The edited box does, which need not be the focused one.
+  UI_USE_FOCUS,   // The focused box handles it itself.
+  UI_USE_CANCEL,  // The edited box does, which need not be the focused one.
+  UI_USE_ABANDON, // Escape and pad cancel while something is dragged.
   UI_USE_ACTIVATE,
   UI_USE_CONTEXT,
   UI_USE_SHORTCUT,

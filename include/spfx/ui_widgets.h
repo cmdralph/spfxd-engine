@@ -114,7 +114,8 @@ typedef enum spfx_ui_select_mode {
 } spfx_ui_select_mode;
 
 // The caller's hierarchy. Node 0 is the invisible root; the others are stable non-zero ids. The tree never
-// edits it. A callback may be asked about a node that has just gone, and returns zero.
+// edits it itself: it asks for a move, and the program does it. A callback may be asked about a node that has
+// just gone, and returns zero.
 typedef struct spfx_ui_tree_model {
   void *user;
   uint64_t version; // Change it when children or their order change; 0: read again every build.
@@ -124,6 +125,19 @@ typedef struct spfx_ui_tree_model {
   const char *(*name)(void *user, uint64_t node); // For type-to-find and screen readers.
   bool (*selected)(void *user, uint64_t node);
   void (*select)(void *user, const uint64_t *nodes, int64_t count, spfx_ui_select_mode mode);
+  // Rows can be dragged to another place when both of these are set. A press on a row then changes the
+  // selection when it is let go without a drag, except with Shift, which selects at once. Dragging a selected
+  // row takes the whole selection in the order of the tree; another row goes alone, and dragging never
+  // changes the selection. A node inside another node that goes along is not listed: it travels with it.
+
+  // Whether these nodes may go below `parent` (0: the root), right after its child `after` (0: first). Asked
+  // every frame while the drag is over a place, so keep it cheap. A place inside one of the nodes is refused
+  // without asking.
+  bool (*can_move)(void *user, const uint64_t *nodes, int64_t count, uint64_t parent, uint64_t after);
+  // Moves them there, keeping their order. Called at most once per drop, by spfx_ui_tree_end, when all rows
+  // are built; change `version` if it is not 0. `after` is never one of `nodes`. A drop where the nodes
+  // already are is passed on like any other.
+  void (*move)(void *user, const uint64_t *nodes, int64_t count, uint64_t parent, uint64_t after);
 } spfx_ui_tree_model;
 
 typedef struct spfx_ui_tree_row {
@@ -148,7 +162,8 @@ SPFX_API bool spfx_ui_tree_is_open(const spfx_ui_tree *tree, uint64_t node);
 // At the next build, opens the node's ancestors and scrolls to it.
 SPFX_API void spfx_ui_tree_reveal(spfx_ui_tree *tree, uint64_t node);
 
-// Starts a tree with arrow keys, type-to-find, range and multiple selection.
+// Starts a tree with arrow keys, type-to-find, range and multiple selection, and dragging if the model
+// allows it.
 SPFX_API void spfx_ui_tree_begin(spfx_ui *ui, const char *name, spfx_ui_tree *tree,
                                  const spfx_ui_tree_model *model, const spfx_ui_box *box);
 // Yields the next visible row, with its box open and its indent and chevron already in it, closing the one

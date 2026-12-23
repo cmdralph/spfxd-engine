@@ -214,14 +214,18 @@ static ui_use nav_use(const ui_surface *s, const ui_node *focus, spfx_ui_nav nav
   }
 }
 
+static bool means_cancel(const spfx_ui_event *e) {
+  return e->type == SPFX_UI_EVENT_NAV ? e->nav == SPFX_UI_NAV_CANCEL : e->key == SPFX_UI_KEY_ESCAPE;
+}
+
 static bool cancels(const ui_surface *s, const spfx_ui_event *e) {
-  if (e->type == SPFX_UI_EVENT_NAV ? e->nav != SPFX_UI_NAV_CANCEL : e->key != SPFX_UI_KEY_ESCAPE)
-    return false;
+  if (!means_cancel(e)) return false;
   const ui_node *edited = ui_node_by_id(s, s->editing);
   return edited && edited->decl.cancels && !ui_inert(edited);
 }
 
 ui_use ui_use_of(const ui_surface *surface, const spfx_ui_event *event) {
+  if (surface->carrying && means_cancel(event)) return UI_USE_ABANDON;
   if (cancels(surface, event)) return UI_USE_CANCEL;
   const ui_node *focus = ui_node_by_id(surface, surface->focus);
   ui_use use = event->type == SPFX_UI_EVENT_NAV ? nav_use(surface, focus, (spfx_ui_nav)event->nav)
