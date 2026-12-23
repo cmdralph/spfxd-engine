@@ -311,7 +311,12 @@ static bool index_entry(look *l, size_t entry, uint64_t lit, float width, bool *
   }
   if (s.focused) l->index_on = id;
   if (s.focused && !l->index_go && !carried) l->index_cursor = node->id;
-  if (s.activated && !s.dragging) choose(l, entry, s.mods); // Letting go of what was dragged is no click.
+  if (s.activated && !s.dragging) { // Letting go of what was dragged is no click.
+    if (s.double_clicked && chosen && !s.mods)
+      look_ask(l, LOOK_DO_FRAME, 0); // As in the outline.
+    else
+      choose(l, entry, s.mods);
+  }
   if (s.context) {
     if (!chosen) { // A menu is about what is chosen.
       ses_select_item(l->ses, row->item, SES_SELECT_ONLY);

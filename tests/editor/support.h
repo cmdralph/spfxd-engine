@@ -32,6 +32,8 @@ bool desk_open_on(desk *d, const char *name, look_way way, look_shade shade, int
 bool desk_open_uncooked(desk *d, const char *name, look_way way);
 // In a window of another size, light.
 bool desk_open_sized(desk *d, const char *name, look_way way, int width, int height);
+// The same on a screen with `scale` pixels to a point, such as 1.25.
+bool desk_open_scaled(desk *d, const char *name, look_way way, int width, int height, float scale);
 // Closes everything and opens the same folder once more, as on the next day. Another width and height may be
 // set before.
 bool desk_open_again(desk *d);

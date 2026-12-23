@@ -61,20 +61,38 @@ static float shared(float a, float a_size, float b, float b_size) {
   return fmaxf(fminf(a + a_size, b + b_size) - fmaxf(a, b), 0);
 }
 
+// The surroundings are everywhere: whoever chooses them wants to see their light where the view is now.
+static bool is_nowhere(look *l) {
+  size_t count = ses_selection(l->ses, NULL, 0);
+  ses_item *items = look_keep(l, (count + 1) * sizeof(*items));
+  ses_selection(l->ses, items, count);
+  for (size_t i = 0; i < count; i++) {
+    const look_node *n = look_node_of(l, look_node_id(items[i]));
+    if (!n || n->row.kind != SES_KIND_ENVIRONMENT) return false;
+  }
+  return true;
+}
+
 // Whether what is chosen can be seen already: half of it, or as much as fills an eighth of the free part. A
-// sky or the ground never fits, and moving to its middle would only lose what somebody was looking at.
+// sky or the ground never fits, and moving to its middle would only lose what somebody was looking at. From
+// under the sheet a thing comes out altogether, if there is room for it.
 static bool seen_well(look *l) {
   spfx_rect r, free = look_free_pixels(l);
-  if (!look_chosen_rect(l, &r)) return false;
+  if (!look_chosen_rect(l, &r)) return is_nowhere(l);
   float k = look_pixels_per_point(l), w = fmaxf(r.w * k, 1), h = fmaxf(r.h * k, 1);
+  if (l->sheet_shows && w <= free.w && h <= free.h) return false;
   float seen = shared(r.x * k, w, free.x, free.w) * shared(r.y * k, h, free.y, free.h);
   return seen >= w * h / 2 || seen >= free.w * free.h / 8;
+}
+
+static void on_the_way(look *l) { // The card finds its place once the thing is where it is going.
+  if (ses_busy(l->ses)) l->card.waits = l->clock + (double)in_time(l);
 }
 
 void look_show_chosen(look *l) { // Without changing the zoom.
   if (l->play != SES_EDITING || seen_well(l)) return;
   ses_view_frame(l->ses, look_free_pixels(l), false, in_time(l));
-  if (ses_busy(l->ses)) l->card.waits = l->clock + (double)in_time(l);
+  on_the_way(l);
 }
 
 // The way may lead into another scene, which opens only when a frame begins.
@@ -320,7 +338,11 @@ static void do_it(look *l, look_do what, size_t index) {
     break;
   case LOOK_DO_RESET: reset(l, index); break;
 
-  case LOOK_DO_FRAME: ses_view_frame(ses, look_free_pixels(l), true, in_time(l)); break;
+  case LOOK_DO_FRAME:
+    ses_view_frame(ses, look_close_pixels(l), true, in_time(l));
+    on_the_way(l);
+    l->card.came_close = true;
+    break;
   case LOOK_DO_HOME: ses_view_frame_camera(ses, look_free_pixels(l), in_time(l)); break;
   case LOOK_DO_GRID: l->grid = !l->grid; break;
   case LOOK_DO_SNAP: look_snap_switch(l); break;
@@ -376,7 +398,8 @@ void look_act(look *l) {
 
 // ---- Keys ----
 
-// One step back: what is held, what waits for its place, what was said, an open panel, what is chosen.
+// One step back: what is held, what waits for its place, what was said, an open panel, what is chosen. A
+// panel that only another arrangement has is still open there, but no step here.
 static void escape(look *l) {
   if (ses_view_cancel(l->ses) || look_card_stop(l)) return;
   l->notice.until = 0;
@@ -384,12 +407,12 @@ static void escape(look *l) {
     look_rename_stop(l, true);
   } else if (l->placing.name[0]) {
     look_place_stop(l);
-  } else if (l->trouble_open) {
+  } else if (l->trouble_open && l->way == LOOK_CANVAS) {
     l->trouble_open = false;
-  } else if (l->finding || l->filter[0]) {
+  } else if ((l->finding && l->way == LOOK_PAGES) || l->filter[0]) {
     l->finding = false;
     l->filter[0] = 0;
-  } else if (l->outline_open) {
+  } else if (l->outline_open && floats(l)) {
     l->outline_open = false;
   } else if (l->chosen_count) {
     look_ask(l, LOOK_DO_NOTHING, 0);

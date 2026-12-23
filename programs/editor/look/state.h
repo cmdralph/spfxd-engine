@@ -255,12 +255,13 @@ typedef struct look_card { // A floating panel's place, in points of the room th
   spfx_vec2 from;   // Its corner in the window when the drag began,
   spfx_vec2 before; // and what is right again if that is given up.
   bool had_moved, had_pinned;
-  bool to_edge; // Letting go now pins it.
-  float least;  // How far to the left it may stand, in the last build.
-  bool slides;  // On its way to another place, because the outline needs this one.
-  bool aside;   // Its place was chosen beside the open outline.
-  float read;   // The height that the last build went by. -1: none did.
-  double waits; // Until then the view is on its way to what is chosen. By look.clock.
+  bool to_edge;    // Letting go now pins it.
+  float least;     // How far to the left it may stand, in the last build.
+  bool slides;     // On its way to another place, because the outline needs this one.
+  bool aside;      // Its place was chosen beside the open outline.
+  float read;      // The height that the last build went by. -1: none did.
+  double waits;    // Until then the view is on its way to what is chosen. By look.clock.
+  bool came_close; // The thing gets larger on that way, so the card looks again whether it is clear of it.
 } look_card;
 
 // Where a list of values may end while more of them follow: in the middle of a row, so that it doesn't look
@@ -338,6 +339,7 @@ struct look {
   size_t todo_index;
   bool todo_row; // For "Keep" and "Discard": see look_ask_row.
   ses_item wanted;
+  ses_item by_name; // What was just chosen in the outline, alone.
   spfx_id wanted_scene;
   bool opening;   // The wanted scene opens when the next frame begins.
   uint64_t going; // The key of the problem that is gone to then. 0: none.

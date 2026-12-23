@@ -5,14 +5,15 @@
 #define CLEAR 12.0f  // Between the card and the outline of what it is about.
 #define LEAST 360.0f // A card that is lower than this shows too little of what it is for.
 // A strip at a side that is narrower than this is lost beside a card. A wider one is a picture by itself.
-#define OWN        500.0f
-#define SMALL      64.0f // A thing no larger than this looks like a mistake once the card cuts into it, so
-#define CUT        2.0f  // it counts more than one that is gone, and more than a long way for the eye.
-#define EDGE       24.0f // The pointer is this close to the window's edge to pin the card there,
-#define PULL       24.0f // and pulls it this far away to let it float again.
-#define SHEET_MOST 0.45f // Of the window's height.
-#define TWO_WIDE   640.0f
-#define BUTTONS_W  64.0f // At the end of the header.
+#define OWN         500.0f
+#define SMALL       64.0f  // A thing no larger than this looks like a mistake once the card cuts into it, so
+#define CUT         2.0f   // it counts more than one that is gone, and more than a long way for the eye.
+#define EDGE        24.0f  // The pointer is this close to the window's edge to pin the card there,
+#define PULL        24.0f  // and pulls it this far away to let it float again.
+#define CLOSE_LEAST 280.0f // Narrower than this, a thing is better large and partly under the card.
+#define SHEET_MOST  0.45f  // Of the window's height.
+#define TWO_WIDE    640.0f
+#define BUTTONS_W   64.0f // At the end of the header.
 
 enum { SHOWN = 0, CARRIED, AT_X, AT_Y }; // Channels of what is animated in the card's box.
 
@@ -115,6 +116,30 @@ static void place(look *l, uint64_t now, spfx_vec2 size) {
     card->at = places[i];
     card->most = most;
   }
+}
+
+// The card needs a side of its own beside what is shown as large as it gets: the one where it stands, or else
+// the right. Beside a pinned outline a small window has no such room.
+spfx_rect look_close_pixels(const look *l) {
+  spfx_rect free = look_free_pixels(l);
+  float k = look_pixels_per_point(l), take = (CANVAS_CARD_W + CANVAS_MARGIN) * k;
+  if (l->way != LOOK_CANVAS || l->sides.sheet || l->sides.right > 0 || !ses_selection(l->ses, NULL, 0) ||
+      free.w - take < CLOSE_LEAST * k)
+    return free;
+  free.w -= take;
+  if (l->card.placed && l->card.at.x <= fmaxf(canvas_left(l), CANVAS_MARGIN)) free.x += take;
+  return free;
+}
+
+// What was brought close may have come to lie under a card that stood in the middle.
+static void make_way_once(look *l) {
+  look_card *c = &l->card;
+  spfx_rect thing, here = {c->at.x, c->at.y, l->card_size.x, l->card_size.y};
+  if (!c->came_close || l->clock < c->waits) return;
+  c->came_close = false;
+  if (!c->placed || c->moved || !chosen_rect(l, &thing) || !touches(here, thing, 0)) return;
+  c->placed = false;
+  c->slides = true;
 }
 
 // Its place is remembered as it was chosen, also in a larger window, and only shown further in. So it is back
@@ -433,6 +458,7 @@ static void floating(look *l, uint64_t now) {
   spfx_vec2 size = l->card_size;
   bool known = l->card_for == now && c->placed;
   make_way(l);
+  make_way_once(l);
   // Its place depends on where the thing is, so it comes once the view has arrived there.
   if ((known || size.y > 0) && !l->sides.sliding && (known || l->clock >= c->waits)) place(l, now, size);
   bool ready = known && size.y > 0;

@@ -55,8 +55,9 @@ Common rules are in `../design.md`. This file says only what is different here.
 * **Outline**, a card of 264 at the left, 16 from both edges, by O or the pill. On top the filter, then as many rows as
   there are, at most down to 24 above the pill. Choosing something keeps it open. Escape or O closes it. ⌘F opens it with
   the keyboard in the filter. It stands before the card in the order of Tab. F brings things into the part of the scene
-  that the open outline leaves free. Choosing a thing in it does so without zooming (`../design.md`, section
-  4), and the card comes once the view has arrived, or it could lie over the thing.
+  that the open outline leaves free, and keeps a side of it for the card as long as 280 of the scene are left. A card
+  that floated in the middle goes to a free place then. Choosing a thing in the outline brings it into view without
+  zooming (`../design.md`, section 4), and the card comes once the view has arrived, or it could lie over the thing.
 * **Add** opens above its button in the pill, the **scenes** above the scene's name, both as a pick list.
 * Several things selected: one card with what they share, beside their common outline.
 
@@ -137,7 +138,8 @@ usual amber is the accent here. Comfortable density. Floating surfaces: `RADIUS_
   instead of the pin: closed, the sheet is only its header, and stays closed for the next thing until it is opened.
   From 640 wide the sections stand in two columns. While a thing is dragged the sheet closes to its header and opens
   again.
-  * What was just chosen may lie where the sheet opens. Then the view moves once, so that it stands above it.
+  * What was just chosen may lie where the sheet opens. Then the view moves once, so that all of it stands above the
+    sheet and the pill. Only what is too large for that room may stay where it is.
   * While playing only the header is there until the sheet is asked for, because a game is played in the whole window.
 
 ## What it pays with
