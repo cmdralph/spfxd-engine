@@ -1,6 +1,7 @@
 // What of the scene is in view in each arrangement, and that nothing lies over what the work is about.
 #include "editor/support.h"
 
+#include "look/canvas.h"
 #include "session/internal.h"
 #include "ui/internal.h"
 
@@ -503,6 +504,9 @@ TEST(the_card_comes_while_a_game_is_paused) {
   desk_do(&d, LOOK_DO_PAUSE);
   look_set_way(d.look, LOOK_CANVAS);
   desk_frames(&d, 40);
+  // A card that has no place yet is laid out as well, but can't be seen.
+  CHECK(d.look->card.placed);
+  CHECK_NEAR(card_of(&d).x + card_of(&d).w, d.width - CANVAS_MARGIN, 1);
   CHECK(card_of(&d).h > 100);
   CHECK(desk_shows(&d, "Jump height"));
   desk_close(&d);
