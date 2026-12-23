@@ -114,6 +114,30 @@ TEST(what_was_said_about_one_place_goes_at_the_next) {
   desk_close(&d);
 }
 
+static void point_at_the_first_column(desk *d) {
+  spfx_rect r;
+  if (entry(d, "Hills", &r)) desk_move(d, r.x + r.w / 2, r.y + r.h / 2);
+  desk_frames(d, 20);
+}
+
+TEST(only_the_entry_under_the_pointer_lights_up) {
+  desk d;
+  if (!desk_open(&d, "lights", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  desk_move(&d, 1000, 500);
+  desk_frames(&d, 20);
+  spfx_rect near, far;
+  if (entry(&d, "Hills", &near) && entry(&d, "Coins", &far)) {
+    CHECK_NEAR(far.y, near.y, 0.5); // In one row of the list, which must not answer as a whole.
+    spfx_rect blank = {far.x + far.w - 60, far.y + 2, 50, far.h - 4};
+    CHECK(desk_changed_by(&d, blank, point_at_the_first_column) < 0.02f);
+    desk_move(&d, 1000, 500);
+    desk_frames(&d, 20);
+    spfx_rect beside = {near.x + near.w - 60, near.y + 2, 50, near.h - 4};
+    CHECK(desk_changed_by(&d, beside, point_at_the_first_column) > 0.5f);
+  }
+  desk_close(&d);
+}
+
 TEST(finding_shows_only_what_matches_and_enter_goes_to_the_first) {
   desk d;
   if (!desk_open(&d, "found", LOOK_PAGES, LOOK_LIGHT, 1)) return;
@@ -122,6 +146,11 @@ TEST(finding_shows_only_what_matches_and_enter_goes_to_the_first) {
   desk_frames(&d, 10);
   desk_type(&d, "coin"); // The keyboard is in it already.
   desk_frames(&d, 4);
+  spfx_rect field, bar;
+  if (desk_find(&d, "find/Filter", &field) && desk_find(&d, "controls", &bar)) {
+    CHECK_NEAR(field.y - bar.y - bar.h, 9, 1); // Clear of the bar and of the line under it.
+    CHECK(field.w <= 320);
+  }
   spfx_rect group, one;
   if (entry(&d, "Coins", &group) && entry(&d, "Ledge coin", &one))
     CHECK(desk_has(&d, "index/High coin") && !desk_has(&d, "index/Camera"));

@@ -144,8 +144,12 @@ TEST(a_long_name_stays_on_the_page) {
   CHECK(desk_find(&d, "text", &text));
   if (desk_find(&d, "lively/The fox that carries th…", &link)) CHECK(link.x + link.w <= text.x + text.w);
   desk_select(&d, name);
-  spfx_rect title;
-  if (desk_find(&d, "title", &title)) CHECK(title.x + title.w <= text.x + text.w + 0.5f);
+  spfx_rect title, more;
+  if (desk_find(&d, "title", &title) && desk_find(&d, "title/more", &more)) {
+    CHECK(title.x + title.w <= text.x + text.w + 0.5f);
+    CHECK(title.h > 70);              // It takes lines of its own,
+    CHECK_NEAR(more.y, title.y, 0.5); // and "..." stays beside the first of them.
+  }
   desk_select(&d, "Lantern"); // It lies in the fox.
   spfx_rect where;
   if (desk_find(&d, "where", &where)) CHECK(desk_has(&d, "where/The fox that carries th…"));
