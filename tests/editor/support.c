@@ -165,7 +165,11 @@ bool desk_open_uncooked(desk *d, const char *name, look_way way) {
 }
 
 bool desk_open_sized(desk *d, const char *name, look_way way, int width, int height) {
-  *d = (desk){.width = width, .height = height, .scale = 1};
+  return desk_open_scaled(d, name, way, width, height, 1);
+}
+
+bool desk_open_scaled(desk *d, const char *name, look_way way, int width, int height, float scale) {
+  *d = (desk){.width = width, .height = height, .scale = scale};
   return copy_and_open(d, name, way, LOOK_LIGHT);
 }
 

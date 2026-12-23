@@ -10,13 +10,33 @@ static bool chosen_at(desk *d, spfx_rect *out) {
   return false;
 }
 
+// The view takes a fifth of a second to get somewhere.
+static void arrive(desk *d) {
+  desk_frames(d, 16);
+}
+
+// Into an arrangement, with its list in view and the scene where it was when it was opened.
+static void go_to(desk *d, look_way way) {
+  look_set_way(d->look, way);
+  desk_frames(d, 4);
+  ses_select_none(d->ses);
+  if (way == LOOK_CANVAS && !d->look->outline_open) desk_do(d, LOOK_DO_LIST);
+  arrive(d);
+  desk_do(d, LOOK_DO_HOME);
+  arrive(d);
+}
+
+static void in_list(look_way way, const char *name, char out[96]) {
+  static const char *const lists[LOOK_WAYS] = {"outline/Outline", "Outline", "index"};
+  snprintf(out, 96, "%s/%s", lists[way], name);
+}
+
 // With the pointer, in the list that this arrangement has.
 static void choose_in_list(desk *d, look_way way, const char *name) {
-  static const char *const lists[LOOK_WAYS] = {"outline/Outline", "Outline", "index"};
   char path[96];
-  snprintf(path, sizeof(path), "%s/%s", lists[way], name);
+  in_list(way, name, path);
   CHECK(desk_press(d, path));
-  desk_frames(d, 40);
+  arrive(d);
   CHECK_STR(desk_chosen(d), name);
 }
 
@@ -43,41 +63,105 @@ static void check_in_free_part(desk *d, look_way way, int width) {
 
 TEST(what_is_chosen_in_the_list_comes_into_view) {
   static const int sizes[][2] = {{900, 700}, {1440, 900}};
-  for (int way = 0; way < LOOK_WAYS; way++)
-    for (size_t s = 0; s < LOOK_COUNT(sizes); s++) {
-      desk d;
-      if (!desk_open_sized(&d, "by-name", (look_way)way, sizes[s][0], sizes[s][1])) return;
-      if (way == LOOK_CANVAS) desk_do(&d, LOOK_DO_LIST);
-      desk_frames(&d, 30);
-      float zoom = ses_view_zoom(d.ses);
-      choose_in_list(&d, (look_way)way, "Well"); // It is where the outline opens.
-      check_in_free_part(&d, (look_way)way, sizes[s][0]);
-      choose_in_list(&d, (look_way)way, "Bent tree"); // Far to the right.
-      check_in_free_part(&d, (look_way)way, sizes[s][0]);
-      CHECK_NEAR(ses_view_zoom(d.ses), zoom, 1e-6);
-      desk_close(&d);
-    }
-}
-
-// A sky never fits. Whoever chooses it, or something that is there to be seen, loses nothing out of sight.
-TEST(what_can_be_seen_already_moves_nothing) {
-  for (int way = 0; way < LOOK_WAYS; way++) {
+  // Where the outline opens, and far to the right. The card would lie over the others if it didn't wait until
+  // the view has arrived.
+  static const char *const names[][3] = {{"Well", "Bent tree", "Gate"}, {"Arch", "Far coin"}};
+  for (size_t s = 0; s < LOOK_COUNT(sizes); s++) {
     desk d;
-    if (!desk_open(&d, "seen", (look_way)way, LOOK_DARK, 1)) return;
-    if (way == LOOK_CANVAS) desk_do(&d, LOOK_DO_LIST);
-    desk_frames(&d, 30);
-    spfx_vec2 before = desk_place(&d, 0, 0);
-    static const char *const names[] = {"Sky", "Hills", "Low ledge", "Ground", "Ledge coin"};
-    for (size_t i = 0; i < LOOK_COUNT(names); i++) {
-      if (!strcmp(names[i], "Ground") && way == LOOK_PAGES) continue; // One row with all of its parts.
-      choose_in_list(&d, (look_way)way, names[i]);
-      spfx_vec2 now = desk_place(&d, 0, 0);
-      if (fabsf(now.x - before.x) > 0.5f || fabsf(now.y - before.y) > 0.5f)
-        test_fail(__FILE__, __LINE__, "%s: choosing %s moved the view by %.0f, %.0f", desk_way_names[way],
-                  names[i], (double)(now.x - before.x), (double)(now.y - before.y));
-    }
+    if (!desk_open_sized(&d, "by-name", LOOK_CANVAS, sizes[s][0], sizes[s][1])) return;
+    for (int way = 0; way < (s ? LOOK_CANVAS + 1 : LOOK_WAYS); way++) // The narrow window shows it for all.
+      for (size_t i = 0; i < LOOK_COUNT(names[s]) && names[s][i]; i++) {
+        go_to(&d, (look_way)way);
+        if (way == LOOK_PAGES) { // Its list is low, and scrolls to what is chosen.
+          desk_select(&d, names[s][i]);
+          go_to(&d, LOOK_PAGES);
+        }
+        float zoom = ses_view_zoom(d.ses);
+        choose_in_list(&d, (look_way)way, names[s][i]);
+        check_in_free_part(&d, (look_way)way, sizes[s][0]);
+        CHECK_NEAR(ses_view_zoom(d.ses), zoom, 1e-6);
+      }
     desk_close(&d);
   }
+}
+
+static void check_stays(desk *d, look_way way, const char *name) {
+  spfx_vec2 before = desk_place(d, 0, 0);
+  choose_in_list(d, way, name);
+  spfx_vec2 now = desk_place(d, 0, 0);
+  if (fabsf(now.x - before.x) > 0.5f || fabsf(now.y - before.y) > 0.5f)
+    test_fail(__FILE__, __LINE__, "%s: choosing %s moved the view by %.0f, %.0f", desk_way_names[way], name,
+              (double)(now.x - before.x), (double)(now.y - before.y));
+}
+
+// A sky never fits, and the light of the evening is nowhere. Whoever chooses them, or something that is there
+// to be seen, loses nothing out of sight.
+TEST(what_can_be_seen_already_moves_nothing) {
+  desk d;
+  if (!desk_open(&d, "seen", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    go_to(&d, (look_way)way);
+    static const char *const names[] = {"Sky", "Hills", "Low ledge", "Ground", "Ledge coin"};
+    for (size_t i = 0; i < LOOK_COUNT(names); i++)
+      if (strcmp(names[i], "Ground") != 0 || way != LOOK_PAGES) // There it is one row with all of its parts.
+        check_stays(&d, (look_way)way, names[i]);
+    choose_in_list(&d, (look_way)way, "Bent tree"); // Far from where the light has its place.
+    check_stays(&d, (look_way)way, "Night");
+    float zoom = ses_view_zoom(d.ses);
+    spfx_vec2 before = desk_place(&d, 0, 0);
+    desk_do(&d, LOOK_DO_FRAME); // Nor is there anything to bring close, by F or by a double click.
+    arrive(&d);
+    CHECK_NEAR(ses_view_zoom(d.ses), zoom, 1e-6);
+    CHECK_NEAR(desk_place(&d, 0, 0).x, before.x, 0.5);
+    desk_check_says(&d, "The surroundings are everywhere.");
+  }
+  desk_close(&d);
+}
+
+// As F does, also when the same press has just chosen the thing.
+TEST(a_double_click_or_enter_in_the_list_brings_it_close) {
+  desk d;
+  if (!desk_open(&d, "close", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    go_to(&d, (look_way)way);
+    float before = ses_view_zoom(d.ses);
+    choose_in_list(&d, (look_way)way, "Well");
+    desk_do(&d, LOOK_DO_FRAME);
+    arrive(&d);
+    float close = ses_view_zoom(d.ses);
+    CHECK(close > before * 2);
+    char path[96];
+    spfx_rect row;
+    in_list((look_way)way, "Well", path);
+    go_to(&d, (look_way)way);
+    CHECK_NEAR(ses_view_zoom(d.ses), before, 1e-3);
+    if (desk_find(&d, path, &row)) desk_double_click(&d, row.x + row.w / 2, row.y + row.h / 2);
+    arrive(&d);
+    CHECK_STR(desk_chosen(&d), "Well");
+    if (fabsf(ses_view_zoom(d.ses) - close) > 1e-3f)
+      test_fail(__FILE__, __LINE__, "%s: a double click zooms to %g, F to %g", desk_way_names[way],
+                (double)ses_view_zoom(d.ses), (double)close);
+    check_in_free_part(&d, (look_way)way, d.width);
+    if (way != LOOK_BENCH) continue; // The tree is the same in Canvas, and in Pages Enter opens the page.
+    go_to(&d, LOOK_BENCH);
+    choose_in_list(&d, LOOK_BENCH, "Well");
+    desk_key(&d, 0, SPFX_UI_KEY_ESCAPE);
+    desk_frames(&d, 3);
+    CHECK_STR(desk_chosen(&d), "");
+    desk_key(&d, 0, SPFX_UI_KEY_ENTER);
+    arrive(&d);
+    CHECK_STR(desk_chosen(&d), "Well");
+    CHECK_NEAR(ses_view_zoom(d.ses), close, 1e-3);
+  }
+  desk_close(&d);
+  // Between the outline and the card there is only a narrow strip left.
+  if (!desk_open_sized(&d, "close", LOOK_CANVAS, 900, 700)) return;
+  go_to(&d, LOOK_CANVAS);
+  choose_in_list(&d, LOOK_CANVAS, "Well");
+  desk_do(&d, LOOK_DO_FRAME);
+  arrive(&d);
+  check_in_free_part(&d, LOOK_CANVAS, 900);
+  desk_close(&d);
 }
 
 // Several things chosen with the command key are being gathered, which is not somewhere to go.

@@ -204,11 +204,8 @@ static void choose(void *user, const uint64_t *nodes, int64_t count, spfx_ui_sel
                       mode == SPFX_UI_SELECT_SET && !i ? SES_SELECT_ONLY : SES_SELECT_ADD);
     }
   }
-  // Whoever chooses a thing by its name wants to see it.
   const look_node *one = mode == SPFX_UI_SELECT_SET && count == 1 ? look_node_of(l, nodes[0]) : NULL;
-  if (!one) return;
-  l->wanted = one->row.item;
-  look_ask(l, LOOK_DO_CHOOSE, 0);
+  if (one) l->by_name = one->row.item;
 }
 
 // The whole row around its name, from the last frame, because only the tree knows how it lays its rows out.
@@ -327,6 +324,7 @@ void look_outline(look *l, const spfx_ui_box *box) {
   ses_item under = {0};
   look_list_empty(l);
   bring_name(l);
+  l->by_name = (ses_item){0};
   spfx_ui_tree_begin(l->ui, "Outline", l->tree, &model, box);
   spfx_ui_tree_row row;
   while (spfx_ui_tree_next(l->ui, &row)) {
@@ -363,7 +361,12 @@ void look_outline(look *l, const spfx_ui_box *box) {
   spfx_ui_tree_result result = spfx_ui_tree_end(l->ui);
   l->outline = spfx_ui_last_id(l->ui);
   const look_node *opened = look_node_of(l, result.activated);
-  if (opened) look_ask(l, LOOK_DO_FRAME, 0);
+  if (opened) { // The same press may have chosen it just now, and only one wish is heard.
+    look_ask(l, LOOK_DO_FRAME, 0);
+  } else if (look_node_id(l->by_name)) { // Whoever chooses a thing by its name wants to see it.
+    l->wanted = l->by_name;
+    look_ask(l, LOOK_DO_CHOOSE, 0);
+  }
   uint64_t now = look_node_id(under);
   if (now || l->lit_by_list) ses_set_hovered(l->ses, under);
   l->lit_by_list = now != 0;

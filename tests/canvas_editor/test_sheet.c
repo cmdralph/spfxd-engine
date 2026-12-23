@@ -27,6 +27,31 @@ TEST(what_is_chosen_comes_out_from_under_the_sheet) {
   desk_close(&d);
 }
 
+// More than half of the well is in sight above the sheet, which is enough in a list, but not here: what was
+// chosen is what the hand goes to next.
+TEST(a_thing_that_the_sheet_would_half_cover_comes_out_altogether) {
+  desk d;
+  if (!desk_open_sized(&d, "sheet-half", LOOK_CANVAS, 800, 700)) return;
+  look_ask(d.look, LOOK_DO_FULL_SIZE, 0);
+  spfx_ui_invalidate(d.look->ui, d.look->screen);
+  desk_settle(&d);
+  spfx_vec2 foot = desk_place(&d, -8, 0);
+  ses_view_scroll(d.ses, &(ses_pointer){0}, (spfx_vec2){400 - foot.x, 603 - foot.y}, 0);
+  desk_settle(&d);
+  foot = desk_place(&d, -8, 0);
+  CHECK_NEAR(foot.y, 603, 3);
+  desk_click(&d, foot.x, foot.y - 30);
+  CHECK_STR(desk_chosen(&d), "Well");
+  desk_settle(&d);
+  spfx_rect well;
+  CHECK(look_chosen_rect(d.look, &well));
+  CHECK(sheet_of(&d).y < 603);
+  if (well.y < 0 || well.y + well.h > pill_of(&d))
+    test_fail(__FILE__, __LINE__, "the well is at %.0f to %.0f, the pill at %.0f", (double)well.y,
+              (double)(well.y + well.h), (double)pill_of(&d));
+  desk_close(&d);
+}
+
 TEST(the_sheet_closes_to_its_header_and_stays_so) {
   desk d;
   if (!desk_open_sized(&d, "sheet-folds", LOOK_CANVAS, 820, 700)) return;

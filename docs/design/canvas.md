@@ -55,8 +55,9 @@ Common rules are in `../design.md`. This file says only what is different here.
 * **Outline**, a card of 264 at the left, 16 from both edges, by O or the pill. On top the filter, then as many rows as
   there are, at most down to 24 above the pill. Choosing something keeps it open. Escape or O closes it. ⌘F opens it with
   the keyboard in the filter. It stands before the card in the order of Tab. F brings things into the part of the scene
-  that the open outline leaves free. Choosing a thing in it does so without zooming (`../design.md`, section
-  4), and the card comes once the view has arrived, or it could lie over the thing.
+  that the open outline leaves free, and keeps a side of it for the card as long as 280 of the scene are left. A card
+  that floated in the middle goes to a free place then. Choosing a thing in the outline brings it into view without
+  zooming (`../design.md`, section 4), and the card comes once the view has arrived, or it could lie over the thing.
 * **Add** opens above its button in the pill, the **scenes** above the scene's name, both as a pick list.
 * Several things selected: one card with what they share, beside their common outline.
 
@@ -88,9 +89,10 @@ one line of a menu and one small pin.
 * While the game runs the card stays where it is and shows running values.
 * A changed value says so under its own field: "Was 2.5 m, Keep, Discard", and after Stop "Tried 3.4 m, Keep, Discard".
   With several things chosen that don't agree it is "Was —" and "Tried —". Changes the open card doesn't show gather
-  in **one bar** of 440 above the pill, one line each, `SPACE_XS` apart, "Reach of High coin 0.9 > 2". Only what
-  belongs to the one thing that is chosen goes without its name, and a line without the room cuts the name, never a
-  number. From three on it folds to "3 values tried", Discard all, Keep all, and opens on click. Then it has every one
+  in **one bar** of 440 above the pill, `SPACE_S` apart, "Reach of High coin 0.9 > 2". Only what belongs to the one
+  thing that is chosen goes without its name. Where the numbers don't fit beside the name, as those of a place never do,
+  they stand right below it, so that a name is cut only if a whole line is too short for it. Numbers that are too long
+  even for a line of their own have all of them in the tooltip. From three on it folds to "3 values tried", Discard all, Keep all, and opens on click. Then it has every one
   of them, also those the card shows, so that "Keep all" means the number beside it.
 * A problem with a thing shows **at the thing**: a sign of 18 on a disc of 24 in the colour of problems, at the
   upper right of the thing: its middle on the oval that fills the thing's bounds, halfway between top and right. Pictures
@@ -137,7 +139,8 @@ usual amber is the accent here. Comfortable density. Floating surfaces: `RADIUS_
   instead of the pin: closed, the sheet is only its header, and stays closed for the next thing until it is opened.
   From 640 wide the sections stand in two columns. While a thing is dragged the sheet closes to its header and opens
   again.
-  * What was just chosen may lie where the sheet opens. Then the view moves once, so that it stands above it.
+  * What was just chosen may lie where the sheet opens. Then the view moves once, so that all of it stands above the
+    sheet and the pill. Only what is too large for that room may stay where it is.
   * While playing only the header is there until the sheet is asked for, because a game is played in the whole window.
 
 ## What it pays with

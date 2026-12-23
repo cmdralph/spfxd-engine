@@ -93,6 +93,9 @@ static void draw_edge(spfx_ui_draw *draw, spfx_rect r, void *user) {
                     spfx_ui_draw_color(draw, SPFX_UI_C_BORDER_FIELD));
 }
 
+// The toolkit makes every line a whole number of pixels high, which adds up to half a point to each.
+#define LINES_MORE (PAGE_LINES * 0.5f)
+
 static float page_lines(const look *l) {
   return ceilf(PAGE_LINES * LOOK_PAGE_LINE * spfx_ui_points(l->ui, SPFX_UI_N_TEXT_XL));
 }
@@ -103,7 +106,7 @@ static spfx_ui_signal name(look *l, uint16_t style, bool leads_page) {
     box.role = SPFX_UI_ROLE_HEADING;
     box.width = SPFX_UI_GROW;
     box.flags = SPFX_UI_WRAP;
-    box.height = (spfx_ui_size){.kind = SPFX_UI_SIZE_FIT, .max = page_lines(l) + 1};
+    box.height = (spfx_ui_size){.kind = SPFX_UI_SIZE_FIT, .max = page_lines(l) + LINES_MORE + 0.5f};
   }
   if (l->renaming.node && !l->renaming.in_list && l->renaming.node == look_node_id(l->chosen)) {
     // On a page the name is typed as large as it is read, over all of its line.
@@ -145,7 +148,7 @@ spfx_ui_signal look_name(look *l, uint16_t style, bool leads_page) {
   if (field) return s;
   if (leads_page) { // It fills the line. One that is cut wants more than its lines, so it takes the point as
                     // well.
-    l->name_cut = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui)).h > page_lines(l) + 0.5f;
+    l->name_cut = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui)).h > page_lines(l) + LINES_MORE;
     return s;
   }
   look_space(l);

@@ -90,7 +90,7 @@ static void bar_begin(look *l, const char *id, const char *label, spfx_ui_size p
   spfx_ui_box box = canvas_bar(l, id, label, BAR_WIDE, l->low + CANVAS_GAP);
   box.pad_x = LOOK_TOKEN(SPACE_M);
   box.pad_y = pad_y;
-  box.gap = LOOK_TOKEN(SPACE_XS); // The buttons of two lines don't touch.
+  box.gap = LOOK_TOKEN(SPACE_S); // More than between the two lines that a long name and its numbers may take.
   spfx_ui_begin(l->ui, &box);
 }
 
