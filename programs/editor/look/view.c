@@ -147,6 +147,7 @@ bool look_show_scene(look *l) {
   spfx_rect scene = spfx_ui_rect_of(l->ui, l->scene_box);
   bool moved = !same_rect(scene, l->scene);
   l->scene = scene;
+  if (l->built_way == l->way) l->settling = 0;
   if (scene.w <= 0 || scene.h <= 0) return moved;
   ses_view_set_rect(l->ses, look_scene_pixels(l));
   fit_view(l);

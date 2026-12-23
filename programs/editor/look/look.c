@@ -87,6 +87,7 @@ void look_set_way(look *l, look_way way) {
   if (way == LOOK_CANVAS && l->filter[0]) l->outline_open = true;
   l->low = 0;
   l->refit = true;
+  l->settling = 3; // The first build gives a sheet its height, and in the second the pill stands on it.
   l->stale_theme = true;
   if (l->app) spfx_app_redraw(l->app);
 }
@@ -134,6 +135,10 @@ static void build(spfx_ui *ui, void *user) {
   (void)ui;
   l->builds++;
   l->index_again = false;
+  // An action may have changed the arrangement in this same update, after the scene was shown for the old
+  // one. Nobody should see that, so the scene is shown again once the new arrangement stands.
+  if (l->stale_theme) look_theme(l);
+  if (l->settling && !--l->settling) look_show_scene(l);
   look_read(l);
   if (l->way == LOOK_PAGES && l->filter[0]) l->finding = true; // A filtered index always shows why.
   look_place_check(l);
@@ -154,8 +159,9 @@ static void build(spfx_ui *ui, void *user) {
   }
   memcpy(l->covers, l->covering, sizeof(l->covers));
   l->cover_count = l->covering_count;
-  look_act(l);
   l->built_way = l->way;
+  look_act(l);
+  if (l->settling) spfx_ui_invalidate(l->ui, l->screen);
 }
 
 bool look_start(look *l, spfx_app *app) {

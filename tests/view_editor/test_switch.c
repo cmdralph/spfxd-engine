@@ -5,6 +5,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 typedef struct switched {
   int w, h;
@@ -107,6 +108,35 @@ TEST(a_card_looks_again_where_its_thing_is_when_canvas_comes_back) {
   CHECK_NEAR(ses_view_zoom(d.ses) / d.look->scene.w, zoom,
              zoom * 2e-3f); // There was room without moving the view.
   desk_close(&d);
+}
+
+// ---- The first frame ----
+
+// Asked for in a build, as a key and a menu do. The scene was drawn before that, for the old arrangement.
+TEST(the_first_frame_of_another_arrangement_is_right_already) {
+  static const int sizes[][2] = {{1440, 900}, {800, 700}};
+  for (size_t s = 0; s < LOOK_COUNT(sizes); s++) {
+    desk d;
+    if (!desk_open_sized(&d, "first", LOOK_BENCH, sizes[s][0], sizes[s][1])) return;
+    desk_select(&d, "Fox");
+    for (int i = 1; i <= LOOK_WAYS; i++) {
+      look_way way = (look_way)((LOOK_BENCH + i) % LOOK_WAYS);
+      look_ask(d.look, LOOK_DO_WAY, way);
+      spfx_ui_invalidate(d.look->ui, d.look->screen);
+      desk_frames(&d, 1);
+      CHECK_INT(d.look->way, way);
+      spfx_rect scene = d.look->scene;
+      ses_lens lens = ses_lens_now(d.ses);
+      desk_frames(&d, 40);
+      spfx_rect later = d.look->scene;
+      ses_lens after = ses_lens_now(d.ses);
+      CHECK(memcmp(&scene, &later, sizeof(scene)) == 0);
+      CHECK(memcmp(&lens.rect, &after.rect, sizeof(lens.rect)) == 0);
+      CHECK_NEAR(spfx_vec3_distance(lens.position, after.position), 0, 1e-4);
+      CHECK_NEAR(lens.height, after.height, 1e-4);
+    }
+    desk_close(&d);
+  }
 }
 
 // ---- Nothing touched, nothing changed ----

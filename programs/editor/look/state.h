@@ -313,6 +313,7 @@ struct look {
   look_view views[LOOK_WAYS]; // What each arrangement showed last, until the view is moved in another.
   bool refit;                 // The arrangement changed, and the view has yet to follow.
   look_way built_way;         // The arrangement of the last build, and so of `scene_box`.
+  uint8_t settling;           // Builds until another arrangement stands and the scene is shown in it.
   bool stale_theme;
   uint64_t named; // The window's title, as a number.
   uint64_t news;  // What there was to tell when the last frame was made.
