@@ -589,7 +589,9 @@ TEST(a_text_and_a_reference_stand_in_their_sentence) {
             where = box_of(&d, "script.note.follows/wherever");
   CHECK(on_one_line(follows, word));
   CHECK(on_one_line(follows, where));
-  CHECK_NEAR(follows.h, word.h, 0.5); // In the text's size.
+  CHECK_NEAR(follows.h, word.h, 0.5);                  // In the text's size,
+  CHECK_NEAR(where.x - follows.x - follows.w, 5, 0.5); // as far from the next word as words are,
+  CHECK(follows.w < where.w); // and with no room of its own: "nothing" is shorter than "wherever".
   // Without a sentence it stands beside its label, also while it is empty.
   spfx_rect label = box_of(&d, "script.note.nickname/label"),
             nickname = box_of(&d, "script.note.nickname/Nickname");
