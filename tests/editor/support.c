@@ -62,6 +62,12 @@ static void frame(spfx_app *app, void *user, float dt) {
   look_frame(((desk *)user)->look, dt);
 }
 
+// Whether there is a graphics card makes no difference to these tests. The note that says so has its own.
+static void diag(void *user, const spfx_diag *said) {
+  spfx_diag_sink sink = ses_diag(((desk *)user)->ses);
+  if (!said->code || strcmp(said->code, "gfx.software-driver") != 0) sink.fn(sink.user, said);
+}
+
 static bool open_there(desk *d, look_way way, look_shade shade) {
   d->ses = ses_open(&(ses_desc){.project = d->root, .user_dir = d->user});
   if (!d->ses) {
@@ -82,7 +88,7 @@ static bool open_there(desk *d, look_way way, look_shade shade) {
                                             .hidden = true,
                                             .scale = (float)d->scale,
                                             .graphics = d->graphics,
-                                            .diag = ses_diag(d->ses)});
+                                            .diag = {diag, d}});
   if (!d->app) {
     test_fail(__FILE__, __LINE__, "the app does not start");
     desk_close(d);
@@ -494,8 +500,15 @@ static void collect(void *user, const char *text, size_t length) {
 bool desk_shows(desk *d, const char *text) {
   search s = {0};
   spfx_ui_dump(d->look->ui, d->look->screen, collect, &s);
-  char quoted[256];
-  snprintf(quoted, sizeof(quoted), "\"%s\"", text);
+  // As the dump writes it, with a backslash before a quotation mark.
+  char quoted[600];
+  size_t length = 0;
+  quoted[length++] = '"';
+  for (const char *c = text; *c && length + 4 < sizeof(quoted); c++) {
+    if (*c == '"' || *c == '\\') quoted[length++] = '\\';
+    quoted[length++] = *c;
+  }
+  snprintf(quoted + length, sizeof(quoted) - length, "\"");
   bool found = s.text && strstr(s.text, quoted);
   free(s.text);
   return found;

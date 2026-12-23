@@ -98,6 +98,99 @@ TEST(saved_values_of_several_things_may_differ) {
   rig_end(&r);
 }
 
+// The lists of what a thing has are made once, whatever number of things is chosen and of values asked for.
+TEST(saved_values_of_several_things_are_looked_up_once) {
+  rig r;
+  start(&r, "saved-once");
+  select_only(&r, FOX);
+  select_also(&r, ELM);
+  play(&r);
+  spfx_property speed, scale;
+  CHECK(property_of(&r, "script.walker.speed", &speed));
+  CHECK(property_of(&r, "transform.scale", &scale));
+  bool mixed;
+  CHECK(ses_property_saved(r.ses, &speed, &mixed) != NULL);
+  const spfx_property *list = r.ses->saved.items;
+  CHECK(ses_property_saved(r.ses, &scale, &mixed) != NULL);
+  CHECK(ses_property_saved(r.ses, &speed, &mixed) != NULL);
+  CHECK(r.ses->saved.items == list);
+  rig_end(&r);
+}
+
+static void try_speed(rig *r, double speed) {
+  spfx_property p;
+  CHECK(property_of(r, "script.walker.speed", &p));
+  CHECK(ses_property_set(r->ses, &p, &speed, SES_EDIT_DONE));
+}
+
+static double speed_of(rig *r, const char *object) {
+  spfx_property p;
+  select_only(r, object);
+  CHECK(property_of(r, "script.walker.speed", &p));
+  return number(&p, ses_property_get(r->ses, &p, NULL));
+}
+
+TEST(tried_values_of_several_things_go_together) {
+  rig r;
+  start(&r, "several");
+  select_only(&r, FOX);
+  select_also(&r, ELM);
+  play(&r);
+  spfx_property p;
+  size_t at[4] = {9, 9, 9, 9};
+  CHECK(property_of(&r, "script.walker.speed", &p));
+  CHECK(p.info->kind == SPFX_KIND_F64);
+  CHECK_INT(ses_property_tuned(r.ses, &p, at, 4), 0);
+  CHECK(!ses_property_keep(r.ses, &p)); // There is nothing to keep.
+  try_speed(&r, 9);
+  CHECK_INT(ses_property_tuned(r.ses, &p, at, 1), 2);
+  CHECK_INT(at[1], 9); // No more than there is room for.
+  CHECK_INT(ses_property_tuned(r.ses, &p, at, 4), 2);
+  spfx_tuned list[2];
+  CHECK_INT(spfx_tune_list(ses_inspector(r.ses), list, 2), 2);
+  CHECK_STR(list[at[0]].entity_name, "Walker"); // The one that is shown.
+  ses_property_discard(r.ses, &p);
+  CHECK_INT(spfx_tune_list(ses_inspector(r.ses), NULL, 0), 0);
+  CHECK_NEAR(speed_of(&r, FOX), 3, 0);
+  CHECK_NEAR(speed_of(&r, ELM), 4, 0);
+
+  // Each goes back to its own saved value, not to what the game had made of it.
+  select_only(&r, FOX);
+  select_also(&r, ELM);
+  try_speed(&r, 7);
+  ses_property_discard(r.ses, &p);
+  spfx_world *world = ses_world(r.ses);
+  double fast = 50;
+  size_t count;
+  ses_item *items = ses_chosen(r.ses, &count);
+  for (size_t i = 0; i < count; i++)
+    memcpy((char *)spfx_edit(world, items[i].entity, p.type) + p.info->offset, &fast, sizeof(fast));
+  try_speed(&r, 8);
+  ses_property_restore(r.ses, &p);
+  CHECK_INT(spfx_tune_list(ses_inspector(r.ses), NULL, 0), 0);
+  CHECK_NEAR(speed_of(&r, FOX), 3, 0);
+  CHECK_NEAR(speed_of(&r, ELM), 4, 0);
+
+  // One that isn't chosen is left alone.
+  select_only(&r, FOX);
+  select_also(&r, ELM);
+  try_speed(&r, 6);
+  select_only(&r, FOX);
+  CHECK(ses_property_keep(r.ses, &p));
+  CHECK_INT(spfx_tune_list(ses_inspector(r.ses), NULL, 0), 1);
+  select_also(&r, ELM);
+  try_speed(&r, 5);
+  CHECK(ses_property_keep(r.ses, &p));
+  CHECK_INT(spfx_tune_list(ses_inspector(r.ses), NULL, 0), 0);
+  ses_play_stop(r.ses);
+  CHECK_NEAR(speed_of(&r, FOX), 5, 0);
+  CHECK_NEAR(speed_of(&r, ELM), 5, 0);
+  CHECK(ses_undo(r.ses));
+  CHECK_NEAR(speed_of(&r, FOX), 6, 0);
+  CHECK_NEAR(speed_of(&r, ELM), 4, 0);
+  rig_end(&r);
+}
+
 TEST(a_saved_reference_is_the_running_thing) {
   rig r;
   start(&r, "saved-reference");

@@ -80,6 +80,81 @@ TEST(a_press_in_the_scene_takes_a_typed_number_and_still_drags) {
   desk_close(&d);
 }
 
+static void hand(desk *d, spfx_event_kind kind, float x, float y) {
+  float k = spfx_get_window(d->app).scale;
+  app_input_take(d->app,
+                 &(app_event){.event = {.kind = kind, .button = SPFX_BUTTON_LEFT, .position = {x * k, y * k}},
+                              .clicks = 1});
+}
+
+// The press and the first move can both come before the screen is built again.
+TEST(a_quick_hand_drags_as_far_after_typing_as_without) {
+  for (look_way way = 0; way < LOOK_WAYS; way++) {
+    spfx_vec3 ends[2];
+    for (int typed = 0; typed < 2; typed++) {
+      desk d;
+      if (!desk_open(&d, "quick", way, LOOK_DARK, 1)) return;
+      desk_choose_fox(&d);
+      if (typed) {
+        CHECK(desk_press(&d, desk_jump(way)));
+        desk_type(&d, "7");
+      }
+      spfx_vec2 fox = at_fox(&d);
+      hand(&d, SPFX_EVENT_POINTER_MOVE, fox.x, fox.y);
+      hand(&d, SPFX_EVENT_BUTTON_DOWN, fox.x, fox.y);
+      hand(&d, SPFX_EVENT_POINTER_MOVE, fox.x + 15, fox.y);
+      desk_frames(&d, 1);
+      for (int i = 2; i <= 6; i++) {
+        hand(&d, SPFX_EVENT_POINTER_MOVE, fox.x + 15 * (float)i, fox.y);
+        desk_frames(&d, 1);
+      }
+      hand(&d, SPFX_EVENT_BUTTON_UP, fox.x + 90, fox.y);
+      desk_frames(&d, 3);
+      ends[typed] = place_of(&d, "Fox");
+      if (typed) CHECK_NEAR(desk_number(&d, JUMP), 7, 0.001);
+      desk_close(&d);
+    }
+    CHECK(ends[0].x > -5.5f);
+    CHECK_NEAR(ends[1].x, ends[0].x, 0.001);
+  }
+}
+
+TEST(a_number_typed_for_one_thing_stays_with_it) {
+  static const char *const field[] = {"Position/value/Position X", "Position/now/Position X", "Position X"};
+  static const char *const way_back[] = {"Position/was/Discard", "Position/other/back", "Position/Discard"};
+  for (int round = 0; round < 2 * LOOK_WAYS; round++) {
+    look_way way = (look_way)(round / 2);
+    bool click = round % 2;
+    desk d;
+    if (!desk_open(&d, "stays", way, LOOK_DARK, 1)) return;
+    // The fox has a tried value of the same name.
+    desk_choose_fox(&d);
+    desk_play(&d);
+    desk_do(&d, LOOK_DO_PAUSE);
+    desk_type_number(&d, field[way], "-5");
+    desk_stop(&d);
+    desk_frames(&d, 4);
+    CHECK(desk_has(&d, way_back[way]));
+    float before = place_of(&d, "Fox").x;
+
+    desk_select(&d, "Well");
+    CHECK(desk_press(&d, field[way]));
+    desk_type(&d, "3");
+    if (click)
+      desk_choose_fox(&d);
+    else
+      desk_select(&d, "Fox"); // As "Next problem" does, without the pointer.
+    desk_frames(&d, 4);
+    CHECK_NEAR(place_of(&d, "Well").x, 3, 1e-5);
+    CHECK_NEAR(place_of(&d, "Fox").x, before, 1e-5);
+    CHECK_STR(ses_undo_label(d.ses), "Change Position");
+    CHECK(desk_has(&d, way_back[way])); // Nobody is typing in it, so its line is there.
+    CHECK(ses_undo(d.ses));
+    CHECK(ses_undo_label(d.ses) == NULL);
+    desk_close(&d);
+  }
+}
+
 TEST(a_drag_is_given_up_when_the_window_loses_the_keyboard) {
   desk d;
   if (!desk_open(&d, "lost", LOOK_CANVAS, LOOK_DARK, 1)) return;

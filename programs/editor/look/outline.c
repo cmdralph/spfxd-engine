@@ -10,6 +10,10 @@ uint64_t look_node_id(ses_item item) {
   return item.id.value ? item.id.value : item.entity.id ? item.entity.id | MADE_BY_GAME : 0;
 }
 
+uint64_t look_chosen_key(const look *l) {
+  return l->chosen_count ? look_node_id(l->chosen) + l->chosen_count : 0;
+}
+
 const look_node *look_node_of(const look *l, uint64_t id) {
   size_t lo = 0, hi = l->node_count ? l->node_count - 1 : 0;
   while (id && lo < hi) {

@@ -228,19 +228,19 @@ TEST(values_changed_in_the_game_are_kept_or_discarded) {
   size_t index = 99;
   CHECK(property_of(&r, "script.walker.speed", &p));
   CHECK_NEAR(shown_number(&r, &p), 3, 0);
-  CHECK(!ses_property_tuned(r.ses, &p, &index));
+  CHECK_INT(ses_property_tuned(r.ses, &p, &index, 1), 0);
   CHECK(set_number(&r, &p, 5, SES_EDIT_LIVE));
   CHECK(set_number(&r, &p, 10, SES_EDIT_LIVE));
   CHECK_NEAR(shown_number(&r, &p), 10, 0);
   CHECK(ses_property_set(r.ses, &p, NULL, SES_EDIT_CANCEL));
   CHECK_NEAR(shown_number(&r, &p), 3, 0);
-  CHECK(!ses_property_tuned(r.ses, &p, &index));
+  CHECK_INT(ses_property_tuned(r.ses, &p, &index, 1), 0);
   CHECK(set_number(&r, &p, 12, SES_EDIT_DONE));
   float x = running_x(&r, "Fox");
   rig_frames(&r, 30);
   CHECK(running_x(&r, "Fox") > x + 5); // It acts at once.
   CHECK(property_of(&r, "script.walker.speed", &p));
-  CHECK(ses_property_tuned(r.ses, &p, &index));
+  CHECK_INT(ses_property_tuned(r.ses, &p, &index, 1), 1);
   CHECK_INT(index, 0);
   CHECK_INT(spfx_tune_list(ses_inspector(r.ses), NULL, 0), 1);
   char *during = scene_text(&r);

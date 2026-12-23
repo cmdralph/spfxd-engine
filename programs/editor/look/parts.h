@@ -53,16 +53,18 @@ typedef struct look_prop {
   uint64_t id; // Of its key.
   const void *value;
   bool mixed, set;
-  bool tuned;         // Tried while playing and neither kept nor discarded.
-  bool live;          // And that try is what the control shows, because the game still runs.
-  size_t change;      // Its place in look.tried.
-  const char *before; // What a tuned one was, for people.
+  bool tuned;              // Tried while playing and neither kept nor discarded.
+  bool live;               // And that try is what the control shows, because the game still runs.
+  size_t change;           // Its place in look.tried.
+  const char *before;      // What a tuned one was, for people.
+  const char *cannot_keep; // Why a tuned one can't be kept for any of the chosen things. NULL: it can.
 } look_prop;
 
 typedef struct look_tried { // A value changed while playing. Copied, because changing another one moves the
                             // list.
   const char *label, *thing, *before, *now;
   const char *cannot_keep; // NULL: it can.
+  uint64_t row;            // The id of the property that stands for it, if its thing is chosen; else 0.
 } look_tried;
 
 typedef struct look_section { // One component.
@@ -295,7 +297,8 @@ struct look {
   look_block *text;
   ses_play play;
   ses_problem *problems;
-  size_t problem_count, trouble_count; // `trouble`: without what scripts printed.
+  size_t problem_count;
+  size_t trouble_count, printed_count; // Of these: what is wrong, and what scripts printed.
   look_tried *tried;
   size_t tried_count;
   look_prop *props;
@@ -315,6 +318,7 @@ struct look {
   size_t opened_count;
   look_do todo;
   size_t todo_index;
+  enum { LOOK_OF_ONE, LOOK_OF_ROW, LOOK_OF_SAVED } todo_of; // For "Keep" and "Discard": see look_ask_row.
   ses_item wanted;
   spfx_id wanted_scene;
   bool opening;   // The wanted scene opens when the next frame begins.
@@ -351,7 +355,8 @@ struct look {
   int cover_count;
   spfx_ui_id covering[8]; // The same, while it is being built.
   int covering_count;
-  bool holding; // A value is being dragged or typed.
+  bool holding;       // A value is being dragged or typed,
+  uint64_t held_with; // with this chosen (look_chosen_key).
   uint64_t held;
   look_hsv picked; // The hue a grey was mixed from.
 
@@ -410,6 +415,7 @@ struct look {
   float side[LOOK_WAYS][2]; // Widths that a divider changes.
   float strip;              // Height of the open list of problems.
   bool strip_open, outline_open, all_open, all_lively;
+  bool changes_open;                // Canvas: the bar lists each of many tried values.
   bool outline_pinned, card_pinned; // Canvas: wanted at the side. look.sides says whether they are.
   look_sides sides;
   bool sheet_closed, sheet_plays; // `sheet_plays`: open while playing too, where it covers the game.
@@ -422,9 +428,10 @@ struct look {
   look_cut cut;
   spfx_ui_id card_box;
   spfx_vec2 card_size;
-  int problem_open; // One more than the index; 0: none.
+  uint64_t problem_open; // The key of the one that "Next problem" went to last; 0: none.
+  size_t problem_at;     // Where it stood in the list then: it may have been solved since.
   // The strip of the Workbench.
-  int strip_follows; // The problem_open that its list was last scrolled to.
+  bool strip_reveal; // Its list scrolls to problem_open.
   bool strip_clear;  // "Clear" was pressed; done once the strip is built.
   // The top bar of the Workbench, as measured in the build before: the widths of Play's group, and of both
   // ends with all that may stand there.
@@ -472,6 +479,9 @@ typedef enum look_shape {
 
 // The control for a property's value. Everything a person does with it reaches the session at once.
 void look_value(look *l, const look_prop *p, look_shape shape);
+// Forgets that a field is being typed into. The session has every letter already and ends the change by
+// itself, so what the field still has to say would be about whatever is chosen by then.
+void look_value_take(look *l);
 // Whether the value names a file that is no longer there.
 bool look_file_gone(look *l, const look_prop *p);
 // A value that is only shown, muted.
@@ -491,6 +501,9 @@ const char *look_tip(look *l, look_do what, const char *name);
 bool look_can(const look *l, look_do what, const char **why);
 // Remembers it for after the build, so that nothing changes under the rows that are still to come.
 void look_ask(look *l, look_do what, size_t index);
+// "Keep" or "Discard" for look.props[prop], and so for everything that is chosen. look_ask with the same
+// words is about one tried value. `to_saved`: back to what the scene says instead of what the game had.
+void look_ask_row(look *l, look_do what, size_t prop, bool to_saved);
 void look_act(look *l); // Does it.
 void look_go(look *l);  // To the problem in look.going, when a frame begins.
 // Brings what is chosen into the part of the scene that no panel covers, if it isn't there. Not while
@@ -639,6 +652,7 @@ void look_list_empty(
     look *l);              // Why no list of things has a row, where the first would be. Nothing if one has.
 void look_filter(look *l); // The field above it.
 const look_node *look_node_of(const look *l, uint64_t id);
+uint64_t look_chosen_key(const look *l); // Another one for everything else that is chosen; 0: nothing.
 // The thing to light up in a list because the pointer is on it in the scene, or 0.
 uint64_t look_lit(const look *l);
 uint64_t look_node_id(ses_item item);

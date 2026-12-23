@@ -48,7 +48,7 @@ static void sentence_begin(look *l, const char *id, const char *label) {
 // What a tried value was, and both ways out, behind the sentence it belongs to: the eye is there already.
 static void tried(look *l, const look_prop *p) {
   if (!p->tuned || l->held == p->id) return;
-  const look_tried *c = &l->tried[p->change];
+  size_t prop = (size_t)(p - l->props);
   const char *what, *other = look_other(l, p, &what);
   words(l, p->live ? "It was" : "You tried");
   spfx_ui_label(l->ui, look_text(l, "%s.", other),
@@ -56,12 +56,12 @@ static void tried(look *l, const look_prop *p) {
   look_gap(l, 2);
   if (spfx_ui_button(l->ui, "Keep",
                      &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK,
-                                    .tip = c->cannot_keep ? c->cannot_keep : "Write it into the scene",
-                                    .flags = c->cannot_keep ? SPFX_UI_DISABLED : 0}))
-    look_ask(l, LOOK_DO_KEEP, p->change);
+                                    .tip = p->cannot_keep ? p->cannot_keep : "Write it into the scene",
+                                    .flags = p->cannot_keep ? SPFX_UI_DISABLED : 0}))
+    look_ask_row(l, LOOK_DO_KEEP, prop, false);
   look_gap(l, 2);
   if (spfx_ui_button(l->ui, "Discard", &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))
-    look_ask(l, LOOK_DO_DISCARD, p->change);
+    look_ask_row(l, LOOK_DO_DISCARD, prop, false);
 }
 
 // `says` holds {} where the value goes.
@@ -280,7 +280,7 @@ static void where_it_lies(look *l) {
 }
 
 static void page(look *l, bool below) {
-  uint64_t about = look_node_id(l->chosen) + l->chosen_count + 1; // Another thing's page starts at its top.
+  uint64_t about = look_chosen_key(l) + 1; // Another thing's page starts at its top.
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "page",
                                       .key = about,
                                       .label = l->title,

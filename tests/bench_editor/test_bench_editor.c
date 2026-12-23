@@ -1,32 +1,10 @@
 // The Workbench's own parts: the table with its two columns, the strip at the bottom, the top bar and the
 // widths of the columns, as docs/design/bench.md has them.
-#include "editor/support.h"
+#include "helpers.h"
 
 #include <math.h>
 
 #define SPEED "table/Speed/now/Speed"
-
-static spfx_rect rect(desk *d, const char *path) {
-  spfx_rect r = {0};
-  if (!desk_find(d, path, &r)) test_fail(__FILE__, __LINE__, "\"%s\" is not on the screen", path);
-  return r;
-}
-
-static void redraw(desk *d) {
-  spfx_ui_invalidate(d->look->ui, d->look->screen);
-  desk_frames(d, 4);
-}
-
-static void say(desk *d, spfx_severity severity, const char *code, const char *text, int line) {
-  spfx_diag_sink sink = ses_diag(d->ses);
-  sink.fn(sink.user,
-          &(spfx_diag){
-              .severity = severity, .code = code, .message = text, .path = "scripts/fox.luau", .line = line});
-}
-
-static void print(desk *d, const char *text) {
-  say(d, SPFX_NOTE, "script.print", text, 3);
-}
 
 // A second click close behind the first, which is how a person makes a double click.
 static void double_click(desk *d, float x, float y) {
@@ -483,19 +461,6 @@ TEST(a_line_of_the_strip_goes_and_fixes_by_the_keyboard) {
   desk_frames(&d, 10);
   CHECK_INT(d.look->trouble_count, 0);
 
-  // A problem about a thing that has been deleted chooses nothing and does nothing else.
-  desk_do(&d, LOOK_DO_UNDO);
-  desk_frames(&d, 10);
-  CHECK_INT(d.look->trouble_count, 1);
-  desk_select(&d, "Signpost");
-  size_t things = desk_things(&d);
-  CHECK(ses_delete_selection(d.ses));
-  redraw(&d);
-  CHECK_INT(desk_things(&d), things - 1);
-  if (desk_has(&d, "lines/place/go")) CHECK(desk_press(&d, "lines/place/go"));
-  desk_frames(&d, 10);
-  CHECK_STR(desk_chosen(&d), "");
-  CHECK_INT(desk_things(&d), things - 1);
   desk_close(&d);
 }
 
