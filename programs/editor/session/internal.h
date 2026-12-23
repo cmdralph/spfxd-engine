@@ -369,6 +369,15 @@ void ses_clip_free(ses_session *ses, ses_clip *clip);
 
 // ---- The session ----
 
+typedef struct ses_found { // Where the selected thing at the same place in the selection was found last.
+  uint64_t scene, object, stable;
+  spfx_entity entity;
+} ses_found;
+
+typedef struct ses_found_list {
+  SES_LIST(ses_found) all;
+} ses_found_list;
+
 typedef struct ses_named { // An entity's lasting ID and the object it comes from.
   uint64_t stable, object;
 } ses_named;
@@ -417,7 +426,8 @@ struct ses_session {
   spfx_id scene;
   char *scene_name;
   spfx_world *edit;
-  SES_LIST(ses_named) names; // Of the open scene, sorted by lasting ID.
+  // Of the open scene, sorted by lasting ID and by object. Working one out takes longer than looking it up.
+  SES_LIST(ses_named) names, objects;
   bool names_known;
   // What the outline showed last, to tell whether it shows something else now.
   uint64_t version, outline, tree_mark, problem_mark;
@@ -428,6 +438,7 @@ struct ses_session {
   SES_LIST(spfx_id) returned;
 
   SES_LIST(ses_item) selection;
+  ses_found_list *found; // Asked for many times in an update (ses_chosen).
   ses_item hovered;
 
   float pixels_per_unit;

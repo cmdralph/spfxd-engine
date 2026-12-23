@@ -85,13 +85,23 @@ spfx_at ses_at(const ses_session *ses, spfx_id object) {
   return (spfx_at){ses->scene, object};
 }
 
-spfx_id ses_stable(const ses_session *ses, spfx_id object) {
-  return object.value ? spfx_id_derive(ses->scene, object) : object;
-}
-
 static int by_stable(const void *a, const void *b) {
   uint64_t x = ((const ses_named *)a)->stable, y = ((const ses_named *)b)->stable;
   return x < y ? -1 : x > y;
+}
+
+static int by_object(const void *a, const void *b) {
+  uint64_t x = ((const ses_named *)a)->object, y = ((const ses_named *)b)->object;
+  return x < y ? -1 : x > y;
+}
+
+spfx_id ses_stable(const ses_session *ses, spfx_id object) {
+  if (!object.value) return object;
+  ses_named key = {.object = object.value};
+  const ses_named *found = ses->names_known && ses->objects.count
+                               ? bsearch(&key, ses->objects.items, ses->objects.count, sizeof(key), by_object)
+                               : NULL;
+  return found ? (spfx_id){found->stable} : spfx_id_derive(ses->scene, object);
 }
 
 static void add_names(ses_session *ses, spfx_id parent) {
@@ -110,7 +120,13 @@ static spfx_id object_of(ses_session *ses, spfx_id stable) {
   if (!ses->names_known) {
     ses->names.count = 0;
     add_names(ses, (spfx_id){0});
-    if (ses->names.count) qsort(ses->names.items, ses->names.count, sizeof(ses_named), by_stable);
+    ses->objects.count = 0;
+    for (size_t i = 0; i < ses->names.count; i++)
+      SES_PUSH(ses->allocator, &ses->objects, ses->names.items[i]);
+    if (ses->names.count) {
+      qsort(ses->names.items, ses->names.count, sizeof(ses_named), by_stable);
+      qsort(ses->objects.items, ses->objects.count, sizeof(ses_named), by_object);
+    }
     ses->names_known = true;
   }
   ses_named key = {.stable = stable.value};
@@ -339,12 +355,27 @@ const char *ses_free_name(ses_session *ses, spfx_id parent, const char *wanted) 
 
 // ---- Selection ----
 
+// Its entity from the last time is the same one if it still lives in this world and has this ID there.
+static spfx_entity find_chosen(const ses_session *ses, size_t i) {
+  ses_item item = ses->selection.items[i];
+  const spfx_world *world = ses_world(ses);
+  if (!world || !item.id.value) return ses_entity(ses, item);
+  ses_found *f = &ses->found->all.items[i];
+  if (f->scene != ses->scene.value || f->object != item.id.value)
+    *f = (ses_found){ses->scene.value, item.id.value, ses_stable(ses, item.id).value, {0}};
+  if (!f->entity.id || !spfx_alive(world, f->entity) || spfx_stable_id(world, f->entity).value != f->stable)
+    f->entity = spfx_find_stable(world, (spfx_id){f->stable});
+  return f->entity;
+}
+
 ses_item *ses_chosen(const ses_session *ses, size_t *count) {
   ses_item *items = ses_arena_alloc(ses->frame, ses->selection.count * sizeof(*items));
   *count = 0;
+  while (ses->found->all.count < ses->selection.count)
+    SES_PUSH(ses->allocator, &ses->found->all, (ses_found){0});
   for (size_t i = 0; i < ses->selection.count; i++) {
     ses_item item = ses->selection.items[i];
-    item.entity = ses_entity(ses, item);
+    item.entity = find_chosen(ses, i);
     if (item.entity.id) items[(*count)++] = item;
   }
   return items;

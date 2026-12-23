@@ -88,6 +88,7 @@ ses_session *ses_open(const ses_desc *desc) {
   ses->game.minute = -1;
   ses->allocator = a;
   ses->frame = ses_make(a, sizeof(ses_arena));
+  ses->found = ses_make(a, sizeof(*ses->found));
   ses->frame->a = a;
   ses->updates = 1;
   ses->forget = desc->forget_unsaved;
@@ -163,8 +164,11 @@ void ses_close(ses_session *ses) {
   ses_problems_free(ses);
   ses_choices_free(ses);
   SES_FREE(a, &ses->names);
+  SES_FREE(a, &ses->objects);
   SES_FREE(a, &ses->returned);
   SES_FREE(a, &ses->selection);
+  SES_FREE(a, &ses->found->all);
+  ses_release(a, ses->found, sizeof(*ses->found));
   SES_FREE(a, &ses->sizes);
   SES_FREE(a, &ses->live.items);
   SES_FREE(a, &ses->live.bytes);
