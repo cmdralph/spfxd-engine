@@ -94,11 +94,14 @@ ses_session *ses_open(const ses_desc *desc) {
     ses->store = spfx_project_store(ses->project);
     ses->env = spfx_project_script_env(ses->project);
     ses->listener = spfx_store_listen(ses->store, heard, ses);
-    ses->inspector = spfx_inspector_create(
-        &(spfx_inspector_desc){.project = ses->project, .scripts = ses->env, .allocator = a, .diag = diag});
+    spfx_inspector_desc inspector = {
+        .project = ses->project, .scripts = ses->env, .allocator = a, .diag = diag};
+    ses->inspector = spfx_inspector_create(&inspector);
+    ses->saved_inspector = spfx_inspector_create(&inspector);
     ses->commands = spfx_commands_create(a);
   }
-  if (!ses->registry || !ses->env || !ses->project || !ses->listener || !ses->inspector || !ses->commands) {
+  if (!ses->registry || !ses->env || !ses->project || !ses->listener || !ses->inspector ||
+      !ses->saved_inspector || !ses->commands) {
     for (size_t i = 0; i < ses->problems.count; i++) {
       const ses_known *p = &ses->problems.items[i];
       fprintf(stderr, "%s%s%s\n", p->what, p->hint ? " " : "", p->hint ? p->hint : "");
@@ -139,6 +142,7 @@ void ses_close(ses_session *ses) {
   if (ses->project && ses->scene.value) spfx_project_set_focus(ses->project, ses->scene);
   if (ses->project) ses_scene_close(ses);
   spfx_inspector_destroy(ses->inspector);
+  spfx_inspector_destroy(ses->saved_inspector);
   spfx_commands_destroy(ses->commands);
   if (ses->listener) spfx_store_unlisten(ses->store, ses->listener);
   spfx_project_close(ses->project);

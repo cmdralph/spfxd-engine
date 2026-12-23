@@ -403,6 +403,14 @@ struct ses_session {
   spfx_script_env *env;            // The project's, which knows every script and sheet.
   spfx_registry *registry;
   spfx_inspector *inspector;
+  spfx_inspector
+      *saved_inspector; // For the edited scene during a game: a list is lost when the next is made.
+  struct {
+    spfx_entity entity;
+    uint64_t made; // The update it is of.
+    spfx_property *items;
+    size_t count;
+  } saved;
   spfx_commands *commands;
   char *name, *root;
   uint64_t events;      // How often they have been taken in.
