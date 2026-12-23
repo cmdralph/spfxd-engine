@@ -93,9 +93,9 @@ Each entry was tested or read in the pinned source on the date shown. Anything n
 
 ## Watching folders on macOS (23 December 2026)
 
-* FSEvents hands over its paths in memory that the kernel maps for them, not from malloc (`malloc_size` is 0, and each
-  batch begins 0x14 bytes into a page). The thread sanitizer keeps what it knew about the address, so on rare occasions
-  it reports a race with whoever had it before. `watch_mac.c` copies the paths out without it.
+* FSEvents hands over its paths and flags in memory that the kernel maps for them, not from malloc (`malloc_size` is 0,
+  and each batch of paths begins 0x14 bytes into a page). The thread sanitizer keeps what it knew about the address, so on rare occasions
+  it reports a race with whoever had it before. `watch_mac.c` copies both out without it.
 
 ## Everything else (22 December 2026)
 
