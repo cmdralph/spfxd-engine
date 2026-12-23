@@ -98,6 +98,21 @@ TEST(what_is_no_length_has_no_line) {
   CHECK(!strstr(text, "card.y"));
 }
 
+// Rounded to what a float can hold, seven digits may become eight, which are never written.
+TEST(what_is_read_can_be_written_again) {
+  static const char *const values[] = {"9999999.9999999", "-9999999.9999999", "8388607.5", "-0.0000001"};
+  for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); i++) {
+    char line[64], first[1024], second[1024];
+    snprintf(line, sizeof(line), "card.x = %s\n", values[i]);
+    look_kept read;
+    CHECK(look_kept_read(line, &read) == (i > 1));
+    look_kept_write(&read, first, sizeof(first));
+    look_kept_read(first, &read);
+    look_kept_write(&read, second, sizeof(second));
+    CHECK_STR(second, first);
+  }
+}
+
 TEST(the_window_size_stands_beside_the_rest) {
   look_kept kept = all_set(), read;
   char text[1024];

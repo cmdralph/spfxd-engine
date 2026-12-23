@@ -84,7 +84,9 @@ static bool length_of(const char *at, const char *end, float *out) {
     at += part;
   }
   if (at != end) return false;
-  *out = (float)(below ? -value : value);
+  float rounded = (float)(below ? -value : value);
+  if (!(rounded > -1e7f && rounded < 1e7f)) return false; // It would be too long to be written again.
+  *out = rounded;
   return true;
 }
 
