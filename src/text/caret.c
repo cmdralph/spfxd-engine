@@ -35,6 +35,14 @@ static uint32_t cell_byte(const txt_layout *l, uint32_t cell) {
   return cell < (uint32_t)l->cell_count ? l->cells[cell].byte : l->end_byte;
 }
 
+// The last line with a place for the caret. One that holds only the mark for text that was cut has none: the
+// end of what is shown is the end of the line before it.
+static int last_line(const txt_layout *l) {
+  int last = l->line_count - 1;
+  bool only_mark = last > 0 && l->lines[last].first == l->lines[last].end && l->lines[last - 1].soft;
+  return only_mark ? last - 1 : last;
+}
+
 static float line_start_x(const txt_line *line) {
   return line->rtl ? line->x + line->width : line->x;
 }
@@ -200,7 +208,7 @@ static txt_pos move_visually(const txt_layout *l, txt_pos from, bool right) {
     return to;
   }
   int next = line_index + (forward ? 1 : -1);
-  if (next < 0 || next >= l->line_count) return passed;
+  if (next < 0 || next > last_line(l)) return passed;
   txt_pos to = enter_line(l, &l->lines[next], right);
   // Coming back over a wrap, the edge can be the very place in the text that's being left.
   bool same = !forward && l->lines[next].soft && to.byte == passed.byte;
@@ -224,7 +232,7 @@ static uint32_t pass_cell(const txt_layout *l, walker *at, bool right) {
     if (right ? at->slot < line->end - line->first : at->slot > 0)
       return l->order[line->first + (right ? at->slot++ : --at->slot)];
     int next = at->line + onwards;
-    if (next < 0 || next >= l->line_count) return NO_CELL;
+    if (next < 0 || next > last_line(l)) return NO_CELL;
     at->line = next;
     at->slot = right ? 0 : l->lines[next].end - l->lines[next].first;
   }
@@ -298,7 +306,7 @@ txt_pos txt_layout_move(const txt_layout *l, txt_pos from, txt_move move, float 
     float x = goal_x && *goal_x >= 0 ? *goal_x : at.x;
     if (goal_x) *goal_x = x;
     int to = at.line + (move == TXT_DOWN ? 1 : -1);
-    return to < 0 || to >= l->line_count ? from : hit_line(l, to, x);
+    return to < 0 || to > last_line(l) ? from : hit_line(l, to, x);
   }
   case TXT_LINE_START: return (txt_pos){cell_byte(l, line->first), false};
   case TXT_LINE_END: return line_end(l, line);
