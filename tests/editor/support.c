@@ -499,8 +499,8 @@ const char *desk_jump(look_way way) {
 }
 
 void desk_do(desk *d, look_do what) {
-  look_key key = look_action_of(what)->keys[0];
-  if (key.key == '+') key = look_action_of(what)->keys[1]; // No key of its own on many keyboards.
+  const look_key *keys = look_action_of(what)->keys;
+  look_key key = key_of(keys[0].key) ? keys[0] : keys[1]; // Not every keyboard has a key for +.
   desk_key(d, key.mods, key.key);
   desk_frames(d, 4);
 }

@@ -212,6 +212,7 @@ typedef struct look_placing { // Something that is about to be added.
 typedef struct look_notice { // One sentence over the scene.
   char text[320];
   double until; // By look.clock. It keeps its words after that, to fade out with them.
+  bool stays;   // Until then, whatever is done meanwhile.
 } look_notice;
 
 typedef enum look_menu { LOOK_NO_MENU = 0, LOOK_MENU_THING, LOOK_MENU_SCENE } look_menu;
@@ -279,6 +280,7 @@ struct look {
   size_t todo_index;
   ses_item wanted;
   spfx_id wanted_scene;
+  bool opening; // The wanted scene opens when the next frame begins.
 
   // What is going on: a list or a menu that is asked for, a name that is typed, a thing without a place.
   look_list list;       // To be opened by the next build.
@@ -296,6 +298,7 @@ struct look {
   look_renaming renaming;
   look_placing placing;
   look_notice notice;
+  bool greeted;            // Whether what is left from last time has been said.
   float notice_shown;      // 0 to 1, while it comes and goes.
   char new_part[80];       // The component to be added after this build.
   spfx_type had_parts[64]; // What there was before it.
@@ -308,6 +311,8 @@ struct look {
   spfx_ui_id outline;     // That list.
   spfx_ui_id covers[8];   // What lies over the scene, so that nothing is added below it.
   int cover_count;
+  spfx_ui_id covering[8]; // The same, while it is being built.
+  int covering_count;
   bool holding; // A value is being dragged or typed.
   uint64_t held;
   look_hsv picked; // The hue a grey was mixed from.

@@ -229,8 +229,7 @@ static void choosing(desk *d, look_way way) {
   did[LOOK_DO_CHOOSE] = true;
   press_line(d, in_list(way, "Hills"));
   CHECK_STR(desk_chosen(d), "Hills");
-  spfx_ui_focus(d->look->ui, (spfx_ui_id){0}); // The list finds names by their letters.
-  if (way == LOOK_CANVAS) {
+  if (way == LOOK_CANVAS) { // The keyboard is in the list, but the letters in the menus still work.
     act(d, LOOK_DO_LIST);
     CHECK(!d->look->outline_open);
   }

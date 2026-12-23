@@ -252,7 +252,8 @@ void look_outline(look *l, const spfx_ui_box *box) {
                               .selected = selected,
                               .select = choose,
                               .can_move = look_can_move,
-                              .move = look_move};
+                              .move = look_move,
+                              .no_find = true};
   uint64_t lit = look_lit(l);
   ses_item under = {0};
   spfx_ui_tree_begin(l->ui, "Outline", l->tree, &model, box);

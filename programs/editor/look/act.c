@@ -24,6 +24,7 @@ void look_say(look *l, const char *format, ...) {
   va_end(args);
   memcpy(l->notice.text, text, sizeof(text));
   l->notice.until = l->clock + NOTICE_S;
+  l->notice.stays = false;
   spfx_ui_invalidate(l->ui, l->screen);
 }
 
@@ -58,6 +59,7 @@ static void play(look *l) {
   look_rename_stop(l, false);
   look_place_stop(l);
   if (!ses_play_start(l->ses)) return;
+  l->notice.until = 0;
   spfx_ui_focus(l->ui, (spfx_ui_id){0}); // The game has the keyboard at once.
   l->outline_open = l->finding = false;
 }
@@ -162,7 +164,8 @@ static void do_it(look *l, look_do what, size_t index) {
       ses_select_none(ses);
       break;
     }
-    if (!ses_open_scene(ses, l->wanted_scene)) look_say(l, "It couldn't be opened. The problems say why.");
+    l->opening = true;
+    spfx_app_redraw(l->app);
     break;
 
   case LOOK_DO_RENAME: look_rename(l); break;
@@ -239,7 +242,7 @@ void look_act(look *l) {
   const char *why = NULL;
   bool for_wanted = what == LOOK_DO_SWITCH && index; // Which needn't be chosen.
   if (for_wanted || look_can(l, what, &why)) {
-    l->notice.until = 0; // It is about something that is over.
+    if (!l->notice.stays) l->notice.until = 0; // It is about something that is over.
     do_it(l, what, index);
   } else {
     look_say(l, "%s", why); // Only a key asks for what a button doesn't offer.

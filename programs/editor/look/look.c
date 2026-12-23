@@ -90,6 +90,18 @@ void look_set_shade(look *l, look_shade shade) {
 
 // ---- One build ----
 
+#define GREETING_S 8.0
+
+// Whoever closed the editor without saving may have forgotten it. Once, and without a question.
+static void greet(look *l) {
+  if (l->greeted) return;
+  l->greeted = true;
+  if (!ses_unsaved(l->ses)) return;
+  look_say(l, "Your changes from last time are here. They aren't saved yet.");
+  l->notice.until = l->clock + GREETING_S;
+  l->notice.stays = true;
+}
+
 static void build(spfx_ui *ui, void *user) {
   look *l = user;
   (void)ui;
@@ -98,14 +110,17 @@ static void build(spfx_ui *ui, void *user) {
   if (l->renaming.node && (l->chosen_count != 1 || look_node_id(l->chosen) != l->renaming.node))
     l->renaming.done = true;
   l->listed = false;
-  l->cover_count = 0;
+  l->covering_count = 0;
   l->thing_menu.count = 0;
+  greet(l);
   look_keys(l);
   switch (l->way) {
   case LOOK_CANVAS: look_canvas(l); break;
   case LOOK_BENCH: look_bench(l); break;
   default: look_pages(l); break;
   }
+  memcpy(l->covers, l->covering, sizeof(l->covers));
+  l->cover_count = l->covering_count;
   look_act(l);
   l->built_way = l->way;
 }
@@ -235,9 +250,18 @@ static bool heard_news(look *l) {
   return news;
 }
 
+// While the screen is built, the old scene is already on its way into the picture and must live on.
+static void open_wanted(look *l) {
+  if (!l->opening) return;
+  l->opening = false;
+  if (!ses_open_scene(l->ses, l->wanted_scene)) look_say(l, "It couldn't be opened. The problems say why.");
+  spfx_ui_invalidate(l->ui, l->screen);
+}
+
 void look_frame(look *l, float dt) {
   if (!l->ui) return;
   l->clock += (double)dt;
+  open_wanted(l);
   ses_play before = ses_play_state(l->ses);
   ses_update(l->ses, dt);
   look_text_reset(l);

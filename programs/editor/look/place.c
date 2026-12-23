@@ -87,7 +87,8 @@ void look_place_down(look *l, const spfx_vec2 *pixel, bool again) {
 }
 
 void look_cover(look *l) {
-  if (l->cover_count < (int)LOOK_COUNT(l->covers)) l->covers[l->cover_count++] = spfx_ui_last_id(l->ui);
+  if (l->covering_count < (int)LOOK_COUNT(l->covering))
+    l->covering[l->covering_count++] = spfx_ui_last_id(l->ui);
 }
 
 bool look_place_free(const look *l, spfx_vec2 pixel) {
