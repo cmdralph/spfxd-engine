@@ -2,9 +2,9 @@
 // folder and put back when the project is opened again, still unsaved.
 //
 // Of all windows that have a project folder open, one looks after them: it holds a lock that the system drops
-// if the program dies. Only that window reads and writes the folder's list, so a list never has to be put
-// together with another one. Whichever window can have the lock takes it, at the open or later, and then
-// takes over what the last one left. What was edited here meanwhile is newer and wins.
+// if the program dies. Only the window that has the lock reads and writes the folder's lists. It deals with
+// every list there is, in the order that prj_draft_find gives, and the next list names all of them. Whichever
+// window can have the lock takes it, at the open or later. What was edited here meanwhile is newer and wins.
 //
 // Each document is kept with the text it was last saved as, so that what another program changes in between
 // is merged with the edits, as it would be while the project is open.
@@ -195,8 +195,11 @@ static void try_waiting(spfx_project *project, prj_draft_state *state) {
 
 // ---- Taking over ----
 
-// Says what was said at the last close. While this window closes too, that is for the next open again.
+// Says what was said at the last close, and of which folder if it wasn't this one: copies of edits lie there.
+// While this window closes too, that is for the next open again.
 static void pass_on_notes(spfx_project *project, const prj_draft *draft) {
+  char words[PRJ_DRAFT_ROOT_MAX + 1024];
+  const char *root = draft->lent && draft->root ? draft->root : NULL;
   prj_draft *closing = prj_draft_state_of(project)->closing;
   for (int i = 0; i < draft->notes.count; i++) {
     const prj_draft_note *note = &draft->notes.items[i];
@@ -206,18 +209,24 @@ static void pass_on_notes(spfx_project *project, const prj_draft *draft) {
                       .path = *note->path ? note->path : NULL,
                       .asset = note->doc,
                       .message = note->what};
+    if (closing && root) {
+      SDL_snprintf(words, sizeof(words), "In \"%s\": %s", root, note->what);
+      diag.message = words;
+    }
     if (closing)
       prj_draft_note_add(project->allocator, closing, &diag);
+    else if (root)
+      bas_report(project->diag, diag, "When this project was last closed in \"%s\": %s", root, note->what);
     else
       bas_report(project->diag, diag, "When this project was last closed: %s", note->what);
   }
 }
 
 // Deals with an item from a list. `seen` has the documents that a list before it had something to say of.
-static void take_item(spfx_project *project, prj_draft_state *state, bool older, prj_draft_item *item,
+static void take_item(spfx_project *project, prj_draft_state *state, const char *older, prj_draft_item *item,
                       bas_map *seen) {
   if (older) {
-    set_older(project, item, "were not put back, because others come first");
+    set_older(project, item, older);
     return;
   }
   if (item->older || bas_map_get(seen, item->doc.value, NULL) || is_newer_here(project, item)) {
@@ -296,11 +305,13 @@ static void say_unusable(const spfx_project *project, prj_draft_state *state, tl
       "Unsaved changes can't be kept or brought back right now: %s.", tls_os_explain(status));
 }
 
-// Named like the lists, so that whoever writes those has the same lock. The number of the disk is not in it:
-// two computers give one network disk different ones.
+// Named like the lists, and after the disk: the top folders of all disks have one number. Two computers give
+// a network disk different ones, so each has a claim. That costs nothing, since every list is named or stays.
 static tls_os_status take_lock(const spfx_project *project, prj_draft_state *state) {
   const tls_os *os = &project->os;
-  prj_user_name(project, "drafts", ".lock", state->lock_name);
+  char ending[32];
+  SDL_snprintf(ending, sizeof(ending), "-%016llx.lock", (unsigned long long)project->device);
+  prj_user_name(project, "drafts", ending, state->lock_name);
   tls_os_status status = os->make_folders(os->user, project->user_dir, "drafts");
   return status == TLS_OS_OK ? os->lock(os->user, project->user_dir, state->lock_name, &state->lock) : status;
 }
@@ -314,6 +325,14 @@ static void drop_lock(const spfx_project *project, prj_draft_state *state) {
   state->lock = NULL;
 }
 
+// Whether the disk at the project's path has another number than when it was opened. It may be the same one,
+// mounted anew, or another. So whose the lists are that were written there since can't be told.
+static bool is_on_another_disk(const spfx_project *project) {
+  tls_os_info info;
+  return project->os.info(project->os.user, project->root, "", &info) == TLS_OS_OK &&
+         info.device != project->device;
+}
+
 bool prj_draft_claim(spfx_project *project) {
   prj_draft_state *state = prj_draft_state_of(project);
   if (state->lock) return true;
@@ -321,6 +340,11 @@ bool prj_draft_claim(spfx_project *project) {
   state->elsewhere = false;
   if (!project->user_dir) return false; // Which was said when it was looked for.
   state->tried_ns = clock_of(project);
+  if (state->opened && is_on_another_disk(project)) {
+    state->unclaimed =
+        "were not kept for the next start, because the project's disk was changed while it was open";
+    return false;
+  }
   tls_os_status status = take_lock(project, state);
   if (status != TLS_OS_OK) {
     state->elsewhere = status == TLS_OS_BUSY;

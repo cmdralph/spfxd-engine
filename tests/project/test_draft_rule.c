@@ -97,24 +97,41 @@ TEST(another_disk_with_the_name_of_this_one_does_not_hide_its_edits) {
   }
 }
 
-TEST(two_computers_with_one_user_folder_have_one_claim) {
-  fixture f, other;
-  odd_os os, second;
-  two_places(&f, &os, "rule-computers");
-  other = f;
-  second = os;
-  second.computer = 1;
-  other.os = odd_os_table(&second);
-  open_keeping(&f);
-  open_keeping(&other);
-  CHECK(said(&other, "project.kept-changes-other-window"));
-  set(&f, "speed", 7);
-  set_in(&other, TWO_ID, "speed", 8);
-  fixture_close(&f);
-  fixture_close(&other);
-  CHECK(open_shows(&f, 7));
-  CHECK_INT(value_in(&f, TWO_ID, "speed"), 8);
-  fixture_end(&f);
+// Each has a claim of its own, because it gives the disk another number.
+TEST(two_computers_with_one_user_folder_lose_no_edit) {
+  for (int order = 0; order < 2; order++) {
+    fixture f, other;
+    odd_os os, second;
+    two_places(&f, &os, "rule-computers");
+    keep(&f, SCENE_ID, 6);
+    other = f;
+    second = os;
+    second.computer = 1;
+    other.os = odd_os_table(&second);
+    CHECK(open_shows(&f, 6));
+    CHECK(open_shows(&other, 6));
+    CHECK_STR(other.said, "");
+    set(&f, "speed", 7);
+    set(&other, "speed", 8);
+    set_in(&other, TWO_ID, "speed", 5);
+    fixture_close(order ? &other : &f);
+    SDL_Delay(15); // The time of the files tells which is newer.
+    fixture_close(order ? &f : &other);
+    CHECK_INT(drafts(&f), 2);
+    CHECK(open_shows(&f, order ? 7 : 8));
+    CHECK_INT(value_in(&f, TWO_ID, "speed"), order ? 1 : 5);
+    CHECK(said(&f, "project.kept-changes-aside"));
+    CHECK(backed_up(&f, order ? "speed = 8" : "speed = 7"));
+    CHECK(!order || backed_up(&f, "speed = 5"));
+    CHECK(spfx_project_save(f.project));
+    fixture_close(&f);
+    CHECK(open_shows(&other, order ? 7 : 8)); // What was dealt with on one is settled on the other.
+    CHECK(!dirty(&other) && !dirty_in(&other, TWO_ID));
+    CHECK_STR(other.said, "");
+    fixture_close(&other);
+    CHECK_INT(drafts(&f), 0);
+    fixture_end(&f);
+  }
 }
 
 // ---- Folders that get other numbers or IDs ----
@@ -137,8 +154,11 @@ TEST(a_disk_that_numbers_folders_anew_does_not_bring_old_edits_again) {
   fixture_end(&f);
 }
 
+// A file system may give a new folder the number of one that was removed, as Linux usually does.
 TEST(edits_that_a_first_copy_dealt_with_do_not_come_to_a_second_one) {
-  for (int saved = 0; saved < 2; saved++) { // As something else, or taken back first.
+  for (int i = 0; i < 4; i++) {
+    bool saved = i & 1,
+         again = i & 2; // As something else, or taken back first. With the first folder's number.
     fixture f;
     odd_os os;
     two_places(&f, &os, "rule-copies");
@@ -148,10 +168,92 @@ TEST(edits_that_a_first_copy_dealt_with_do_not_come_to_a_second_one) {
     set(&f, "speed", saved ? 9 : 1);
     CHECK(spfx_project_save(f.project));
     fixture_close(&f);
-    os.number = 2; // A real file system may give the number of the first one again.
+    os.number = again ? 0 : 2;
     CHECK(open_shows(&f, saved ? 9 : 1));
     CHECK(!dirty(&f));
+    CHECK_INT(*f.said != 0, again); // The first list looks like this folder's own.
+    CHECK_INT(backed_up(&f, "speed = 7"), again);
+    CHECK_INT(heard_words("another folder of this project had dealt with them. A copy"), again);
+    fixture_close(&f);
+    CHECK(open_shows(&f, saved ? 9 : 1));
     CHECK_STR(f.said, "");
+    fixture_end(&f);
+  }
+}
+
+TEST(edits_of_the_folder_before_come_back_beside_a_list_it_had_dealt_with) {
+  fixture f;
+  odd_os os;
+  two_places(&f, &os, "rule-number-back");
+  keep(&f, SCENE_ID, 7);
+  os.number = 1;
+  keep(&f, SCENE_ID, 9);
+  os.number = 0;
+  CHECK(open_shows(&f, 9));
+  CHECK(said(&f, "project.kept-changes"));
+  CHECK(backed_up(&f, "speed = 7"));
+  fixture_close(&f);
+  CHECK(open_shows(&f, 9));
+  CHECK_STR(f.said, "");
+  fixture_end(&f);
+}
+
+// The disk of a folder that had borrowed edits gets another name.
+TEST(borrowed_edits_that_were_saved_over_do_not_come_with_the_disk) {
+  fixture f;
+  odd_os os;
+  two_places(&f, &os, "rule-renamed");
+  keep(&f, SCENE_ID, 7);
+  os.number = 1;
+  CHECK(open_shows(&f, 7));
+  set(&f, "speed", 9);
+  CHECK(spfx_project_save(f.project));
+  fixture_close(&f);
+  rename_in(&f, "a", "b");
+  go_to(&f, "b/game");
+  CHECK(open_shows(&f, 9));
+  CHECK(!dirty(&f));
+  CHECK(backed_up(&f, "speed = 7"));
+  CHECK(said(&f, "project.kept-changes-elsewhere"));
+  fixture_close(&f);
+  CHECK(open_shows(&f, 9)); // It is named now.
+  CHECK(!dirty(&f));
+  CHECK_STR(f.said, "");
+  fixture_end(&f);
+}
+
+TEST(a_list_stays_named_while_its_folder_is_there_again) {
+  for (int saved = 0; saved < 2;
+       saved++) { // Whether what was done in the copy meanwhile was saved in the end.
+    fixture f, copy;
+    fixture_new(&f, "rule-named-on");
+    put(&f, TWO, TWO_HEAD "speed = 1\n");
+    copy = f;
+    go_to(&copy, "copy");
+    copy_folder(f.root, copy.root);
+    keep(&f, SCENE_ID, 7);
+    rename_in(&f, "game", "off");
+    put_bytes(f.base, "game", "no folder", 9); // So that it can't be taken for renamed.
+    CHECK(open_shows(&copy, 7));
+    set(&copy, "speed", 9);
+    CHECK(spfx_project_save(copy.project));
+    fixture_close(&copy);
+    tls_os os = tls_os_system();
+    CHECK_INT(os.remove_path(os.user, f.base, "game"), TLS_OS_OK);
+    rename_in(&f, "off", "game");
+    keep(&copy, TWO_ID, 5); // Its new list has to name that one all the same.
+    if (saved) {
+      CHECK(open_shows(&copy, 9));
+      CHECK(spfx_project_save(copy.project));
+      fixture_close(&copy);
+    }
+    rename_in(&f, "game", "off");
+    CHECK(open_shows(&copy, 9));
+    CHECK(!dirty(&copy));
+    CHECK_INT(value_in(&copy, TWO_ID, "speed"), 5);
+    CHECK_INT(dirty_in(&copy, TWO_ID), !saved);
+    CHECK_STR(copy.said, "");
+    fixture_close(&copy);
     fixture_end(&f);
   }
 }
@@ -262,6 +364,8 @@ TEST(a_list_that_was_left_alone_does_not_come_before_newer_ones) {
   rename_in(&f, "game/" ONE, "away.toml");
   open_keeping(&f);
   CHECK(said(&f, "project.kept-changes-elsewhere"));
+  CHECK(heard_words("another project that was in this folder"));
+  CHECK(!heard_words("Open the project in")); // It is open there.
   set_in(&f, TWO_ID, "speed", 3);
   fixture_close(&f);
   CHECK_INT(drafts(&f), 2);

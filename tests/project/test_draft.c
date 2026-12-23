@@ -448,7 +448,7 @@ TEST(notes_and_the_folder_are_read_back_as_plain_text) {
 
 TEST(a_list_names_those_that_it_has_taken_in) {
   spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
-  prj_draft draft = {.project = {1}, .older = true}, read;
+  prj_draft draft = {.project = {1}, .older = "why"}, read;
   for (uint64_t i = 1; i <= 2000; i++) BAS_PUSH(heap, &draft.taken, i << 40);
   CHECK(reads_back(&draft, &read));
   CHECK(!read.older); // It is not in the bytes.

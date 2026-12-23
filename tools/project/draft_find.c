@@ -151,33 +151,36 @@ static owner find_owner(spfx_project *project, const char *root, const list_name
     return name->folder == project->number ? OWNER_US : OWNER_BEFORE;
   bool numbered = there.file == name->folder;
   if (same && !numbered) return there.device == project->device ? OWNER_US : OWNER_AWAY;
-  // The number says that it is the same folder, whatever is in its project.toml right now. But if it is this
-  // folder's number too, it may be the top of any disk.
-  if (numbered && !same) return OWNER_THERE;
+  // Its project file says whether the project is still in it. If that can't be read, the number decides.
   tls_os_data text;
   status = os->read_file(os->user, root, PRJ_FILE, PRJ_MAX_TEXT, project->allocator, &text);
   if (status == TLS_OS_NOT_FOUND) return OWNER_AWAY;
+  if (status != TLS_OS_OK && numbered) return OWNER_THERE;
   *failed = status;
   if (status != TLS_OS_OK) return OWNER_UNKNOWN;
   prj_identity found = prj_identify(project, PRJ_FILE, text.bytes, text.size);
   tls_os_data_free(project->allocator, &text);
   spfx_id id;
   bool known = prj_project_id(&found, &id) && (found.id.value || !found.damaged);
-  if (known && id.value == name->project.value) return OWNER_THERE;
-  return found.damaged && !same ? OWNER_UNKNOWN : OWNER_AWAY;
+  if (known) return id.value == name->project.value ? OWNER_THERE : OWNER_AWAY;
+  return numbered ? OWNER_THERE : found.damaged ? OWNER_UNKNOWN : OWNER_AWAY;
 }
 
 // ---- Reading the lists ----
 
 // In the order in which they are dealt with.
 typedef enum role {
-  OWN_MAIN = 0,
-  OWN_APART,
-  LENT_MAIN, // Of the folder whose edits are put back, because this one has none of its own.
-  LENT_APART,
-  LENT_OTHER, // Only to be copied.
-  LEFT        // Another folder's, or that can't be told.
+  OWN = 0,
+  LENT,  // Of the folder whose edits are put back, because this one has none of its own.
+  OLDER, // Of any other folder that is gone. Only to be copied.
+  LEFT   // Another folder's, or that can't be told.
 } role;
+
+typedef enum naming {
+  NOT_NAMED = 0,
+  NAMED_ELSEWHERE, // Another folder of this project dealt with it. It is only copied, and said.
+  NAMED            // It was dealt with here.
+} naming;
 
 typedef struct candidate {
   prj_draft_list file;
@@ -186,8 +189,9 @@ typedef struct candidate {
   tls_os_status status; // Of reading it and of looking at its folder.
   tls_os_data damaged;  // Its bytes, if they are no list.
   owner owner;
+  bool here; // It was written for this folder, though maybe for another project in it.
   role role;
-  bool named; // A list that counts here says that it was dealt with.
+  naming named;
   prj_draft draft;
 } candidate;
 
@@ -196,6 +200,8 @@ typedef struct search {
   prj_draft_state *state;
   BAS_ARRAY(candidate) found;
   prj_drafts *out;
+  int main;                  // Which of them is the list that counts. It needn't be the first.
+  bool lent_main, said_lent; // One of the role LENT was dealt with, and said.
 } search;
 
 static bool is_empty(const prj_draft *draft) {
@@ -229,14 +235,12 @@ static void read_list(search *s, const tls_os_entry *entry, const list_name *nam
     c.owner = is_ours(project, name) ? OWNER_US : OWNER_UNKNOWN; // Only its name is left to go by.
   } else if (read) {
     c.owner = find_owner(project, c.draft.root, name, &c.status);
+    c.here = c.owner == OWNER_US;
     // The number alone means little: a new project may have got that of a folder that is gone, and the top
     // folders of all disks have the same one.
     if (name->project.value != project->id.value && !shares_document(project, &c.draft)) {
       c.status = TLS_OS_OK;
-      if (c.owner != OWNER_US)
-        c.owner = OWNER_THERE;
-      else if (c.draft.items.count)
-        c.owner = OWNER_UNKNOWN;
+      c.owner = OWNER_THERE;
     }
   }
   tls_os_data_free(a, &data);
@@ -258,34 +262,43 @@ static void read_all(search *s, const tls_os_list *list) {
 
 // ---- What is to become of them ----
 
-// Marks those that a list names which was read by this folder. For one that isn't this folder's own, a list
-// is enough that was read under this path or, as far as can be told, under another name of this disk. This
-// folder's own ones are another matter: that may have been a copy, which must not hide them.
-static void find_named(search *s) {
-  enum { ELSEWHERE = 1, HERE };
-  bas_map names;
-  bas_map_init(&names, s->project->allocator);
-  for (int i = 0; i < s->found.count; i++) {
-    const candidate *c = &s->found.items[i];
-    bool ours = c->owner == OWNER_US;
-    if (!ours && c->owner != OWNER_BEFORE && (c->owner != OWNER_AWAY || !is_ours(s->project, &c->name)))
-      continue;
-    for (int k = 0; k < c->draft.taken.count; k++)
-      if (ours || !bas_map_get(&names, c->draft.taken.items[k], NULL))
-        bas_map_set(&names, c->draft.taken.items[k], ours ? HERE : ELSEWHERE);
-  }
-  for (int i = 0; i < s->found.count; i++) {
-    candidate *c = &s->found.items[i];
-    bool ours = c->owner == OWNER_US || (c->owner == OWNER_UNKNOWN && is_ours(s->project, &c->name));
-    uint64_t by = 0;
-    c->named = bas_map_get(&names, c->file.number, &by) && (!ours || by == HERE);
-  }
-  bas_map_free(&names);
-}
-
 static bool same_folder(const candidate *a, const candidate *b) {
   const char *x = a->draft.root ? a->draft.root : "", *y = b->draft.root ? b->draft.root : "";
   return a->name.project.value == b->name.project.value && a->name.folder == b->name.folder && !strcmp(x, y);
+}
+
+// What it means for `c` that `by` names it. One of this folder may only be passed over if another of its own
+// says so. Whoever was in this place before dealt with it if this folder got back a number that was free. Any
+// other folder may have been a copy, of which this one knows nothing.
+static naming named_by(const spfx_project *project, const candidate *c, const candidate *by) {
+  bool ours = c->owner == OWNER_US || (c->owner == OWNER_UNKNOWN && is_ours(project, &c->name));
+  if (by->here) return NAMED;
+  if (by->owner == OWNER_BEFORE) return ours ? NAMED_ELSEWHERE : NAMED;
+  if (ours) return NOT_NAMED;
+  return same_folder(c, by) ? NAMED : by->owner == OWNER_AWAY ? NAMED_ELSEWHERE : NOT_NAMED;
+}
+
+static void find_named(search *s) {
+  bas_map places; // By the number of each, one more than where it is.
+  bas_map_init(&places, s->project->allocator);
+  for (int i = 0; i < s->found.count; i++)
+    bas_map_set(&places, s->found.items[i].file.number, (uint64_t)i + 1);
+  for (int i = 0; i < s->found.count; i++) {
+    const candidate *by = &s->found.items[i];
+    for (int k = 0; k < by->draft.taken.count; k++) {
+      uint64_t place = 0;
+      if (!bas_map_get(&places, by->draft.taken.items[k], &place)) continue;
+      candidate *c = &s->found.items[place - 1];
+      c->named = BAS_MAX(c->named, named_by(s->project, c, by));
+    }
+  }
+  bas_map_free(&places);
+}
+
+static bool has_named(const candidate *by, const candidate *c) {
+  for (int i = 0; i < by->draft.taken.count; i++)
+    if (by->draft.taken.items[i] == c->file.number) return true;
+  return false;
 }
 
 static bool is_lent(const spfx_project *project, const candidate *c) {
@@ -295,26 +308,32 @@ static bool is_lent(const spfx_project *project, const candidate *c) {
          (c->owner == OWNER_AWAY && (!nameless || c->name.folder == project->number));
 }
 
-// Gives each its role, and returns the one whose folder edits are borrowed from, if they are.
-static const candidate *give_roles(search *s) {
+static void give_roles(search *s) {
   const candidate *newest = NULL;
   bool own = false;
   for (int i = 0; i < s->found.count; i++) {
     candidate *c = &s->found.items[i];
-    bool lent = is_lent(s->project, c);
-    c->role = c->owner == OWNER_US ? (c->name.turn ? OWN_MAIN : OWN_APART) : lent ? LENT_OTHER : LEFT;
-    own |= c->role == OWN_MAIN;
-    if (lent && !c->named && c->draft.items.count && (!newest || c->modified_ns > newest->modified_ns))
+    c->role = c->owner == OWNER_US ? OWN : is_lent(s->project, c) ? OLDER : LEFT;
+    own |= c->role == OWN && c->name.turn && c->named != NAMED_ELSEWHERE;
+    if (c->role == OLDER && !c->named && c->draft.items.count &&
+        (!newest || c->modified_ns > newest->modified_ns))
       newest = c;
   }
-  if (own || !newest) return NULL;
+  if (own || !newest) return;
   for (int i = 0; i < s->found.count; i++) {
     candidate *c = &s->found.items[i];
-    if (c->role == LENT_OTHER && same_folder(c, newest)) c->role = c->name.turn ? LENT_MAIN : LENT_APART;
+    if (c->role == OLDER && !c->named && same_folder(c, newest)) c->role = LENT;
   }
-  return newest;
+  // What lies apart here is older than the edits that are put back if they were made on top of it.
+  for (int i = 0; i < s->found.count; i++)
+    for (int k = 0; k < s->found.count; k++) {
+      candidate *c = &s->found.items[i];
+      if (c->role == OWN && !c->named && s->found.items[k].role == LENT && has_named(&s->found.items[k], c))
+        c->named = NAMED_ELSEWHERE;
+    }
 }
 
+// Those apart come last of their role, because they have the turn 0.
 static int by_role(const void *a, const void *b) {
   const candidate *x = a, *y = b;
   if (x->role != y->role) return x->role < y->role ? -1 : 1;
@@ -323,19 +342,22 @@ static int by_role(const void *a, const void *b) {
   return strcmp(x->file.path, y->file.path);
 }
 
-static void say_unknown(const spfx_project *project, const candidate *c) {
-  char hint[PRJ_DRAFT_ROOT_MAX + 256];
+static void say_left(const spfx_project *project, const candidate *c) {
+  char hint[PRJ_DRAFT_ROOT_MAX + 256] = "If you don't need them, delete that file.";
   const char *root = c->draft.root;
-  SDL_snprintf(
-      hint, sizeof(hint),
-      "Open the project in the folder where they were made%s%s%s. If you don't need them, delete that "
-      "file.",
-      root ? ", \"" : "", root ? root : "", root ? "\"" : "");
+  if (!c->here)
+    SDL_snprintf(hint, sizeof(hint),
+                 "Open the project in the folder where they were made%s%s%s. If you don't need them, delete "
+                 "that file.",
+                 root ? ", \"" : "", root ? root : "", root ? "\"" : "");
   bas_report(
       project->diag,
       (spfx_diag){.severity = SPFX_WARNING, .code = "project.kept-changes-elsewhere", .hint = hint},
-      "The file \"%s/%s\" holds unsaved changes that may belong to this project, but that can't be told "
-      "for sure, so they were left there.",
+      c->here
+          ? "The file \"%s/%s\" holds unsaved changes to another project that was in this folder, so they "
+            "were left there."
+          : "The file \"%s/%s\" holds unsaved changes that may belong to this project, but that can't be "
+            "told for sure, so they were left there.",
       project->user_dir, c->file.path);
 }
 
@@ -352,14 +374,31 @@ static bool set_list_aside(spfx_project *project, const tls_os_data *data, const
   return copied;
 }
 
-static void take_out(search *s, candidate *c, bool older) {
-  c->draft.older = older;
-  if (c->role == LENT_OTHER && c->draft.items.count)
+static void say_lent(search *s, const char *root, bool older) {
+  if (older)
     bas_report(s->project->diag,
                (spfx_diag){.severity = SPFX_WARNING,
                            .code = "project.kept-changes-elsewhere",
                            .hint = "They are not put back, but copied to " PRJ_BACKUP_FOLDER "."},
-               "There are other unsaved changes to this project too, made in \"%s\".", c->draft.root);
+               "There are other unsaved changes to this project too, made in \"%s\".", root);
+  else if (!s->said_lent)
+    bas_report(
+        s->project->diag,
+        (spfx_diag){.severity = SPFX_WARNING,
+                    .code = "project.kept-changes",
+                    .hint = "Look them over, then save. That folder keeps them too, if it comes back."},
+        "The unsaved changes made in \"%s\" are here now, because that folder is gone or can't be found.",
+        root);
+  s->said_lent |= !older;
+}
+
+static void take_out(search *s, candidate *c, bool older) {
+  if (c->named == NAMED_ELSEWHERE)
+    c->draft.older = "were not put back, because another folder of this project had dealt with them";
+  else if (older)
+    c->draft.older = "were not put back, because others come first";
+  c->draft.lent = c->role != OWN;
+  if (c->draft.lent && c->draft.items.count) say_lent(s, c->draft.root, c->draft.older);
   BAS_PUSH(s->project->allocator, s->out, c->draft);
   c->draft = (prj_draft){0};
 }
@@ -367,28 +406,31 @@ static void take_out(search *s, candidate *c, bool older) {
 // One of this folder. The first main one counts, and all others go once a newer list is written.
 static void deal_with_own(search *s, candidate *c) {
   prj_draft_state *state = s->state;
-  bool whole = !c->damaged.bytes, main = c->role == OWN_MAIN;
+  bool whole = !c->damaged.bytes, main = c->name.turn;
   if (main && whole && !c->named && !state->list.path[0]) {
     state->list = c->file;
+    s->main = s->out->count;
     take_out(s, c, false);
     return;
   }
   // Without a copy it stays, unnamed, and the next open tries again.
-  if (!whole && !c->named && !set_list_aside(s->project, &c->damaged, c->file.path)) return;
+  if (!whole && c->named != NAMED && !set_list_aside(s->project, &c->damaged, c->file.path)) return;
   BAS_PUSH(s->project->allocator, &state->old, c->file);
-  if (whole && !c->named) take_out(s, c, main);
+  if (whole && c->named != NAMED) take_out(s, c, main);
 }
 
 // One of another folder, or of nobody that is known. It stays.
 static void deal_with_other(search *s, candidate *c) {
   bool known = c->status == TLS_OS_OK && !c->damaged.bytes;
-  if ((known && is_empty(&c->draft)) || (c->owner == OWNER_THERE && !c->named)) return;
-  if (!c->named && c->role == LEFT) {
-    say_unknown(s->project, c);
+  bool older = c->role == OLDER || (c->name.turn && s->lent_main);
+  if (c->role == LENT && c->name.turn) s->lent_main = true;
+  if (known && is_empty(&c->draft)) return;
+  if (c->role == LEFT && c->named != NAMED) {
+    if (c->owner != OWNER_THERE || (c->here && c->draft.items.count)) say_left(s->project, c);
     return;
   }
   BAS_PUSH(s->project->allocator, &s->state->borrowed, c->file);
-  if (!c->named) take_out(s, c, c->role == LENT_OTHER);
+  if (c->named != NAMED) take_out(s, c, older);
 }
 
 static bool names_all(const prj_draft *list, const prj_draft_list *files, int count) {
@@ -401,15 +443,7 @@ static bool names_all(const prj_draft *list, const prj_draft_list *files, int co
 }
 
 static void deal_with_all(search *s) {
-  const candidate *newest = give_roles(s);
-  if (newest)
-    bas_report(
-        s->project->diag,
-        (spfx_diag){.severity = SPFX_WARNING,
-                    .code = "project.kept-changes",
-                    .hint = "Look them over, then save. That folder keeps them too, if it comes back."},
-        "The unsaved changes made in \"%s\" are here now, because that folder is gone or can't be found.",
-        newest->draft.root);
+  give_roles(s);
   if (s->found.count) qsort(s->found.items, (size_t)s->found.count, sizeof(candidate), by_role);
   for (int i = 0; i < s->found.count; i++) {
     candidate *c = &s->found.items[i];
@@ -420,7 +454,7 @@ static void deal_with_all(search *s) {
   }
   // If the list that counts keeps nothing and names all the others, no newer one is needed.
   prj_draft_state *state = s->state;
-  const prj_draft *list = state->list.path[0] ? &s->out->items[0] : NULL;
+  const prj_draft *list = state->list.path[0] ? &s->out->items[s->main] : NULL;
   state->over = list && is_empty(list) && names_all(list, state->old.items, state->old.count) &&
                 names_all(list, state->borrowed.items, state->borrowed.count);
 }
@@ -438,7 +472,7 @@ tls_os_status prj_draft_find(spfx_project *project, prj_drafts *out, char where[
   find_named(&s);
   for (int i = 0; i < s.found.count && status == TLS_OS_OK; i++) {
     const candidate *c = &s.found.items[i];
-    if (c->status == TLS_OS_OK || c->named || !is_ours(project, &c->name)) continue;
+    if (c->status == TLS_OS_OK || c->named == NAMED || !is_ours(project, &c->name)) continue;
     status = c->status;
     if (c->draft.root) // It could be read, but not whose it is.
       SDL_strlcpy(where, c->draft.root, PRJ_DRAFT_WHERE);

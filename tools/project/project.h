@@ -439,7 +439,9 @@ typedef struct prj_draft {
   // The numbers of lists that were dealt with: this one says everything about them, so they count for nothing
   // if they are still there. Only 1024 are written; any other is dealt with again.
   BAS_ARRAY(uint64_t) taken;
-  bool older; // Not in the bytes: all its items are only to be copied, because other lists come first.
+  // Not in the bytes.
+  const char *older; // Why all its items are only to be copied, as in prj_set_aside. NULL if they aren't.
+  bool lent;         // It is another folder's.
 } prj_draft;
 
 // Told of each item that the list can't hold, with why: it ends a sentence that begins "Your unsaved changes
