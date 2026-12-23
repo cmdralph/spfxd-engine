@@ -127,21 +127,25 @@ static bool lock_failed(spfx_project *project, tls_os_status status) {
   return false;
 }
 
-bool prj_save_lock_take(spfx_project *project, prj_save_lock *lock) {
+tls_os_status prj_save_lock_try(spfx_project *project, prj_save_lock *lock) {
   *lock = (prj_save_lock){0};
-  if (!prj_user_file(project, "saves", ".save", lock->name)) return lock_failed(project, TLS_OS_NOT_FOUND);
+  if (!prj_user_file(project, "saves", ".save", lock->name)) return TLS_OS_NOT_FOUND;
   const tls_os *os = &project->os;
   tls_os_status status = os->make_folders(os->user, project->user_dir, "saves");
-  if (status != TLS_OS_OK) return lock_failed(project, status);
+  if (status != TLS_OS_OK) return status;
   char name[80];
   SDL_snprintf(name, sizeof(name), "%s.lock", lock->name);
   Uint64 start = SDL_GetTicks();
   for (;;) {
     status = os->lock(os->user, project->user_dir, name, &lock->lock);
-    if (status == TLS_OS_OK) return true;
-    if (status != TLS_OS_BUSY || SDL_GetTicks() - start > LOCK_WAIT_MS) return lock_failed(project, status);
+    if (status != TLS_OS_BUSY || SDL_GetTicks() - start > LOCK_WAIT_MS) return status;
     SDL_Delay(10);
   }
+}
+
+bool prj_save_lock_take(spfx_project *project, prj_save_lock *lock) {
+  tls_os_status status = prj_save_lock_try(project, lock);
+  return status == TLS_OS_OK || lock_failed(project, status);
 }
 
 void prj_save_lock_drop(spfx_project *project, prj_save_lock *lock) {
@@ -184,23 +188,29 @@ void prj_sync_folder_of(spfx_project *project, const char *path) {
              tls_os_explain(status));
 }
 
-bool prj_backup(spfx_project *project, const char *path, const void *text, size_t size) {
+tls_os_status prj_backup_as(spfx_project *project, const char *path, const void *text, size_t size,
+                            char target[PRJ_BACKUP_PATH]) {
   // The hash in the name keeps several versions, and the same version once.
   tls_sha256 hash = tls_sha256_of(text, size);
   const char *slash = strrchr(path, '/'), *name = slash ? slash + 1 : path;
-  char target[TLS_PATH_MAX + 128], folder[TLS_PATH_MAX + 128];
+  char folder[PRJ_BACKUP_PATH];
   int folder_len = slash ? (int)(slash - path) : 0;
   SDL_snprintf(folder, sizeof(folder), PRJ_BACKUP_FOLDER "%s%.*s", slash ? "/" : "", folder_len, path);
-  SDL_snprintf(target, sizeof(target), "%s/%02x%02x%02x%02x-%s", folder, hash.bytes[0], hash.bytes[1],
+  SDL_snprintf(target, PRJ_BACKUP_PATH, "%s/%02x%02x%02x%02x-%s", folder, hash.bytes[0], hash.bytes[1],
                hash.bytes[2], hash.bytes[3], name);
   if (strlen(target) > TLS_PATH_MAX) {
     SDL_strlcpy(folder, PRJ_BACKUP_FOLDER, sizeof(folder));
-    SDL_snprintf(target, sizeof(target), "%s/%02x%02x%02x%02x.toml", folder, hash.bytes[0], hash.bytes[1],
+    SDL_snprintf(target, PRJ_BACKUP_PATH, "%s/%02x%02x%02x%02x.toml", folder, hash.bytes[0], hash.bytes[1],
                  hash.bytes[2], hash.bytes[3]);
   }
   const tls_os *os = &project->os;
   tls_os_status status = os->make_folders(os->user, project->root, folder);
-  if (status == TLS_OS_OK) status = tls_os_replace(os, project->root, target, text, size);
+  return status == TLS_OS_OK ? tls_os_replace(os, project->root, target, text, size) : status;
+}
+
+bool prj_backup(spfx_project *project, const char *path, const void *text, size_t size) {
+  char target[PRJ_BACKUP_PATH];
+  tls_os_status status = prj_backup_as(project, path, text, size, target);
   spfx_diag diag = {.severity = SPFX_NOTE, .code = "save.backup", .path = path};
   if (status == TLS_OS_OK) {
     bas_report(project->diag, diag, "The other version of this file was kept as \"%s\".", target);

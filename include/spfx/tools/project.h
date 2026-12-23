@@ -31,11 +31,13 @@ typedef struct spfx_project_desc {
 
 // Creates an empty project: project.toml, folders, .gitignore and .gitattributes. Fails if root holds one.
 SPFX_API bool spfx_project_create(const char *root, const char *name, spfx_diag_sink diag);
-// Scans and opens. NULL if root has no readable project.toml. Opening writes nothing into the project.
+// Scans and opens. NULL if root has no readable project.toml. Opening writes nothing into the project, except
+// with keep_unsaved copies of edits that can't be put back.
 SPFX_API spfx_project *spfx_project_open(const spfx_project_desc *desc);
 // Stops work and frees everything. Unsaved edits are lost, unless the project was opened with keep_unsaved:
-// then the next such open has them. If they can't be written, or later not be put back, copies go to
-// .spfx/backup and the diagnostics say so. NULL is ignored.
+// then the next such open has them. If they can't be written, or
+// later not be put back, copies go to .spfx/backup or they stay in the user folder. The diagnostics say so,
+// and the next open repeats what they said while closing. NULL is ignored.
 SPFX_API void spfx_project_close(spfx_project *project);
 // Names the document being worked on. It is kept with the unsaved edits, so that a program can return to it.
 SPFX_API void spfx_project_set_focus(spfx_project *project, spfx_id doc);
