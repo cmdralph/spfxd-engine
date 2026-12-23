@@ -169,7 +169,7 @@ bool ses_paste(ses_session *ses, const spfx_vec2 *pixel);
 
 // ---- Properties of the selection ----
 
-// Those of the thing selected last.
+// Those of the components that all selected things have, in the order of the one selected last.
 size_t ses_properties(ses_session *ses, spfx_property *out, size_t max);
 // The value in the edited scene, or in the running game while playing. `mixed`: selected things differ.
 const void *ses_property_get(ses_session *ses, const spfx_property *property, bool *mixed);
@@ -377,6 +377,9 @@ typedef struct ses_outline_shape {
 // In a 3D view, a model is outlined by the part of it that is in the view, and one out of sight has no
 // outline.
 size_t ses_view_shapes(ses_session *ses, ses_outline_shape *out, size_t max);
+// The same for one thing, selected or not, for a sign beside it. False while the game runs or starts, and for
+// a thing that has no outline or is out of sight.
+bool ses_view_shape(ses_session *ses, ses_item item, ses_outline_shape *out);
 
 // What ses_create with these arguments would add, as it would be outlined where it would stand, snapping
 // included. All corners of something without a size (a light, a camera, an empty thing, or a picture or model
@@ -434,7 +437,9 @@ typedef struct ses_problem {
   const char *what;       // A sentence or two that make sense alone, naming the thing and the field.
   const char *where;      // "guard.luau, line 12", "Level 1, Door"
   const char *hint;       // What to do. NULL: nothing known.
-  const char *fix;        // What ses_fix_problem would do: "Use gate_creak.wav". NULL: it can't.
+  const char *fix;        // What ses_fix_problem would do: "Use gate_creak.wav". NULL: it can't. Only for
+                          // the open scene, where undo takes it back.
+  bool goes;              // ses_go_to_problem leads somewhere.
   int count;              // How often it happened.
   ses_item item;          // Zero: none.
   spfx_id file;
@@ -448,8 +453,9 @@ size_t ses_problems(const ses_session *ses, ses_problem *out, size_t max);
 bool ses_fix_problem(ses_session *ses, size_t index);
 // Takes away what scripts printed, of every play. False if there was nothing.
 bool ses_clear_printed(ses_session *ses);
-// Selects the thing it is about and opens a script at its line in the person's own editor. A sheet is shown
-// by `look`, at the row given by `line`. False if there is nowhere to go.
+// Selects the thing it is about, in another scene after opening that one, and opens a script at its line in
+// the person's own editor. A sheet is shown by `look`, at the row given by `line`. False if there is nowhere
+// to go.
 bool ses_go_to_problem(ses_session *ses, size_t index);
 
 // ---- Commands ----

@@ -309,6 +309,24 @@ TEST(losing_the_focus_lets_go_of_everything) {
   play_close(&p);
 }
 
+static void in_order(play *p, const spfx_event *event) {
+  if (event->kind == SPFX_EVENT_BUTTON_UP) p->count = p->events[SPFX_EVENT_FOCUS_LOST];
+}
+
+TEST(losing_the_focus_is_told_before_anything_is_let_go) {
+  play p;
+  spfx_app_desc desc = play_prepare(&p);
+  p.hooks.event = in_order;
+  play_start(&p, &desc);
+  send_button(&p, SPFX_BUTTON_LEFT, true, 5, 5);
+  spfx_app_update(p.app, 0);
+  spfx_input_send(p.app, &(spfx_event){.kind = SPFX_EVENT_FOCUS_LOST});
+  spfx_app_update(p.app, 0);
+  CHECK_INT(p.events[SPFX_EVENT_BUTTON_UP], 1);
+  CHECK_INT(p.count, 1);
+  play_close(&p);
+}
+
 static void stay(play *p, const spfx_event *event) {
   if (event->kind == SPFX_EVENT_CLOSE_REQUESTED && p->count++ == 0) spfx_event_keep_open(p->app);
 }

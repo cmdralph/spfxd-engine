@@ -319,6 +319,8 @@ touched and nothing reports `CHANGED` until commit.
 Drag to change (pointer held, Shift for fine steps), or click and type. Typed text may be a sum: `+ - * / ( )`
 with a `.` decimal point (a single comma between digits is read as one). At most 256 bytes and 32 levels; a
 result that is not finite, or text that does not parse, leaves the value as it was. The parser has a fuzz target.
+A line at the lower edge shows where the value is in its range, under the pointer or with the focus from 80
+points of width on, and in narrower boxes only during a drag.
 
 ### Code editor (Phase 2)
 

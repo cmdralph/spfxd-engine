@@ -36,6 +36,27 @@ void look_show_chosen(look *l) { // Without changing the zoom.
   if (l->play == SES_EDITING) ses_view_frame(l->ses, look_free_pixels(l), false, in_time(l));
 }
 
+// The way may lead into another scene, which opens only when a frame begins.
+void look_go(look *l) {
+  uint64_t key = l->going;
+  if (!key) return;
+  l->going = 0;
+  size_t count = ses_problems(l->ses, NULL, 0), i = 0;
+  ses_problem *all = look_keep(l, (count + 1) * sizeof(*all));
+  ses_problems(l->ses, all, count);
+  while (i < count && all[i].key != key) i++;
+  if (i == count) return; // Solved meanwhile.
+  spfx_id before = ses_scene(l->ses);
+  if (!ses_go_to_problem(l->ses, i)) {
+    look_say(l, "It couldn't be opened. The problems say why.");
+  } else if (ses_scene(l->ses).value == before.value) {
+    look_show_chosen(l);
+  } else {
+    look_place_stop(l); // Its place would have been in the other one.
+  }
+  spfx_ui_invalidate(l->ui, l->screen);
+}
+
 static void next_problem(look *l) {
   look_saw_all(l); // Whoever goes through them knows how many there are.
   size_t first = l->problem_count, after = l->problem_count;
@@ -92,6 +113,12 @@ static void choose_everything(look *l) {
     ses_select_item(l->ses, l->nodes[all->first + i].row.item, i ? SES_SELECT_ADD : SES_SELECT_ONLY);
 }
 
+static bool among(const ses_item *items, size_t count, ses_item item) {
+  for (size_t i = 0; i < count; i++)
+    if (look_node_id(items[i]) == look_node_id(item)) return true;
+  return false;
+}
+
 static void switch_things(look *l, bool only_wanted) {
   size_t count = only_wanted ? 1 : ses_selection(l->ses, NULL, 0);
   ses_item *items = look_keep(l, (count + 1) * sizeof(*items));
@@ -103,6 +130,7 @@ static void switch_things(look *l, bool only_wanted) {
   if (!ses_set_active(l->ses, items, count, on) || !on) return;
   const look_node *n = look_node_of(l, look_node_id(items[count - 1])),
                   *above = n ? look_off_above(l, n) : NULL;
+  while (above && among(items, count, above->row.item)) above = look_off_above(l, above); // On by now.
   if (above)
     look_say(l, "%s is on, but %s, which it lies in, is still off.", look_short(l, n->row.name),
              look_short(l, above->row.name));
@@ -251,11 +279,9 @@ static void do_it(look *l, look_do what, size_t index) {
 
   case LOOK_DO_PROBLEM: next_problem(l); break;
   case LOOK_DO_GO:
-    if (index < l->problem_count) l->seen_problem = l->problems[index].key;
-    if (ses_go_to_problem(ses, index))
-      look_show_chosen(l);
-    else
-      look_say(l, "It couldn't be opened. The problems say why.");
+    if (index >= l->problem_count) break;
+    l->seen_problem = l->going = l->problems[index].key;
+    spfx_app_redraw(l->app);
     break;
   case LOOK_DO_FIX:
     ses_fix_problem(ses, index);

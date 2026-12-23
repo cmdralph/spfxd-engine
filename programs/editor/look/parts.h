@@ -305,7 +305,8 @@ struct look {
   size_t todo_index;
   ses_item wanted;
   spfx_id wanted_scene;
-  bool opening; // The wanted scene opens when the next frame begins.
+  bool opening;   // The wanted scene opens when the next frame begins.
+  uint64_t going; // The key of the problem that is gone to then. 0: none.
 
   // What is going on: a list or a menu that is asked for, a name that is typed, a thing without a place.
   look_list list;       // To be opened by the next build.
@@ -409,6 +410,15 @@ struct look {
   spfx_ui_id card_box;
   spfx_vec2 card_size;
   int problem_open; // One more than the index; 0: none.
+  // The strip of the Workbench.
+  uint64_t bench_seen[64]; // Problems that have been in front of a person there.
+  size_t bench_seen_count;
+  int strip_follows; // The problem_open that its list was last scrolled to.
+  bool strip_clear;  // "Clear" was pressed; done once the strip is built.
+  // The top bar of the Workbench, as measured in the build before: the widths of Play's group, and of both
+  // ends with all that may stand there.
+  float bar_transport, bar_left, bar_right;
+  bool bar_no_step; // The step of the magnet was left out of it.
 };
 
 // ---- Memory and text (read.c) ----
@@ -471,6 +481,7 @@ bool look_can(const look *l, look_do what, const char **why);
 // Remembers it for after the build, so that nothing changes under the rows that are still to come.
 void look_ask(look *l, look_do what, size_t index);
 void look_act(look *l); // Does it.
+void look_go(look *l);  // To the problem in look.going, when a frame begins.
 // Brings what is chosen into the part of the scene that no panel covers, if it isn't there. Not while
 // playing.
 void look_show_chosen(look *l);
@@ -538,6 +549,7 @@ bool look_matches(const char *name, const char *filter);
 void look_add_button(look *l);
 void look_place_start(look *l, const ses_new *what, bool carried);
 void look_place_stop(look *l);
+void look_place_check(look *l); // Ends it when the thing it was to lie in is gone. For the build.
 // Adds it there, in window pixels. NULL: in the middle of the view.
 void look_place_down(look *l, const spfx_vec2 *pixel, bool again);
 // Whether something that is let go here, in window pixels, lands in the scene.
@@ -557,7 +569,8 @@ void look_unsaved_dot(look *l);               // Behind it. Nothing if everythin
 
 void look_rename(look *l);
 void look_rename_stop(look *l, bool by_key);
-void look_rename_act(look *l); // Takes the new name, after the build.
+void look_rename_act(look *l);  // Takes the new name, after the build.
+void look_rename_take(look *l); // Ends the renaming and takes what has been typed, at once.
 // The name of what is chosen, where it leads the card, the table or the page, and the free room behind it in
 // that row. A click on it renames; what else the pointer does with it is for the caller.
 spfx_ui_signal look_name(look *l, uint16_t style, bool leads_page);
@@ -676,6 +689,8 @@ void look_set_mark(look *l, size_t prop);
 void look_canvas(look *l);
 bool look_card_stop(look *l); // Gives up dragging the card of Canvas. False if nobody does.
 void look_bench(look *l);
+void look_bench_table(look *l, float width); // Its properties: a head and the table (bench_table.c).
+void look_strip(look *l, float height);      // Its problems and printed lines; `height`: when open (strip.c).
 void look_pages(look *l);
 
 #endif

@@ -7,6 +7,7 @@
 
 #define NUMBER_TEXT_MAX 256 // What the sum reader takes.
 #define DRAG_STEP       0.01
+#define LINE_FROM       80.0f // Points. In a narrower box, the line for the range looks like a slip.
 #define RANGE_POINTS    200.0 // Dragging this far crosses a range that has no step of its own.
 #define SLIDER_STEPS    100.0 // Arrow presses from one end to the other.
 
@@ -126,7 +127,8 @@ static void number_paint(spfx_ui_draw *draw, const ui_node *n) {
   spfx_rect r = n->rect, area = number_area(ui, s, n);
   bool focused = s->focus == n->id && !ui_inert(n);
   bool mixed = n->decl.box.flags & SPFX_UI_MIXED;
-  if (d->max > d->min && !mixed && (s->hot == n->id || focused || d->dragging)) {
+  bool wide = r.w >= LINE_FROM;
+  if (d->max > d->min && !mixed && (d->dragging || (wide && (s->hot == n->id || focused)))) {
     double t = limit((d->current - d->min) / (d->max - d->min), 0, 1);
     spfx_color accent = ui_color(ui, SPFX_UI_C_ACCENT);
     spfx_ui_draw_rect(draw, (spfx_rect){r.x, r.y + r.h - UI_ACCENT_LINE, r.w * (float)t, UI_ACCENT_LINE},

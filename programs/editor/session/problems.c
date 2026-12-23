@@ -222,8 +222,10 @@ void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *d) {
   if (origin != SES_FROM_GAME) return;
   if (p->scene.value != ses->scene.value) p->item = (ses_item){0};
   p->scene = ses->scene;
-  if (d->entity.id && ses_running(ses))
-    p->item = ses_item_of(ses, d->entity);
+  // Its first ticks may run before the session has noticed that it started.
+  const spfx_world *game = ses_game_world(ses);
+  if (d->entity.id && game)
+    p->item = ses_item_in(ses, game, d->entity);
   else if (d->object.value && d->asset.value == ses->scene.value)
     p->item = (ses_item){.id = d->object};
 }
@@ -588,10 +590,16 @@ static void find_fix(ses_session *ses, ses_known *p) {
   p->fix_asset = info.id;
 }
 
+// Undo is for the open scene, so only what can be taken back there is repaired.
+static bool repairable(const ses_session *ses, const ses_known *p) {
+  return p->file.value == ses->scene.value;
+}
+
 bool ses_fix_problem(ses_session *ses, size_t index) {
   if (index >= ses->problems.count || !ses_can_edit(ses)) return false;
   if (index >= ses->problems.count) return false; // Finishing a change may have solved some.
   ses_known *p = &ses->problems.items[index];
+  if (!repairable(ses, p)) return false;
   if (!p->fix_known) find_fix(ses, p);
   spfx_asset_info info;
   if (!p->fix) return false;
@@ -606,8 +614,9 @@ bool ses_fix_problem(ses_session *ses, size_t index) {
   if (name && !value) return false;
   if (value) value = ses_text(ses->frame, "%s", value);
   if (!spfx_doc_begin(ses->store, ses_text(ses->frame, "%s", p->fix))) return false;
-  bool good = name ? spfx_doc_set(ses->store, at, name, value) && spfx_doc_set(ses->store, at, key, NULL)
-                   : spfx_doc_set_ref(ses->store, at, key, &ref, info.path);
+  bool good =
+      name ? spfx_doc_copy_value(ses->store, at, name, value) && spfx_doc_set(ses->store, at, key, NULL)
+           : spfx_doc_set_ref(ses->store, at, key, &ref, info.path);
   if (!good) {
     spfx_doc_cancel(ses->store);
     return false;
@@ -634,26 +643,40 @@ static const char *where_of(ses_session *ses, const ses_known *p) {
                  : ses_text(ses->frame, "%s", file_name(path));
 }
 
+typedef enum way { NOWHERE = 0, TO_THING, TO_FILE, TO_SCENE } way;
+
+static way way_to(const ses_session *ses, const ses_known *p) {
+  spfx_asset_info info;
+  bool file = p->file.value && spfx_project_asset(ses->project, p->file, &info) && !info.missing;
+  if (file && (!strcmp(info.type, "script") || !strcmp(info.type, "sheet"))) return TO_FILE;
+  if (ses_entity(ses, thing_of(ses, p)).id) return TO_THING;
+  bool scene = file && !strcmp(info.type, "scene") && p->file.value != ses->scene.value;
+  return scene && !ses_playing(ses) ? TO_SCENE : NOWHERE;
+}
+
 size_t ses_problems(const ses_session *shared, ses_problem *out, size_t max) {
   ses_session *ses = (ses_session *)shared; // Looks for a fix the first time a problem is shown.
   for (size_t i = 0; i < ses->problems.count && i < max; i++) {
     ses_known *p = &ses->problems.items[i];
-    if (!p->fix_known) find_fix(ses, p);
+    bool fixes = repairable(ses, p);
+    if (fixes && !p->fix_known) find_fix(ses, p);
     ses_item item = thing_of(ses, p);
     item.entity = ses_entity(ses, item);
     ses_wording said = ses_problem_wording(ses, p);
-    out[i] = (ses_problem){.key = p->key,
-                           .severity = p->severity,
-                           .earlier = p->earlier,
-                           .time = p->time,
-                           .what = ses_text(ses->frame, "%s", said.what),
-                           .where = where_of(ses, p),
-                           .hint = said.hint ? ses_text(ses->frame, "%s", said.hint) : NULL,
-                           .fix = p->fix && !ses_playing(ses) ? ses_text(ses->frame, "%s", p->fix) : NULL,
-                           .count = p->count,
-                           .item = item.entity.id ? item : (ses_item){0},
-                           .file = p->file,
-                           .line = p->line};
+    out[i] =
+        (ses_problem){.key = p->key,
+                      .severity = p->severity,
+                      .earlier = p->earlier,
+                      .time = p->time,
+                      .what = ses_text(ses->frame, "%s", said.what),
+                      .where = where_of(ses, p),
+                      .hint = said.hint ? ses_text(ses->frame, "%s", said.hint) : NULL,
+                      .fix = p->fix && fixes && !ses_playing(ses) ? ses_text(ses->frame, "%s", p->fix) : NULL,
+                      .goes = way_to(ses, p) != NOWHERE,
+                      .count = p->count,
+                      .item = item.entity.id ? item : (ses_item){0},
+                      .file = p->file,
+                      .line = p->line};
   }
   return ses->problems.count;
 }
@@ -661,12 +684,14 @@ size_t ses_problems(const ses_session *shared, ses_problem *out, size_t max) {
 bool ses_go_to_problem(ses_session *ses, size_t index) {
   if (index >= ses->problems.count) return false;
   ses_known p = ses->problems.items[index]; // Selecting may finish a change, and that may solve problems.
+  way to = way_to(ses, &p);
+  if (to == NOWHERE || (to == TO_SCENE && !ses_open_scene(ses, p.file))) return false;
+  ses_item item = to == TO_SCENE ? (ses_item){.id = p.object} : thing_of(ses, &p);
+  bool there = ses_entity(ses, item).id != 0;
+  if (there) ses_select_item(ses, item, SES_SELECT_ONLY);
+  if (there && to == TO_SCENE) ses->view.seeking = true;
   spfx_asset_info info;
-  ses_item item = thing_of(ses, &p);
-  bool went = ses_entity(ses, item).id != 0;
-  if (went) ses_select_item(ses, item, SES_SELECT_ONLY);
-  if (!p.file.value || !spfx_project_asset(ses->project, p.file, &info) || info.missing) return went;
-  if (!strcmp(info.type, "sheet")) return true;
-  if (!strcmp(info.type, "script")) return ses_open_outside(ses, p.file, p.line) || went;
-  return went;
+  if (to != TO_FILE || !spfx_project_asset(ses->project, p.file, &info) || strcmp(info.type, "script"))
+    return true;
+  return ses_open_outside(ses, p.file, p.line) || there;
 }

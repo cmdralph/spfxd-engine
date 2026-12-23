@@ -214,6 +214,10 @@ void desk_up(desk *d) {
 
 void desk_right_click(desk *d, float x, float y) {
   desk_move(d, x, y);
+  desk_right_click_here(d);
+}
+
+void desk_right_click_here(desk *d) {
   button(d, SPFX_BUTTON_RIGHT, true);
   button(d, SPFX_BUTTON_RIGHT, false);
   desk_frames(d, 3);

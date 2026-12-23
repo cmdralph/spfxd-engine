@@ -205,6 +205,9 @@ SPFX_API bool spfx_doc_set_floats(spfx_store *store, spfx_at at, const char *key
 SPFX_API bool spfx_doc_set_string(spfx_store *store, spfx_at at, const char *key, const char *value);
 SPFX_API bool spfx_doc_set_ref(spfx_store *store, spfx_at at, const char *key, const spfx_ref *ref,
                                const char *hint);
+// Like spfx_doc_set, for a value that spfx_doc_get gave: one that breaks its field's rule is kept as well, as
+// reading a file keeps it, so that a copy has all that its original has. False if it isn't a TOML value.
+SPFX_API bool spfx_doc_copy_value(spfx_store *store, spfx_at at, const char *key, const char *value);
 
 // A component is present while any of its keys is. These add it with defaults, or unset all of it.
 SPFX_API bool spfx_doc_add_component(spfx_store *store, spfx_at at, const char *component);
