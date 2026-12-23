@@ -144,10 +144,10 @@ static bool merge_into(spfx_project *project, prj_file *file, const prj_draft_it
       good = take_in(project, file, item, &disk);
     if (!good) {
       go_back(project, item->doc, &disk);
-      file->hash = was; // It is still the same text that is on disk.
       file->refused = (tls_sha256){0};
     }
   }
+  file->hash = was; // It is still the same text that is on disk, or none for settings left at an old place.
   file->conflicted = good ? file->conflicted || item->conflicted : conflicted;
   tls_os_data_free(project->allocator, &disk);
   return good;

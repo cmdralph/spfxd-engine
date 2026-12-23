@@ -364,10 +364,13 @@ killed still loses what wasn't saved. The journal below closes that gap in Phase
 folder that is there, or it is dealt with now: its edits put back, or copied to `.spfx/backup` with a message, and what
 it has to say said.
 
-**One window has the claim.** It holds a file lock in the user folder, named after the project ID and the file number
-of the project's folder like the lists. So it stays the same when the folder is renamed, and on two computers that
-share the user folder. The system drops it if the program dies. Only this window reads and writes the folder's lists.
-If the ID changes while the project is open, two windows can each have a claim; by the rule above nothing is lost.
+**One window has the claim.** It holds a file lock in the user folder, named after the project ID and the numbers of
+the project's folder and of its disk. So it stays the same when the folder is renamed, and copies at the tops of two
+disks, which usually have one folder number, don't block each other. The system drops it if the program dies. Only this
+window reads and writes the folder's lists. Two windows can each have a claim if the ID or the disk's number changes
+while the project is open, and on two computers that share the user folder, because each gives a network disk its own
+number. By the rule above nothing is lost then: of two lists with one turn the newer one counts, and the other is copied
+with a message.
 
 * The claim is tried at the open, about once a second while the project is open, and at the close. It counts only if
   every list that may be this folder's could be read, and the folder it was written for looked at.
@@ -378,14 +381,17 @@ If the ID changes while the project is open, two windows can each have a claim; 
   arrangement of the editor shows it, and the editor takes it back when the window gets the claim
   (`spfx_project_keeps_unsaved`). What is unsaved there goes to `.spfx/backup` if it can't have the claim at its close
   either, or, if it can't be copied, into a list *apart*, which the next claim reads after the main one. A window whose
-  folder has left its place writes apart too.
+  folder has left its place writes apart too. If another disk is at that place it gets no claim any more, because it
+  can't tell whose the lists are that were written there since.
 
 **Each list says everything.** It is a new file with a turn one higher in its name than any list with this folder
 number, whoever's that is, and with a number of its own. It names every list that was dealt with, and only then this
 folder's older ones are removed. So one that can't be removed does no harm. When nothing is unsaved, all of the
 folder's go; if any list must still be named, one without edits does it, and if that can't be written, a message names
 the file. Names of lists that are gone are dropped at the next claim. Before a save the present state is written, so
-that a crash can't bring back older edits. What a crash leaves of a file being written goes after a day.
+that a crash can't bring back older edits. If the save is refused for some files, it is written again before the new
+versions that wait beside them go, also if there was no list, since a crash right then would lose them. What a crash
+leaves of a file being written goes after a day.
 
 Nothing in the list goes missing without a word:
 
@@ -400,8 +406,9 @@ Nothing in the list goes missing without a word:
 | the project's folder was renamed or its disk is gone while the project is open | the list is written all the same, but nothing into the folder or another one in its place |
 | the user folder can't be written | copies go to `.spfx/backup` |
 
-What is said while closing comes too late to be read, so the list holds it as well and the next claim says it. If the
-user folder can't be written, or the claim can't be had for another reason than a second window, an empty file in the
+What is said while closing comes too late to be read, so the list holds it as well and the next claim says it. If it
+comes from another folder's list, it names that folder, because copies it speaks of are there. If the user folder can't
+be written, or the claim can't be had for another reason than a second window, an empty file in the
 project, `.spfx/unkept-<folder number>`, makes the next open say in fixed words that something could not be kept. It holds no text, because whoever made the project could have written it,
 and the number keeps one from a download quiet.
 
@@ -411,28 +418,64 @@ two disks usually have the same folder number, so the path that stands in the li
 
 | Folder number and ID | What is at that path | The list |
 |---|---|---|
-| this folder's | this folder, or anything but the list's own folder while the disk is this one | is this folder's, which may have been renamed |
-| this folder's | nothing, or on another disk a folder whose `project.toml` doesn't have the ID | is borrowed: the disk may have another name now, or be away |
-| any | another folder with the number in the name, or, if only one of both fits, with the project ID | is that folder's |
-| only one of both | nothing, this folder, or one that is no such project | is borrowed; if only the number fits, one of its documents must be here too |
-| this folder's | something that can't be looked at right now | can't be told, so there is no claim yet |
+| both this folder's | this folder; nothing, on this disk; or a folder with another number on this disk | is this folder's, which may have been renamed |
+| both this folder's | nothing, and the disk above isn't this one; or a folder with another number on another disk | is borrowed: the disk may have another name now, or be away |
+| both this folder's | on another disk, a folder with the same number | goes by the `project.toml` there, see below |
+| only the number is this folder's | this folder | is this folder's, whose ID has changed |
+| only the ID is this project's | this folder | is borrowed: this folder took the place of that one |
+| only one of both | nothing | is borrowed |
+| only one of both | another folder | goes by the `project.toml` there |
+| any | something that can't be looked at right now | can't be told |
 
-Of those that no list names, the newest of this folder is put back, and what lies apart after it. Without one, that is
-done with the newest borrowed one, with a message that names its folder. All others are the older versions, which are
-copied. A borrowed list is never changed or removed, because its folder may come back; this folder then keeps a list
-that names it, even one without edits.
+| The `project.toml` in that other folder | The list |
+|---|---|
+| has the ID in the list's name | is that folder's, and left to it without a word |
+| isn't there, or has another ID | is borrowed: the project was moved out of it, or another disk is there now |
+| is damaged or can't be read | is that folder's if the folder has the number in the list's name. Otherwise it can't be told |
 
-A name counts for this folder's own lists only if it stands in another of its own. For borrowed ones it also counts in
-a list that was written under this path, or by a folder with this number and ID that can't be found now. So what a copy
-elsewhere has dealt with is not hidden from the folder it came from.
+If only the number fits, one of the list's documents must be here too. Otherwise the list is another project's: it
+never counts and is never removed, but its turn and what it names still do. If it was written for the folder that is
+open, a message says that edits of another project lie there. If a list can't be told and both fit, there is no claim
+yet. If only one fits, a message names the file, and it stays.
+
+Of this folder's own lists that nothing names, the newest is put back, and what lies apart after it. Without one, that
+is done with the borrowed folder that has the newest list with edits, with a message that names it. All others are the
+older versions, which are copied with a message. A borrowed list is never changed or removed, because its folder may
+come back; this folder then keeps a list that names it, even one without edits.
+
+**What a name means** depends on whose list it stands in:
+
+| The name stands in | This folder's own list | Any other list |
+|---|---|---|
+| one written for this folder | is dealt with | is dealt with |
+| one of another folder that was at this path before | is only copied, with a message | is dealt with |
+| one of the same folder as the named list | (the first row) | is dealt with |
+| one of any other folder that is away | is put back as if nothing named it | is only copied, with a message |
+| one of a folder that is there | is put back as if nothing named it | as if nothing named it |
+
+In the fourth row there is one more case: if that folder's edits are put back here, this folder's own list that they
+were made on top of is only copied, with a message.
+
+The second row is for a folder that replaced another one and got back the number of the first, as is usual on Linux. The
+fourth is for a project that was on a stick for a while: what was dealt with there never comes back over what was saved
+there, but as the stick may as well have held a copy, it isn't passed over without a word.
 
 Limits:
 
 * On a file system that numbers its folders anew at each mount, one small list stays for each mount.
 * A list with only one of ID and number that can't be read or judged is named in a message at every open and left alone.
 * A list with this folder's number, but another ID and none of this project's documents, is taken for another
-  project's and passed over without a word, because the top folders of all disks have the same number.
+  project's, because the top folders of all disks have the same number. If it holds edits and
+  was written at this path, every open says so until the file is deleted. Otherwise it is passed over without a word.
+* Two copies of a project on two disks that are mounted at one path in turn, with the same folder number, can't be told
+  apart. Each takes the other's lists for its own.
+* If a save is refused in a window without the claim, what is unsaved in it is nowhere else until it closes, so a crash
+  right then loses it.
 * A folder that gets another number and another ID at once is not known again.
+* All projects without an ID have the same one here. So such a project borrows only lists with its folder's number, and
+  names the others in a message.
+* If a folder at the same path gets back the number of one that was there earlier, edits of that one which were dealt
+  with in between are copied and named in a message once more, also if they had been taken back.
 * A list names at most 1,024 others. More are dealt with again.
 * If neither the user folder nor the project's folder can be written, unsaved edits are lost at the close, which says so.
 
@@ -588,7 +631,7 @@ a zip that records the mark comes with the phase that exports for all systems.
 | journal cannot be written | the step is rolled back with a message; the user may continue without one |
 | program writes a file between the last hash check and the rename | overwritten: the one known gap |
 | file seen half written | does not parse or lacks its head: last good version stays, read again |
-| Windows refuses a rename while a file is open | retried, then reported; the document stays unsaved. In a save of several files a program without `keep_unsaved` leaves the new version beside the file, and the next open or save puts it in place. With it no version waits, because the edit is kept anyway and may be taken back |
+| Windows refuses a rename while a file is open | retried, then reported; the document stays unsaved. In a save of several files a program without `keep_unsaved` leaves the new version beside the file, and the next open or save puts it in place. With it no version of an unsaved edit waits, because the edit is kept anyway and may be taken back; a file that only gets its ID written still leaves its version there |
 | cloud-synced or network folder | handled as outside changes; atomic rename not guaranteed there |
 | beginner copies a block in a text editor | the copy gets an ID, with a notice |
 | beginner renames art in Finder | paired by hash; references unchanged |

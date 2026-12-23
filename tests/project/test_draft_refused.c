@@ -1,14 +1,16 @@
 // A save of several files of which one can't be replaced, because another program has it open. A program that
 // keeps unsaved edits keeps those in it as such; no version waits beside the file, which could overtake what
 // the person does next.
+#include "faulty_os.h"
 #include "project/draft_fixture.h"
 
 // Saves speed = 9 in the first scene, which is refused, and 3 in the second, which isn't.
-static void save_refused(fixture *f, odd_os *os, const char *name) {
+static void save_refused_after(fixture *f, odd_os *os, const char *name, bool kept) {
   fixture_new(f, name);
   put(f, TWO, TWO_HEAD "speed = 1\n");
   *os = (odd_os){.refused = "/one.scene.toml"};
   f->os = odd_os_table(os);
+  if (kept) keep(f, SCENE_ID, 7);
   open_keeping(f);
   set(f, "speed", 9);
   set_in(f, TWO_ID, "speed", 3);
@@ -20,6 +22,10 @@ static void save_refused(fixture *f, odd_os *os, const char *name) {
   CHECK(!prj_save_pending(f->project));
   CHECK(!there(f, ONE TLS_TEMP_SUFFIX));
   os->refused = NULL;
+}
+
+static void save_refused(fixture *f, odd_os *os, const char *name) {
+  save_refused_after(f, os, name, false);
 }
 
 TEST(an_edit_taken_back_after_a_refused_save_does_not_return) {
@@ -61,6 +67,23 @@ TEST(an_edit_stays_after_a_refused_save) {
     CHECK(dirty(&f));
     CHECK(spfx_project_save(f.project));
     CHECK_STR(text_of(&f, ONE), HEAD "speed = 9\n");
+    fixture_end(&f);
+  }
+}
+
+TEST(an_edit_outlives_a_crash_after_a_refused_save) {
+  for (int kept = 0; kept < 2; kept++) { // Whether there was a list of unsaved edits before.
+    fixture f;
+    odd_os os;
+    save_refused_after(&f, &os, "refused-crash", kept);
+    faulty_os faulty = {.inner = tls_os_system(), .fail_at = 1, .stop = true};
+    f.project->os = faulty_os_table(&faulty);
+    fixture_close(&f);
+    open_keeping(&f);
+    CHECK_INT(value_of(&f, "speed"), 9);
+    CHECK(dirty(&f) && !dirty_in(&f, TWO_ID));
+    CHECK_INT(value_in(&f, TWO_ID, "speed"), 3);
+    CHECK_STR(f.said, "");
     fixture_end(&f);
   }
 }

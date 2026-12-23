@@ -140,7 +140,8 @@ TEST(a_copy_borrows_the_edits_of_a_disk_that_is_away) {
   fixture_end(&f);
 }
 
-TEST(a_folder_without_its_project_file_is_still_the_same_folder) {
+// Whether the folder still holds the project is told by its project file, unless that can't be read.
+TEST(a_folder_without_the_project_has_no_edits_of_its_own) {
   static const char *const texts[] = {NULL, "not = \"ours\"\n",
                                       "spfx = \"project 1\"\nid = \"" TWO_ID "\"\nname = \"Test\"\n"};
   for (int i = 0; i < BAS_COUNT(texts); i++) {
@@ -159,8 +160,10 @@ TEST(a_folder_without_its_project_file_is_still_the_same_folder) {
     else
       drop(&f, "project.toml");
     open_keeping(&clone);
-    CHECK_INT(value_of(&clone, "speed"), 1);
-    CHECK_STR(clone.said, "");
+    bool damaged = i == 1;
+    CHECK_INT(value_of(&clone, "speed"), damaged ? 1 : 7);
+    CHECK_INT(said(&clone, "project.kept-changes"), !damaged);
+    CHECK_INT(heard_folder("/game", "\""), !damaged);
     set(&clone, "speed", 3);
     fixture_close(&clone);
     CHECK_INT(drafts(&f), 2);
@@ -224,6 +227,28 @@ TEST(copies_on_two_disks_do_not_share_their_edits) {
     fixture_close(second);
     fixture_end(&a);
   }
+}
+
+TEST(copies_on_two_disks_can_be_open_at_once) {
+  fixture a, b;
+  odd_os os;
+  two_disks(&a, &b, &os);
+  open_keeping(&a);
+  open_keeping(&b);
+  CHECK_STR(b.said, "");
+  CHECK(spfx_project_keeps_unsaved(a.project) && spfx_project_keeps_unsaved(b.project));
+  set(&a, "speed", 7);
+  set(&b, "speed", 8);
+  fixture_close(&b);
+  fixture_close(&a);
+  for (int i = 0; i < 2; i++) {
+    fixture *f = i ? &a : &b;
+    open_keeping(f);
+    CHECK_INT(value_of(f, "speed"), i ? 7 : 8);
+    CHECK_STR(f->said, "");
+  }
+  fixture_close(&b);
+  fixture_end(&a);
 }
 
 TEST(a_copy_with_the_same_number_leaves_the_edits_of_a_disk_that_is_away) {

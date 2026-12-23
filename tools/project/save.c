@@ -494,10 +494,14 @@ static outcome place(save *s, bool listed) {
 }
 
 // Brings the list of files up to date with what was put in place. If it can't be, whoever finds it learns
-// that the versions that were given up are gone.
+// that the versions that were given up are gone. What they held is written down first, since a crash could
+// follow.
 static void settle_list(save *s, const prj_save_lock *lock) {
-  const spfx_project *project = s->project;
+  spfx_project *project = s->project;
   int left;
+  bool given_up = false;
+  for (int i = 0; i < s->items.count; i++) given_up |= s->items.items[i].given_up;
+  if (given_up) prj_draft_keep(project, PRJ_KEEP_REFUSED);
   if (first_left(s, &left))
     write_manifest(s, lock);
   else
