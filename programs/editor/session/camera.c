@@ -111,6 +111,16 @@ ses_lens ses_lens_now(ses_session *ses) {
   return ses_lens_edit(ses);
 }
 
+bool ses_view_compass(const ses_session *ses, spfx_vec3 out[3]) {
+  if (!out || !ses->edit || ses_playing(ses) || ses->view.mode != SES_VIEW_3D) return false;
+  ses_lens lens = lens_of(ses, &ses->view.pose);
+  const spfx_vec3 axes[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+  for (int i = 0; i < 3; i++)
+    out[i] = SPFX_VEC3(spfx_vec3_dot(axes[i], lens.right), spfx_vec3_dot(axes[i], lens.up),
+                       -spfx_vec3_dot(axes[i], lens.forward));
+  return true;
+}
+
 // ---- Moving it ----
 
 void ses_camera_stop(ses_session *ses) {

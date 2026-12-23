@@ -1,16 +1,16 @@
 # Handoff
 
-State at the end of Phase 1, 22 December 2026. What each part can do is in `docs/progress.md`, the goals are in
+State after Phase 1, 23 December 2026. What each part can do is in `docs/progress.md`, the goals are in
 `docs/plan.md`, the rules in `CLAUDE.md` and `docs/architecture.md`. This file only says where to go on.
 
 ## Where things stand
 
 Phase 1 is built: the sample project Lantern Hollow opens in the editor and in a plain C program, with lit sprites
 and 3D models together on Metal and OpenGL, a script and event sheets that change while the game runs, and an export
-for macOS. All of it is on the branch `phase-1`, pull request 3.
+for macOS. The owner has approved it, and it is on `main`.
 
-The phase is approved, and all three arrangements of the editor stay. The scene screen is now finished in each, on the
-branch `editor-screens`.
+All three arrangements of the editor stay. The scene screen is being finished in each, on the branch `editor-screens`.
+What `main` has is the comparison: it works, but parts of the screen are missing.
 
 ## Start here
 
@@ -25,7 +25,8 @@ at. The game alone: `./dev build example_lantern && build/dev/bin/lantern exampl
 
 1. Finish the scene screen: first what the three share, then Canvas, Workbench and Pages. What is missing is at the end
    of `docs/design/directions.md`. Then it is shown to the owner. No other panel is built before that.
-2. Then Phase 2, the 2D platformer. Freeze its shared headers and formats first.
+2. Then Phase 2, the 2D platformer. Freeze its shared headers and formats first. Designs for physics and sound are
+   written on two local branches and wait for the owner's decisions.
 
 ## Decisions waiting for the owner
 

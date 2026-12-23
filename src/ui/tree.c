@@ -189,12 +189,14 @@ static void row_pointer(spfx_ui *ui, ui_surface *s, const ui_node *row_node, ui_
   uint64_t node = v->tree->rows.items[row].node;
   bool selected = v->model.selected(v->model.user, node);
   if (signal.pressed) {
-    bool range = signal.mods & SPFX_UI_MOD_SHIFT, draggable = ui_tree_draggable(v);
-    if (draggable) ui_tree_drag_press(v, row_node->id, node, row, signal.mods, !range);
+    bool range = signal.mods & SPFX_UI_MOD_SHIFT, toggle = signal.mods & SPFX_UI_MOD_PRIMARY;
+    // Where rows drag, a press waits to be let go when it may be the start of dragging the whole selection,
+    // of a finger's scrolling, or of a drag that Cmd would have added to it.
+    bool draggable = ui_tree_draggable(v), waits = draggable && !range && (selected || toggle || s->touch);
+    if (draggable) ui_tree_drag_press(v, row_node->id, node, row, signal.mods, waits);
     if (range) {
-      pick_range(ui, v, row, signal.mods & SPFX_UI_MOD_PRIMARY ? SPFX_UI_SELECT_ADD : SPFX_UI_SELECT_SET);
-    } else if (!draggable) { // Else it may become a drag, which leaves the selection alone.
-      bool toggle = signal.mods & SPFX_UI_MOD_PRIMARY;
+      pick_range(ui, v, row, toggle ? SPFX_UI_SELECT_ADD : SPFX_UI_SELECT_SET);
+    } else if (!waits) {
       pick(v, node, !toggle ? SPFX_UI_SELECT_SET : selected ? SPFX_UI_SELECT_REMOVE : SPFX_UI_SELECT_ADD);
       v->tree->anchor = node;
     }

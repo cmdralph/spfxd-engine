@@ -191,7 +191,9 @@ static tree_place place_at(const spfx_ui *ui, const ui_surface *s, const ui_node
   double height = v->rows.height;
   tree_place p = {.holder = -1};
   *over = 0;
-  if (!s->pointer_inside || !(height > 0) || !ui_contains(view_of(n), s->pointer)) return p;
+  // A finger that is lifted is no longer inside, but where it was lifted is where it drops.
+  bool there = s->pointer_inside || (s->touch && s->released == v->drag.row);
+  if (!there || !(height > 0) || !ui_contains(view_of(n), s->pointer)) return p;
   double y = (double)(s->pointer.y - n->rect.y) - n->pad[UI_Y][0] + n->scroll[UI_Y];
   y = BAS_MAX(y, 0.0) / height;
   int64_t row = y < (double)count ? (int64_t)y : count;

@@ -127,10 +127,13 @@ Never change the model inside the row loop; the tree does not tolerate a hierarc
 drags. The tree never changes the hierarchy: it asks whether a place will do and, at most once per drop,
 tells the program to move the nodes there, from `spfx_ui_tree_end`, after the last row is built.
 
+* A press on a row that isn't selected selects it at once, so that choosing answers in the next frame, and
+  Shift selects its range at once. A press that may begin a drag of the whole selection (on a selected row),
+  that Cmd or Ctrl would add or take away, or that a finger may scroll with, waits until the row is let go
+  without a drag.
 * A drag starts after the usual distance. A selected row takes the whole selection, in the order of the tree
   and with what is inside closed nodes; a node inside another one that goes is not listed. Any other row goes
-  alone. Dragging never changes the selection, so a press in such a tree selects only when the row is let go
-  without a drag (Shift still selects at once).
+  alone. Dragging itself never changes the selection, and Escape gives up the move and nothing else.
 * The upper quarter of a row means before it, the middle into it and the lower quarter after it; after an open
   row means its first child. Where several levels end together, the pointer's horizontal place chooses one.
   `after` is the visible sibling above, never one of the dragged nodes; "into" passes the last child.

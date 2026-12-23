@@ -333,6 +333,9 @@ static void look(ses_session *ses, ses_grab grab) {
   ses->held.hold = SES_HOLD_LOOK;
   ses->held.grab = grab;
   ses->held.far = true; // It is no click that could turn into something else.
+  // The right button may only ask for a menu, so nothing happens before it moves.
+  ses->held.still = ses->held.button == SPFX_BUTTON_RIGHT;
+  if (ses->held.still) return;
   ses_camera_stop(ses);
   if (grab == SES_GRAB_ORBIT) ses_camera_orbit_begin(ses);
 }
@@ -405,7 +408,9 @@ void ses_view_press(ses_session *ses, const ses_pointer *p) {
   held->add = p->shift;
   held->toggle = p->command && !p->shift;
   held->item = (ses_item){0};
-  if (ses->view.looked) ses->view.shown = true; // The person has begun to work.
+  held->still = false;
+  // The person has begun to work, which the right button alone doesn't say.
+  if (ses->view.looked && p->button != SPFX_BUTTON_RIGHT) ses->view.shown = true;
   bool left = p->button == SPFX_BUTTON_LEFT, solid = ses->view.mode == SES_VIEW_3D;
   spfx_vec3 point;
   ses_item item;
@@ -474,6 +479,12 @@ ses_grab ses_view_move(ses_session *ses, const ses_pointer *p) {
   }
   switch (held->hold) {
   case SES_HOLD_LOOK:
+    if (held->still) {
+      if (by.x == 0 && by.y == 0) break;
+      held->still = false;
+      ses_camera_stop(ses);
+      if (held->grab == SES_GRAB_ORBIT) ses_camera_orbit_begin(ses);
+    }
     if (held->grab == SES_GRAB_ORBIT)
       ses_camera_orbit(ses, by);
     else
