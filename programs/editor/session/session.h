@@ -90,6 +90,7 @@ typedef struct ses_row {
   ses_kind kind;
   bool has_children;
   bool active;   // False: switched off, itself or through a parent.
+  bool off;      // Switched off itself, not through a parent.
   bool scripted; // Has a script or an event sheet.
   int problems;
 } ses_row;
@@ -141,6 +142,9 @@ bool ses_can_move_items(ses_session *ses, const ses_item *items, size_t count, s
                         ses_item after, const char **why);
 bool ses_delete_selection(ses_session *ses);
 bool ses_duplicate_selection(ses_session *ses);
+// Switches them on or off, in one step; what lies below goes off with them and keeps its own setting. Those
+// that are that way already are left alone. False, without a step, if all are, and while playing.
+bool ses_set_active(ses_session *ses, const ses_item *items, size_t count, bool active);
 
 // The copy is the session's own: it stays when the original goes, after undo and saving, and in another scene
 // of the project. False, with the last copy kept, if nothing is selected, and while playing.
@@ -351,6 +355,7 @@ typedef struct ses_outline_shape {
   spfx_vec2 corner[4]; // Its bounds in window pixels, in order around the shape.
   spfx_rect bounds;
   bool selected, hovered;
+  bool off; // Switched off, itself or through a parent. The outline has the size it would have when on.
 } ses_outline_shape;
 
 // Outlines to draw over the scene for selected and hovered things.
@@ -382,11 +387,13 @@ typedef struct ses_marker {
   bool seen_inside; // A light with a picture in it, such as a lantern with a flame. An icon would hide that,
                     // so draw it only to point the light out: a click there takes what is seen.
   bool missing;     // A model whose file is gone or damaged, so there is nothing else to see where it stands.
+  bool off;         // The thing itself is switched off.
 } ses_marker;
 
 // Where to draw the icons of lights, cameras, empty things and lost models, which show nothing themselves. A
 // click on one selects it. Groups have none, nor have the surroundings, which are everywhere. While the game
-// runs there are none.
+// runs there are none. A sprite, model or group that is switched off itself has one too, in the middle of
+// where it would be seen, and is selected only through that. What is off only through a parent has none.
 size_t ses_view_markers(ses_session *ses, ses_marker *out, size_t max);
 // The selection rectangle being drawn. False: none.
 bool ses_view_box(const ses_session *ses, spfx_rect *out);

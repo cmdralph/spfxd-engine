@@ -89,6 +89,10 @@ script.player.jump_height = 2.25
 3. Anything with identity (a sheet row, an animation, an input action) is an object. An array holds only
    plain values and is set as a whole. There are no `[[arrays of tables]]`.
 4. Reserved keys: `name`, `parent`, `prefab`, `inside`, `removed`, and `spfx`, `id` in the head.
+   A scene's entity may also say `active = false`: it and everything below it is switched off, so it is not
+   drawn and its scripts do not run. The key is a bool, true when left out, and written only when false. Below
+   a switched-off entity a child keeps its own value. Anything that is not a bool is reported and counts as
+   true.
 5. The comment after a header is the object's name (for a sheet row, its `on` or `op`) and belongs to the
    engine: it makes a diff or a conflict readable. People's comments go on their own lines.
 6. Data too big for one value (tile maps) is split into child objects, because one array holds at most

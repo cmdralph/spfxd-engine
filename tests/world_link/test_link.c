@@ -599,3 +599,33 @@ TEST(a_refilled_world_is_the_same_every_time) {
     CHECK(!memcmp(first, again, sizeof(first)));
   }
 }
+
+TEST(switching_off_is_followed_live) {
+  fixture f;
+  CHECK(fixture_start(&f, "off-live", SCENE));
+  view *v = view_new(&f);
+  if (!v->world) return;
+  spfx_at lights = at_of(&f, "1hy43kwjrp1x"), sun = at_of(&f, "5a7z3dj8fssz");
+#define ON(object) spfx_active(v->world, entity_of(v, &f, object))
+  CHECK(spfx_doc_set(f.store, lights, "active", "false"));
+  CHECK(!ON("1hy43kwjrp1x") && !ON("5a7z3dj8fssz") && ON("25b9ee0zbgj0"));
+  CHECK_FRESH(&f, v, "switching off");
+  CHECK(spfx_doc_undo(f.store, (spfx_id){0}));
+  CHECK(ON("1hy43kwjrp1x") && ON("5a7z3dj8fssz"));
+  CHECK_FRESH(&f, v, "undoing it");
+  CHECK(spfx_doc_redo(f.store, (spfx_id){0}));
+  CHECK(!ON("1hy43kwjrp1x"));
+  CHECK(spfx_doc_set(f.store, sun, "active", "false"));
+  CHECK(spfx_doc_set(f.store, lights, "active", NULL));
+  CHECK(ON("1hy43kwjrp1x") && !ON("5a7z3dj8fssz"));
+  CHECK_FRESH(&f, v, "a child with its own value");
+  // Removed and brought back, it is off again.
+  CHECK(spfx_doc_remove(f.store, lights));
+  CHECK(spfx_doc_undo(f.store, (spfx_id){0}));
+  CHECK(ON("1hy43kwjrp1x") && !ON("5a7z3dj8fssz"));
+  CHECK_FRESH(&f, v, "bringing it back");
+#undef ON
+  CHECK(!spfx_doc_set(f.store, sun, "active", "\"no\""));
+  view_free(&f, v);
+  fixture_stop(&f);
+}

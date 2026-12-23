@@ -215,7 +215,8 @@ static bool is_prefab_key(const char *key) {
 // The component a key belongs to: "light" for "light.range" and for "light", "script.rules" for
 // "script.rules.speed". False for the fields of the entity itself.
 static bool component_of(const char *key, char out[MOST_COMPONENT]) {
-  if (!strcmp(key, "name") || !strcmp(key, "parent") || !strcmp(key, "tags") || is_prefab_key(key))
+  if (!strcmp(key, "name") || !strcmp(key, "parent") || !strcmp(key, "tags") || !strcmp(key, "active") ||
+      is_prefab_key(key))
     return false;
   size_t length = doc_key_component(key);
   if (!length) length = strlen(key);
@@ -395,6 +396,18 @@ static void apply_tags(const imp_scene *s, spfx_id object, spfx_entity e) {
   if (!good) note(s, SPFX_WARNING, object, "import.scene-tag", "has \"tags\" that are not a list of names");
 }
 
+// Off only if the line says false; anything that isn't a bool is mentioned and counts as on.
+static void apply_active(const imp_scene *s, spfx_id object, spfx_entity e) {
+  const char *text = spfx_doc_get(s->store, (spfx_at){s->doc, object}, "active");
+  bool active = true;
+  if (text && !spfx_doc_get_bool(s->store, (spfx_at){s->doc, object}, "active", &active)) {
+    note(s, SPFX_WARNING, object, "import.scene-active",
+         "has \"active\" that is neither true nor false, so it stays on");
+    active = true;
+  }
+  spfx_set_active(s->world, e, active);
+}
+
 // The name as an entity can hold it.
 static void name_of(const imp_scene *s, spfx_id object, char out[MOST_NAME + 1]) {
   if (!spfx_doc_get_string(s->store, (spfx_at){s->doc, object}, "name", out, MOST_NAME + 1)) out[0] = 0;
@@ -415,6 +428,8 @@ void imp_scene_apply_key(imp_scene *s, spfx_id object, const char *key, bool pre
     spfx_set_name(s->world, e, name);
   } else if (!strcmp(key, "tags")) {
     apply_tags(s, object, e);
+  } else if (!strcmp(key, "active")) {
+    apply_active(s, object, e);
   } else if (is_prefab_key(key)) {
     note(s, SPFX_WARNING, object, "import.scene-prefab", "uses a prefab, which this version does not have");
   } else if (component_of(key, component)) {
@@ -430,10 +445,11 @@ void imp_scene_apply(imp_scene *s, spfx_id object) {
   if (!e.id) return;
   size_t count;
   const char **keys = keys_of(s, object, &count);
-  bool scripts = false, tags = false;
+  bool scripts = false, tags = false, active = false;
   for (size_t i = 0; i < count; i++) {
     char component[MOST_COMPONENT], earlier[MOST_COMPONENT];
     tags |= !strcmp(keys[i], "tags");
+    active |= !strcmp(keys[i], "active");
     if (!component_of(keys[i], component)) continue;
     if (is_script(component)) {
       scripts = true;
@@ -446,6 +462,7 @@ void imp_scene_apply(imp_scene *s, spfx_id object) {
   free_keys(s, keys, count);
   if (scripts) apply_scripts(s, object, e, NULL);
   if (tags) apply_tags(s, object, e);
+  if (active) apply_active(s, object, e);
 }
 
 // ---- The tree ----
@@ -615,7 +632,7 @@ static scene_importer *attached(spfx_project *project) {
   self = BAS_NEW(bas_allocator_or_default((spfx_allocator){0}), scene_importer);
   self->project = project;
   self->importer = (spfx_importer){
-      .name = "scene", .version = 1, .document_type = "scene", .cook = cook_scene, .user = self};
+      .name = "scene", .version = 2, .document_type = "scene", .cook = cook_scene, .user = self};
   prj_attach(project, &(prj_attachment){.key = &ATTACHED, .data = self, .closing = forget});
   return self;
 }
