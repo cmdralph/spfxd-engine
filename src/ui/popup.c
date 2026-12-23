@@ -19,9 +19,9 @@ void spfx_ui_popup_open(spfx_ui *ui, const char *name) {
   ui_surface *s = ui->building;
   uint64_t id = ui_popup_id(ui, name);
   // This build was told of a click or a secondary click, not of a key: the popup goes where the pointer is.
-  bool pointer = !s->focus_visible && s->pointer_inside && s->signal_id && !s->routed.e.type &&
-                 !s->routed.action &&
-                 ((s->released == s->signal_id && s->signal.activated) || s->signal.context);
+  bool clicked = !s->focus_visible && s->released == s->signal_id && s->signal.activated;
+  bool pointer = s->pointer_inside && s->signal_id && !s->routed.e.type && !s->routed.action &&
+                 (clicked || (s->signal.context && s->signal.at_pointer));
   if (pointer) {
     ui_popup_show(ui, id, UI_PLACE_POINT, 0, (spfx_rect){s->pointer.x, s->pointer.y, 0, 0});
     return;
@@ -121,8 +121,9 @@ static void tip_placed(spfx_ui *ui, ui_surface *s, ui_node *n) {
     to[axis] = (float)(layer->size[axis] - layer->pad[axis][1]) - margin;
   }
   spfx_rect r = n->rect, a = n->decl.anchor;
-  // Pushed up off the bottom it would lie on its own box, so it goes above that instead.
-  if (r.y + r.h > to[UI_Y] && a.y - r.h >= from[UI_Y]) r.y = a.y - r.h;
+  // Pushed up off the bottom it would lie on its own box, so it goes above that instead. One beside its box
+  // only moves up.
+  if (n->decl.place != UI_PLACE_BESIDE && r.y + r.h > to[UI_Y] && a.y - r.h >= from[UI_Y]) r.y = a.y - r.h;
   r.x = BAS_MAX(BAS_MIN(r.x, to[UI_X] - r.w), from[UI_X]);
   r.y = BAS_MAX(BAS_MIN(r.y, to[UI_Y] - r.h), from[UI_Y]);
   n->rect.x = floorf(r.x * s->scale) / s->scale;
@@ -130,6 +131,9 @@ static void tip_placed(spfx_ui *ui, ui_surface *s, ui_node *n) {
 }
 
 static void tip_box(spfx_ui *ui, const ui_node *about) {
+  // An item of an open menu has others below it, so its tip stands beside the menu.
+  bool item =
+      about->decl.widget == UI_W_MENU_ITEM && ui_at(ui->building, about->parent)->decl.widget == UI_W_MENU;
   float more = spfx_ui_points(ui, UI_S) - spfx_ui_points(ui, UI_XS);
   float room = ui_popup_room(ui, ui->building, UI_X) - 2 * more;
   spfx_ui_box box = {
@@ -146,8 +150,10 @@ static void tip_box(spfx_ui *ui, const ui_node *about) {
   if (n->id) {
     keep_off_edges(ui->building, n);
     spfx_rect r = about->rect;
-    n->decl.place = UI_PLACE_BELOW; // Above it when there's no room.
-    n->decl.anchor = (spfx_rect){r.x, r.y - UI_TIP_GAP, r.w, r.h + 2 * UI_TIP_GAP};
+    float out = UI_TIP_GAP + spfx_ui_points(ui, UI_XS);      // Past the menu's padding.
+    n->decl.place = item ? UI_PLACE_BESIDE : UI_PLACE_BELOW; // The other side when there's no room.
+    n->decl.anchor = item ? (spfx_rect){r.x - out, r.y, r.w + 2 * out, r.h}
+                          : (spfx_rect){r.x, r.y - UI_TIP_GAP, r.w, r.h + 2 * UI_TIP_GAP};
     n->decl.placed = tip_placed;
   }
   ui_close(ui);
@@ -162,9 +168,12 @@ void ui_tooltip(spfx_ui *ui) {
     t->focus = focus;
     t->focus_ns = ui->now_ns;
   }
-  // The pointer's box comes first; without one, the box the keyboard is on.
-  uint64_t target = s->over ? s->over : focus;
-  uint64_t since = s->over ? s->over_since_ns : t->focus_ns;
+  // The pointer's box comes first; without one, the box the keyboard is on. In a menu, keys that took over
+  // come first too: the pointer merely lies there.
+  const ui_node *walked = focus && !s->pointer_led ? ui_node_by_id(s, focus) : NULL;
+  bool pointed = s->over && !(walked && walked->decl.widget == UI_W_MENU_ITEM);
+  uint64_t target = pointed ? s->over : focus;
+  uint64_t since = pointed ? s->over_since_ns : t->focus_ns;
   if (s->active) {
     t->dismissed = t->about;
   } else {
@@ -174,6 +183,8 @@ void ui_tooltip(spfx_ui *ui) {
 
   const ui_node *about = s->active || !target || target == t->dismissed ? NULL : ui_node_by_id(s, target);
   bool wanted = about && about->pass == ui->pass && about->decl.box.tip && about->decl.box.tip[0];
+  // Not while the menu or submenu that the item opened shows: the tip would lie over it.
+  if (wanted && about->decl.widget == UI_W_MENU_ITEM && (about->decl.state & UI_IS_EXPANDED)) wanted = false;
   bool show = false;
   if (wanted) {
     bool warm = t->shown || (t->has_hidden && ui->now_ns - t->hidden_ns <= UI_TIP_WARM_NS);

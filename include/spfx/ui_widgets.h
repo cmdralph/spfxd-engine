@@ -48,7 +48,11 @@ enum {
   SPFX_UI_EDIT_BEGAN = 1u << 0,
   SPFX_UI_EDIT_CHANGED = 1u << 1, // The value was written.
   SPFX_UI_EDIT_COMMITTED = 1u << 2,
-  SPFX_UI_EDIT_CANCELLED = 1u << 3 // Escape: the value is what it was at BEGAN.
+  SPFX_UI_EDIT_CANCELLED = 1u << 3, // Escape: the value is what it was at BEGAN.
+  // Enter (or a pad's accept) was pressed in a spfx_ui_field: with COMMITTED if there was an edit, alone if
+  // nothing had been changed. An edit that ends any other way doesn't have it. Numbers and sliders never
+  // return it.
+  SPFX_UI_EDIT_ENTERED = 1u << 4
 };
 
 typedef struct spfx_ui_field_desc {
@@ -61,6 +65,12 @@ typedef struct spfx_ui_field_desc {
 // field's own text wins over outside writes and is put in the buffer on every call until the edit ends;
 // before that it follows the buffer. Text that does not fit is cut between graphemes. A NULL `desc` means
 // all defaults.
+//
+// A field built inside a row of a list or tree has the keys while it has the focus: arrows, letters, Home,
+// End, Page Up and Down, Delete, Enter and Escape don't reach the row. Enter and Escape give the focus back
+// to the row. If the row is scrolled wholly out of view the field loses the focus to the row and the edit is
+// finished, not lost: this call returns SPFX_UI_EDIT_COMMITTED, without ENTERED, and the buffer holds what
+// was typed; if nothing had been typed it returns 0. A number in such a row behaves the same way.
 SPFX_API uint32_t spfx_ui_field(spfx_ui *ui, const char *name, char *buffer, size_t capacity,
                                 const spfx_ui_field_desc *desc);
 
@@ -199,10 +209,15 @@ typedef struct spfx_ui_menu_item {
   bool disabled, checked;
   const struct spfx_ui_menu_item *items; // Submenu.
   int count;
+  // The item's tooltip, also when it is disabled: that is where a menu says why something can't be done now.
+  // Arrows reach a disabled item that has one, without being able to choose it. It is also the item's
+  // description for screen readers. NULL: none.
+  const char *tip;
 } spfx_ui_menu_item;
 
-// Gives the box `target` a context menu (secondary click, Menu key, pad menu button). Returns the chosen
-// command once, else 0.
+// Gives the box `target` a context menu. A secondary click opens it at the pointer; the Menu key and the
+// pad's menu button open it below the box that has the focus, and spfx_ui_perform with SPFX_UI_ACT_MENU
+// below `target`, or below the part of them that is in view. Returns the chosen command once, else 0.
 SPFX_API uint32_t spfx_ui_context_menu(spfx_ui *ui, spfx_ui_id target, const spfx_ui_menu_item *items,
                                        int count);
 // A menu bar across the current box. Returns the chosen command once, else 0.

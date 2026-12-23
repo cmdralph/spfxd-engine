@@ -610,34 +610,33 @@ static void draw_scrim(spfx_ui_draw *draw) {
 }
 
 void ui_record(spfx_ui *ui, ui_surface *surface) {
-  // The boxes around the current one, and what those inside inherit.
-  struct {
-    ui_node *node;
-    spfx_color text;
-    float alpha;
-  } open[UI_MAX_DEPTH + 4]; // The root, the overlay and a popup come on top of the limit.
+  // The boxes around the current one, which are finished after what they hold.
+  ui_node *open[UI_MAX_DEPTH + 4]; // The root, the overlay and a popup come on top of the limit.
   int depth = 0;
   spfx_ui_draw draw = {.ui = ui, .surface = surface, .alpha = 1};
   surface->quads.count = surface->cmds.count = 0;
+  const uint32_t *painted = ui_painted(surface);
   for (int i = 0; i < surface->order.count; i++) {
-    ui_node *node = ui_at(surface, surface->order.items[i]);
-    while (depth && open[depth - 1].node->end <= (uint32_t)i) {
-      draw.alpha = open[--depth].alpha;
-      finish_node(&draw, open[depth].node);
+    ui_node *node = ui_at(surface, painted[i]);
+    while (depth && !ui_within(node, open[depth - 1])) {
+      draw.alpha = open[--depth]->alpha;
+      finish_node(&draw, open[depth]);
     }
-    draw.alpha = (depth ? open[depth - 1].alpha : 1) * node->shown_t * (1 - share(node->decl.box.fade));
-    look l = look_of(&draw, node, depth ? open[depth - 1].text : ui_color(ui, SPFX_UI_C_TEXT));
+    // A heading comes after its section is finished, so what is inherited is kept on the boxes themselves.
+    const ui_node *parent = node->parent ? ui_at(surface, node->parent) : NULL;
+    draw.alpha = (parent ? parent->alpha : 1) * node->shown_t * (1 - share(node->decl.box.fade));
+    look l = look_of(&draw, node, parent ? parent->ink : ui_color(ui, SPFX_UI_C_TEXT));
     bool popup = surface->overlay && node->parent == surface->overlay;
     if (popup && (node->decl.box.flags & SPFX_UI_MODAL)) draw_scrim(&draw);
     if (shows(node)) draw_node(&draw, node, &l);
     BAS_ASSERT(depth < BAS_COUNT(open), "Boxes are nested deeper than ui_open allows.");
-    open[depth].node = node;
-    open[depth].text = l.text;
-    open[depth++].alpha = draw.alpha;
+    node->ink = l.text;
+    node->alpha = draw.alpha;
+    open[depth++] = node;
   }
   while (depth) {
-    draw.alpha = open[--depth].alpha;
-    finish_node(&draw, open[depth].node);
+    draw.alpha = open[--depth]->alpha;
+    finish_node(&draw, open[depth]);
   }
 
   surface->list = (ui_draw_list){.quads = surface->quads.items,

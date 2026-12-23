@@ -608,6 +608,8 @@ uint32_t spfx_ui_field(spfx_ui *ui, const char *name, char *buffer, size_t capac
     return 0;
   }
   ui_surface *s = ui->building;
+  uint64_t row = ui_row_around(ui);
+  if (row) n->decl.keys |= UI_KEYS_ROW;
   ui_field *f = ui_widget_state(ui, n, sizeof(*f), field_drop);
   bool disabled = ui_declared_disabled(ui), mixed = box.flags & SPFX_UI_MIXED;
   bool running = f->editing || f->line.composing;
@@ -666,8 +668,11 @@ uint32_t spfx_ui_field(spfx_ui *ui, const char *name, char *buffer, size_t capac
   else if (s->editing == n->id)
     s->editing = 0;
 
-  if (focused && f->by_click && ev && !ev->action && (did & (UI_LINE_ENTER | UI_LINE_ESCAPE))) {
-    ui_focus_set(s, 0);
+  bool pressed = ev && !ev->action; // Not a value set by a tool.
+  if (pressed && (did & UI_LINE_ENTER)) flags |= SPFX_UI_EDIT_ENTERED;
+  // In a row the keys go back to the row; a field that was clicked into gives them to whoever had them.
+  if (focused && (row || f->by_click) && pressed && (did & (UI_LINE_ENTER | UI_LINE_ESCAPE))) {
+    ui_focus_set(s, row);
     focused = false;
   }
   f->had_focus = focused;

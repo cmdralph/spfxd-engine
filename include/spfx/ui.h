@@ -102,7 +102,13 @@ enum {                           // spfx_ui_box.flags
   SPFX_UI_SHOW_CONTROLS = 1u << 13, // Draws direction-override characters visibly (file names).
   SPFX_UI_MIXED = 1u << 14,         // Several values selected: a dash until edited.
   SPFX_UI_MODAL = 1u << 15,         // Popups: dims and blocks what is behind.
-  SPFX_UI_GLUE = 1u << 16 // In a wrapping ROW: stays with the box before it, no gap and no new line between.
+  SPFX_UI_GLUE = 1u << 16, // In a wrapping ROW: stays with the box before it, no gap and no new line between.
+  // The box stays at the top of the scrolling box around it (SPFX_UI_SCROLL_Y) for as long as its parent box
+  // is in view, and is pushed out by the parent's end: a section's heading. It draws over what scrolls and
+  // takes the pointer there, so give it a style with a fill, or what passes under it shows through. Moving
+  // the
+  // focus to a box below it scrolls that box clear of it. Without a scrolling box around it, nothing happens.
+  SPFX_UI_STICKY = 1u << 17
 };
 
 // Accessible role. AUTO derives it from the widget, flags and text.
@@ -206,7 +212,9 @@ typedef struct spfx_ui_box {
 typedef struct spfx_ui_signal {
   bool hovered, held, focused, focus_ring;
   bool pressed, activated, double_clicked;
-  bool context; // Secondary click, Menu key or pad menu button.
+  bool context;    // Secondary click, Menu key, pad menu button or SPFX_UI_ACT_MENU.
+  bool at_pointer; // With `context`: a secondary click, so what it opens belongs at `pointer`, else at the
+                   // box.
   bool dragging;
   uint8_t mods;      // SPFX_UI_MOD_* when pressed.
   spfx_vec2 pointer; // Points, relative to the box.

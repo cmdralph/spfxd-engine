@@ -107,6 +107,10 @@ neighbours never leave seams.
 * **Safe area**: a `SAFE_AREA` box pads by the part of the surface's insets that it actually overlaps.
 * **Scrolling**: offsets are doubles, clamped after layout. Wheel, trackpad, scrollbar drag, keyboard, focus
   movement and touch drag (8 pt slop, then momentum) all scroll. Scrollbars overlay the content.
+* **Sticky headings**: a box with `SPFX_UI_STICKY` stays at the top of the nearest box around it that scrolls
+  down, for as long as its parent is in view, and is pushed out by the parent's end; a child of the scrolling
+  box itself stays for good. It is drawn and hit after everything else in that box, so give it a filled style.
+  `spfx_ui_rect_of` says where it is seen, and moving the focus below it scrolls the focused box clear of it.
 
 ### Virtual lists and trees
 
@@ -146,6 +150,12 @@ tells the program to move the nodes there, from `spfx_ui_tree_end`, after the la
   pressed row stays built while it is scrolled away, and a frame still builds only the rows in view. The whole
   hierarchy is walked once when a selection starts to move, and again only if a dragged node changes parent.
   With `version` 0 the dragged nodes are looked up in their parents every frame.
+
+**Fields in rows.** A field or number built inside a row has the keys while it has the focus: arrows, letters,
+Home, End, Page Up and Down, Delete, Enter and Escape never reach the list or tree, and Escape doesn't close
+what is around it. Enter and Escape give the focus back to the row. When the row is scrolled wholly out of view
+the focus goes to the row, so a field with an edit commits it (`COMMITTED`, without `ENTERED`). Pressing a
+field or a button in a tree's row neither selects the row nor opens it.
 
 Variable row heights and rename-in-place helpers are Phase 2.
 
@@ -280,6 +290,8 @@ Fields hold UTF-8. Every caret position is a grapheme boundary; offsets are byte
   on every call. A temporary filled from the model each build therefore works.
 * A field commits on Enter, Tab or focus moving away, and cancels on Escape. A click elsewhere commits in its
   own pass before the click is delivered, so undo steps never interleave.
+* `spfx_ui_field` adds `ENTERED` when Enter or a pad's accept was pressed, changed or not, so a program can tell
+  "take this" from an edit that merely ended. A value set by a tool is not an Enter. Numbers never return it.
 * An edit whose box disappears ends silently; the program sees `spfx_ui_is_editing` turn false.
 
 ### Input methods
@@ -317,6 +329,12 @@ visibly, so source cannot lie about its order. Gutter marks show errors and brea
 * **Menus** are data. Arrows, type-ahead and submenus work by key, pad and pointer; a submenu opens after
   250 ms. Shortcuts shown in the menu bar are live. The bar is drawn in the window on every system in Phase 1;
   the macOS native menu bar is Phase 2 (SDL has no menu API).
+* A context menu opens at the pointer only for a secondary click (`spfx_ui_signal.at_pointer`). For the Menu key
+  and the pad it hangs below the focused box, and for `SPFX_UI_ACT_MENU` (a "..." button, a screen reader) below
+  the box it was asked of; a box larger than the view counts as the part that shows.
+* An item's `tip` shows beside the menu, also when the item is disabled, so a menu can say why something can't be
+  done now. Arrows reach such an item without being able to choose it; a disabled item without a tip is passed
+  by. A disabled menu-bar title with a tip is walked over in the same way. Type-ahead skips disabled items.
 * **Tooltips** come from `tip`, after `TIP_DELAY` of hover or on keyboard focus, on disabled boxes too. They
   never take focus.
 * **Drag and drop** (Phase 2): a copied payload of type, id and text. Files from the system arrive as a payload

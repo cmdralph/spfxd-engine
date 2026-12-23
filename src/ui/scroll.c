@@ -46,7 +46,9 @@ bool ui_scroll_to(ui_surface *surface, const ui_node *node) {
     ui_node *n = ui_at(surface, i);
     for (int axis = 0; axis < 2; axis++) {
       if (!(n->decl.box.flags & (axis == UI_X ? SPFX_UI_SCROLL_X : SPFX_UI_SCROLL_Y))) continue;
-      double before = from[axis] - (n->pos[axis] + n->pad[axis][0]);
+      double top = n->pad[axis][0];
+      if (axis == UI_Y) top = BAS_MAX(top, ui_sticky_cover(surface, node, n->index)); // Clear of headings.
+      double before = from[axis] - (n->pos[axis] + top);
       double after = from[axis] + node->size[axis] - (n->pos[axis] + n->size[axis] - n->pad[axis][1]);
       double by = before < 0 ? before : after > 0 ? BAS_MIN(after, before) : 0;
       if (by == 0) continue;

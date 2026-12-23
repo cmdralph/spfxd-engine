@@ -8,7 +8,9 @@ static bool is_scope(const ui_node *n) {
   return (n->decl.box.flags & SPFX_UI_FOCUS_SCOPE) || is_popup(n);
 }
 static bool can_focus(const ui_node *n) {
-  return (n->decl.box.flags & SPFX_UI_FOCUSABLE) && !(n->decl.box.flags & SPFX_UI_DISABLED) && !ui_inert(n);
+  if (!(n->decl.box.flags & SPFX_UI_FOCUSABLE)) return false;
+  if (n->decl.reachable) return !n->invisible;
+  return !(n->decl.box.flags & SPFX_UI_DISABLED) && !ui_inert(n);
 }
 
 void ui_focus_set(ui_surface *surface, uint64_t id) {
@@ -131,11 +133,14 @@ void ui_focus_click(ui_surface *surface, ui_node *hit) {
 // ---- After a build ----
 
 static ui_node *first_in(const ui_surface *s, const ui_node *scope) {
+  ui_node *unchoosable = NULL; // Taken only if nothing can be chosen.
   for (uint32_t i = scope->order + 1; i < scope->end; i++) {
     ui_node *n = ui_at(s, s->order.items[i]);
-    if (can_focus(n) && !n->decl.no_tab) return n;
+    if (!can_focus(n) || n->decl.no_tab) continue;
+    if (!n->decl.reachable) return n;
+    if (!unchoosable) unchoosable = n;
   }
-  return NULL;
+  return unchoosable;
 }
 
 // Where the focus goes when its box is gone: into the nearest scope around it that is still there. Only for
