@@ -438,6 +438,7 @@ struct look {
   float bar_transport, bar_left, bar_right;
   bool bar_no_step; // The step of the magnet was left out of it.
   // Pages.
+  size_t index_whole;    // Entries of the index when nothing is looked for.
   uint64_t page_about;   // What the page is about, as a number,
   uint32_t page_turns;   // and how often that changed, which fades the text in.
   uint64_t all_parts;    // The thing all of whose parts are named.
@@ -761,6 +762,9 @@ void look_strip(look *l, float height);      // Its problems and printed lines; 
 void look_pages(look *l);
 
 // ---- Pages (pages*.c, index.c) ----
+
+// The entries of the index when nothing is looked for: what it needs height for.
+size_t look_index_entries(look *l);
 
 // The size of the page's text.
 float look_prose_size(look *l);

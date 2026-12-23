@@ -56,6 +56,7 @@ static void read_entries(look *l) {
   }
   l->entry_count = 0;
   collect(l, l->nodes, 0);
+  if (!l->filter[0]) l->index_whole = l->entry_count;
   uint64_t chosen = l->chosen_count ? look_node_id(l->chosen) : 0;
   l->entry_chosen = l->entry_count;
   for (size_t i = 0; chosen && i < l->entry_count; i++)
@@ -203,6 +204,11 @@ static bool index_entry(look *l, size_t entry, uint64_t lit, float width, bool *
 }
 
 // ---- The field for finding ----
+
+size_t look_index_entries(look *l) {
+  read_entries(l);
+  return l->index_whole;
+}
 
 float look_index_find_height(look *l) {
   return spfx_ui_points(l->ui, SPFX_UI_N_CONTROL_H) + 2 * spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S);

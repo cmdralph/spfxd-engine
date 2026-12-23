@@ -70,6 +70,14 @@ static void page(look *l, spfx_ui_size width, float fade, bool narrow) {
   spfx_ui_end(l->ui);
 }
 
+// As high as its rows need and no higher than `most`, with half a row above the first and below the last. A
+// column is filled before the next begins, so only a scene with a handful of things needs less. Two rows at
+// the least, or finding would leave no row to show.
+static float index_height(look *l, float most) {
+  float rows = fmaxf(2, (float)look_index_entries(l));
+  return fminf(most, (rows + 1) * spfx_ui_points(l->ui, SPFX_UI_N_ROW_H));
+}
+
 // A narrow window: the page goes under the scene, and the index becomes a short list between them.
 static void one_below_the_other(look *l, float wide, float high, float fade) {
   look_scene(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_PT(floorf(high * 0.4f))});
@@ -77,7 +85,7 @@ static void one_below_the_other(look *l, float wide, float high, float fade) {
   // The field for finding is added to the three rows, not taken from them: the page below can give it. The
   // list begins right under it then, and needs half a row less.
   float found = l->finding ? look_index_find_height(l) - spfx_ui_points(l->ui, SPFX_UI_N_ROW_H) / 2 : 0;
-  look_index(l, wide, SHORT_INDEX + found);
+  look_index(l, wide, index_height(l, SHORT_INDEX) + found);
   spfx_ui_separator(l->ui);
   page(l, SPFX_UI_GROW, fade, true);
 }
@@ -88,8 +96,8 @@ static void side_by_side(look *l, float wide, float high, float fade) {
   float page_width =
       kept[1] > 0 ? fminf(fmaxf(kept[1], PAGE_LEAST), most) : floorf(fminf(wide * PAGE_SHARE, most));
   float row = spfx_ui_points(l->ui, SPFX_UI_N_ROW_H), bar = spfx_ui_points(l->ui, SPFX_UI_N_BAR_H);
-  float height =
-      kept[0] > 0 ? roundf(kept[0] / row) * row : fminf(floorf(high * INDEX_SHARE / row), INDEX_ROWS) * row;
+  float height = kept[0] > 0 ? roundf(kept[0] / row) * row
+                             : index_height(l, fminf(floorf(high * INDEX_SHARE / row), INDEX_ROWS) * row);
   // In whole rows, and the scene takes or gives the difference.
   height = floorf(fminf(height, fmaxf(INDEX_LEAST, high - bar - SCENE_LEAST)) / row) * row;
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "left", .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});

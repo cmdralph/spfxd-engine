@@ -158,6 +158,22 @@ TEST(finding_takes_its_field_from_the_list_and_rests_on_whole_rows) {
   desk_close(&d);
 }
 
+TEST(a_scene_with_little_in_it_has_a_low_index_and_more_scene) {
+  desk d;
+  if (!desk_open(&d, "low-index", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  spfx_rect full, low;
+  CHECK(desk_find(&d, "scene", &full));
+  desk_do(&d, LOOK_DO_ALL);
+  desk_do(&d, LOOK_DO_DELETE);
+  desk_frames(&d, 15);
+  CHECK_NEAR(list_height(&d), 90, 0.5); // Room for "Nothing here yet.", and for finding.
+  if (desk_find(&d, "scene", &low)) CHECK_NEAR(low.h - full.h, 150, 0.5);
+  desk_do(&d, LOOK_DO_UNDO);
+  desk_frames(&d, 15);
+  CHECK_NEAR(list_height(&d), 240, 0.5);
+  desk_close(&d);
+}
+
 TEST(under_1000_the_page_goes_under_the_scene) {
   desk d;
   if (!desk_open_sized(&d, "under", LOOK_PAGES, 900, 700)) return;
