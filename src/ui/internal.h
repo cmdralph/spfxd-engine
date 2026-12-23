@@ -181,6 +181,7 @@ typedef struct ui_event {
 
 typedef struct ui_popup {
   uint64_t id, focus_before;
+  uint64_t from;   // The box it was opened in.
   uint64_t opened; // The build that opened it. It closes if a later one doesn't declare it.
   bool shown, modal;
   // Decided when it opened, for the widget to copy into the popup's ui_decl. Pushing leaves them zero.
@@ -493,6 +494,8 @@ void ui_focus_click(ui_surface *surface, ui_node *hit);         // What a press 
 // The popup stack. Pushing remembers the focus and takes it inside when the popup is first built; closing
 // gives it back. Pushing an open popup closes those above it.
 void ui_popup_push(spfx_ui *ui, ui_surface *surface, uint64_t id, bool modal);
+// Whether the focus is in the box, or in a popup that was opened in it.
+bool ui_focus_within(const ui_surface *surface, const ui_node *node);
 void ui_popup_pop_to(ui_surface *surface, int count);       // Closes the newest until `count` are left.
 int ui_popup_index(const ui_surface *surface, uint64_t id); // -1 if not open.
 const ui_popup *ui_modal(const ui_surface *surface);        // The newest modal one, or NULL.

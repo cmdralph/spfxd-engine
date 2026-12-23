@@ -210,6 +210,7 @@ typedef struct spfx_ui_box {
 // What happened to a box. Each press, release and activation is reported to exactly one build.
 typedef struct spfx_ui_signal {
   bool hovered, held, focused, focus_ring;
+  bool focus_within; // It has the focus, or something in it or opened from it has.
   bool pressed, activated, double_clicked;
   bool context;    // Secondary click, Menu key, pad menu button or SPFX_UI_ACT_MENU.
   bool at_pointer; // With `context`: a secondary click, so what it opens belongs at `pointer`, else at the

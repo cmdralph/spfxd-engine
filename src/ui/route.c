@@ -25,6 +25,7 @@ spfx_ui_signal ui_signal_of(const ui_surface *surface, const ui_node *node) {
   out.held = surface->active == node->id;
   out.focused = surface->focus == node->id;
   out.focus_ring = out.focused && surface->focus_visible;
+  out.focus_within = ui_focus_within(surface, node);
   out.pointer = (spfx_vec2){surface->pointer.x - node->rect.x, surface->pointer.y - node->rect.y};
   if (out.held || surface->released == node->id) {
     out.dragging = surface->dragging;
