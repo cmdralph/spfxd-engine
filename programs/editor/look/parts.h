@@ -388,7 +388,7 @@ void look_text_free(look *l);
 
 void look_read(look *l); // At the start of every build.
 uint64_t look_hash(const char *text);
-const char *look_kind_word(const look *l, ses_kind kind); // "Picture", "Model"
+const char *look_kind_word(const look *l, ses_kind kind); // "Sprite", "Model"
 spfx_ui_icon look_kind_icon(ses_kind kind);
 uint8_t look_title_icon(const look *l); // Beside look.title.
 void look_open_section(look *l, spfx_type type, bool open);
@@ -510,6 +510,7 @@ void look_part_act(look *l);                  // Adds what was chosen there.
 void look_part_find(look *l);                 // Once everything is read: opens what is new.
 void look_part_seen(look *l, spfx_type type); // Behind a section: scrolls to it if it is that one.
 void look_scene_name(look *l, float most);    // The name of the scene, with the list of scenes.
+void look_scene_list(look *l);                // That list alone. It hangs from the box built last.
 void look_unsaved_dot(look *l);               // Behind it. Nothing if everything is saved.
 
 // ---- Names (name.c) ----
