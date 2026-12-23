@@ -452,7 +452,8 @@ overrides when the entity came from a prefab.
   listed as inexact. Computed paths cannot be found, and the docs say so.
 * **Copy** is `spfx = "clip 1"` text, so it pastes into a chat, a bug report or
   another project. Paste gives new IDs, remaps references among the copies, matches unknown assets by hint
-  and reports the rest.
+  and reports the rest. A value the engine can't use is copied as it stands (`spfx_doc_copy_value`), so that
+  a copy never loses what its original still has.
 * **Check** reports damaged files, missing references, repeated IDs, orphaned overrides and cycles, each
   with the file, object, line and a fix, and warns about settings of the project and its input actions that nothing reads. Export
   refuses while it finds errors. A named command doesn't repeat what was said since the one before it, such as while the project was opened. What a
