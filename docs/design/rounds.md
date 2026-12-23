@@ -85,3 +85,4 @@ Mockups don't count.
 | 2026-12-23 | Canvas, round 4, after Stop | A card that had stepped aside for the outline stayed there when it was gone, across the jump that was tuned | It goes back when the outline closes; if play closed it, after Stop |
 | 2026-12-23 | Pages, round 5, beside the other two | "Keep" ended a line and "Discard" stood alone on the next one | Links behind a sentence, and a number with its unit, go to the next line together |
 | 2026-12-23 | Workbench, 2560 wide and in high contrast, once more | Nothing that needs a change | |
+| 2026-12-23 | Canvas, two coins chosen | The card cut into the upper edge of a third coin | A small thing counts twice as soon as the card touches it, so the card takes the free corner |

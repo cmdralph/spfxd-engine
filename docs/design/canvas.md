@@ -33,11 +33,12 @@ Common rules are in `../design.md`. This file says only what is different here.
   also when a tried value adds a line. Values that go on end at a hairline, in the middle of a row and never faded: a
   pale row looks like one that can't be changed. "All 32 values" and "Add a component" stay in view under them. Its
   ground doesn't answer to the pointer.
-  * **Where it opens**: beside the thing, above it or in a corner, wherever it hides least. Each thing counts by how much
-    of it would vanish, the chosen one and the last jump most, backdrops not at all. A strip of scene under 500 beside
-    the card counts against a place, because a card there cuts the picture in two. So a small window has the card in its
-    calm corners and a large one near the thing. Between equal places the nearest wins. At the lower edge it grows
-    upwards, until it is 12 below its thing.
+  * **Where it opens**: beside the thing, above it or in a corner, wherever it hides least. Each thing counts by how
+    much of it would vanish, the chosen one and the last jump most, backdrops not at all. A small one, up to 64 each
+    way, counts twice as soon as the card touches it: a coin that the card cuts into looks like a mistake. A strip of
+    scene under 500 beside the card counts against a place, because a card there cuts the picture in two. So a small
+    window has the card in its calm corners and a large one near the thing. Between equal places the nearest wins. At
+    the lower edge it grows upwards, until it is 12 below its thing.
   * **The place is chosen once.** The card stays there while the same thing is chosen, while values change and
     while the game runs, because a hand goes back to where a thing was. Dragging its header moves it, and it opens there
     from then on, until a double click on the header sends it back. In a smaller window it is shown as far in as it has

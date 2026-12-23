@@ -6,6 +6,8 @@
 #define LEAST 360.0f // A card that is lower than this shows too little of what it is for.
 // A strip at a side that is narrower than this is lost beside a card. A wider one is a picture by itself.
 #define OWN        500.0f
+#define SMALL      64.0f // A thing no larger than this looks like a mistake once the card cuts into it, so
+#define CUT        2.0f  // it counts more than one that is gone, and more than a long way for the eye.
 #define EDGE       24.0f // The pointer is this close to the window's edge to pin the card there,
 #define PULL       24.0f // and pulls it this far away to let it float again.
 #define SHEET_MOST 0.45f // Of the window's height.
@@ -28,7 +30,8 @@ static float hidden_by(look *l, spfx_rect card, const ses_thing_shape *things, s
     float w = fminf(r.x + r.w, card.x + card.w) - fmaxf(r.x, card.x);
     float h = fminf(r.y + r.h, card.y + card.h) - fmaxf(r.y, card.y);
     if (w <= 0 || h <= 0) continue;
-    hidden += w * h / (r.w * r.h) * (look_node_id(things[i].item) == look_node_id(l->chosen) ? 20 : 1);
+    float part = r.w <= SMALL && r.h <= SMALL ? CUT : w * h / (r.w * r.h);
+    hidden += part * (look_node_id(things[i].item) == look_node_id(l->chosen) ? 20 : 1);
   }
   for (int run = 0; run < 2; run++) {
     size_t length = ses_view_trail(l->ses, run, NULL, 0);

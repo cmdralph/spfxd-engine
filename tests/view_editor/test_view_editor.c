@@ -3,6 +3,8 @@
 
 #include "session/internal.h"
 
+#include <math.h>
+
 static spfx_rect card_of(desk *d) {
   spfx_rect card = {0};
   desk_find(d, "card", &card);
@@ -46,6 +48,40 @@ TEST(the_card_opens_where_it_hides_least_and_stays_there) {
   desk_select(&d, "Fox");
   check_same(card_of(&d), card);
   desk_close(&d);
+}
+
+// A coin that the card cuts into looks like a mistake, however little of it is gone.
+TEST(the_card_never_cuts_into_a_small_thing) {
+  static const struct {
+    int width, height;
+  } windows[] = {{1280, 720}, {1440, 900}, {2560, 1440}};
+  static const char *const chosen[] = {"Ledge coin", "High coin", "Low ledge", "Signpost", "Fox"};
+  for (size_t w = 0; w < LOOK_COUNT(windows); w++) {
+    desk d;
+    if (!desk_open_sized(&d, "small", LOOK_CANVAS, windows[w].width, windows[w].height)) return;
+    for (size_t i = 0; i < LOOK_COUNT(chosen) + 1; i++) {
+      desk_select(&d, chosen[i % LOOK_COUNT(chosen)]);
+      if (i == LOOK_COUNT(chosen)) { // And two at once.
+        ses_select_item(d.ses, desk_item(&d, "Path coin"), SES_SELECT_ADD);
+        spfx_ui_invalidate(d.look->ui, d.look->screen);
+      }
+      desk_settle(&d);
+      spfx_rect card = card_of(&d);
+      static const spfx_vec2 coins[] = {{-1, 2.7f}, {3, 4.7f}};
+      for (size_t c = 0; c < LOOK_COUNT(coins); c++) {
+        spfx_vec2 at = desk_place(&d, coins[c].x, coins[c].y);
+        float half = fabsf(desk_place(&d, coins[c].x + 0.16f, 0).x - at.x);
+        if (at.x + half < card.x || at.x - half > card.x + card.w || at.y + half < card.y ||
+            at.y - half > card.y + card.h)
+          continue;
+        test_fail(__FILE__, __LINE__,
+                  "%d wide, %s: the card at %g, %g, %g high, cuts into the coin at %g, %g", windows[w].width,
+                  i < LOOK_COUNT(chosen) ? chosen[i] : "two coins", (double)card.x, (double)card.y,
+                  (double)card.h, (double)at.x, (double)at.y);
+      }
+    }
+    desk_close(&d);
+  }
 }
 
 TEST(the_scene_page_lists_everything_with_a_script_when_asked) {

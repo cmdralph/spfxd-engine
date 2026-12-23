@@ -94,9 +94,9 @@ static bool together(desk *d, const char *sentence, const char *first, const cha
   return true;
 }
 
-// Makes the page as narrow as it can be, a little at a time, and looks at what stands there.
-static void at_every_width(desk *d, void (*look_at)(desk *, int *), int *broke) {
-  for (float wide = 700; wide >= 380; wide -= 8) {
+// Makes the page as narrow as it can be, step by step, and looks at what stands there.
+static void narrower(desk *d, float from, float step, void (*look_at)(desk *, int *), int *broke) {
+  for (float wide = from; wide >= 380; wide -= step) {
     drag_line(d, "Width of the page", 1440 - wide, NAN);
     look_at(d, broke);
   }
@@ -123,8 +123,8 @@ TEST(what_belongs_together_goes_to_the_next_line_together) {
   if (!desk_open(&d, "together", LOOK_PAGES, LOOK_LIGHT, 1)) return;
   int broke = 0;
   look_at_the_problem(&d, &broke);
-  CHECK_INT(broke, 1); // Where the window is as wide as it is at first.
-  at_every_width(&d, look_at_the_problem, &broke);
+  CHECK_INT(broke, 1);                                // Where the window is as wide as it is at first.
+  narrower(&d, 700, 32, look_at_the_problem, &broke); // Each link is wider than a step.
   double_click_line(&d, "Width of the page");
 
   desk_select(&d, "Fox");
@@ -145,7 +145,7 @@ TEST(what_belongs_together_goes_to_the_next_line_together) {
   broke = 0;
   look_at_the_tried(&d, &broke);
   CHECK_INT(broke, 1);
-  at_every_width(&d, look_at_the_tried, &broke);
+  narrower(&d, 700, 32, look_at_the_tried, &broke);
 
   desk_select(&d, "Ledge coin"); // Its unit stands behind the value, as a word of the sentence.
   double reach = 1234567890.12345;
@@ -154,7 +154,7 @@ TEST(what_belongs_together_goes_to_the_next_line_together) {
       CHECK(ses_property_set(d.ses, &d.look->props[i].p, &reach, SES_EDIT_DONE));
   desk_settle(&d);
   broke = 0;
-  at_every_width(&d, look_at_the_unit, &broke);
+  narrower(&d, 412, 8, look_at_the_unit, &broke);
   CHECK(broke > 0); // A number so long that it went to the next line, and its unit went along.
   desk_close(&d);
 }
