@@ -54,4 +54,18 @@ look_way look_get_way(const look *l);
 void look_get_kept(const look *l, look_kept *out);
 void look_set_shade(look *l, look_shade shade);
 
+// ---- Kept between two starts (kept.c) ----
+
+// What a text of `key = value` lines holds. Damaged lines and unknown keys are skipped, and what no line
+// gives is as it comes. False if no line was understood.
+bool look_kept_read(const char *text, look_kept *out);
+// Writes that text, cut to capacity - 1 bytes and ending in a NUL, and returns its whole length. A length
+// that is no number has no line.
+size_t look_kept_write(const look_kept *kept, char *out, size_t capacity);
+// The window's size in points, kept in the same text. False, with nothing changed, unless both sides are
+// there and are a size a window can have.
+bool look_window_read(const char *text, int *width, int *height);
+// Its lines, to follow the ones above, written in the same way. Nothing for a size that is not usable.
+size_t look_window_write(int width, int height, char *out, size_t capacity);
+
 #endif
