@@ -23,6 +23,42 @@ TEST(the_page_takes_its_share_and_stops_growing) {
   }
 }
 
+// Whether this many entries further down the list another column begins: at the same height, to the right.
+static void column_begins(desk *d, const char *first, const char *after) {
+  spfx_rect a, b;
+  if (!desk_find(d, first, &a) || !desk_find(d, after, &b)) {
+    test_fail(__FILE__, __LINE__, "no \"%s\" or no \"%s\"", first, after);
+    return;
+  }
+  CHECK_NEAR(b.y, a.y, 0.5);
+  CHECK(b.x > a.x + a.w);
+}
+
+TEST(the_index_fills_a_column_before_the_next_begins) {
+  desk d;
+  if (!desk_open_sized(&d, "columns", LOOK_PAGES, 2560, 1440)) return;
+  // There is room for all of them, so the columns are seven rows long and not as short as they could be.
+  column_begins(&d, "index/Camera", "index/High ledge");
+  CHECK(!desk_has(&d, "index/goes on"));
+  CHECK(!desk_has(&d, "index/goes back"));
+  desk_close(&d);
+}
+
+TEST(a_scrolled_index_fades_where_it_goes_on_and_where_it_was) {
+  desk d;
+  if (!desk_open_sized(&d, "fades", LOOK_PAGES, 900, 700)) return;
+  CHECK(desk_has(&d, "index/goes on"));
+  CHECK(!desk_has(&d, "index/goes back")); // It begins here.
+  desk_select(&d, "Lantern");
+  desk_frames(&d, 10);
+  CHECK(desk_has(&d, "index/goes back"));
+  CHECK(desk_has(&d, "index/goes on"));
+  spfx_rect list, chosen;
+  if (desk_find(&d, "Everything in the scene", &list) && desk_find(&d, "index/Lantern", &chosen))
+    CHECK_NEAR(chosen.y + chosen.h / 2, list.y + list.h / 2, 2); // Between the two fades.
+  desk_close(&d);
+}
+
 TEST(under_1000_the_page_goes_under_the_scene) {
   desk d;
   if (!desk_open_sized(&d, "under", LOOK_PAGES, 900, 700)) return;

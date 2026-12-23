@@ -91,7 +91,10 @@ TEST(while_the_game_runs_the_pages_say_to_stop_first) {
   desk d;
   if (!desk_open(&d, "running", LOOK_PAGES, LOOK_LIGHT, 1)) return;
   desk_select(&d, "Fox");
+  says(&d, "A sprite with the script Fox.");
   desk_play(&d);
+  says(&d, "The game is running. What you change is only tried until you keep it.");
+  CHECK(!desk_shows(&d, "A sprite with the script Fox."));
   says(&d, "Stop the game to change more than these values. Stop");
   CHECK(!desk_has(&d, "add part"));
   CHECK(!desk_has(&d, "Add something"));
@@ -102,6 +105,7 @@ TEST(while_the_game_runs_the_pages_say_to_stop_first) {
   press(&d, "stop");
   desk_until(&d, SES_EDITING);
   CHECK(!desk_shows(&d, "Stop the game to change more than these values. Stop"));
+  CHECK(!desk_shows(&d, "The game is running."));
   desk_close(&d);
 }
 
@@ -286,6 +290,12 @@ TEST(a_tried_value_is_said_behind_its_sentence_once_it_is_let_go) {
   }
   desk_stop(&d);
   desk_frames(&d, 10);
+  CHECK(!desk_has(&d, "controls/Keep")); // Its sentence has the ways out, so they are said once.
+  CHECK(!desk_has(&d, "controls/Discard"));
+  pages_choose_nothing(&d);
+  CHECK(desk_has(&d, "controls/Keep")); // The page is about something else now.
+  CHECK(desk_has(&d, "controls/Discard"));
+  desk_select(&d, "Fox");
   double tried = desk_number(&d, JUMP);
   CHECK_NEAR(tried, 2.5, 1e-6); // The scene has what it had.
   CHECK(desk_has(&d, "other"));
@@ -293,6 +303,58 @@ TEST(a_tried_value_is_said_behind_its_sentence_once_it_is_let_go) {
   CHECK(!desk_has(&d, "other"));
   CHECK(!desk_shows(&d, "1 value tried"));
   CHECK_NEAR(desk_number(&d, JUMP), 2.5, 1e-6);
+  desk_close(&d);
+}
+
+// Gives the scene this many more things that each have something wrong with them.
+static void add_wrong_things(desk *d, int count) {
+  char path[1000];
+  snprintf(path, sizeof(path), "%s/scenes/dusk.scene.toml", d->root);
+  size_t size = 0;
+  char *file = SDL_LoadFile(path, &size);
+  CHECK(file != NULL);
+  if (!file) return;
+  size_t room = size + 200 * (size_t)count + 1;
+  char *more = SDL_malloc(room);
+  size_t at = (size_t)snprintf(more, room, "%s", file);
+  for (int i = 0; i < count; i++)
+    at += (size_t)snprintf(more + at, room - at,
+                           "\n[entity.3w5r7t9y1v%02d] # Odd %d\nname = \"Odd %d\"\n"
+                           "transform.position = [0.0, 0.0, 0.0]\nsprite.colour = \"#ffffff\"\n",
+                           i + 10, i, i);
+  CHECK(SDL_SaveFile(path, more, at));
+  SDL_free(more);
+  SDL_free(file);
+}
+
+TEST(the_scene_s_page_says_what_is_wrong_and_leads_there) {
+  desk d;
+  if (!desk_open(&d, "wrong", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  says(&d, "What is wrong");
+  CHECK(desk_has(&d, "wrong/problem/go"));
+  CHECK(!desk_has(&d, "trouble")); // The card is for the page of the thing itself.
+  CHECK(!desk_has(&d, "wrong/more"));
+  press(&d, "wrong/problem/go");
+  CHECK_STR(desk_chosen(&d), "Signpost");
+  CHECK(desk_has(&d, "trouble"));
+  CHECK(!desk_shows(&d, "What is wrong"));
+  pages_choose_nothing(&d);
+  press(&d, "wrong/problem/fix");
+  CHECK(!desk_shows(&d, "What is wrong")); // Nothing is, any more.
+  CHECK(!desk_has(&d, "wrong/problem/fix"));
+  desk_close(&d);
+}
+
+TEST(of_many_problems_five_are_lines_and_the_rest_is_gone_to) {
+  desk d;
+  if (!desk_open(&d, "many-wrong", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  add_wrong_things(&d, 7);
+  if (!desk_open_again(&d)) return;
+  CHECK_INT(d.look->trouble_count, 8);
+  CHECK(desk_has(&d, "wrong/3 more"));
+  press(&d, "wrong/3 more");
+  CHECK_INT(ses_selection(d.ses, NULL, 0), 1); // To the next one.
+  CHECK(desk_has(&d, "trouble"));
   desk_close(&d);
 }
 
