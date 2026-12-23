@@ -177,7 +177,7 @@ static void tried(look *l, const look_prop *p) {
   size_t prop = (size_t)(p - l->props);
   const char *what, *other = look_other(l, p, &what);
   look_prose(l, p->live ? "It was" : "You tried");
-  spfx_ui_label(l->ui, look_text(l, "%s.", other),
+  spfx_ui_label(l->ui, look_text(l, "%s.", look_as_said(l, p, other)),
                 &(spfx_ui_box){.id = "other",
                                .style = p->live ? 0 : SPFX_UI_STYLE_CHANGED,
                                .text_size = look_prose_size(l)});

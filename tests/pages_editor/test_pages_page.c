@@ -336,6 +336,35 @@ TEST(a_tried_value_is_said_behind_its_sentence_once_it_is_let_go) {
   desk_close(&d);
 }
 
+// Sets a place or a turn of what is chosen, as a tool would.
+static void set_vector(desk *d, const char *key, spfx_vec3 value) {
+  for (size_t i = 0; i < d->look->prop_count; i++)
+    if (!strcmp(d->look->props[i].p.key, key)) {
+      CHECK(ses_property_set(d->ses, &d->look->props[i].p, &value, SES_EDIT_DONE));
+      return;
+    }
+  test_fail(__FILE__, __LINE__, "nothing chosen has %s", key);
+}
+
+TEST(a_tried_place_is_said_with_the_numbers_of_its_sentence) {
+  desk d;
+  if (!desk_open(&d, "tried-place", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  desk_select(&d, "Fox");
+  desk_play(&d);
+  set_vector(&d, "transform.position", (spfx_vec3){-12.25f, 1.75f, 0});
+  set_vector(&d, "transform.rotation", (spfx_vec3){0, 0, 12.5f});
+  desk_stop(&d);
+  desk_settle(&d);
+  says(&d, "-12.25, 1.75 m."); // The sentence before it has no depth, so this has none.
+  says(&d, "12.5 deg.");
+  ses_view_set_mode(d.ses, SES_VIEW_3D);
+  spfx_ui_invalidate(d.look->ui, d.look->screen);
+  desk_frames(&d, 10);
+  says(&d, "-12.25, 1.75, 0 m.");
+  says(&d, "0, 0, 12.5 deg.");
+  desk_close(&d);
+}
+
 // Gives the scene this many more things that each have something wrong with them.
 static void add_wrong_things(desk *d, int count) {
   char path[1000];
