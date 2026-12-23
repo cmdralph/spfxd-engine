@@ -25,6 +25,9 @@ typedef struct prj_draft_state {
   // Items that can neither be put back nor copied now, and those of other windows that this one doesn't have
   // open. Both go into every new list.
   prj_draft waiting, carried;
+  uint64_t waiting_seen;     // What the files looked like that they wait for, when they were last tried.
+  uint64_t waiting_tried_ns; // When that was.
+  bool waiting_unread;       // One waits for a file that is known but could not be read.
   BAS_ARRAY(prj_put_back) put_back;
   // Lists beside the project's own. They go once that one says what became of them.
   prj_draft_names taken;

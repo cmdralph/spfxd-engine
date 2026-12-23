@@ -7,7 +7,8 @@
 //
 // Nothing goes missing without a word. What can neither be put back nor copied stays in the list. What is
 // said while closing is too late to be read, so it goes into the list as well and is said again at the next
-// open. draft_file.c has the bytes of a list, draft_find.c says which ones belong to a project.
+// open. draft_keep.c writes the lists, draft_file.c has their bytes, and draft_find.c says which ones belong
+// to a project.
 #include "project/draft.h"
 #include "document/model.h"
 #include "document/store.h"
@@ -216,16 +217,40 @@ static const char *join(spfx_project *project, const prj_draft_item *item) {
   return conflicts < 0 ? "can't be put together with others to the same document" : NULL;
 }
 
-// Whether the file of an item is only away, as on another git branch, and nothing can stand in for it: there
-// are settings without what they belong to, or another document has the place.
-static bool is_away(const spfx_project *project, const prj_draft_item *item) {
-  if (!item->based || spfx_store_dirty(project->store, item->doc) || !strcmp(item->path, PRJ_FILE))
-    return false;
+typedef enum absence {
+  ABSENT_NOT = 0,
+  ABSENT_AWAY, // As on another git branch.
+  ABSENT_UNREADABLE
+} absence;
+
+// Whether the file of an item is only away for a while, and nothing can stand in for it: it can't be read
+// right now, there are settings without what they belong to, or another document has the place.
+static absence absence_of(const spfx_project *project, const prj_draft_item *item) {
+  if (spfx_store_dirty(project->store, item->doc) || !strcmp(item->path, PRJ_FILE)) return ABSENT_NOT;
+  const prj_file *file = prj_file_of(project, item->doc), *other = prj_file_at(project, item->path);
+  bool taken = other && !prj_file_missing(other);
+  // Which document an unreadable file holds isn't known, so it may well be this one.
+  if ((!file || prj_file_missing(file)) && taken && other->problem == PRJ_UNREADABLE)
+    return ABSENT_UNREADABLE;
+  bool away = false;
+  if (file)
+    away = file->home == PRJ_HOME_SIDECAR && prj_file_missing(file);
+  else
+    away = prj_home_of(item->path) == PRJ_HOME_SIDECAR || (taken && other->id_written && !other->suspect);
+  return item->based && away ? ABSENT_AWAY : ABSENT_NOT;
+}
+
+// Whether the project knows the file of an item but can't read it now, although it could when it was found.
+static bool is_unread(spfx_project *project, const prj_draft_item *item) {
   const prj_file *file = prj_file_of(project, item->doc);
-  if (file) return file->home == PRJ_HOME_SIDECAR && prj_file_missing(file);
-  if (prj_home_of(item->path) == PRJ_HOME_SIDECAR) return true;
-  const prj_file *other = prj_file_at(project, item->path);
-  return other && !prj_file_missing(other) && other->id_written && !other->suspect;
+  char path[TLS_PATH_BUFFER];
+  tls_os_data text;
+  if (!file || prj_file_missing(file) || spfx_store_state(project->store, item->doc) != SPFX_DOC_NONE)
+    return false;
+  tls_os_status status = project->os.read_file(project->os.user, project->root, prj_text_path(file, path),
+                                               PRJ_MAX_TEXT, project->allocator, &text);
+  tls_os_data_free(project->allocator, &text);
+  return status != TLS_OS_OK && status != TLS_OS_NOT_FOUND;
 }
 
 // NULL, or why it can't be put back.
@@ -275,27 +300,130 @@ static const char *put_back(spfx_project *project, const prj_draft_item *item) {
   return NULL;
 }
 
-static void put_items_back(spfx_project *project, prj_draft *draft) {
-  for (int i = 0; i < draft->items.count; i++) {
-    prj_draft_item *item = &draft->items.items[i];
-    if (is_away(project, item)) {
-      if (!item->told)
-        bas_report(project->diag,
-                   (spfx_diag){.severity = SPFX_WARNING,
-                               .code = "project.kept-changes",
-                               .hint = "They are kept, and come back with the file.",
-                               .path = item->path,
-                               .asset = item->doc},
-                   "%s is gone or another file took its place, and you had unsaved changes to it.",
-                   item->path);
-      item->told = true;
-      hold(project, item);
-      continue;
-    }
-    const char *why = put_back(project, item);
-    item->told = false;
-    if (why && !prj_set_item_aside(project, item, why, PRJ_THEY_STAY)) hold(project, item);
+static void wait_for_file(spfx_project *project, prj_draft_item *item, absence why) {
+  bool unreadable = why == ABSENT_UNREADABLE;
+  if (!item->told)
+    bas_report(project->diag,
+               (spfx_diag){.severity = SPFX_WARNING,
+                           .code = "project.kept-changes",
+                           .hint = unreadable
+                                       ? "They are kept, and come back as soon as it can be read. Check "
+                                         "that you may open it and that no other program holds it."
+                                       : "They are kept, and come back with the file.",
+                           .path = item->path,
+                           .asset = item->doc},
+               unreadable ? "%s can't be read right now, and you had unsaved changes to it."
+                          : "%s is gone or another file took its place, and you had unsaved changes to it.",
+               item->path);
+  item->told = true;
+  hold(project, item);
+}
+
+// Puts an item back, or else copies it or lets it wait. True if it is back.
+static bool restore_item(spfx_project *project, prj_draft_item *item) {
+  absence why = absence_of(project, item);
+  const char *fault = why ? NULL : put_back(project, item);
+  if (fault && is_unread(project, item)) {
+    why = ABSENT_UNREADABLE;
+    prj_draft_state_of(project)->waiting_unread = true;
   }
+  if (why) {
+    wait_for_file(project, item, why);
+    return false;
+  }
+  item->told = false;
+  if (fault && !prj_set_item_aside(project, item, fault, PRJ_THEY_STAY)) hold(project, item);
+  return !fault;
+}
+
+// ---- While the project is open ----
+
+enum { UNREAD_AGAIN_MS = 500 }; // Between two tries to read a file that another program holds.
+
+// A number that changes when something about the files does that items wait for.
+static uint64_t look_at_waiting(const spfx_project *project, const prj_draft *waiting) {
+  const prj_file none = {0};
+  uint64_t seen = 0;
+  for (int i = 0; i < waiting->items.count; i++) {
+    const prj_draft_item *item = &waiting->items.items[i];
+    const prj_file *file = prj_file_of(project, item->doc);
+    if (!file) file = prj_file_at(project, item->path);
+    if (!file) file = &none;
+    const uint64_t facts[] = {seen,
+                              item->doc.value,
+                              file->id.value,
+                              file->problem,
+                              file->main.there,
+                              file->main.file,
+                              file->main.size,
+                              (uint64_t)file->main.modified_ns,
+                              file->sidecar.there,
+                              file->sidecar.file,
+                              file->sidecar.size,
+                              (uint64_t)file->sidecar.modified_ns};
+    seen = bas_hash_str((spfx_str){(const char *)facts, sizeof(facts)});
+  }
+  return seen;
+}
+
+// Puts a waiting item back into an open project. What was edited here meanwhile is newer, so it is taken out
+// and put on top again.
+static void bring_back(spfx_project *project, prj_draft_item *item) {
+  spfx_allocator a = project->allocator;
+  spfx_store *store = project->store;
+  const prj_file *file = prj_file_of(project, item->doc);
+  const doc_file *open = doc_file_find(store, item->doc);
+  bool edited = spfx_store_dirty(store, item->doc), unread = is_unread(project, item);
+  if (unread) prj_draft_state_of(project)->waiting_unread = true;
+  if (unread || (edited && (!open->saved || !file || prj_file_missing(file)))) {
+    hold(project, item);
+    return;
+  }
+  prj_draft_item newer = {0};
+  size_t size = 0;
+  if (edited) {
+    char *text = spfx_store_write(store, item->doc, &size);
+    newer = prj_draft_item_make(a, item->doc, spfx_store_type(store, item->doc), file->path, open->saved,
+                                open->saved_size, text, size);
+    newer.conflicted = file->conflicted;
+    spfx_store_free(store, text);
+    go_back(project, item->doc, &newer.base);
+  }
+  spfx_id doc = item->doc;
+  bool back = restore_item(project, item);
+  if (edited) {
+    restore_item(project, &newer);
+    prj_draft_item_free(a, &newer);
+  }
+  if (!back) return;
+  char *text = edited ? NULL : spfx_store_write(store, doc, &size);
+  if (text) prj_draft_note_put_back(project, doc, text, size);
+  spfx_store_free(store, text);
+  prj_event(project, SPFX_PROJECT_RELOADED, doc);
+  const char *path = spfx_store_path(store, doc);
+  bas_report(project->diag,
+             (spfx_diag){.severity = SPFX_NOTE,
+                         .code = "project.kept-changes",
+                         .hint = "Look them over, then save.",
+                         .path = path,
+                         .asset = doc},
+             "Your unsaved changes to %s are back.", path ? path : "a document");
+}
+
+// Edits that wait come back as soon as their file does.
+static void try_waiting(spfx_project *project, void *data) {
+  prj_draft_state *state = data;
+  if (!state->waiting.items.count || spfx_doc_step_open(project->store)) return;
+  uint64_t seen = look_at_waiting(project, &state->waiting), now = project->os.clock_ns(project->os.user);
+  bool again = state->waiting_unread && now - state->waiting_tried_ns >= (uint64_t)UNREAD_AGAIN_MS * 1000000;
+  if (seen == state->waiting_seen && !again) return;
+  prj_draft tried = state->waiting;
+  state->waiting = (prj_draft){0};
+  state->waiting_unread = false;
+  for (int i = 0; i < tried.items.count; i++) bring_back(project, &tried.items.items[i]);
+  prj_draft_free(project->allocator, &tried);
+  state->waiting_seen = look_at_waiting(project, &state->waiting);
+  state->waiting_tried_ns = now;
 }
 
 // ---- The lists ----
@@ -386,7 +514,7 @@ static void restore_list(spfx_project *project, prj_draft_state *state, prj_draf
     say_notes(project, list, &draft);
     if (!draft.items.count) state->empty = list->hash;
     if (!project->focus.value) project->focus = draft.focus;
-    put_items_back(project, &draft);
+    for (int i = 0; i < draft.items.count; i++) restore_item(project, &draft.items.items[i]);
   }
   prj_draft_free(a, &draft);
   tls_os_data_free(a, &data);
@@ -415,7 +543,8 @@ void prj_draft_restore(spfx_project *project) {
   spfx_allocator a = project->allocator;
   prj_draft_state *state = BAS_NEW(a, prj_draft_state);
   state->root = prj_draft_root(project);
-  prj_attach(project, &(prj_attachment){.key = &STATE, .data = state, .closing = forget_state});
+  prj_attach(project, &(prj_attachment){
+                          .key = &STATE, .data = state, .updated = try_waiting, .closing = forget_state});
   prj_draft_say_mark(project);
   if (!prj_draft_name(project, state->root, false, state->own)) {
     state->own[0] = 0;
@@ -437,6 +566,8 @@ void prj_draft_restore(spfx_project *project) {
   BAS_ARRAY_FREE(a, &lists);
   prj_adopt_documents(project, true);
   note_all_put_back(project, state);
+  state->waiting_seen = look_at_waiting(project, &state->waiting);
+  state->waiting_tried_ns = project->os.clock_ns(project->os.user);
 }
 
 // ---- The document being worked on ----
