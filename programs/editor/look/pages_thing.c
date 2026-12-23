@@ -103,29 +103,25 @@ static const char *what_it_is(look *l) {
 
 // What it is, and if the game doesn't have it, why and the way out.
 static void what_line(look *l) {
-  const char *what = what_it_is(l), *because = NULL, *way_out = NULL;
+  look_para p = {.count = 0};
+  look_para_muted(&p, what_it_is(l));
   const look_node *n = only(l), *above = n && !l->chosen_row.off ? look_off_above(l, n) : NULL;
+  const char *way_out = NULL;
   if (n && l->chosen_row.off) {
-    because = "It is off, so the game doesn't have it.";
+    look_para_muted(&p, "It is off, so the game doesn't have it.");
     way_out = "Switch it on";
   } else if (above) {
-    because = look_text(l, "It is off because %s is off, so the game doesn't have it.",
-                        look_short(l, above->row.name));
-    way_out = look_text(l, "Switch %s on", look_short(l, above->row.name));
+    const char *name = look_short(l, above->row.name);
+    look_para_muted(&p, look_text(l, "It is off because %s is off, so the game doesn't have it.", name));
+    way_out = look_text(l, "Switch %s on", name);
   }
-  look_prose_begin(l, "what", because ? look_text(l, "%s %s", what, because) : what);
-  look_prose_muted(l, what);
-  if (because) {
-    look_prose_muted(l, because);
-    if (look_can(l, LOOK_DO_SWITCH, NULL)) {
-      if (look_prose_link(l, "switch on", 0, way_out, NULL)) {
-        l->wanted = above ? above->row.item : l->chosen;
-        look_ask(l, LOOK_DO_SWITCH, 1); // The one in `wanted`, which needn't be chosen.
-      }
-      look_prose_word(l, ".", 1, true);
-    }
+  if (way_out && look_can(l, LOOK_DO_SWITCH, NULL)) {
+    look_para_link(&p, way_out, LOOK_DO_SWITCH);
+    look_para_mark(&p, ".");
   }
-  spfx_ui_end(l->ui);
+  if (!look_para_show(l, "what", &p)) return;
+  l->wanted = above ? above->row.item : l->chosen;
+  look_ask(l, LOOK_DO_SWITCH, 1); // The one in `wanted`, which needn't be chosen.
 }
 
 void look_pages_head(look *l) {
@@ -385,15 +381,16 @@ static const char *name_of(look *l, ses_item item) {
 }
 
 // "It can be ...", only what is true right now.
-static void sentence_of(look *l, const char *begins, look_verb *verbs, size_t count, bool comma) {
+static void sentence_of(look *l, look_para *p, const char *begins, look_verb *verbs, size_t count,
+                        bool comma) {
   count = look_prose_can(l, verbs, count);
   if (!count) return;
-  look_prose(l, begins);
-  look_prose_list(l, verbs, count, false, comma);
-  look_prose_word(l, ".", 1, true);
+  look_para_words(p, begins);
+  look_para_list(l, p, verbs, count, false, comma);
+  look_para_mark(p, ".");
 }
 
-static void changes(look *l) {
+static void changes(look *l, look_para *p) {
   bool several = l->chosen_count > 1, parts = false;
   look_verb be[] = {
       {NULL, "renamed", NULL, LOOK_DO_RENAME},
@@ -402,11 +399,11 @@ static void changes(look *l) {
       {NULL, "cut", NULL, LOOK_DO_CUT},
       {NULL, l->family.count && l->family.off ? "switched on" : "switched off", NULL, LOOK_DO_SWITCH},
       {NULL, "deleted", NULL, LOOK_DO_DELETE}};
-  sentence_of(l, several ? "They can be" : "It can be", be, LOOK_COUNT(be), false);
+  sentence_of(l, p, several ? "They can be" : "It can be", be, LOOK_COUNT(be), false);
   for (size_t i = 0; i < l->section_count; i++) parts |= !is_place(l, &l->sections[i]);
   look_verb have[] = {{NULL, parts ? "another component" : "a component", NULL, LOOK_DO_ADD_PART},
                       {NULL, "something inside it", NULL, LOOK_DO_ADD_INSIDE}};
-  sentence_of(l, several ? "They could also have" : "It could also have", have, LOOK_COUNT(have), true);
+  sentence_of(l, p, several ? "They could also have" : "It could also have", have, LOOK_COUNT(have), true);
   // The names of where it would go, and of what it would come out of.
   ses_item into, after;
   const char *why = NULL, *in = NULL, *out = NULL;
@@ -417,20 +414,21 @@ static void changes(look *l) {
                     {NULL, "down", NULL, LOOK_DO_DOWN},
                     {NULL, in ? look_text(l, "into %s", in) : "in", NULL, LOOK_DO_INTO},
                     {NULL, out ? look_text(l, "out of %s", out) : "out", NULL, LOOK_DO_OUT}};
-  sentence_of(l, several ? "In the list they can go" : "In the list it can go", go, LOOK_COUNT(go), false);
+  sentence_of(l, p, several ? "In the list they can go" : "In the list it can go", go, LOOK_COUNT(go), false);
 }
 
 static void what_can_be_done(look *l) {
   if (!l->chosen_count) return;
-  const char *heading = l->chosen_count > 1 ? "What you can do with them" : "What you can do with it";
-  look_prose_part(l, "actions", 0);
-  look_prose_heading(l, heading);
-  look_prose_begin(l, "paragraph", heading);
+  look_para p = {.count = 0};
   if (l->play != SES_EDITING)
-    look_prose_stop_first(l);
+    look_para_stop_first(&p);
   else
-    changes(l);
-  spfx_ui_end(l->ui);
+    changes(l, &p);
+  if (!p.count) return;
+  look_prose_part(l, "actions", 0);
+  look_prose_heading(l, l->chosen_count > 1 ? "What you can do with them" : "What you can do with it");
+  look_do pressed = look_para_show(l, "paragraph", &p);
+  if (pressed) look_ask(l, pressed, 0);
   spfx_ui_end(l->ui);
 }
 

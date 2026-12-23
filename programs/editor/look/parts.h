@@ -675,6 +675,23 @@ void look_prose_muted(look *l, const char *text);
 // A word that is a link. True when it was pressed.
 bool look_prose_link(look *l, const char *id, uint64_t key, const char *text, const char *tip);
 
+typedef struct look_piece { // Some words of a paragraph, or a link among them.
+  const char *text;
+  look_do what;      // Of a link. LOOK_DO_NONE: words.
+  bool muted, glued; // Glued: a mark that stays with what came before.
+} look_piece;
+
+// A paragraph that is put together before it is built, so that its box has all of it as its name.
+typedef struct look_para {
+  look_piece piece[64];
+  size_t count;
+} look_para;
+
+void look_para_words(look_para *p, const char *words);
+void look_para_muted(look_para *p, const char *words);
+void look_para_mark(look_para *p, const char *mark); // "." or ","
+void look_para_link(look_para *p, const char *words, look_do what);
+
 typedef struct look_verb { // Something that can be done, as words of a sentence around its link.
   const char *before, *link, *after;
   look_do what;
@@ -683,9 +700,11 @@ typedef struct look_verb { // Something that can be done, as words of a sentence
 // Keeps of `verbs` those that can be done now and returns how many.
 size_t look_prose_can(const look *l, look_verb *verbs, size_t count);
 // "a, b or c". `first` begins the sentence with it; `comma` puts one before "or" too.
-void look_prose_list(look *l, const look_verb *verbs, size_t count, bool first, bool comma);
-// What the page says while the game runs instead of what can be done.
-void look_prose_stop_first(look *l);
+void look_para_list(look *l, look_para *p, const look_verb *verbs, size_t count, bool first, bool comma);
+// What a page says while the game runs instead of what can be done.
+void look_para_stop_first(look_para *p);
+// Builds it. Returns what the pressed link is for, for the caller to do.
+look_do look_para_show(look *l, const char *id, const look_para *p);
 // A property as a sentence with its value in it.
 void look_prose_prop(look *l, const look_prop *p);
 

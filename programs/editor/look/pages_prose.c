@@ -59,10 +59,6 @@ void look_prose(look *l, const char *text) {
   words_to(l, text, text + strlen(text), 0);
 }
 
-void look_prose_muted(look *l, const char *text) {
-  words_to(l, text, text + strlen(text), SPFX_UI_STYLE_MUTED);
-}
-
 bool look_prose_link(look *l, const char *id, uint64_t key, const char *text, const char *tip) {
   return spfx_ui_button(
       l->ui, text,
@@ -77,32 +73,85 @@ size_t look_prose_can(const look *l, look_verb *verbs, size_t count) {
   return kept;
 }
 
+// ---- Paragraphs ----
+
+static void add(look_para *p, look_piece piece) {
+  if (p->count < LOOK_COUNT(p->piece)) p->piece[p->count++] = piece;
+}
+
+void look_para_words(look_para *p, const char *words) {
+  add(p, (look_piece){.text = words});
+}
+
+void look_para_muted(look_para *p, const char *words) {
+  add(p, (look_piece){.text = words, .muted = true});
+}
+
+void look_para_mark(look_para *p, const char *mark) {
+  add(p, (look_piece){.text = mark, .glued = true});
+}
+
+void look_para_link(look_para *p, const char *words, look_do what) {
+  add(p, (look_piece){.text = words, .what = what});
+}
+
 // The first letter of a sentence that begins with a verb.
 static const char *capital(look *l, const char *text) {
   return look_text(l, "%c%s", toupper((unsigned char)text[0]), text + 1);
 }
 
-void look_prose_list(look *l, const look_verb *verbs, size_t count, bool first, bool comma) {
+void look_para_list(look *l, look_para *p, const look_verb *verbs, size_t count, bool first, bool comma) {
   for (size_t i = 0; i < count; i++) {
     look_verb v = verbs[i];
     if (!i && first && v.before) v.before = capital(l, v.before);
     if (!i && first && !v.before) v.link = capital(l, v.link);
-    if (i && i + 1 == count) look_prose(l, "or");
-    if (v.before) look_prose(l, v.before);
-    // Adding a component has one name in all arrangements, whether it is a button or this link.
-    const char *id = v.what == LOOK_DO_ADD_PART ? "add part" : look_action_of(v.what)->id;
-    if (look_prose_link(l, id, 0, v.link, look_tip(l, v.what, look_words(l, v.what)))) look_ask(l, v.what, 0);
-    if (v.what == LOOK_DO_ADD_PART) look_part_list(l); // It hangs from its link.
-    if (v.after) look_prose(l, v.after);
+    if (i && i + 1 == count) look_para_words(p, "or");
+    if (v.before) look_para_words(p, v.before);
+    look_para_link(p, v.link, v.what);
+    if (v.after) look_para_words(p, v.after);
     // No comma between the last two, unless the sentence needs one to be read.
-    if (i + 2 < count || (i + 2 == count && comma)) look_prose_word(l, ",", 1, true);
+    if (i + 2 < count || (i + 2 == count && comma)) look_para_mark(p, ",");
   }
 }
 
-void look_prose_stop_first(look *l) {
-  look_prose(l, "Stop the game to change more than these values.");
-  if (look_prose_link(l, "stop", 0, "Stop", look_tip(l, LOOK_DO_PLAY, "Stop and go back to editing")))
-    look_ask(l, LOOK_DO_PLAY, 0);
+void look_para_stop_first(look_para *p) {
+  look_para_words(p, "Stop the game to change more than these values.");
+  look_para_link(p, "Stop", LOOK_DO_PLAY);
+}
+
+// The link of a paragraph. True when it was pressed.
+static bool para_link(look *l, const look_piece *piece) {
+  if (piece->what == LOOK_DO_CHOOSE) // Its words say what it chooses.
+    return look_prose_link(l, "start", 0, piece->text, NULL);
+  if (piece->what == LOOK_DO_PLAY)
+    return look_prose_link(l, "stop", 0, piece->text,
+                           look_tip(l, LOOK_DO_PLAY, "Stop and go back to editing"));
+  // Adding a component has one name in all arrangements, whether it is a button or this link.
+  const char *id = piece->what == LOOK_DO_ADD_PART ? "add part" : look_action_of(piece->what)->id;
+  bool pressed = look_prose_link(l, id, 0, piece->text, look_tip(l, piece->what, look_words(l, piece->what)));
+  if (piece->what == LOOK_DO_ADD_PART) look_part_list(l); // It hangs from its link.
+  return pressed;
+}
+
+look_do look_para_show(look *l, const char *id, const look_para *p) {
+  const char *all = "";
+  for (size_t i = 0; i < p->count; i++)
+    all = look_text(l, "%s%s%s", all, i && !p->piece[i].glued ? " " : "", p->piece[i].text);
+  look_prose_begin(l, id, all);
+  look_do pressed = LOOK_DO_NONE;
+  for (size_t i = 0; i < p->count; i++) {
+    const look_piece *piece = &p->piece[i];
+    const char *text = piece->text;
+    if (piece->what) {
+      if (para_link(l, piece)) pressed = piece->what;
+    } else if (piece->glued) {
+      word(l, text, strlen(text), 0, true);
+    } else {
+      words_to(l, text, text + strlen(text), piece->muted ? SPFX_UI_STYLE_MUTED : 0);
+    }
+  }
+  spfx_ui_end(l->ui);
+  return pressed;
 }
 
 // What a tried value was, and both ways out, behind the sentence it belongs to: the eye is there already.

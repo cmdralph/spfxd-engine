@@ -4,47 +4,46 @@
 #define MOST_LIVELY 6
 #define MOST_SCENES 12
 
+// A part of the page that is one paragraph. Does what its pressed link is for.
+static void show(look *l, const char *part, const char *heading, const look_para *p) {
+  if (!p->count) return;
+  look_prose_part(l, part, 0);
+  if (heading) look_prose_heading(l, heading);
+  look_do pressed = look_para_show(l, "paragraph", p);
+  if (pressed) look_ask(l, pressed, 0);
+  spfx_ui_end(l->ui);
+}
+
 static void unsaved(look *l) {
   if (!ses_file_unsaved(l->ses, ses_scene(l->ses))) return;
-  bool save = look_can(l, LOOK_DO_SAVE, NULL), back = look_can(l, LOOK_DO_REVERT, NULL);
-  look_prose_part(l, "changes", 0);
-  look_prose_begin(l, "words", "It has changes that aren't saved.");
-  look_prose(l, "It has changes that aren't saved.");
-  if (save) {
-    if (look_prose_link(l, "save", 0, "Save", look_tip(l, LOOK_DO_SAVE, "Save")))
-      look_ask(l, LOOK_DO_SAVE, 0);
-    look_prose(l, "them");
-    if (back) {
-      look_prose_word(l, ",", 1, true);
-      look_prose(l, "or");
-      if (look_prose_link(l, "revert", 0, "go back to the saved version",
-                          look_tip(l, LOOK_DO_REVERT, look_words(l, LOOK_DO_REVERT))))
-        look_ask(l, LOOK_DO_REVERT, 0);
+  look_para p = {.count = 0};
+  look_para_words(&p, "It has changes that aren't saved.");
+  if (look_can(l, LOOK_DO_SAVE, NULL)) {
+    look_para_link(&p, "Save", LOOK_DO_SAVE);
+    look_para_words(&p, "them");
+    if (look_can(l, LOOK_DO_REVERT, NULL)) {
+      look_para_mark(&p, ",");
+      look_para_words(&p, "or");
+      look_para_link(&p, "go back to the saved version", LOOK_DO_REVERT);
     }
-    look_prose_word(l, ".", 1, true);
+    look_para_mark(&p, ".");
   }
-  spfx_ui_end(l->ui);
-  spfx_ui_end(l->ui);
+  show(l, "changes", NULL, &p);
 }
 
 // How to read about something, with the thing that is played as the first to try.
 static void how(look *l) {
   if (l->node_count < 2) return;
-  const char *words = "Choose something in the scene, or in the list below it, to read about it here.";
-  look_prose_part(l, "how", 0);
-  look_prose_begin(l, "words", words);
-  look_prose(l, words);
+  look_para p = {.count = 0};
+  look_para_words(&p, "Choose something in the scene, or in the list below it, to read about it here.");
   ses_item player = ses_player(l->ses);
   ses_row row;
   if (look_node_id(player) && ses_row_of(l->ses, player, &row)) {
-    if (look_prose_link(l, "start", 0, look_text(l, "Start with %s", look_short(l, row.name)), NULL)) {
-      l->wanted = player;
-      look_ask(l, LOOK_DO_CHOOSE, 0);
-    }
-    look_prose_word(l, ".", 1, true);
+    look_para_link(&p, look_text(l, "Start with %s", look_short(l, row.name)), LOOK_DO_CHOOSE);
+    look_para_mark(&p, ".");
+    l->wanted = player; // What the link is for, should it be pressed.
   }
-  spfx_ui_end(l->ui);
-  spfx_ui_end(l->ui);
+  show(l, "how", NULL, &p);
 }
 
 // What has a script or an event sheet, because that is where a game happens.
@@ -72,29 +71,26 @@ static void lively(look *l) {
 }
 
 static void here(look *l) {
-  look_prose_part(l, "here", 0);
-  look_prose_heading(l, "What you can do here");
-  look_prose_begin(l, "paragraph", "What you can do here");
+  look_para p = {.count = 0};
   if (l->play != SES_EDITING) {
-    look_prose_stop_first(l);
+    look_para_stop_first(&p);
   } else {
     look_verb first[] = {{NULL, "add something", NULL, LOOK_DO_ADD},
                          {NULL, "paste", "what you copied", LOOK_DO_PASTE},
                          {NULL, "find a thing", NULL, LOOK_DO_FIND},
                          {"see", "everything", "at once", LOOK_DO_ALL}};
     size_t count = look_prose_can(l, first, LOOK_COUNT(first));
-    look_prose_list(l, first, count, true, count > 2);
-    if (count) look_prose_word(l, ".", 1, true);
+    look_para_list(l, &p, first, count, true, count > 2);
+    if (count) look_para_mark(&p, ".");
     bool flat = ses_view_get_mode(l->ses) == SES_VIEW_2D, snaps = ses_view_snap(l->ses) > 0;
     look_verb view[] = {{NULL, l->grid ? "hide the grid" : "show the grid", NULL, LOOK_DO_GRID},
                         {"let things", snaps ? "move freely" : "snap to steps", NULL, LOOK_DO_SNAP},
                         {"look at it", flat ? "in depth" : "flat", NULL, LOOK_DO_MODE}};
     count = look_prose_can(l, view, LOOK_COUNT(view));
-    look_prose_list(l, view, count, true, count > 2);
-    if (count) look_prose_word(l, ".", 1, true);
+    look_para_list(l, &p, view, count, true, count > 2);
+    if (count) look_para_mark(&p, ".");
   }
-  spfx_ui_end(l->ui);
-  spfx_ui_end(l->ui);
+  show(l, "here", "What you can do here", &p);
 }
 
 // ---- The other scenes ----
