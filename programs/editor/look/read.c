@@ -255,6 +255,7 @@ static look_section *section_for(look *l, const spfx_property *p, size_t at) {
 static void fill(look *l, look_prop *out, const spfx_property *p) {
   *out = (look_prop){.p = *p, .id = look_hash(p->key)};
   out->value = ses_property_get(l->ses, p, &out->mixed);
+  out->mixed_parts = out->mixed ? ses_property_differing(l->ses, p) : 0;
   // The session tells of the one whose value shows. Where several differ, one of them was set all the same.
   out->set = ses_property_is_set(l->ses, p) || (out->mixed && l->play == SES_EDITING);
   size_t *at = look_keep(l, (l->tried_count + 1) * sizeof(*at));

@@ -293,6 +293,27 @@ TEST(the_grid_is_off_at_first_and_seen_when_on) {
   desk_close(&d);
 }
 
+// The screen rests as soon as the movement ends, and nothing else would put the number right.
+TEST(the_zoom_is_right_when_the_view_has_come_to_rest) {
+  static const char *const things[] = {"Ledge coin", "Low ledge", "Ground", "Sky"};
+  static const look_way ways[] = {LOOK_CANVAS, LOOK_BENCH};
+  for (size_t w = 0; w < LOOK_COUNT(ways); w++) {
+    desk d;
+    if (!desk_open(&d, "rest", ways[w], LOOK_DARK, 1)) return;
+    for (size_t i = 0; i < LOOK_COUNT(things); i++) {
+      desk_select(&d, things[i]);
+      float before = ses_view_zoom(d.ses);
+      desk_key(&d, 0, 'f');
+      desk_settle(&d);
+      CHECK(fabsf(ses_view_zoom(d.ses) - before) > 0);
+      char percent[32];
+      snprintf(percent, sizeof(percent), "%.0f%%", round((double)ses_view_zoom(d.ses) * 100));
+      if (!desk_shows(&d, percent)) test_fail(__FILE__, __LINE__, "%s: it isn't %s", things[i], percent);
+    }
+    desk_close(&d);
+  }
+}
+
 // Playing with a tried value has the most to say. Nothing of it may leave the bar.
 TEST(the_bar_of_pages_fits_at_every_width) {
   static const int widths[] = {1440, 1280, 1040, 900};

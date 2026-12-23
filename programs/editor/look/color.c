@@ -146,13 +146,14 @@ static void picker(look *l, const look_prop *p, spfx_color now) {
     ses_property_set_parts(l->ses, &p->p, &c, 7, done ? SES_EDIT_DONE : SES_EDIT_LIVE); // Not how opaque.
   }
   double alpha = (double)now.a * 100;
-  uint32_t phases = spfx_ui_number(
-      l->ui, "Opaque", &alpha,
-      &(spfx_ui_number_desc){.box = {.width = SPFX_UI_PT(PICKER_W), .flags = p->mixed ? SPFX_UI_MIXED : 0},
-                             .max = 100,
-                             .step = 1,
-                             .prefix = "Opaque",
-                             .unit = "%"});
+  uint32_t phases =
+      spfx_ui_number(l->ui, "Opaque", &alpha,
+                     &(spfx_ui_number_desc){.box = {.width = SPFX_UI_PT(PICKER_W),
+                                                    .flags = p->mixed_parts & 8 ? SPFX_UI_MIXED : 0},
+                                            .max = 100,
+                                            .step = 1,
+                                            .prefix = "Opaque",
+                                            .unit = "%"});
   if (phases & (SPFX_UI_EDIT_CHANGED | SPFX_UI_EDIT_COMMITTED | SPFX_UI_EDIT_CANCELLED)) {
     now.a = (float)alpha / 100;
     ses_property_set_parts(l->ses, &p->p, &now, 8,

@@ -92,6 +92,17 @@ bool ses_property_same(const spfx_property *p, const void *a, const void *b) {
   return same;
 }
 
+// Whether it is made of numbers that a person changes one by one.
+static bool is_floats(const spfx_property *p) {
+  switch (p->info->kind) {
+  case SPFX_KIND_VEC2:
+  case SPFX_KIND_VEC3:
+  case SPFX_KIND_COLOR:
+  case SPFX_KIND_RECT: return p->info->count <= 1;
+  default: return false;
+  }
+}
+
 const void *ses_property_get(ses_session *ses, const spfx_property *property, bool *mixed) {
   if (mixed) *mixed = false;
   size_t count;
@@ -104,6 +115,23 @@ const void *ses_property_get(ses_session *ses, const spfx_property *property, bo
     if (other) *mixed |= !ses_property_same(property, value, other);
   }
   return value;
+}
+
+unsigned ses_property_differing(ses_session *ses, const spfx_property *property) {
+  bool mixed = false;
+  const void *value = ses_property_get(ses, property, &mixed);
+  if (!mixed) return 0;
+  if (!is_floats(property)) return SES_WHOLE;
+  unsigned parts = 0;
+  size_t count;
+  ses_item *items = ses_chosen(ses, &count);
+  for (size_t i = 0; i + 1 < count; i++) {
+    const char *other = spfx_property_get(ses_world(ses), items[i].entity, property);
+    for (size_t k = 0; other && k < property->info->size / sizeof(float); k++)
+      if (memcmp((const char *)value + k * sizeof(float), other + k * sizeof(float), sizeof(float)) != 0)
+        parts |= 1u << k;
+  }
+  return parts;
 }
 
 static const char *type_name(const spfx_world *world, const spfx_property *p) {
@@ -187,16 +215,6 @@ bool ses_property_is_set(ses_session *ses, const spfx_property *property) {
 }
 
 // ---- Writing ----
-
-static bool is_floats(const spfx_property *p) {
-  switch (p->info->kind) {
-  case SPFX_KIND_VEC2:
-  case SPFX_KIND_VEC3:
-  case SPFX_KIND_COLOR:
-  case SPFX_KIND_RECT: return p->info->count <= 1;
-  default: return false;
-  }
-}
 
 static bool write_document(ses_session *ses, ses_item item, const spfx_property *p, const void *value) {
   spfx_at at = ses_at(ses, item.id);

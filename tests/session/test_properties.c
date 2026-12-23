@@ -113,6 +113,7 @@ TEST(several_things_change_together) {
   CHECK(property_of(&r, "transform.position", &p));
   CHECK_VEC3(vec3_of(&r, &p, &mixed), 0, 0, 0, 0);
   CHECK(mixed);
+  CHECK_INT(ses_property_differing(r.ses, &p), 1); // Only how far to the right they are.
   CHECK(ses_property_set_parts(r.ses, &p, &SPFX_VEC3(0, 3, 0), 2, SES_EDIT_LIVE));
   CHECK(ses_property_set_parts(r.ses, &p, &SPFX_VEC3(0, 4, 0), 2, SES_EDIT_DONE));
   CHECK_VEC3(local_of(&r, FOX), 0, 4, 0, 0);
@@ -121,6 +122,7 @@ TEST(several_things_change_together) {
   CHECK(ses_property_set(r.ses, &p, &SPFX_VEC3(0, 4, 2), SES_EDIT_DONE));
   CHECK_VEC3(local_of(&r, FOX), 0, 4, 2, 0);
   CHECK_VEC3(local_of(&r, TREES), 0, 4, 2, 0);
+  CHECK_INT(ses_property_differing(r.ses, &p), 0);
   CHECK(ses_undo(r.ses));
   char label[64];
   snprintf(label, sizeof(label), "Change %s", p.label);

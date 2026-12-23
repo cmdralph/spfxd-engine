@@ -155,6 +155,28 @@ TEST(a_number_typed_for_one_thing_stays_with_it) {
   }
 }
 
+// Nothing was changed before, so there is no finished step yet.
+TEST(the_first_change_of_all_can_be_taken_back_in_the_middle_of_it) {
+  desk d;
+  if (!desk_open(&d, "first", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  desk_choose_fox(&d);
+  double saved = desk_number(&d, "transform.position");
+  CHECK(!ses_can_undo(d.ses));
+  desk_move(&d, desk_place(&d, -6, 0.8f).x, desk_place(&d, -6, 0.8f).y);
+  desk_down(&d);
+  for (int i = 1; i <= 10; i++) desk_move(&d, d.pointer.x + 8, d.pointer.y);
+  CHECK(fabs(desk_number(&d, "transform.position") - saved) > 0.1);
+  CHECK(ses_can_undo(d.ses));
+  desk_key(&d, SPFX_UI_MOD_PRIMARY, 'z');
+  CHECK_NEAR(desk_number(&d, "transform.position"), saved, 1e-9);
+  desk_up(&d);
+  desk_frames(&d, 4);
+  CHECK_NEAR(desk_number(&d, "transform.position"), saved, 1e-9);
+  CHECK(!ses_can_undo(d.ses));
+  CHECK(!ses_unsaved(d.ses));
+  desk_close(&d);
+}
+
 TEST(a_drag_is_given_up_when_the_window_loses_the_keyboard) {
   desk d;
   if (!desk_open(&d, "lost", LOOK_CANVAS, LOOK_DARK, 1)) return;

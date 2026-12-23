@@ -2,6 +2,8 @@
 // game runs, the tools leave, because none of them does anything then (docs/design/pages.md).
 #include "look/parts.h"
 
+#include <math.h>
+
 #define NUMBER_W     56.0f // The room of the size of a step, and of the zoom (parts.c).
 #define WORD_W       80.0f // More than "problem" and "problems" take.
 #define COPY_IN_TEXT 8.0f  // More than "Playing a copy" takes, in heights of its text.
@@ -35,7 +37,9 @@ static void room(look *l) {
                                      .width = SPFX_UI_GROW,
                                      .height = LOOK_TOKEN(CONTROL_H),
                                      .role = SPFX_UI_ROLE_HIDDEN});
-  spfx_rect space = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui));
+  l->bar_room = spfx_ui_last_id(l->ui);
+  spfx_rect space = spfx_ui_rect_of(l->ui, l->bar_room);
+  l->bar_was = space.w;
   if (space.h <= 0) return; // Not laid out yet.
   int level = l->bar_level;
   if (space.w < 1 && level < LEAVES_WORD)
@@ -45,6 +49,12 @@ static void room(look *l) {
   if (level == l->bar_level) return;
   l->bar_level = level;
   spfx_ui_invalidate(l->ui, l->screen);
+}
+
+// What stands in the line may have become shorter since, and nothing else would look again.
+bool look_bar_moved(const look *l) {
+  return l->built_way == LOOK_PAGES && l->bar_room.id &&
+         fabsf(spfx_ui_rect_of(l->ui, l->bar_room).w - l->bar_was) > 0.5f;
 }
 
 static void tried(look *l) {

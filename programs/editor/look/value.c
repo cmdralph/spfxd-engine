@@ -13,6 +13,7 @@
 
 void look_tell(look *l, const look_prop *p, uint32_t phases, const void *value, unsigned parts) {
   if (phases & SPFX_UI_EDIT_BEGAN) {
+    l->held_unsaid = 0;
     l->held = p->id;
     l->held_with = look_chosen_key(l);
     l->holding = false;
@@ -108,8 +109,8 @@ static spfx_ui_size number_width(look_shape shape, int parts) {
 }
 
 // In a flat view a sentence leaves out what has no meaning there: how deep a thing stands, how thick it is,
-// and turning it out of the picture. As one bit for each part. What was changed there all the same is said.
-// Of several things that differ, the first one tells.
+// and turning it out of the picture. As one bit for each part. What was changed there all the same is said,
+// and so is what differs between several things.
 static unsigned unsaid_of(const look *l, const look_prop *p, double x, double y, double z) {
   if (ses_view_get_mode(l->ses) != SES_VIEW_2D) return 0;
   if (!strcmp(p->p.key, "transform.position")) return z == 0 ? 4 : 0;
@@ -120,8 +121,11 @@ static unsigned unsaid_of(const look *l, const look_prop *p, double x, double y,
 
 static unsigned unsaid(const look *l, const look_prop *p, const unsigned char *value) {
   if (p->p.info->kind != SPFX_KIND_VEC3) return 0;
+  // On the way to 0.5 there is a 0, and the field that it is typed into must live on.
+  if (l->held == p->id) return l->held_unsaid;
   return unsaid_of(l, p, number_at(p->p.info, value, 0), number_at(p->p.info, value, 1),
-                   number_at(p->p.info, value, 2));
+                   number_at(p->p.info, value, 2)) &
+         ~p->mixed_parts;
 }
 
 const char *look_as_said(look *l, const look_prop *p, const char *text) {
@@ -173,7 +177,7 @@ static void numbers(look *l, const look_prop *p, look_shape shape) {
         &(spfx_ui_number_desc){.box = {.label = axis ? look_text(l, "%s %s", p->p.label, axis) : p->p.label,
                                        .style = class_of(l, p, shape),
                                        .width = number_width(shape, parts),
-                                       .flags = p->mixed ? SPFX_UI_MIXED : 0},
+                                       .flags = p->mixed_parts >> part & 1 ? SPFX_UI_MIXED : 0},
                                .min = p->p.min,
                                .max = p->p.max,
                                .step = p->p.step > 0 ? p->p.step
@@ -185,6 +189,7 @@ static void numbers(look *l, const look_prop *p, look_shape shape) {
     if (!phases) continue;
     put_number(info, value, part, number);
     look_tell(l, p, phases, value, 1u << part);
+    if (l->held == p->id && (phases & SPFX_UI_EDIT_BEGAN)) l->held_unsaid = out;
   }
 }
 

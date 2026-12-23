@@ -66,6 +66,8 @@ bool ses_revert(ses_session *ses);
 // the open scene are undone and redone.
 const char *ses_undo_label(const ses_session *ses);
 const char *ses_redo_label(const ses_session *ses);
+// Whether ses_undo would do something: also while a change is still being made, which then goes back.
+bool ses_can_undo(const ses_session *ses);
 bool ses_undo(ses_session *ses);
 bool ses_redo(ses_session *ses);
 
@@ -173,6 +175,9 @@ bool ses_paste(ses_session *ses, const spfx_vec2 *pixel);
 size_t ses_properties(ses_session *ses, spfx_property *out, size_t max);
 // The value in the edited scene, or in the running game while playing. `mixed`: selected things differ.
 const void *ses_property_get(ses_session *ses, const spfx_property *property, bool *mixed);
+// Which numbers of a vector, rectangle or colour differ, as the bits of ses_property_set_parts. SES_WHOLE for
+// anything else that differs, and 0 if nothing does.
+unsigned ses_property_differing(ses_session *ses, const spfx_property *property);
 // The value in the edited scene, also while playing: what a tried one goes back to. An entity in it is the
 // running game's. NULL if the scene has no such thing or component. Valid until the next update or change.
 const void *ses_property_saved(ses_session *ses, const spfx_property *property, bool *mixed);

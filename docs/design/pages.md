@@ -34,7 +34,8 @@ Common rules are in `../design.md`. This file says only what is different here.
      and what it is in a line: "A sprite with the script player." If it is off, the line goes on, and no button stands
      beside the name: "It is off, so the game doesn't have it. *Switch it on*."
      If what it lies in is: "It is off because Coins is off, so the game doesn't have it. *Switch Coins on*."
-  2. **Where it is**: "Stands at [2.8], [1.0]." Without letters, and in a flat view without what is 0 in depth.
+  2. **Where it is**: "Stands at [2.8], [1.0]." Without letters, and in a flat view without what is 0 in depth
+     for all of them. While it is being changed it stays, also at 0.
   3. **What it does**: the script's fields as sentences. "Runs at [6 m/s]." "Jumps [2.5 m] high." With two scripts
      "What gate does" and "What solid does". What was set by hand has its dot in the page's margin, 14 before the text,
      while the pointer or the keyboard is in that part. A click on it goes back to the default, as everywhere.

@@ -99,8 +99,8 @@ Two ways back from a tried value, with the same meaning in all three arrangement
   stands in the menu of the value, and in the Workbench the click on the Saved column does it too. It has no key, since
   Keep and Discard have none, and no button in Canvas and Pages, where it would say almost the same as Discard and be
   needed rarely.
-* With several things chosen, one value is said only if it is true for every one of them, and "—" otherwise. A thing
-  whose value wasn't changed counts with the one it has. The words are then "Keep the tried values", "Back to what each
+* With several things chosen, one value is said only if it is true for every one of them, and "—" otherwise. Each number
+  of a place, a size or a turn counts for itself. A thing whose value wasn't changed counts with the one it has. The words are then "Keep the tried values", "Back to what each
   of them had" and "Go back to the saved values", and each thing gets its own.
 
 Rules for keys:

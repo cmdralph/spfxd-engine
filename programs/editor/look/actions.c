@@ -192,7 +192,7 @@ static const char *why_not(const look *l, look_do what) {
   switch (what) {
   case LOOK_DO_PAUSE:
   case LOOK_DO_STEP: return l->play == SES_PLAYING || l->play == SES_PAUSED ? NULL : "Nothing is playing.";
-  case LOOK_DO_UNDO: return ses_undo_label(l->ses) ? NULL : "There is nothing to take back.";
+  case LOOK_DO_UNDO: return ses_can_undo(l->ses) ? NULL : "There is nothing to take back.";
   case LOOK_DO_REDO: return ses_redo_label(l->ses) ? NULL : "There is nothing to do again.";
   case LOOK_DO_SAVE: return ses_unsaved(l->ses) ? NULL : "Everything is saved.";
   case LOOK_DO_REVERT:

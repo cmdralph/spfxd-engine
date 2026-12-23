@@ -54,9 +54,10 @@ typedef struct look_prop {
   uint64_t id; // Of its key.
   const void *value;
   bool mixed, set;
-  bool tuned;    // Tried while playing and neither kept nor discarded.
-  bool live;     // And that try is what the control shows, because the game still runs.
-  size_t change; // Its place in look.tried.
+  unsigned mixed_parts; // Which numbers of it are (ses_property_differing).
+  bool tuned;           // Tried while playing and neither kept nor discarded.
+  bool live;            // And that try is what the control shows, because the game still runs.
+  size_t change;        // Its place in look.tried.
   // What a tuned one was while the game runs, and what was tried after it, for people. LOOK_DIFFERENT if that
   // isn't the same for all chosen things.
   const char *other;
@@ -308,6 +309,7 @@ struct look {
   bool stale_theme;
   uint64_t named; // The window's title, as a number.
   uint64_t news;  // What there was to tell when the last frame was made.
+  bool was_busy;  // Something moved by itself then.
 
   // Read once per build.
   look_block *text;
@@ -376,7 +378,8 @@ struct look {
   bool holding;       // A value is being dragged or typed,
   uint64_t held_with; // with this chosen (look_chosen_key).
   uint64_t held;
-  look_hsv picked; // The hue a grey was mixed from.
+  unsigned held_unsaid; // The numbers that its sentence left out when that began (value.c).
+  look_hsv picked;      // The hue a grey was mixed from.
 
   // The outline.
   look_family family;
@@ -468,6 +471,8 @@ struct look {
   float rest_height;     // and how high it is when it is.
   bool to_scene;         // The link to the scene's page was pressed. Chosen nothing once the screen is built.
   int bar_level;         // How much has left the line under the scene for want of room.
+  spfx_ui_id bar_room;   // The room that is left in it, zero without that line,
+  float bar_was;         // and how wide it was when that was decided.
   uint64_t index_cursor; // The entry of the index that the keyboard is on.
   bool index_go;         // It gets the keyboard with this build.
   bool index_chose;      // The next choice was made in the index, so the keyboard stays where it is.

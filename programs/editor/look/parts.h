@@ -366,9 +366,10 @@ look_do look_para_show(look *l, const char *id, const look_para *p);
 // A property as a sentence with its value in it.
 void look_prose_prop(look *l, const look_prop *p);
 
-void look_pages_bar(look *l);                       // The line under the scene.
-void look_pages_head(look *l, bool narrow);         // Where it lies, the name, what it is.
-void look_pages_thing(look *l);                     // What the page says about its thing.
+void look_pages_bar(look *l);               // The line under the scene.
+bool look_bar_moved(const look *l);         // Its room is another one than what stands in it was chosen for.
+void look_pages_head(look *l, bool narrow); // Where it lies, the name, what it is.
+void look_pages_thing(look *l);             // What the page says about its thing.
 bool look_pages_says(const look *l, size_t change); // The page shows this tried value with its ways out.
 void look_pages_scene(look *l);                     // And about the scene, with nothing chosen.
 

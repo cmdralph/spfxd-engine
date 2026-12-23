@@ -1,0 +1,124 @@
+// The numbers in the sentences of a page, and what stands beside them, while they are being changed.
+#include "editor/support.h"
+
+#include "session/internal.h"
+
+#include <math.h>
+
+static bool open_page(desk *d, const char *name) {
+  return desk_open(d, name, LOOK_PAGES, LOOK_LIGHT, 1);
+}
+
+static spfx_vec3 vector_of(desk *d, const char *key) {
+  for (size_t i = 0; i < d->look->prop_count; i++)
+    if (!strcmp(d->look->props[i].p.key, key)) return *(const spfx_vec3 *)d->look->props[i].value;
+  test_fail(__FILE__, __LINE__, "nothing chosen has %s", key);
+  return (spfx_vec3){NAN, NAN, NAN};
+}
+
+// ---- Numbers that a sentence leaves out at zero ----
+
+// The Well stands behind the others, so its sentence says how deep.
+TEST(a_depth_can_be_typed_through_zero) {
+  desk d;
+  if (!open_page(&d, "depth-typed")) return;
+  desk_select(&d, "Well");
+  size_t things = desk_things(&d);
+  if (!desk_press(&d, "Position/Position Z")) return desk_close(&d);
+  desk_key(&d, SPFX_UI_MOD_PRIMARY, 'a');
+  desk_type(&d, "0");
+  desk_frames(&d, 4);
+  CHECK_NEAR(vector_of(&d, "transform.position").z, 0, 0);
+  CHECK(desk_has(&d, "Position/Position Z"));
+  desk_key(&d, 0, SPFX_UI_KEY_BACKSPACE); // It takes the digit, not the Well.
+  CHECK_INT(desk_things(&d), things);
+  desk_type(&d, "0");
+  desk_type(&d, ".5");
+  desk_key(&d, 0, SPFX_UI_KEY_ENTER);
+  desk_frames(&d, 4);
+  CHECK_NEAR(vector_of(&d, "transform.position").z, 0.5, 1e-6);
+  CHECK(!d.ses->live.on);
+  // Left at zero, it goes as it does everywhere.
+  desk_type_number(&d, "Position/Position Z", "0");
+  CHECK(!d.ses->live.on);
+  CHECK(!desk_has(&d, "Position/Position Z"));
+  CHECK(ses_undo(d.ses) && ses_undo(d.ses));
+  CHECK(!ses_undo(d.ses)); // Two values were typed, so there are two steps.
+  desk_frames(&d, 4);
+  CHECK_NEAR(vector_of(&d, "transform.position").z, -0.6, 1e-6);
+  desk_close(&d);
+}
+
+TEST(a_depth_can_be_dragged_through_zero_also_while_playing) {
+  desk d;
+  if (!open_page(&d, "depth-dragged")) return;
+  desk_select(&d, "Well");
+  for (int playing = 0; playing < 2; playing++) {
+    if (playing) desk_play(&d);
+    spfx_rect box;
+    if (!desk_find(&d, "Position/Position Z", &box)) break;
+    float x = box.x + box.w / 2, y = box.y + box.h / 2;
+    bool was_zero = false;
+    desk_move(&d, x, y);
+    desk_down(&d);
+    for (int i = 1; i <= 150; i++) {
+      desk_move(&d, x + (float)i, y);
+      was_zero |= !(fabsf(vector_of(&d, "transform.position").z) > 0);
+    }
+    float held = vector_of(&d, "transform.position").z;
+    desk_up(&d);
+    desk_frames(&d, 4);
+    CHECK(was_zero); // Or this shows nothing.
+    CHECK(held > 0);
+    CHECK_NEAR(vector_of(&d, "transform.position").z, held, 0);
+    CHECK(!d.look->held);
+    CHECK(!d.ses->live.on);
+    if (!playing) CHECK(ses_undo(d.ses));
+    desk_frames(&d, 4);
+  }
+  desk_stop(&d);
+  desk_close(&d);
+}
+
+// ---- Several things ----
+
+TEST(only_the_numbers_that_differ_are_shown_as_different) {
+  desk d;
+  if (!open_page(&d, "ledges")) return;
+  desk_select(&d, "Low ledge");
+  ses_select_item(d.ses, desk_item(&d, "High ledge"), SES_SELECT_ADD);
+  spfx_ui_invalidate(d.look->ui, d.look->screen);
+  desk_frames(&d, 4);
+  CHECK(!desk_shows(&d, "3.5"));
+  desk_type_number(&d, "Position/Position X", "3.5");
+  CHECK(desk_shows(&d, "3.5")); // It is the same for both now, though their heights aren't.
+  CHECK(!desk_has(&d, "Position/Position Z"));
+  // How deep they stand is said as soon as one of them stands deeper, whichever was chosen last.
+  desk_select(&d, "Well");
+  ses_select_item(d.ses, desk_item(&d, "Low ledge"), SES_SELECT_ADD);
+  spfx_ui_invalidate(d.look->ui, d.look->screen);
+  desk_frames(&d, 4);
+  CHECK_NEAR(vector_of(&d, "transform.position").z, 0, 0);
+  CHECK(desk_has(&d, "Position/Position Z"));
+  desk_close(&d);
+}
+
+// ---- The line under the scene ----
+
+TEST(the_line_takes_back_its_tools_when_what_was_tried_is_gone) {
+  desk d;
+  if (!open_page(&d, "line-back")) return;
+  desk_select(&d, "Fox");
+  CHECK(desk_has(&d, "controls/zoom"));
+  desk_play(&d);
+  desk_type_number(&d, "Position/Position X", "-5");
+  desk_stop(&d);
+  desk_key(&d, 0, SPFX_UI_KEY_ESCAPE);
+  desk_frames(&d, 20);
+  CHECK(!desk_has(&d, "controls/zoom")); // Or this shows nothing.
+  CHECK(desk_press(&d, "controls/Discard"));
+  desk_frames(&d, 20); // And the pointer rests.
+  CHECK(!desk_has(&d, "controls/Discard"));
+  CHECK(desk_has(&d, "controls/zoom"));
+  desk_close(&d);
+}

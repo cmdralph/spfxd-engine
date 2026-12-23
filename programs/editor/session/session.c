@@ -322,6 +322,11 @@ const char *ses_redo_label(const ses_session *ses) {
   return has_history(ses) ? spfx_doc_redo_label(ses->store, ses->scene) : NULL;
 }
 
+bool ses_can_undo(const ses_session *ses) {
+  bool changing = ses->live.on || ses->held.hold == SES_HOLD_MOVE;
+  return has_history(ses) && (changing || spfx_doc_undo_label(ses->store, ses->scene));
+}
+
 static bool step(ses_session *ses, bool (*take)(spfx_store *store, spfx_id focus)) {
   if (!has_history(ses)) return false;
   // In the middle of a change, that change is what goes back.
