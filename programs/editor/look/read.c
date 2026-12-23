@@ -66,9 +66,8 @@ uint64_t look_hash(const char *text) {
 const char *look_kind_word(const look *l, ses_kind kind) {
   (void)l;
   static const char *const words[] = {
-      [SES_KIND_EMPTY] = "Empty thing", [SES_KIND_SPRITE] = "Picture",
-      [SES_KIND_MESH] = "Model",        [SES_KIND_LIGHT] = "Light",
-      [SES_KIND_CAMERA] = "Camera",     [SES_KIND_ENVIRONMENT] = "Surroundings",
+      [SES_KIND_EMPTY] = "Empty thing", [SES_KIND_SPRITE] = "Sprite", [SES_KIND_MESH] = "Model",
+      [SES_KIND_LIGHT] = "Light",       [SES_KIND_CAMERA] = "Camera", [SES_KIND_ENVIRONMENT] = "Surroundings",
       [SES_KIND_GROUP] = "Group"};
   return words[kind];
 }

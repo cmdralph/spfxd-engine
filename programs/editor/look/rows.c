@@ -4,8 +4,10 @@
 void look_set_mark(look *l, size_t prop) {
   const look_prop *p = &l->props[prop];
   bool can = p->set && l->play == SES_EDITING;
-  spfx_ui_box box = {
-      .id = "mark", .width = SPFX_UI_PT(14), .height = SPFX_UI_PT(18), .style = l->classes[LOOK_DOT]};
+  spfx_ui_box box = {.id = "mark",
+                     .width = SPFX_UI_PT(LOOK_MARK_W),
+                     .height = SPFX_UI_PT(18),
+                     .style = l->classes[LOOK_DOT]};
   if (!can) {
     box.role = SPFX_UI_ROLE_HIDDEN;
     spfx_ui_leaf(l->ui, &box);

@@ -85,6 +85,23 @@ static spfx_ui_size width_of(look_shape shape) {
   return (spfx_ui_size){.kind = SPFX_UI_SIZE_FIT, .min = 8}; // As wide as its digits.
 }
 
+// In a flat view a sentence leaves out what has no meaning there: how deep a thing stands, how thick it is,
+// and turning it out of the picture. As one bit for each part. What was changed there all the same is said.
+static unsigned unsaid(const look *l, const look_prop *p, const unsigned char *value) {
+  if (p->mixed || p->p.info->kind != SPFX_KIND_VEC3 || ses_view_get_mode(l->ses) != SES_VIEW_2D) return 0;
+  double x = number_at(p->p.info, value, 0), y = number_at(p->p.info, value, 1),
+         z = number_at(p->p.info, value, 2);
+  if (!strcmp(p->p.key, "transform.position")) return z == 0 ? 4 : 0;
+  if (!strcmp(p->p.key, "transform.scale")) return z == 1 ? 4 : 0;
+  if (!strcmp(p->p.key, "transform.rotation")) return x == 0 && y == 0 ? 3 : 0;
+  return 0;
+}
+
+static void comma(look *l) {
+  spfx_ui_label(l->ui, ",",
+                &(spfx_ui_box){.id = "comma", .role = SPFX_UI_ROLE_HIDDEN, .flags = SPFX_UI_GLUE});
+}
+
 static void numbers(look *l, const look_prop *p, look_shape shape) {
   const spfx_field_info *info = p->p.info;
   static const char *const axes[] = {"X", "Y", "Z"}, *const sides[] = {"X", "Y", "W", "H"};
@@ -92,9 +109,13 @@ static void numbers(look *l, const look_prop *p, look_shape shape) {
   memcpy(value, p->value, info->size);
   int parts = parts_of(info);
   bool whole = info->kind == SPFX_KIND_I32 || info->kind == SPFX_KIND_U32;
-  // Four letters don't fit in a table, and two of four would only confuse.
-  bool letters = parts < 4 || shape != LOOK_IN_CELL;
+  // Four letters don't fit in a table, two of four would only confuse, and nobody says them in a sentence.
+  bool said = shape == LOOK_IN_SENTENCE, letters = !said && (parts < 4 || shape != LOOK_IN_CELL), any = false;
+  unsigned out = said ? unsaid(l, p, value) : 0;
   for (int part = 0; part < parts; part++) {
+    if (out >> part & 1) continue;
+    if (said && any) comma(l);
+    any = true;
     const char *axis = parts == 1 ? NULL : info->kind == SPFX_KIND_RECT ? sides[part] : axes[part];
     double number = number_at(info, value, part);
     uint32_t phases = spfx_ui_number(

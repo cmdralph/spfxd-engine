@@ -191,6 +191,16 @@ void ui_focus_settle(ui_surface *surface, uint64_t pass) {
 
 // ---- Popups ----
 
+bool ui_focus_within(const ui_surface *surface, const ui_node *node) {
+  const ui_node *at = ui_node_by_id(surface, surface->focus);
+  // Popups lie in a layer of their own, so from each the way goes on where it was opened.
+  for (int i = surface->popup_count; at && i-- > 0 && !ui_within(at, node);) {
+    const ui_node *popup = ui_node_by_id(surface, surface->popups[i].id);
+    if (popup && ui_within(at, popup)) at = ui_node_by_id(surface, surface->popups[i].from);
+  }
+  return at && ui_within(at, node);
+}
+
 int ui_popup_index(const ui_surface *surface, uint64_t id) {
   for (int i = 0; id && i < surface->popup_count; i++)
     if (surface->popups[i].id == id) return i;
@@ -219,7 +229,11 @@ void ui_popup_push(spfx_ui *ui, ui_surface *surface, uint64_t id, bool modal) {
     return;
   }
   surface->popups[surface->popup_count++] =
-      (ui_popup){.id = id, .focus_before = surface->focus, .opened = ui->pass, .modal = modal};
+      (ui_popup){.id = id,
+                 .focus_before = surface->focus,
+                 .from = ui->building == surface ? ui_at(surface, ui->stack[ui->depth])->id : 0,
+                 .opened = ui->pass,
+                 .modal = modal};
   surface->dirty = true;
 }
 
