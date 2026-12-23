@@ -14,6 +14,32 @@ void look_ask(look *l, look_do what, size_t index) {
   if (l->todo) return; // One press does one thing.
   l->todo = what;
   l->todo_index = index;
+  l->todo_of = LOOK_OF_ONE;
+}
+
+void look_ask_row(look *l, look_do what, size_t prop, bool to_saved) {
+  if (l->todo) return;
+  look_ask(l, what, prop);
+  l->todo_of = to_saved ? LOOK_OF_SAVED : LOOK_OF_ROW;
+}
+
+// For one tried value, or for a row, which stands for everything that is chosen.
+static void keep_or_discard(look *l, bool keep, size_t index) {
+  if (l->todo_of == LOOK_OF_ONE) {
+    if (keep)
+      ses_tune_keep(l->ses, index);
+    else
+      ses_tune_discard(l->ses, index);
+    return;
+  }
+  if (index >= l->prop_count) return;
+  const spfx_property *p = &l->props[index].p;
+  if (keep)
+    ses_property_keep(l->ses, p);
+  else if (l->todo_of == LOOK_OF_SAVED)
+    ses_property_restore(l->ses, p);
+  else
+    ses_property_discard(l->ses, p);
 }
 
 void look_say(look *l, const char *format, ...) {
@@ -59,16 +85,21 @@ void look_go(look *l) {
 
 static void next_problem(look *l) {
   look_saw_all(l); // Whoever goes through them knows how many there are.
+  // On from the last one, or from where it stood if it has been solved since.
+  size_t from = l->problem_open ? l->problem_at : 0;
+  for (size_t i = 0; i < l->problem_count; i++)
+    if (l->problem_open && l->problems[i].key == l->problem_open) from = i + 1;
   size_t first = l->problem_count, after = l->problem_count;
   for (size_t i = 0; i < l->problem_count; i++) {
     if (l->problems[i].severity == SPFX_NOTE) continue;
     if (first == l->problem_count) first = i;
-    if (after == l->problem_count && l->problem_open && i + 1 > (size_t)l->problem_open) after = i;
+    if (after == l->problem_count && i >= from) after = i;
   }
   size_t to = after < l->problem_count ? after : first;
   if (to == l->problem_count) return;
-  l->problem_open = (int)to + 1;
-  l->seen_problem = l->problems[to].key;
+  l->problem_at = to;
+  l->seen_problem = l->problem_open = l->problems[to].key;
+  l->strip_reveal = true;
   l->trouble_open = false;
   const look_node *thing = look_node_of(l, look_node_id(l->problems[to].item));
   if (thing) {
@@ -283,12 +314,9 @@ static void do_it(look *l, look_do what, size_t index) {
     l->seen_problem = l->going = l->problems[index].key;
     spfx_app_redraw(l->app);
     break;
-  case LOOK_DO_FIX:
-    ses_fix_problem(ses, index);
-    l->problem_open = 0;
-    break;
-  case LOOK_DO_KEEP: ses_tune_keep(ses, index); break;
-  case LOOK_DO_DISCARD: ses_tune_discard(ses, index); break;
+  case LOOK_DO_FIX: ses_fix_problem(ses, index); break;
+  case LOOK_DO_KEEP: keep_or_discard(l, true, index); break;
+  case LOOK_DO_DISCARD: keep_or_discard(l, false, index); break;
   case LOOK_DO_KEEP_ALL: ses_tune_keep(ses, SPFX_TUNED_ALL); break;
   case LOOK_DO_DISCARD_ALL: ses_tune_discard(ses, SPFX_TUNED_ALL); break;
   }

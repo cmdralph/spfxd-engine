@@ -468,7 +468,7 @@ void canvas_card(look *l) {
   bool pinned = l->sides.right > 0;
   if (!l->chosen_count) l->card_for = l->sheet_for = 0;
   l->low = 0;
-  uint64_t now = l->chosen_count ? look_node_id(l->chosen) + l->chosen_count : 0;
+  uint64_t now = look_chosen_key(l);
   if (pinned)
     at_side(l, now);
   else if (!l->chosen_count || l->scene.w <= 0)

@@ -24,8 +24,8 @@ void look_set_mark(look *l, size_t prop) {
 
 // Under the line it belongs to, on the same two edges: the other value under the name, the ways out under the
 // field.
-static void was_line(look *l, const look_prop *p) {
-  const look_tried *c = &l->tried[p->change];
+static void was_line(look *l, size_t prop) {
+  const look_prop *p = &l->props[prop];
   const char *word, *other = look_other(l, p, &word);
   (void)word; // It begins a line here.
   float small = spfx_ui_points(l->ui, SPFX_UI_N_TEXT_S);
@@ -43,11 +43,11 @@ static void was_line(look *l, const look_prop *p) {
   if (spfx_ui_button(l->ui, "Keep",
                      &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET,
                                     .text_size = small,
-                                    .tip = c->cannot_keep ? c->cannot_keep : "Write it into the scene",
-                                    .flags = c->cannot_keep ? SPFX_UI_DISABLED : 0}))
-    look_ask(l, LOOK_DO_KEEP, p->change);
+                                    .tip = p->cannot_keep ? p->cannot_keep : "Write it into the scene",
+                                    .flags = p->cannot_keep ? SPFX_UI_DISABLED : 0}))
+    look_ask_row(l, LOOK_DO_KEEP, prop, false);
   if (spfx_ui_button(l->ui, "Discard", &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET, .text_size = small}))
-    look_ask(l, LOOK_DO_DISCARD, p->change);
+    look_ask_row(l, LOOK_DO_DISCARD, prop, false);
   spfx_ui_end(l->ui);
 }
 
@@ -76,7 +76,7 @@ void look_form_row(look *l, size_t prop) {
   spfx_ui_end(l->ui);
   spfx_ui_end(l->ui);
   // It waits until the hand has let go, so that nothing moves under it.
-  if (p->tuned && l->held != p->id) was_line(l, p);
+  if (p->tuned && l->held != p->id) was_line(l, prop);
   spfx_ui_end(l->ui);
 }
 
@@ -184,7 +184,7 @@ bool look_form_shows_tried(const look *l, bool few, size_t change) {
   for (size_t i = 0; i < l->section_count; i++) {
     const look_section *s = &l->sections[i];
     for (size_t p = s->first; p < s->first + s->count; p++)
-      if (l->props[p].tuned && l->props[p].change == change) return shows(l, s, p, few);
+      if (l->tried[change].row && l->props[p].id == l->tried[change].row) return shows(l, s, p, few);
   }
   return false;
 }

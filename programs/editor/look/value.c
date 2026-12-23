@@ -9,6 +9,7 @@
 static void tell(look *l, const look_prop *p, uint32_t phases, const void *value) {
   if (phases & SPFX_UI_EDIT_BEGAN) {
     l->held = p->id;
+    l->held_with = look_chosen_key(l);
     l->holding = false;
   }
   if (phases & SPFX_UI_EDIT_CHANGED) {
@@ -19,6 +20,10 @@ static void tell(look *l, const look_prop *p, uint32_t phases, const void *value
   // An edit that changed nothing leaves nothing behind, not even a value that now counts as set.
   if (l->holding)
     ses_property_set(l->ses, &p->p, value, phases & SPFX_UI_EDIT_CANCELLED ? SES_EDIT_CANCEL : SES_EDIT_DONE);
+  look_value_take(l);
+}
+
+void look_value_take(look *l) {
   l->holding = false;
   l->held = 0;
 }
@@ -234,14 +239,6 @@ void look_plain_value(look *l, const char *text, const spfx_ui_box *box) {
   spfx_ui_label(l->ui, text, &b);
 }
 
-static void other_thing(look *l, const look_prop *p) {
-  spfx_entity entity;
-  memcpy(&entity, p->value, sizeof(entity));
-  ses_row row;
-  bool known = entity.id && ses_row_of(l->ses, (ses_item){.entity = entity}, &row);
-  look_plain_value(l, known ? row.name : "nothing", NULL);
-}
-
 void look_value(look *l, const look_prop *p, look_shape shape) {
   if (!p->value) return;
   if (p->p.info->count > 1) { // Lists can't be changed here yet, so they don't look as if they could.
@@ -256,7 +253,7 @@ void look_value(look *l, const look_prop *p, look_shape shape) {
   case SPFX_KIND_COLOR: look_color(l, p, shape); break;
   case SPFX_KIND_ASSET: file_of(l, p, shape); break;
   case SPFX_KIND_STRING: words(l, p, shape); break;
-  case SPFX_KIND_ENTITY: other_thing(l, p); break;
+  case SPFX_KIND_ENTITY: look_plain_value(l, look_formatted(l, &p->p, p->value), NULL); break;
   case SPFX_KIND_NONE: break;
   default: numbers(l, p, shape); break;
   }
