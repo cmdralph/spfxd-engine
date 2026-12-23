@@ -86,6 +86,7 @@ static const char *field_of(ses_session *ses, const spfx_diag *d) {
     return quoted(ses, text, "know: \"");
   if (is(d->code, "import.scene-name")) return "name";
   if (is(d->code, "import.scene-tag")) return "tags";
+  if (is(d->code, "import.scene-active")) return "active";
   if (is(d->code, "import.scene-script")) return quoted(ses, text, "has \""); // The slot, if it names one.
   return NULL;
 }

@@ -273,3 +273,56 @@ TEST(the_example_project_cooks_but_for_its_prefabs) {
   CHECK(!fixture_cook(&f, spfx_project_find(f.project, "scenes/level1.scene.toml"), &level));
   fixture_stop(&f);
 }
+
+static spfx_entity loaded(const spfx_world *world, const fixture *f, const char *object) {
+  return spfx_find_stable(world, spfx_id_derive(f->scene, spfx_id_parse(object)));
+}
+
+TEST(a_switched_off_entity_is_cooked_off_with_what_is_below_it) {
+  fixture f;
+  CHECK(fixture_start(
+      &f, "off",
+      "\n[entity.59zt24mnpzx4]\nname = \"Lights\"\nactive = false\n"
+      "\n[entity.5a7z3dj8fssz]\nname = \"Sun\"\nparent = \"59zt24mnpzx4\"\nlight.kind = \"sun\"\n"
+      "\n[entity.1hy43kwjrp1x]\nname = \"Lamp\"\nparent = \"59zt24mnpzx4\"\nactive = false\n"
+      "\n[entity.25b9ee0zbgj0]\nname = \"Player\"\nactive = true\n"));
+  blob cooked;
+  CHECK(fixture_cook(&f, f.scene, &cooked));
+  // As a program without the editor loads it.
+  spfx_world *world = spfx_world_create(NULL);
+  spfx_prefab *scene = spfx_prefab_load(spfx_world_registry(world), cooked.payload, (spfx_diag_sink){0});
+  CHECK(scene != NULL);
+  spfx_instantiate(world, scene, NULL);
+  CHECK(!spfx_active(world, loaded(world, &f, "59zt24mnpzx4")));
+  CHECK(!spfx_active(world, loaded(world, &f, "5a7z3dj8fssz")));
+  CHECK(!spfx_active(world, loaded(world, &f, "1hy43kwjrp1x")));
+  CHECK(spfx_active(world, loaded(world, &f, "25b9ee0zbgj0")));
+  // A child keeps its own value.
+  spfx_set_active(world, loaded(world, &f, "59zt24mnpzx4"), true);
+  CHECK(spfx_active(world, loaded(world, &f, "5a7z3dj8fssz")));
+  CHECK(!spfx_active(world, loaded(world, &f, "1hy43kwjrp1x")));
+  CHECK_INT(f.reports.errors, 0);
+  spfx_prefab_destroy(scene);
+  spfx_world_destroy(world);
+  fixture_stop(&f);
+}
+
+TEST(an_active_that_is_no_bool_is_reported_and_the_entity_stays_on) {
+  static const char *const WRONG[] = {"\"no\"", "0", "[false]"};
+  for (int i = 0; i < 3; i++) {
+    char objects[256];
+    snprintf(objects, sizeof(objects), "\n[entity.59zt24mnpzx4]\nname = \"Lamp\"\nactive = %s\n", WRONG[i]);
+    fixture f;
+    CHECK(fixture_start(&f, "off-wrong", objects));
+    reports_clear(&f.reports);
+    view *v = view_new(&f);
+    CHECK(v->world != NULL);
+    if (!v->world) return;
+    CHECK(spfx_active(v->world, loaded(v->world, &f, "59zt24mnpzx4")));
+    CHECK(reported(&v->reports, "import.scene-active") || reported(&f.reports, "import.scene-active"));
+    CHECK(strstr(v->reports.all, "Lamp") || strstr(f.reports.all, "Lamp"));
+    CHECK(strstr(v->reports.all, "main.scene.toml") || strstr(f.reports.all, "main.scene.toml"));
+    view_free(&f, v);
+    fixture_stop(&f);
+  }
+}
