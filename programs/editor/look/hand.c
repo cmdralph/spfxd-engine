@@ -98,6 +98,7 @@ static void press(look *l, const spfx_event *event) {
   if (play == SES_STARTING || (play == SES_PLAYING && !p.command)) return;
   if (play == SES_PLAYING) p.command = false;
   spfx_ui_focus(l->ui, (spfx_ui_id){0});
+  look_value_take(l); // The press ends the change, and may choose something else or begin a drag.
   if (l->placing.name[0] && p.button == SPFX_BUTTON_LEFT && !p.space) {
     look_place_down(l, &p.position, p.shift);
     return;

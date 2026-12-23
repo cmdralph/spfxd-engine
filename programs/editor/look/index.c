@@ -342,6 +342,8 @@ void look_index(look *l, float width, float height) {
   look_list_empty(l);
   spfx_ui_list_begin(l->ui, "Everything in the scene",
                      &(spfx_ui_list_desc){.count = (int64_t)rows,
+                                          // A row holds several things, and must not answer as one.
+                                          .row_style = l->classes[LOOK_SIDE],
                                           .box = {.style = l->classes[LOOK_SIDE],
                                                   .width = SPFX_UI_GROW,
                                                   .height = SPFX_UI_GROW,

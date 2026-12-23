@@ -33,7 +33,7 @@ static bool has_files(look *l) {
 
 void look_add_button(look *l) {
   look_icon_button(l, SPFX_UI_ICON_PLUS, "Add something", LOOK_DO_ADD, false);
-  bool open = look_list_opens(l, LOOK_LIST_ADD);
+  bool open = look_list_opens(l, LOOK_LIST_ADD); // Only then is it worth going through all files.
   const look_node *in = look_node_of(l, look_node_id(l->add_to));
   look_carry carry = {0};
   int64_t chosen = look_pick_list(
@@ -42,12 +42,13 @@ void look_add_button(look *l) {
                            .hidden = l->placing.carried,
                            .lines = lines,
                            .above = in ? look_text(l, "Goes into %s", look_short(l, in->row.name)) : NULL,
-                           .below = has_files(l) ? NULL
-                                                 : "Put pictures and models into the project's folder, and "
-                                                   "they are listed here.",
+                           .below = !open || has_files(l)
+                                        ? NULL
+                                        : "Put pictures and models into the project's folder, and "
+                                          "they are listed here.",
                            .carry = &carry});
-  size_t count;
-  const ses_new *all = creatable(l, &count);
+  size_t count = 0;
+  const ses_new *all = chosen >= 0 || carry.on ? creatable(l, &count) : NULL;
   if (chosen >= 0 && (size_t)chosen < count) {
     spfx_ui_focus(l->ui, (spfx_ui_id){0}); // Enter means the scene now, and not the button.
     look_place_start(l, &all[chosen], false);

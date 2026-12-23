@@ -83,9 +83,13 @@ static size_t bytes_of(const spfx_property *p) {
   return (size_t)p->info->size * (p->info->count ? p->info->count : 1);
 }
 
-static bool differs(const spfx_property *p, const void *a, const void *b) {
-  return p->info->kind == SPFX_KIND_STRING ? strncmp(a, b, p->info->size) != 0
-                                           : memcmp(a, b, bytes_of(p)) != 0;
+bool ses_property_same(const spfx_property *p, const void *a, const void *b) {
+  if (p->info->kind != SPFX_KIND_STRING) return !memcmp(a, b, bytes_of(p));
+  bool same = true;
+  for (size_t at = 0; same && at < bytes_of(p);
+       at += p->info->size) // What stands behind its end says nothing.
+    same = !strncmp((const char *)a + at, (const char *)b + at, p->info->size);
+  return same;
 }
 
 const void *ses_property_get(ses_session *ses, const spfx_property *property, bool *mixed) {
@@ -97,7 +101,7 @@ const void *ses_property_get(ses_session *ses, const spfx_property *property, bo
   const void *value = spfx_property_get(world, items[count - 1].entity, property);
   for (size_t i = 0; value && mixed && i + 1 < count; i++) {
     const void *other = spfx_property_get(world, items[i].entity, property);
-    if (other) *mixed |= differs(property, value, other);
+    if (other) *mixed |= !ses_property_same(property, value, other);
   }
   return value;
 }
@@ -133,20 +137,26 @@ static const void *running_entities(ses_session *ses, const spfx_property *p, co
   return out;
 }
 
+// A thing of the running game in the edited scene. Zero if the game made it.
+static spfx_entity before_play(ses_session *ses, ses_item item) {
+  return item.id.value ? spfx_find_stable(ses->edit, ses_stable(ses, item.id)) : (spfx_entity){0};
+}
+
 const void *ses_property_saved(ses_session *ses, const spfx_property *property, bool *mixed) {
   if (!ses_running(ses)) return ses_property_get(ses, property, mixed);
   if (mixed) *mixed = false;
   size_t count;
   ses_item *items = ses_chosen(ses, &count);
   const void *value = NULL;
+  const spfx_property *p = NULL;
   for (size_t i = property ? count : 0; i-- > 0;) { // The one selected last is the one that is shown.
-    spfx_entity entity =
-        items[i].id.value ? spfx_find_stable(ses->edit, ses_stable(ses, items[i].id)) : (spfx_entity){0};
-    const spfx_property *p = entity.id ? edited(ses, entity, property) : NULL;
-    const void *one = p ? spfx_property_get(ses->edit, entity, p) : NULL;
+    spfx_entity entity = before_play(ses, items[i]);
+    // Looked up once. The others have the same component, or none, and are only read.
+    if (i + 1 == count) p = entity.id ? edited(ses, entity, property) : NULL;
+    const void *one = p && entity.id ? spfx_property_get(ses->edit, entity, p) : NULL;
     if (i + 1 == count) value = one;
     if (!value || !mixed) break;
-    if (one) *mixed |= differs(property, value, one);
+    if (one) *mixed |= !ses_property_same(property, value, one);
   }
   return value && property->info->kind == SPFX_KIND_ENTITY ? running_entities(ses, property, value) : value;
 }
@@ -472,20 +482,79 @@ void ses_tune_discard(ses_session *ses, size_t index) {
   spfx_tune_discard(ses->inspector, ses_running(ses) ? ses_world(ses) : NULL, index);
 }
 
-bool ses_property_tuned(ses_session *ses, const spfx_property *property, size_t *index) {
-  ses_item item = shown(ses);
-  if (!item.entity.id || !property) return false;
+// Whether a tried value is this property of this thing.
+static bool is_tuned(ses_session *ses, const spfx_tuned *tuned, ses_item item, const spfx_property *p) {
+  if (strcmp(tuned->property.key, p->key) != 0) return false;
   spfx_id stable = ses_stable(ses, item.id);
-  size_t count = spfx_tune_list(ses->inspector, NULL, 0);
-  spfx_tuned *list = ses_arena_alloc(ses->frame, count * sizeof(*list));
-  count = spfx_tune_list(ses->inspector, list, count);
-  for (size_t i = 0; i < count; i++) {
-    if (list[i].entity.value != stable.value || strcmp(list[i].property.key, property->key) != 0) continue;
-    // Things made by the game have no lasting ID; their names are all there is to tell them by.
-    if (!stable.value && strcmp(list[i].entity_name, spfx_entity_name(ses_world(ses), item.entity)) != 0)
-      continue;
-    if (index) *index = i;
-    return true;
+  if (tuned->entity.value != stable.value) return false;
+  // Things made by the game have no lasting ID; their names are all there is to tell them by.
+  return stable.value || !strcmp(tuned->entity_name, spfx_entity_name(ses_world(ses), item.entity));
+}
+
+size_t ses_property_tuned(ses_session *ses, const spfx_property *property, size_t *out, size_t max) {
+  size_t count, found = 0;
+  ses_item *items = ses_chosen(ses, &count);
+  size_t listed = property ? spfx_tune_list(ses->inspector, NULL, 0) : 0;
+  if (!listed || !count) return 0;
+  spfx_tuned *list = ses_arena_alloc(ses->frame, listed * sizeof(*list));
+  listed = spfx_tune_list(ses->inspector, list, listed);
+  for (size_t i = count; i-- > 0;)
+    for (size_t k = 0; items[i].entity.id && k < listed; k++) {
+      if (!is_tuned(ses, &list[k], items[i], property)) continue;
+      if (found < max) out[found] = k;
+      found++;
+      break;
+    }
+  return found;
+}
+
+static size_t *all_tuned(ses_session *ses, const spfx_property *property, size_t *count) {
+  *count = ses_property_tuned(ses, property, NULL, 0);
+  size_t *out = ses_arena_alloc(ses->frame, (*count + 1) * sizeof(*out));
+  ses_property_tuned(ses, property, out, *count);
+  return out;
+}
+
+bool ses_property_keep(ses_session *ses, const spfx_property *property) {
+  ses_settle(ses);
+  size_t count;
+  size_t *at = all_tuned(ses, property, &count);
+  return count && spfx_tune_keep_several(ses->inspector, at, count);
+}
+
+static void forget(ses_session *ses, const spfx_property *property, spfx_world *world) {
+  size_t count;
+  size_t *at = all_tuned(ses, property, &count);
+  while (count) { // From the end of the list, because each one that goes moves those behind it.
+    size_t last = 0;
+    for (size_t i = 1; i < count; i++)
+      if (at[i] > at[last]) last = i;
+    spfx_tune_discard(ses->inspector, world, at[last]);
+    at[last] = at[--count];
   }
-  return false;
+}
+
+void ses_property_discard(ses_session *ses, const spfx_property *property) {
+  ses_settle(ses);
+  forget(ses, property, ses_running(ses) ? ses_world(ses) : NULL);
+}
+
+void ses_property_restore(ses_session *ses, const spfx_property *property) {
+  ses_property_discard(ses, property);
+  if (!property || !ses_running(ses)) return;
+  size_t count;
+  ses_item *items = ses_chosen(ses, &count);
+  const spfx_property *p = NULL;
+  spfx_world *world = ses_world(ses);
+  spfx_author previous = spfx_author_begin(world, (spfx_author){.kind = SPFX_AUTHOR_EDITOR});
+  for (size_t i = count; i-- > 0;) {
+    spfx_entity entity = before_play(ses, items[i]);
+    if (!p) p = entity.id ? edited(ses, entity, property) : NULL;
+    const void *saved = p && entity.id ? spfx_property_get(ses->edit, entity, p) : NULL;
+    if (!saved || !spfx_property_get(world, items[i].entity, property)) continue;
+    if (property->info->kind == SPFX_KIND_ENTITY) saved = running_entities(ses, property, saved);
+    unsigned char *now = spfx_edit(world, items[i].entity, property->type);
+    memcpy(now + property->info->offset, saved, bytes_of(property));
+  }
+  spfx_author_end(world, previous);
 }

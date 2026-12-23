@@ -147,8 +147,22 @@ const char *look_readable(look *l, const spfx_property *p, const char *text) {
   return p->unit ? look_text(l, "%s %s", out, p->unit) : out;
 }
 
+static const char *thing_names(look *l, const spfx_property *p, const void *value) {
+  const char *out = "";
+  for (uint32_t i = 0; i < (p->info->count > 1 ? p->info->count : 1); i++) {
+    ses_item item = {0};
+    memcpy(&item.entity, (const spfx_entity *)value + i, sizeof(item.entity));
+    if (!item.entity.id) continue;
+    ses_row row;
+    const char *name = ses_row_of(l->ses, item, &row) ? look_text(l, "%s", row.name) : "a thing that is gone";
+    out = look_text(l, "%s%s%s", out, out[0] ? ", " : "", name);
+  }
+  return out[0] ? out : "nothing";
+}
+
 const char *look_formatted(look *l, const spfx_property *p, const void *value) {
   if (!value) return "";
+  if (p->info->kind == SPFX_KIND_ENTITY) return thing_names(l, p, value);
   size_t length = spfx_property_format(p, value, NULL, 0);
   char *text = look_keep(l, length + 1);
   spfx_property_format(p, value, text, length + 1);
@@ -232,11 +246,15 @@ static void fill(look *l, look_prop *out, const spfx_property *p) {
   *out = (look_prop){.p = *p, .id = look_hash(p->key)};
   out->value = ses_property_get(l->ses, p, &out->mixed);
   out->set = ses_property_is_set(l->ses, p);
-  out->tuned = ses_property_tuned(l->ses, p, &out->change);
-  if (out->tuned && out->change < l->tried_count)
-    out->before = l->tried[out->change].before;
-  else
-    out->tuned = false;
+  size_t *at = look_keep(l, (l->tried_count + 1) * sizeof(*at));
+  size_t count = ses_property_tuned(l->ses, p, at, l->tried_count);
+  for (size_t i = 0; i < count; i++) {
+    look_tried *c = &l->tried[at[i]];
+    c->row = out->id;
+    if (!i || !c->cannot_keep) out->cannot_keep = c->cannot_keep;
+  }
+  out->tuned = count > 0;
+  if (out->tuned) out->before = l->tried[out->change = at[0]].before;
   out->live = out->tuned && l->play != SES_EDITING;
 }
 
@@ -279,8 +297,12 @@ static void read_problems(look *l) {
     ses_problems(l->ses, l->problems, count);
   }
   l->problem_count = count;
-  l->trouble_count = 0;
-  for (size_t i = 0; i < count; i++) l->trouble_count += l->problems[i].severity != SPFX_NOTE;
+  l->trouble_count = l->printed_count = 0;
+  for (size_t i = 0; i < count; i++) {
+    bool note = l->problems[i].severity == SPFX_NOTE;
+    l->trouble_count += !note;
+    l->printed_count += note && !l->problems[i].computer;
+  }
 }
 
 static void read_tried(look *l) {

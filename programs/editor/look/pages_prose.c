@@ -167,7 +167,7 @@ look_do look_para_show(look *l, const char *id, const look_para *p) {
 // What a tried value was, and both ways out, behind the sentence it belongs to: the eye is there already.
 static void tried(look *l, const look_prop *p) {
   if (!p->tuned || l->held == p->id) return;
-  const look_tried *c = &l->tried[p->change];
+  size_t prop = (size_t)(p - l->props);
   const char *what, *other = look_other(l, p, &what);
   look_prose(l, p->live ? "It was" : "You tried");
   spfx_ui_label(l->ui, look_text(l, "%s.", other),
@@ -178,13 +178,13 @@ static void tried(look *l, const look_prop *p) {
   if (spfx_ui_button(l->ui, "Keep",
                      &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK,
                                     .text_size = look_prose_size(l),
-                                    .tip = c->cannot_keep ? c->cannot_keep : "Write it into the scene",
-                                    .flags = c->cannot_keep ? SPFX_UI_DISABLED : 0}))
-    look_ask(l, LOOK_DO_KEEP, p->change);
+                                    .tip = p->cannot_keep ? p->cannot_keep : "Write it into the scene",
+                                    .flags = p->cannot_keep ? SPFX_UI_DISABLED : 0}))
+    look_ask_row(l, LOOK_DO_KEEP, prop, false);
   look_gap(l, 2);
   if (spfx_ui_button(l->ui, "Discard",
                      &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK, .text_size = look_prose_size(l)}))
-    look_ask(l, LOOK_DO_DISCARD, p->change);
+    look_ask_row(l, LOOK_DO_DISCARD, prop, false);
 }
 
 // `says` holds {} where the value goes.

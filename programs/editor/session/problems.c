@@ -260,6 +260,12 @@ void ses_say(ses_session *ses, spfx_severity severity, const char *code, const c
                   &(spfx_diag){.severity = severity, .code = code, .message = message, .hint = hint});
 }
 
+// The graphics and the text say once what this computer can't do, and that stays as true in the next play.
+static bool about_computer(const ses_known *p) {
+  return p->severity == SPFX_NOTE && p->code &&
+         (!strcmp(p->code, "gfx.software-driver") || !strcmp(p->code, "text.no-system-fonts"));
+}
+
 // An error is followed by one note, with its code, for each place it was called from. Nobody printed those.
 static bool follows_error(const ses_session *ses, const spfx_diag *diag) {
   if (diag->severity != SPFX_NOTE || !diag->code) return false;
@@ -283,7 +289,7 @@ spfx_diag_sink ses_diag(ses_session *ses) {
 void ses_problems_new_play(ses_session *ses) {
   for (size_t i = ses->problems.count; i-- > 0;) {
     ses_known *p = &ses->problems.items[i];
-    if (p->origin != SES_FROM_GAME) continue;
+    if (p->origin != SES_FROM_GAME || about_computer(p)) continue;
     if (p->severity != SPFX_NOTE || p->earlier) {
       drop(ses, i);
       continue;
@@ -296,7 +302,8 @@ void ses_problems_new_play(ses_session *ses) {
 bool ses_clear_printed(ses_session *ses) {
   size_t before = ses->problems.count;
   for (size_t i = before; i-- > 0;)
-    if (ses->problems.items[i].severity == SPFX_NOTE) drop(ses, i);
+    if (ses->problems.items[i].severity == SPFX_NOTE && !about_computer(&ses->problems.items[i]))
+      drop(ses, i);
   if (ses->problems.count == before) return false;
   ses_changed(ses, false, true);
   return true;
@@ -666,6 +673,7 @@ size_t ses_problems(const ses_session *shared, ses_problem *out, size_t max) {
     out[i] =
         (ses_problem){.key = p->key,
                       .severity = p->severity,
+                      .computer = about_computer(p),
                       .earlier = p->earlier,
                       .time = p->time,
                       .what = ses_text(ses->frame, "%s", said.what),

@@ -209,7 +209,6 @@ TEST(a_problem_is_shown_and_leads_on) {
     CHECK(out && SDL_WriteIO(out, broken, sizeof(broken) - 1) == sizeof(broken) - 1);
     if (out) SDL_CloseIO(out);
     if (!desk_open_again(&d)) return;
-    // Where the processor draws the graphics, a note says so, and notes are no problems.
     size_t problems = d.look->trouble_count;
     CHECK_INT(problems, 2);
     bool thing = false, words = false;

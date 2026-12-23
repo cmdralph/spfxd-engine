@@ -358,7 +358,7 @@ static void rest_of(look *l, const look_section *s) {
 
 // How far "Everything else" is open, from 0 to 1. Asked before the sentences, which leave out what is listed.
 static float opening(look *l) {
-  uint64_t about = look_node_id(l->chosen) + l->chosen_count;
+  uint64_t about = look_chosen_key(l);
   float open = spfx_ui_animate(l->ui, l->rest_box, 0, l->all_open ? 1.0f : 0.0f, SPFX_UI_D_MOVE);
   if (l->rest_for != about || (!l->all_open && open <= 0)) l->rest_count = 0;
   l->rest_for = about;

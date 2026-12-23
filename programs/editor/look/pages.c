@@ -40,7 +40,7 @@ static void troubles(look *l) {
 
 // How faded the text is: another thing's page comes in over 120 ms. `stays` is a box that is always there.
 static float fading(look *l, spfx_ui_id stays) {
-  uint64_t about = look_node_id(l->chosen) + l->chosen_count + 1;
+  uint64_t about = look_chosen_key(l) + 1;
   if (about != l->page_about) l->page_turns++;
   l->page_about = about;
   float turn = (float)l->page_turns;

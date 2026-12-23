@@ -115,6 +115,7 @@ static void build(spfx_ui *ui, void *user) {
   (void)ui;
   look_read(l);
   look_place_check(l);
+  if (l->held && l->held_with != look_chosen_key(l)) look_value_take(l); // Its field went with the others.
   // Something else was chosen while a name was typed: that name counts, as after a click anywhere else.
   if (l->renaming.node && (l->chosen_count != 1 || look_node_id(l->chosen) != l->renaming.node))
     l->renaming.done = true;
