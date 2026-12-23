@@ -376,16 +376,18 @@ TEST(of_many_problems_five_are_lines_and_the_rest_is_gone_to) {
 TEST(of_very_many_parts_the_first_24_are_named) {
   desk d;
   if (!desk_open(&d, "many-parts", LOOK_PAGES, LOOK_LIGHT, 1)) return;
-  for (int i = 0; i < 14; i++) {
+  // The sample's ground has 15 pieces; the copies stand behind the first.
+  for (int i = 0; i < 11; i++) {
     ses_select_item(d.ses, desk_item(&d, "Grass 1"), SES_SELECT_ONLY);
     CHECK(ses_duplicate_selection(d.ses));
   }
   desk_select(&d, "Ground");
   CHECK(desk_has(&d, "inside/Grass 1"));
   CHECK(desk_has(&d, "inside/2 more"));
+  CHECK(!desk_has(&d, "inside/Grass 15")); // One of the two that are not named.
   press(&d, "inside/2 more");
   CHECK(!desk_has(&d, "inside/2 more"));
-  CHECK(desk_has(&d, "inside/Grass 12"));
+  CHECK(desk_has(&d, "inside/Grass 15"));
   desk_close(&d);
 }
 
