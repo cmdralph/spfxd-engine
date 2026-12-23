@@ -185,6 +185,10 @@ void ui_tooltip(spfx_ui *ui) {
   bool wanted = about && about->pass == ui->pass && about->decl.box.tip && about->decl.box.tip[0];
   // Not while the menu or submenu that the item opened shows: the tip would lie over it.
   if (wanted && about->decl.widget == UI_W_MENU_ITEM && (about->decl.state & UI_IS_EXPANDED)) wanted = false;
+  // Nor to say again what can be read in full. The last layout gave the text a limit if it didn't fit.
+  if (wanted && about->decl.box.text && !about->text_limit &&
+      !strcmp(about->decl.box.tip, about->decl.box.text))
+    wanted = false;
   bool show = false;
   if (wanted) {
     bool warm = t->shown || (t->has_hidden && ui->now_ns - t->hidden_ns <= UI_TIP_WARM_NS);

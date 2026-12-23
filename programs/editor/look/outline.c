@@ -262,6 +262,19 @@ void look_list_empty(look *l) {
   spfx_ui_end(l->ui);
 }
 
+// A name can only be typed in a row that is there, so the tree goes to it. What a filter hides is renamed
+// where the name leads the card or the table.
+static void bring_name(look *l) {
+  if (!l->renaming.node || !l->renaming.in_list || !l->renaming.fresh) return;
+  const look_node *n = look_node_of(l, l->renaming.node);
+  if (n && n->visible) {
+    spfx_ui_tree_reveal(l->tree, n->id);
+    return;
+  }
+  l->renaming.in_list = false;
+  spfx_ui_invalidate(l->ui, l->screen); // That place may have been built already.
+}
+
 // The first row that the filter names, and not one that is only there because a match lies in it.
 static const look_node *first_match(const look *l, const look_node *in) {
   for (uint32_t i = 0; i < in->shown; i++) {
@@ -308,6 +321,7 @@ void look_outline(look *l, const spfx_ui_box *box) {
   uint64_t lit = first ? first->id : look_lit(l);
   ses_item under = {0};
   look_list_empty(l);
+  bring_name(l);
   spfx_ui_tree_begin(l->ui, "Outline", l->tree, &model, box);
   spfx_ui_tree_row row;
   while (spfx_ui_tree_next(l->ui, &row)) {
@@ -330,7 +344,7 @@ void look_outline(look *l, const spfx_ui_box *box) {
       spfx_ui_label(l->ui, n->row.name,
                     &(spfx_ui_box){.id = "name",
                                    .width = SPFX_UI_GROW,
-                                   .tip = strlen(n->row.name) > 24 ? n->row.name : NULL,
+                                   .tip = n->row.name, // Shown while the row cuts it.
                                    .style = made || !n->row.active ? SPFX_UI_STYLE_MUTED : 0,
                                    .draw = row.selected ? (l->prefs.high_contrast ? draw_chosen : NULL)
                                            : lit == n->id && !signal.hovered ? draw_lit

@@ -15,7 +15,8 @@ typedef struct desk {
   spfx_app *app;
   spfx_vec2 pointer;
   uint8_t mods;
-  int scale, width, height;
+  float scale;
+  int width, height;
   int updates; // Since it was opened. Only every tenth is drawn, and what a test looks at.
   bool uncooked;
   look_kept kept; // What the editor remembers from the last time.

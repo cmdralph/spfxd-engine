@@ -18,7 +18,7 @@ bool pages_chosen(desk *d, const char *name) {
   return ses_selected(d->ses, desk_item(d, name));
 }
 
-static bool entry(desk *d, const char *name, spfx_rect *out) {
+bool pages_entry(desk *d, const char *name, spfx_rect *out) {
   char path[96];
   snprintf(path, sizeof(path), "index/%s", name);
   return desk_find(d, path, out);
@@ -27,14 +27,14 @@ static bool entry(desk *d, const char *name, spfx_rect *out) {
 // Lets go at a part of the entry of `to`: 0 is its upper edge and 1 its lower.
 static void drop(desk *d, const char *what, const char *to, float part) {
   spfx_rect a, b;
-  if (!entry(d, what, &a) || !entry(d, to, &b)) return;
+  if (!pages_entry(d, what, &a) || !pages_entry(d, to, &b)) return;
   desk_drag(d, a.x + a.w / 2, a.y + a.h / 2, b.x + b.w / 2, b.y + b.h * part);
   desk_frames(d, 4);
 }
 
-static void click(desk *d, const char *name, uint8_t mods) {
+void pages_click(desk *d, const char *name, uint8_t mods) {
   spfx_rect r;
-  if (!entry(d, name, &r)) return;
+  if (!pages_entry(d, name, &r)) return;
 #ifdef __APPLE__
   if (mods & SPFX_UI_MOD_PRIMARY) mods |= SPFX_UI_MOD_SUPER;
 #else
@@ -74,7 +74,7 @@ TEST(the_index_goes_on_under_what_is_carried_to_its_edge) {
   desk d;
   if (!desk_open(&d, "edge", LOOK_PAGES, LOOK_LIGHT, 1)) return;
   spfx_rect from, list, first;
-  if (entry(&d, "Night", &from) && desk_find(&d, "Everything in the scene", &list)) {
+  if (pages_entry(&d, "Night", &from) && desk_find(&d, "Everything in the scene", &list)) {
     CHECK(desk_find(&d, "index/Camera", &first));
     desk_move(&d, from.x + from.w / 2, from.y + from.h / 2);
     desk_down(&d);
@@ -91,20 +91,33 @@ TEST(the_index_goes_on_under_what_is_carried_to_its_edge) {
   desk_close(&d);
 }
 
+// Nothing can be put into what is scaled to nothing, and that needs words: the line above it is a good place.
+static void flatten(desk *d, const char *name) {
+  desk_select(d, name);
+  size_t count = ses_properties(d->ses, NULL, 0);
+  spfx_property *all = look_grow(NULL, count, sizeof(*all));
+  ses_properties(d->ses, all, count);
+  const spfx_vec3 flat = {0, 0, 0};
+  for (size_t i = 0; i < count; i++)
+    if (!strcmp(all[i].key, "transform.scale"))
+      CHECK(ses_property_set(d->ses, &all[i], &flat, SES_EDIT_DONE));
+  free(all);
+  pages_choose_nothing(d);
+}
+
 TEST(what_was_said_about_one_place_goes_at_the_next) {
   desk d;
   if (!desk_open(&d, "said", LOOK_PAGES, LOOK_LIGHT, 1)) return;
-  spfx_rect from, child, good;
-  if (entry(&d, "Level", &from) && entry(&d, "Night", &good) && entry(&d, "Well", &child)) {
+  flatten(&d, "Low ledge");
+  spfx_rect from, ledge;
+  if (pages_entry(&d, "Well", &from) && pages_entry(&d, "Low ledge", &ledge)) {
     desk_move(&d, from.x + from.w / 2, from.y + from.h / 2);
     desk_down(&d);
-    desk_move(&d, from.x + from.w / 2 + 20, from.y + from.h / 2);
+    desk_move(&d, ledge.x + ledge.w / 2, ledge.y + ledge.h / 2);
     desk_frames(&d, 2);
-    CHECK(d.look->notice.until <= d.look->clock); // Over itself: nothing to say.
-    desk_move(&d, child.x + child.w / 2, child.y + child.h / 2);
-    desk_frames(&d, 2);
-    CHECK(d.look->notice.until <= d.look->clock); // Nor over what lies in it.
-    desk_move(&d, good.x + good.w / 2, good.y + 2);
+    CHECK(d.look->notice.until > d.look->clock);
+    CHECK_STR(d.look->notice.text, "Well can't be put into Low ledge, because that is scaled to nothing.");
+    desk_move(&d, ledge.x + ledge.w / 2, ledge.y + 2);
     desk_frames(&d, 2);
     CHECK(d.look->notice.until <= d.look->clock);
     desk_key(&d, 0, SPFX_UI_KEY_ESCAPE);
@@ -116,7 +129,7 @@ TEST(what_was_said_about_one_place_goes_at_the_next) {
 
 static void point_at_the_first_column(desk *d) {
   spfx_rect r;
-  if (entry(d, "Hills", &r)) desk_move(d, r.x + r.w / 2, r.y + r.h / 2);
+  if (pages_entry(d, "Hills", &r)) desk_move(d, r.x + r.w / 2, r.y + r.h / 2);
   desk_frames(d, 20);
 }
 
@@ -126,7 +139,7 @@ TEST(only_the_entry_under_the_pointer_lights_up) {
   desk_move(&d, 1000, 500);
   desk_frames(&d, 20);
   spfx_rect near, far;
-  if (entry(&d, "Hills", &near) && entry(&d, "Coins", &far)) {
+  if (pages_entry(&d, "Hills", &near) && pages_entry(&d, "Coins", &far)) {
     CHECK_NEAR(far.y, near.y, 0.5); // In one row of the list, which must not answer as a whole.
     spfx_rect blank = {far.x + far.w - 60, far.y + 2, 50, far.h - 4};
     CHECK(desk_changed_by(&d, blank, point_at_the_first_column) < 0.02f);
@@ -152,7 +165,7 @@ TEST(finding_shows_only_what_matches_and_enter_goes_to_the_first) {
     CHECK(field.w <= 320);
   }
   spfx_rect group, one;
-  if (entry(&d, "Coins", &group) && entry(&d, "Ledge coin", &one))
+  if (pages_entry(&d, "Coins", &group) && pages_entry(&d, "Ledge coin", &one))
     CHECK(desk_has(&d, "index/High coin") && !desk_has(&d, "index/Camera"));
   desk_key(&d, 0, SPFX_UI_KEY_ENTER);
   desk_frames(&d, 10);
@@ -163,7 +176,7 @@ TEST(finding_shows_only_what_matches_and_enter_goes_to_the_first) {
   desk_type(&d, "nobody");
   desk_frames(&d, 4);
   CHECK(desk_shows(&d, "Nothing is called that."));
-  CHECK(!desk_has(&d, "index/goes on"));
+  CHECK(!desk_has(&d, "index/Coins") && !desk_has(&d, "index/Well"));
   desk_key(&d, 0, SPFX_UI_KEY_ENTER); // Goes nowhere.
   desk_frames(&d, 4);
   CHECK_STR(desk_chosen(&d), "Coins");
@@ -182,11 +195,11 @@ TEST(a_name_is_changed_in_its_place_in_the_column) {
   desk_key(&d, 0, SPFX_UI_KEY_ESCAPE); // The whole index is back, with the field still there.
   desk_frames(&d, 4);
   CHECK(desk_has(&d, "find/Filter") && desk_has(&d, "index/Camera"));
-  click(&d, "Well", 0); // The field goes away only after the click has landed.
+  pages_click(&d, "Well", 0); // The field goes away only after the click has landed.
   CHECK_STR(desk_chosen(&d), "Well");
   CHECK(!desk_has(&d, "find/Filter"));
   spfx_rect before, field;
-  if (entry(&d, "Well", &before)) {
+  if (pages_entry(&d, "Well", &before)) {
     desk_key(&d, 0, SPFX_UI_KEY_F2);
     desk_frames(&d, 4);
     CHECK(d.look->renaming.node && d.look->renaming.in_list);
@@ -209,7 +222,8 @@ TEST(a_drop_that_cannot_be_says_why_and_changes_nothing) {
   CHECK_STR(desk_parent(&d, "Level"), "");
 
   spfx_rect a, b;
-  if (entry(&d, "Well", &a) && entry(&d, "Coins", &b)) { // Escape gives it up, with the button still down.
+  if (pages_entry(&d, "Well", &a) &&
+      pages_entry(&d, "Coins", &b)) { // Escape gives it up, with the button still down.
     desk_move(&d, a.x + a.w / 2, a.y + a.h / 2);
     desk_down(&d);
     desk_move(&d, b.x + b.w / 2, b.y + b.h / 2);
@@ -228,8 +242,9 @@ TEST(a_drop_that_cannot_be_says_why_and_changes_nothing) {
   desk_type(&d, "ledge");
   desk_frames(&d, 4);
   CHECK(!desk_has(&d, "index/Level")); // Only what matches, without its parents and without indents.
-  spfx_rect high, low;
-  if (entry(&d, "High ledge", &high) && entry(&d, "Low ledge", &low)) CHECK_NEAR(high.x, low.x, 1000);
+  spfx_rect high, icon;                // In the whole index it is set in by its level as well.
+  if (pages_entry(&d, "High ledge", &high) && desk_find(&d, "index/High ledge/kind", &icon))
+    CHECK_NEAR(icon.x - high.x, 8, 0.5);
   drop(&d, "High ledge", "Low ledge", 0.02f);
   CHECK(ses_undo_label(d.ses) == NULL);
   desk_check_says(&d, "Clear the filter first, to see where it goes.");
@@ -251,17 +266,17 @@ TEST(nothing_is_moved_while_the_game_runs) {
 TEST(clicks_with_the_command_key_and_shift_choose_several) {
   desk d;
   if (!desk_open(&d, "clicks", LOOK_PAGES, LOOK_LIGHT, 1)) return;
-  click(&d, "Well", 0);
+  pages_click(&d, "Well", 0);
   CHECK_STR(desk_chosen(&d), "Well");
-  click(&d, "High coin", SPFX_UI_MOD_PRIMARY);
+  pages_click(&d, "High coin", SPFX_UI_MOD_PRIMARY);
   CHECK(pages_chosen(&d, "Well") && pages_chosen(&d, "High coin"));
   CHECK_INT(d.look->chosen_count, 2);
-  click(&d, "High coin", SPFX_UI_MOD_PRIMARY); // And takes it out again.
+  pages_click(&d, "High coin", SPFX_UI_MOD_PRIMARY); // And takes it out again.
   CHECK_STR(desk_chosen(&d), "Well");
-  click(&d, "Bent tree", SPFX_UI_MOD_SHIFT); // Everything from the chosen one to it.
+  pages_click(&d, "Bent tree", SPFX_UI_MOD_SHIFT); // Everything from the chosen one to it.
   CHECK(pages_chosen(&d, "Well") && pages_chosen(&d, "Old tree") && pages_chosen(&d, "Bent tree"));
   CHECK_INT(d.look->chosen_count, 3);
-  click(&d, "Old tree", 0);
+  pages_click(&d, "Old tree", 0);
   CHECK_STR(desk_chosen(&d), "Old tree");
   desk_close(&d);
 }
@@ -279,7 +294,7 @@ TEST(the_index_is_one_stop_and_the_arrows_walk_it) {
   desk_frames(&d, 4);
   CHECK_STR(desk_chosen(&d), "Sky");
   spfx_rect from, to;
-  if (entry(&d, "Sky", &from)) {
+  if (pages_entry(&d, "Sky", &from)) {
     desk_key(&d, 0, SPFX_UI_KEY_RIGHT); // The entry beside it, in the next column.
     desk_key(&d, 0, SPFX_UI_KEY_ENTER);
     desk_frames(&d, 4);

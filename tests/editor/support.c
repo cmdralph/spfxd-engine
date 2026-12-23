@@ -110,7 +110,7 @@ static bool open_there(desk *d, look_way way, look_shade shade) {
                                             .frame = frame,
                                             .manual_views = true,
                                             .hidden = true,
-                                            .scale = (float)d->scale,
+                                            .scale = d->scale,
                                             .graphics = d->graphics,
                                             .diag = {diag, d}});
   if (!d->app) {
@@ -155,7 +155,7 @@ bool desk_open(desk *d, const char *name, look_way way, look_shade shade, int sc
 
 bool desk_open_on(desk *d, const char *name, look_way way, look_shade shade, int scale,
                   spfx_graphics graphics) {
-  *d = (desk){.width = 1440, .height = 900, .scale = scale, .graphics = graphics};
+  *d = (desk){.width = 1440, .height = 900, .scale = (float)scale, .graphics = graphics};
   return copy_and_open(d, name, way, shade);
 }
 

@@ -103,6 +103,9 @@ typedef struct spfx_ui_list_desc {
   bool stick_to_end;  // Logs: follows new rows while scrolled to the end.
   uint16_t row_style; // Of every row; 0: its usual one. For rows that hold several things side by side, which
                       // light up one by one and not as a whole.
+  // A box with a `key` inside a row is known by it in whatever row it stands, so that the focus, a press and
+  // what it remembers go with it there. For a grid of things that move up when one before them goes.
+  bool keyed_cells;
 } spfx_ui_list_desc;
 
 // Starts a scrolling list of `count` rows of one height.

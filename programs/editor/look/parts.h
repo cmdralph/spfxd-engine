@@ -211,6 +211,7 @@ typedef struct look_family { // The chosen things as places in the outline, for 
 typedef struct look_renaming {
   uint64_t node; // 0: nothing is being renamed.
   bool in_list;  // In its row, not where the name leads the card, the table or the page.
+  bool listed;   // It was asked for in the list, where the keyboard goes back to.
   bool fresh;    // Its field has yet to get the keyboard.
   int waits;     // Builds until it has to have it.
   bool done;     // The name is to be taken after this build,
@@ -398,7 +399,8 @@ struct look {
   uint64_t revealed;
   look_entry *entries; // The index of Pages,
   size_t entry_count, entry_room;
-  uint64_t entries_for; // as it is for this outline, filter and choice.
+  // For which outline and filter they were read, folded for which choice, and with which one marked.
+  uint64_t entries_matched, entries_folded, entries_chosen;
   size_t entry_chosen;  // Where in it the chosen thing is. entry_count: nowhere.
   uint64_t index_shows; // The same for the index of Pages.
   size_t index_place;   // Where in the list that was,
@@ -469,10 +471,18 @@ struct look {
   int bar_level;         // How much has left the line under the scene for want of room.
   uint64_t index_cursor; // The entry of the index that the keyboard is on.
   bool index_go;         // It gets the keyboard with this build.
-  float index_scroll;    // How far the index is scrolled,
-  double index_still;    // and since when, by look.clock, it hasn't moved.
-  char index_typed[64];  // What it was last filtered by.
-  struct {               // Where the columns of the index were laid out, for what is dragged over them.
+  bool index_chose;      // The next choice was made in the index, so the keyboard stays where it is.
+  uint64_t index_anchor; // Where a range that is chosen with Shift starts.
+  spfx_ui_id index_on;   // The entry that had the keyboard last,
+  size_t index_on_at, index_on_rows; // and where it stood.
+  float index_scroll;                // How far the index is scrolled,
+  double index_still;                // and since when, by look.clock, it hasn't moved.
+  float index_high;                  // How high it was then,
+  int index_tries;                   // and how often it was since asked to come to rest.
+  bool index_again;     // Something is carried or coming to rest, so the next frame has work to do.
+  char index_typed[64]; // What it was last filtered by.
+  size_t builds;        // How often the screen was built. For tests.
+  struct {              // Where the columns of the index were laid out, for what is dragged over them.
     spfx_ui_id box, list;
     spfx_vec2 origin; // Of the first column's first row, also while that is scrolled away.
     float each, apart, row;
@@ -864,6 +874,8 @@ void look_index(look *l, float width, float height);
 float look_index_find_height(look *l); // Of the field for finding, which lies in that height.
 // Before the index is built: where what is dragged would land, and the drop.
 void look_index_drag(look *l);
+// Ends a drag that moves nothing.
+void look_index_give_up(look *l);
 // Behind the list: what the pointer carries.
 void look_index_carried(look *l);
 // For an entry: draws the line or the edge that shows where it would land.
