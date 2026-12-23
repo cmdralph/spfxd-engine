@@ -37,6 +37,7 @@ void ses_scene_close(ses_session *ses) {
   ses->selection.count = 0;
   ses->hovered = (ses_item){0};
   ses->outline++;
+  ses_changed(ses, true, true);
 }
 
 bool ses_open_scene(ses_session *ses, spfx_id scene) {
@@ -60,7 +61,7 @@ bool ses_open_scene(ses_session *ses, spfx_id scene) {
   ses->edit = world;
   ses->scripts_unasked = ses->parts_unchecked = true;
   ses->scene = scene;
-  ses->scene_name = ses_copy(ses->allocator, ses_file_stem(ses, info.path));
+  ses->scene_name = ses_dup(ses->allocator, ses_file_stem(ses, info.path));
   ses_trails_free(ses, &ses->game.runs[0]);
   ses_trails_free(ses, &ses->game.runs[1]);
   ses_problems_place(ses);
@@ -228,7 +229,49 @@ bool ses_row_of(ses_session *ses, ses_item item, ses_row *out) {
   return true;
 }
 
-uint64_t ses_outline_version(const ses_session *ses) {
+// ---- Versions ----
+
+void ses_changed(ses_session *ses, bool rows, bool problems) {
+  ses->version++;
+  ses->tree_stale |= rows;
+  ses->problems_stale |= problems;
+}
+
+uint64_t ses_version(const ses_session *ses) {
+  return ses->version;
+}
+
+// A number that changes when what the rows say of these and everything below them does.
+static uint64_t mark_of(const ses_session *ses, spfx_world *world, spfx_entity entity, uint64_t sum) {
+  const uint64_t prime = 0x100000001b3u;
+  for (; entity.id; entity = spfx_next_sibling(world, entity)) {
+    if (world == ses->edit && entity.id == ses->view.camera.id) continue;
+    sum = (sum ^ entity.id) * prime;
+    sum = (sum ^ ((uint64_t)kind_in(world, entity) << 2 | (uint64_t)scripted(world, entity) << 1 |
+                  (uint64_t)spfx_active(world, entity))) *
+          prime;
+    for (const char *c = spfx_entity_name(world, entity); *c; c++) sum = (sum ^ (unsigned char)*c) * prime;
+    sum = mark_of(ses, world, spfx_first_child(world, entity), (sum ^ 2) * prime);
+    sum = (sum ^ 3) * prime; // Its children end here.
+  }
+  return sum;
+}
+
+uint64_t ses_outline_version(const ses_session *shared) {
+  ses_session *ses = (ses_session *)shared; // Looks only when something may have changed.
+  if (ses->tree_stale) {
+    ses->tree_stale = false;
+    spfx_world *world = ses_world(ses);
+    uint64_t mark = world ? mark_of(ses, world, spfx_first_child(world, (spfx_entity){0}), 1) : 0;
+    ses->outline += mark != ses->tree_mark;
+    ses->tree_mark = mark;
+  }
+  if (ses->problems_stale) {
+    ses->problems_stale = false;
+    uint64_t mark = ses_problems_mark(ses);
+    ses->outline += mark != ses->problem_mark;
+    ses->problem_mark = mark;
+  }
   return ses->outline;
 }
 
@@ -301,21 +344,28 @@ static int by_order(const void *a, const void *b) {
   return x < y ? -1 : x > y;
 }
 
-ses_item *ses_chosen_tops(const ses_session *ses, size_t *count) {
+ses_item *ses_tops(const ses_session *ses, const ses_item *items, size_t count, size_t *out) {
   spfx_world *world = ses_world(ses);
-  size_t all;
-  ses_item *items = ses_chosen(ses, &all);
-  placed *tops = ses_arena_alloc(ses->frame, all * sizeof(*tops));
-  *count = 0;
-  for (size_t i = 0; i < all; i++) {
+  placed *tops = ses_arena_alloc(ses->frame, count * sizeof(*tops));
+  size_t kept = 0;
+  for (size_t i = 0; i < count; i++) {
     bool below = false;
     for (spfx_entity e = spfx_parent(world, items[i].entity); e.id && !below; e = spfx_parent(world, e))
-      below = ses_selected(ses, ses_item_of((ses_session *)ses, e));
-    if (!below) tops[(*count)++] = (placed){spfx_tree_order(world, items[i].entity), items[i]};
+      for (size_t k = 0; k < count && !below; k++) below = items[k].entity.id == e.id;
+    if (!below) tops[kept++] = (placed){spfx_tree_order(world, items[i].entity), items[i]};
   }
-  if (*count) qsort(tops, *count, sizeof(*tops), by_order);
-  for (size_t i = 0; i < *count; i++) items[i] = tops[i].item;
-  return items;
+  if (kept) qsort(tops, kept, sizeof(*tops), by_order);
+  ses_item *result = ses_arena_alloc(ses->frame, kept * sizeof(*result));
+  *out = 0;
+  for (size_t i = 0; i < kept; i++)
+    if (!i || tops[i].item.entity.id != tops[i - 1].item.entity.id) result[(*out)++] = tops[i].item;
+  return result;
+}
+
+ses_item *ses_chosen_tops(const ses_session *ses, size_t *count) {
+  size_t all;
+  const ses_item *items = ses_chosen(ses, &all);
+  return ses_tops(ses, items, all, count);
 }
 
 size_t ses_selection(const ses_session *ses, ses_item *out, size_t max) {

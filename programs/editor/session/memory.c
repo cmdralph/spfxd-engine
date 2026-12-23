@@ -84,7 +84,7 @@ char *ses_text(ses_arena *arena, const char *format, ...) {
   return out;
 }
 
-char *ses_copy(spfx_allocator a, const char *text) {
+char *ses_dup(spfx_allocator a, const char *text) {
   if (!text) return NULL;
   size_t size = strlen(text) + 1;
   return memcpy(resize(a, NULL, 0, size), text, size);

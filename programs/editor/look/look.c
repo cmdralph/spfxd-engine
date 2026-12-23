@@ -214,7 +214,7 @@ static void name_window(look *l) {
 
 // Problems and printed lines come from files and scripts, not only from what is done on the screen.
 static bool heard_news(look *l) {
-  uint64_t now = ses_outline_version(l->ses) * 31 + ses_problems(l->ses, NULL, 0);
+  uint64_t now = ses_version(l->ses) * 31 + ses_problems(l->ses, NULL, 0);
   bool news = now != l->news;
   l->news = now;
   return news;

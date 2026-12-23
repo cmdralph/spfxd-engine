@@ -9,6 +9,7 @@
 
 #include <math.h>
 #include <spfx/math.h>
+#include <spfx/sprite.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -46,7 +47,7 @@ void *ses_arena_alloc(ses_arena *arena, size_t size); // Cleared, aligned to 16 
 void ses_arena_reset(ses_arena *arena);
 void ses_arena_free(ses_arena *arena);
 char *ses_text(ses_arena *arena, const char *format, ...) SPFX_PRINTF(2, 3);
-char *ses_copy(spfx_allocator a, const char *text); // NULL stays NULL.
+char *ses_dup(spfx_allocator a, const char *text); // NULL stays NULL.
 void ses_copy_free(spfx_allocator a, char *text);
 
 // ---- Pictures and models, as far as picking needs them (assets.c) ----
@@ -151,6 +152,9 @@ typedef struct ses_body { // A flat or solid box, or only a place.
 
 bool ses_body_of(ses_session *ses, spfx_world *world, spfx_entity entity, const ses_lens *lens,
                  ses_body *out);
+// The same of what stands at `m` and shows this sprite (may be NULL) or else this model (may be zero).
+void ses_body_from(ses_session *ses, const spfx_sprite *sprite, spfx_id mesh, const spfx_mat4 *m,
+                   const ses_lens *lens, ses_body *out);
 // What is seen at a pixel, and which point of it is (may be NULL).
 spfx_entity ses_pick(ses_session *ses, spfx_vec2 pixel, spfx_vec3 *point);
 // Whether something without looks has a mark in the view, and where. It may be switched off.
@@ -209,6 +213,8 @@ typedef struct ses_held { // What the pointer holds in the viewport.
   int button;
   spfx_vec2 start, last;
   bool far; // It has moved far enough to be a drag.
+  // The right button is down and hasn't moved yet: until it does, the view stays as it is.
+  bool still;
   bool add, toggle;
   bool empty;       // Nothing to drag was pressed. `item` may still be a backdrop, which a click selects.
   ses_item item;    // The one pressed.
@@ -245,7 +251,6 @@ typedef struct ses_game {
   ses_play state;
   bool wanted; // Load the scene once the last game is gone.
   double started, sampled;
-  uint64_t look; // Of its outline, as a number that changes with it.
   ses_trails runs[2];
 } ses_game;
 
@@ -300,6 +305,8 @@ void ses_problems_locate(ses_session *ses);  // Finds the field of what only nam
 void ses_problems_place(ses_session *ses);   // A scene was opened: finds the things its problems are about.
 void ses_problems_refresh(ses_session *ses); // Files came or went, so other ones may be the fix.
 void ses_problems_free(ses_session *ses);
+// A number that changes when a thing of the open scene has other problems.
+uint64_t ses_problems_mark(const ses_session *ses);
 void ses_choices_free(ses_session *ses);
 int ses_problems_of(const ses_session *ses, ses_item item);
 
@@ -328,6 +335,33 @@ const char *ses_part_name(const char *part); // "Helmet" of "mesh/Helmet".
 // Looks for references that lead nowhere: in all files, or only for parts of files in the open scene.
 void ses_check_references(ses_session *ses);
 void ses_check_parts(ses_session *ses);
+
+// ---- What was copied (clipboard.c) ----
+
+typedef struct ses_clip_field {
+  char *key, *value;
+} ses_clip_field;
+
+typedef struct ses_clip_object { // One object of a copy. Every parent comes before what is below it.
+  size_t parent;                 // Index into the copy, or SIZE_MAX for one that was chosen.
+  spfx_id from;                  // The object it was copied from.
+  char *kind;
+  SES_LIST(ses_clip_field) fields;
+  // Of the chosen ones only:
+  spfx_id under;      // The parent it had.
+  spfx_mat4 world;    // Where it stood.
+  spfx_transform own; // What the fields say of that.
+  char *name;         // NULL: it has none.
+} ses_clip_object;
+
+typedef struct ses_clip {
+  SES_LIST(ses_clip_object) objects;
+  spfx_vec3 middle; // Of everything chosen, in the world.
+  spfx_id scene;    // It was copied from.
+  unsigned pasted;  // Times it was pasted without a place.
+} ses_clip;
+
+void ses_clip_free(ses_session *ses, ses_clip *clip);
 
 // ---- The session ----
 
@@ -373,7 +407,9 @@ struct ses_session {
   spfx_world *edit;
   SES_LIST(ses_named) names; // Of the open scene, sorted by lasting ID.
   bool names_known;
-  uint64_t outline;
+  // What the outline showed last, to tell whether it shows something else now.
+  uint64_t version, outline, tree_mark, problem_mark;
+  bool tree_stale, problems_stale;
   bool scripts_unasked; // The scene may name scripts that haven't been asked for.
   // What an undo or redo brought back, to select it.
   bool gathering;
@@ -389,6 +425,8 @@ struct ses_session {
   uint64_t reading;         // The update after the one in which ses_choices last found a file unread.
 
   ses_live live;
+  ses_clip clip;
+  char *why; // What the last ses_can_move_items said.
   ses_held held;
   ses_view view;
   // For working out one outline. Not on the stack, because groups are gone through to any depth.
@@ -403,6 +441,14 @@ struct ses_session {
 void ses_settle(ses_session *ses);
 bool ses_can_edit(ses_session *ses); // Settles. False while playing.
 bool ses_finish(ses_session *ses);   // Commits the open step.
+// Something the session says is different. `rows` or `problems`: maybe also what the outline shows, which is
+// then looked at when it is next asked for.
+void ses_changed(ses_session *ses, bool rows, bool problems);
+// The values that differ between two local transforms, written into an object of the scene.
+void ses_write_local(ses_session *ses, spfx_id object, const spfx_transform *before, const spfx_mat4 *local);
+bool ses_flattened(const ses_session *ses, spfx_entity parent); // Scaled to nothing.
+// Where something new goes: under a pixel, or in the middle of the view. Snapped.
+spfx_vec3 ses_new_place(ses_session *ses, const spfx_vec2 *pixel);
 void ses_finish_drag(
     ses_session *ses); // The same for one that moves things, or gives it up if nothing moved.
 
@@ -425,6 +471,8 @@ const char *ses_call_edited(ses_session *ses, spfx_id object);
 ses_item *ses_chosen(const ses_session *ses, size_t *count);
 // The same without those below another selected one, in the order of the scene.
 ses_item *ses_chosen_tops(const ses_session *ses, size_t *count);
+// Those of the items that have no other one above them, in the order of the scene, each once.
+ses_item *ses_tops(const ses_session *ses, const ses_item *items, size_t count, size_t *tops);
 void ses_selection_update(ses_session *ses);
 void ses_scene_close(ses_session *ses);
 ses_kind ses_kind_of(const ses_session *ses, spfx_entity entity);

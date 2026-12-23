@@ -274,6 +274,15 @@ const char *ses_script_type(ses_session *ses, spfx_id script) {
   return ses_text(ses->frame, "script:%s", id);
 }
 
+spfx_id ses_component_file(ses_session *ses, spfx_type type) {
+  // A running game numbers its types itself.
+  const spfx_world *world = ses_world(ses);
+  spfx_id script = {0};
+  if (!type || !ses_script_of(world ? spfx_world_registry(world) : ses->registry, type, &script))
+    return (spfx_id){0};
+  return script;
+}
+
 static bool is_program(const char *type) {
   return !strcmp(type, "script") || !strcmp(type, "sheet");
 }

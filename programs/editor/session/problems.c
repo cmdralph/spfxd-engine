@@ -37,12 +37,12 @@ static void drop(ses_session *ses, size_t i) {
   memmove(&ses->problems.items[i], &ses->problems.items[i + 1],
           (ses->problems.count - i - 1) * sizeof(ses_known));
   ses->problems.count--;
-  ses->outline++;
+  ses_changed(ses, false, true);
 }
 
 static void replace(ses_session *ses, char **at, const char *text) {
   if (*at && text && !strcmp(*at, text)) return;
-  char *copy = ses_copy(ses->allocator, text);
+  char *copy = ses_dup(ses->allocator, text);
   ses_copy_free(ses->allocator, *at);
   *at = copy;
 }
@@ -182,8 +182,10 @@ void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *d) {
   while (i < ses->problems.count && ses->problems.items[i].key != key) i++;
   int more = origin == SES_FROM_GAME && !printed ? repeats_of(d) : 0;
   if (more > 0) { // About something the person may have cleared away since.
-    if (i < ses->problems.count)
+    if (i < ses->problems.count) {
       ses->problems.items[i].count += more < INT32_MAX - ses->problems.items[i].count ? more : 0;
+      ses_changed(ses, false, false);
+    }
     return;
   }
   if (i == ses->problems.count) {
@@ -195,8 +197,8 @@ void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *d) {
     }
     SES_PUSH(ses->allocator, &ses->problems,
              (ses_known){.key = key, .origin = origin, .severity = d->severity});
-    ses->outline++;
   }
+  ses_changed(ses, false, true);
   ses_known *p = &ses->problems.items[i];
   // The project says the same thing again each time it looks. Only in a game does it happen again.
   p->count = origin == SES_FROM_GAME ? p->count + (p->count < INT32_MAX) : 1;
@@ -225,6 +227,19 @@ void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *d) {
 static ses_item thing_of(const ses_session *ses, const ses_known *p) {
   if (p->origin == SES_FROM_GAME) return p->scene.value == ses->scene.value ? p->item : (ses_item){0};
   return (ses_item){.id = p->file.value == ses->scene.value ? p->object : (spfx_id){0}};
+}
+
+uint64_t ses_problems_mark(const ses_session *ses) {
+  uint64_t mark = 0;
+  for (size_t i = 0; i < ses->problems.count; i++) {
+    const ses_known *p = &ses->problems.items[i];
+    if (p->severity == SPFX_NOTE) continue;
+    ses_item item = thing_of(ses, p);
+    uint64_t thing = item.id.value ? item.id.value : item.entity.id;
+    // Added up, so that the order they are listed in makes no difference.
+    if (thing) mark += (thing ^ (thing >> 29)) * 0xbf58476d1ce4e5b9u | 1;
+  }
+  return mark;
 }
 
 void ses_say(ses_session *ses, spfx_severity severity, const char *code, const char *hint, const char *format,
@@ -412,7 +427,7 @@ void ses_problems_locate(ses_session *ses) {
 // Those of a scene that was still being opened didn't have their fields yet.
 void ses_problems_place(ses_session *ses) {
   ses_problems_locate(ses);
-  ses->outline++;
+  ses_changed(ses, false, true);
 }
 
 void ses_problems_refresh(ses_session *ses) {
@@ -515,9 +530,9 @@ static void find_field(ses_session *ses, ses_known *p, spfx_at at) {
     best = field->name;
   }
   if (!best) return;
-  p->fix = ses_copy(ses->allocator, ses_text(ses->frame, "Rename to %s", best));
-  p->fix_key = ses_copy(ses->allocator, key);
-  p->fix_name = ses_copy(ses->allocator, ses_text(ses->frame, "%s.%s", component, best));
+  p->fix = ses_dup(ses->allocator, ses_text(ses->frame, "Rename to %s", best));
+  p->fix_key = ses_dup(ses->allocator, key);
+  p->fix_name = ses_dup(ses->allocator, ses_text(ses->frame, "%s.%s", component, best));
 }
 
 // Only what the problem's own field can be repaired with.
@@ -537,8 +552,8 @@ static void find_fix(ses_session *ses, ses_known *p) {
     return;
   const char *path = strchr(text, ' ');
   if (!path || !closest_file(ses, path + 1, &info)) return;
-  p->fix = ses_copy(ses->allocator, ses_text(ses->frame, "Use %s", file_name(info.path)));
-  p->fix_key = ses_copy(ses->allocator, p->field);
+  p->fix = ses_dup(ses->allocator, ses_text(ses->frame, "Use %s", file_name(info.path)));
+  p->fix_key = ses_dup(ses->allocator, p->field);
   p->fix_asset = info.id;
 }
 
