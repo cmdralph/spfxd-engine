@@ -163,3 +163,61 @@ TEST(a_sentence_leaves_out_what_a_flat_view_has_not) {
   CHECK_NEAR(desk_number(&d, "transform.position"), 2, 1e-6);
   desk_close(&d);
 }
+
+// The unit stands beside its number, however wide the table is, and still when a longer number is typed.
+TEST(a_unit_stays_beside_its_number) {
+  desk d;
+  if (!desk_open(&d, "units", LOOK_BENCH, LOOK_LIGHT, 1)) return;
+  desk_select(&d, "Fox");
+  spfx_rect before, after, row;
+  const char *path = desk_jump(LOOK_BENCH);
+  CHECK(desk_find(&d, path, &before) && desk_find(&d, JUMP, &row));
+  CHECK(before.w >= 40 && before.w < 60);
+  desk_type_number(&d, path, "3.125");
+  CHECK_NEAR(desk_number(&d, JUMP), 3.125, 1e-6);
+  CHECK(desk_find(&d, path, &after));
+  CHECK_NEAR(after.x, before.x, 0.01f);
+  CHECK(after.w > before.w && after.w < 90 && after.x + after.w < row.x + row.w);
+  desk_close(&d);
+}
+
+static void forget_it(desk *d) {
+  ses_tune_discard(d->ses, SPFX_TUNED_ALL);
+  spfx_ui_invalidate(d->look->ui, d->look->screen);
+  desk_settle(d);
+}
+
+// With high contrast a wash is hardly there, so a line around the row says that it was changed.
+TEST(a_tried_row_has_a_line_with_high_contrast) {
+  desk d;
+  if (!desk_open(&d, "line", LOOK_BENCH, LOOK_LIGHT, 1)) return;
+  app_prefs_take(d.app, &(app_prefs){.high_contrast = true});
+  desk_choose_fox(&d);
+  desk_play(&d);
+  desk_type_number(&d, desk_jump(LOOK_BENCH), "3.4");
+  desk_stop(&d);
+  desk_settle(&d);
+  desk_picture(&d, "bench-tried-contrast");
+  spfx_rect row;
+  CHECK(d.look->tried_count == 1 && desk_find(&d, JUMP, &row));
+  CHECK(desk_changed_by(&d, (spfx_rect){row.x, row.y + 2, 1, row.h - 4}, forget_it) > 0.9f);
+  CHECK(!d.look->tried_count);
+  desk_close(&d);
+}
+
+// The way to begin ends at the edge of its panel, whatever the thing is called.
+TEST(a_long_name_ends_with_its_panel) {
+  desk d;
+  if (!desk_open(&d, "long", LOOK_BENCH, LOOK_LIGHT, 1)) return;
+  CHECK(ses_rename(d.ses, desk_item(&d, "Fox"), "A very long name for a fox that carries a lantern through"));
+  ses_select_item(d.ses, (ses_item){0}, SES_SELECT_ONLY);
+  spfx_ui_invalidate(d.look->ui, d.look->screen);
+  desk_settle(&d);
+  spfx_rect link;
+  CHECK(!d.look->chosen_count && desk_find(&d, "start", &link));
+  CHECK(link.x + link.w <= 1440 - 8);
+  desk_picture(&d, "bench-long-name");
+  CHECK(desk_press(&d, "start"));
+  CHECK_STR(desk_chosen(&d), "A very long name for a fox that carries a lantern through");
+  desk_close(&d);
+}

@@ -82,7 +82,8 @@ const ast_mesh *ast_get_mesh(spfx_assets *assets, spfx_id mesh);
 const ast_material *ast_get_material(spfx_assets *assets, spfx_id material);
 
 // Asks for assets before they are needed, with everything they need in turn. True once all of them have
-// arrived or failed.
+// arrived or failed, in the version that the source has by now: a scene started right after an edit would
+// otherwise be the one from before it.
 bool ast_preload(spfx_assets *assets, const spfx_id *ids, size_t count);
 
 // The assets of one type that have arrived among `asset` and everything it needs in turn, each once, in no

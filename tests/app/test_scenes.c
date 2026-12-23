@@ -175,3 +175,31 @@ TEST(a_changed_scene_is_mentioned_and_the_game_goes_on) {
   CHECK(has(&p, "New") && !has(&p, "First"));
   play_close(&p);
 }
+
+// An editor changes a value and starts the game in the same moment.
+TEST(a_scene_that_was_just_changed_starts_in_its_new_version) {
+  play p;
+  play_open(&p);
+  spfx_load_scene(p.app, "");
+  settle(&p);
+  CHECK(!has(&p, "First"));
+  spfx_world *w = spfx_world_create(NULL);
+  spfx_spawn(w, &(spfx_spawn_desc){.name = "New"});
+  spfx_bytes bytes = spfx_cook(w, (spfx_entity){0}, ID(FIRST_SCENE), (spfx_allocator){0});
+  blob changed = make_blob(SPFX_BLOB_SCENE, FIRST_SCENE, NULL, 0, bytes.ptr, bytes.len);
+  spfx_cooked_free((spfx_allocator){0}, bytes);
+  spfx_world_destroy(w);
+  fake_put(p.source, FIRST_SCENE, SPFX_LOAD_PENDING,
+           changed); // Still being made, and the old one is at hand.
+  fake_announce(p.source, FIRST_SCENE);
+  CHECK(spfx_load_scene(p.app, "scenes/first.scene"));
+  for (int i = 0; i < 3; i++) {
+    spfx_app_update(p.app, 1.0 / 60);
+    CHECK(!has(&p, "First") && !has(&p, "New"));
+  }
+  for (int i = 0; i < p.source->count; i++) p.source->items[i].state = SPFX_LOAD_READY;
+  settle(&p);
+  CHECK(has(&p, "New") && !has(&p, "First"));
+  CHECK_INT(p.reports.count, 0);
+  play_close(&p);
+}

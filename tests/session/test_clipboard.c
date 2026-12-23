@@ -121,6 +121,34 @@ TEST(a_copy_outlives_the_original_undo_saving_and_the_scene) {
   rig_end(&r);
 }
 
+// Written by hand, with a value the engine can't use. The thing is still there and has to stay whole.
+TEST(a_thing_with_a_value_out_of_range_is_copied_as_it_is) {
+  rig r;
+  rig_start_with(&r, "paste-broken",
+                 "\n[entity." SUN "]\nname = \"Sun\"\nlight.kind = \"point\"\nlight.energy = 0.0\n"
+                 "\n[entity." FOX "]\nname = \"Fox\"\nsprite.image = \"stone.png\"\n");
+  CHECK_INT(problems_with(&r, "The Energy of Sun", NULL), 1);
+  char *before = scene_text(&r);
+  select_only(&r, SUN);
+  select_also(&r, FOX);
+  CHECK(ses_duplicate_selection(r.ses));
+  CHECK_STR(top_names(&r), "Sun Sun 2 Fox Fox 2");
+  CHECK_INT(problems_with(&r, "The Energy of Sun", NULL), 2); // The copy has the same fault.
+  CHECK_UNDO(&r, before, "Duplicate 2 things");
+  CHECK(ses_undo(r.ses));
+  CHECK_INT(problems_with(&r, "The Energy of Sun", NULL), 1);
+
+  select_only(&r, SUN);
+  CHECK(ses_cut(r.ses));
+  CHECK_STR(top_names(&r), "Fox");
+  CHECK(ses_paste(r.ses, NULL));
+  CHECK_STR(top_names(&r), "Fox Sun");
+  const char *energy = spfx_doc_get(r.ses->store, ses_at(r.ses, chosen(&r).id), "light.energy");
+  CHECK_STR(energy ? energy : "(none)", "0.0");
+  free(before);
+  rig_end(&r);
+}
+
 #define DOOR                                                                                                 \
   "\n[entity." TREES "]\nname = \"Door\"\nscript.walker.source = \"@" WALKER                                 \
   " scripts/walker.luau\"\nscript.walker.near = \"#" OAK " Bell\"\nscript.walker.far = \"#" SUN " Sun\"\n"   \

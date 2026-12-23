@@ -562,6 +562,15 @@ void ses_bounds(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_
   ses_box_add(box, &all);
 }
 
+static bool outline_of(ses_session *ses, ses_item item, const ses_lens *lens, ses_outline_shape *out) {
+  if (!ses_shape(ses, ses_entity(ses, item), lens, out)) return false;
+  out->item = item;
+  out->selected = ses_selected(ses, item);
+  out->hovered = ses_same(item, ses_hovered(ses));
+  out->off = !spfx_active(ses_world(ses), ses_entity(ses, item));
+  return true;
+}
+
 size_t ses_view_shapes(ses_session *ses, ses_outline_shape *out, size_t max) {
   size_t chosen, count = 0;
   ses_item *items = ses_chosen(ses, &chosen);
@@ -569,18 +578,22 @@ size_t ses_view_shapes(ses_session *ses, ses_outline_shape *out, size_t max) {
   ses_lens lens = ses_lens_now(ses);
   for (size_t i = 0; i <= chosen; i++) {
     bool extra = i == chosen; // The hovered one, unless it is selected and was among them.
-    ses_item item = extra ? hovered : items[i];
     ses_outline_shape shape;
-    if (extra && (!ses_entity(ses, item).id || ses_selected(ses, item))) break;
-    if (!ses_shape(ses, ses_entity(ses, item), &lens, &shape)) continue;
-    shape.item = item;
-    shape.selected = !extra;
-    shape.hovered = ses_same(item, hovered);
-    shape.off = !spfx_active(ses_world(ses), ses_entity(ses, item));
+    if (extra && (!ses_entity(ses, hovered).id || ses_selected(ses, hovered))) break;
+    if (!outline_of(ses, extra ? hovered : items[i], &lens, &shape)) continue;
     if (count < max) out[count] = shape;
     count++;
   }
   return count;
+}
+
+bool ses_view_shape(ses_session *ses, ses_item item, ses_outline_shape *out) {
+  if (ses->game.state == SES_STARTING || ses->game.state == SES_PLAYING) return false;
+  ses_lens lens = ses_lens_now(ses);
+  spfx_rect r = ses->view.rect, b;
+  if (!ses_entity(ses, item).id || !outline_of(ses, item, &lens, out)) return false;
+  b = out->bounds;
+  return b.x < r.x + r.w && b.y < r.y + r.h && b.x + b.w > r.x && b.y + b.h > r.y;
 }
 
 typedef struct marking {

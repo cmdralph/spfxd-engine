@@ -109,6 +109,7 @@ TEST(a_script_that_fails_in_every_tick_is_one_line) {
   ses_row row = {0};
   CHECK(ses_row_of(r.ses, fell.item, &row));
   CHECK_INT(row.problems, 1);
+  CHECK(fell.goes);
   ses_play_stop(r.ses);
   CHECK_INT(problems_with(&r, "I fell.", NULL), 1); // To be read after the game.
   char *after = scene_text(&r);
@@ -545,11 +546,20 @@ TEST(a_problem_stays_with_its_own_scene) {
   ses_row row = {0};
   CHECK(ses_row_of(r.ses, item_of(FOX), &row));
   CHECK_INT(row.problems, 0);
-  CHECK(!ses_go_to_problem(r.ses, 0));
-  CHECK_STR(only_selected(&r), "(none)");
-  CHECK(ses_open_scene(r.ses, id_of(SCENE)));
+  CHECK(bad.goes); // To its own scene, and never to the Knight.
+  CHECK(ses_go_to_problem(r.ses, 0));
+  CHECK_STR(ses_scene_name(r.ses), "one");
+  CHECK_STR(only_selected(&r), "Fox");
   CHECK(ses_row_of(r.ses, item_of(FOX), &row));
   CHECK_INT(row.problems, 1);
+  rig_play(&r);
+  CHECK(ses_open_scene(r.ses, id_of(SECOND)));
+  CHECK(ses_play_start(r.ses)); // No other scene can be opened now.
+  CHECK_INT(problems_with(&r, "\"light.energy\"", &bad), 1);
+  CHECK(!bad.goes);
+  CHECK(!ses_go_to_problem(r.ses, 0));
+  ses_play_stop(r.ses);
+  CHECK(ses_open_scene(r.ses, id_of(SCENE)));
   // What a game said belongs to the scene that was played.
   spfx_diag_sink sink = ses_diag(r.ses);
   sink.fn(sink.user, &(spfx_diag){.severity = SPFX_ERROR,
@@ -586,6 +596,45 @@ TEST(a_fix_is_offered_in_a_scene_that_was_listed_before_it_was_opened) {
   CHECK(ses_open_scene(r.ses, id_of(SECOND)));
   CHECK_INT(problems_with(&r, "was moved or deleted", &p), 1);
   CHECK_STR(p.fix, "Use knight.glb");
+  // Undo is for the scene that is open, so a fix elsewhere could not be taken back.
+  CHECK(ses_open_scene(r.ses, id_of(SCENE)));
+  char *before = scene_text(&r);
+  select_only(&r, FOX);
+  CHECK(ses_rename(r.ses, item_of(FOX), "Vixen"));
+  CHECK_INT(ses_problems(r.ses, &p, 1), 1);
+  CHECK(p.fix == NULL);
+  CHECK(p.goes);
+  size_t index = 0;
+  ses_problem all[8];
+  size_t count = ses_problems(r.ses, all, 8);
+  while (index < count && index < 8 && all[index].key != p.key) index++;
+  CHECK(!ses_fix_problem(r.ses, index));
+  CHECK(ses_undo(r.ses));
+  char *after = scene_text(&r);
+  CHECK_STR(after, before);
+  free(after);
+  free(before);
+  CHECK(ses_go_to_problem(r.ses, index));
+  CHECK_STR(ses_scene_name(r.ses), "two");
+  CHECK(ses_fix_problem(r.ses, index));
+  CHECK_STR(ses_undo_label(r.ses), "Use knight.glb");
+  rig_end(&r);
+}
+
+TEST(a_problem_with_nowhere_to_go_says_so) {
+  rig r;
+  rig_start(&r, "no-way");
+  spfx_diag_sink sink = ses_diag(r.ses);
+  sink.fn(sink.user, &(spfx_diag){.severity = SPFX_ERROR,
+                                  .code = "import.image",
+                                  .message = "This picture can't be read.",
+                                  .path = "art/stone.png",
+                                  .asset = id_of(STONE)});
+  ses_problem p = {0};
+  CHECK_INT(problems_with(&r, "This picture can't be read.", &p), 1);
+  CHECK_STR(p.where, "stone.png");
+  CHECK(!p.goes);
+  CHECK(!ses_go_to_problem(r.ses, 0));
   rig_end(&r);
 }
 

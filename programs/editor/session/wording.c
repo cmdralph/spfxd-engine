@@ -134,9 +134,21 @@ static void say_missed(ses_session *ses, const ses_known *p, ses_wording *out) {
   }
 }
 
+// Reading a scene names its file first, for whoever reads it in a terminal: In a.scene.toml, "Fox" has no
+// place. Here the place stands beside the sentence, and names of things have no quotes.
+static const char *without_place(ses_session *ses, const ses_known *p) {
+  const char *rest = strncmp(p->what, "In ", 3) || !p->path ? NULL : p->what + 3;
+  size_t length = p->path ? strlen(p->path) : 0;
+  if (!rest || strncmp(rest, p->path, length) || strncmp(rest + length, ", ", 2)) return p->what;
+  rest += length + 2;
+  const char *end = *rest == '"' ? strchr(rest + 1, '"') : NULL;
+  return end ? ses_text(ses->frame, "%.*s%s", (int)(end - rest - 1), rest + 1, end + 1) : p->what;
+}
+
 ses_wording ses_problem_wording(ses_session *ses, const ses_known *p) {
   ses_wording out = {p->what, p->hint};
   if (!p->code) return out;
+  if (!strncmp(p->code, "import.scene-", 13)) out.what = without_place(ses, p);
   if (p->origin == SES_FROM_GAME && !strcmp(p->code, "asset.missing")) say_missed(ses, p, &out);
   if (p->origin != SES_FROM_PROJECT || !p->field || p->file.value != ses->scene.value) return out;
   // What the project says is about the edited scene, whatever a running game has made of it.

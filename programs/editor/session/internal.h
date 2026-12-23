@@ -470,13 +470,16 @@ void ses_finish_drag(
     ses_session *ses); // The same for one that moves things, or gives it up if nothing moved.
 
 spfx_world *ses_world(const ses_session *ses); // The edited one, or the running game while playing.
-bool ses_playing(const ses_session *ses);      // Not SES_EDITING.
-bool ses_running(const ses_session *ses);      // The game is there, so ses_world() is its world.
+// The game's, from the moment its scene is placed: before ses_running, which waits for the next update.
+const spfx_world *ses_game_world(const ses_session *ses);
+bool ses_playing(const ses_session *ses); // Not SES_EDITING.
+bool ses_running(const ses_session *ses); // The game is there, so ses_world() is its world.
 spfx_at ses_at(const ses_session *ses, spfx_id object);
 spfx_id ses_stable(const ses_session *ses, spfx_id object); // The lasting ID of its entity.
 
 spfx_entity ses_entity(const ses_session *ses, ses_item item); // In ses_world(), or zero.
 ses_item ses_item_of(ses_session *ses, spfx_entity entity);
+ses_item ses_item_in(ses_session *ses, const spfx_world *world, spfx_entity entity);
 bool ses_same(ses_item a, ses_item b);
 bool ses_above(const spfx_world *world, spfx_entity above, spfx_entity entity);
 // "Fox", or what kind of thing it is if it has no name. "3 things" for several.
