@@ -222,8 +222,8 @@ void look_snap_by(look *l, float size); // Switches it on with steps of this siz
 // nothing.
 void look_start_with(look *l);
 
-// "Jump height 2.5 → 3.4", Keep, Discard.
-void look_change(look *l, size_t index, bool name);
+// "Jump height of Fox 2.5 → 3.4", Discard, Keep. Without "of Fox" while that alone is chosen.
+void look_change(look *l, size_t index);
 // The tooltips of "Keep" and "Discard" for a tuned property. `beside`: what it goes back to stands there.
 const char *look_keep_tip(look *l, const look_prop *p);
 const char *look_discard_tip(look *l, const look_prop *p, bool beside);

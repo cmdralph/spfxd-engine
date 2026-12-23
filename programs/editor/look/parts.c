@@ -219,8 +219,11 @@ const char *look_discard_tip(look *l, const look_prop *p, bool beside) {
                  : look_text(l, "Forget the tried value: %s", p->other);
 }
 
-void look_change(look *l, size_t index, bool name) {
+#define WHOSE_LEAST 120.0f
+
+void look_change(look *l, size_t index) {
   const look_tried *c = &l->tried[index];
+  const char *whose = look_text(l, "%s of %s", c->label, c->thing);
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "change",
                                       .key = index + 1,
                                       .label = c->label,
@@ -229,8 +232,13 @@ void look_change(look *l, size_t index, bool name) {
                                       .gap = LOOK_TOKEN(SPACE_S),
                                       .width = SPFX_UI_GROW,
                                       .height = LOOK_TOKEN(ROW_H)});
-  if (name)
-    spfx_ui_label(l->ui, c->label, &(spfx_ui_box){.tip = look_text(l, "%s of %s", c->label, c->thing)});
+  // Two coins have the same values. Only of the one thing that is chosen the card's head says whose they are.
+  bool known = (c->row && l->chosen_count == 1) || !c->thing[0];
+  // It has the room that the numbers leave, so that a long name is cut and never they.
+  spfx_ui_label(l->ui, known ? c->label : whose,
+                &(spfx_ui_box){.id = "whose",
+                               .tip = whose,
+                               .width = {.kind = SPFX_UI_SIZE_GROW, .value = 1, .min = WHOSE_LEAST}});
   spfx_ui_label(l->ui, c->before,
                 &(spfx_ui_box){.id = "before", .style = SPFX_UI_STYLE_MUTED, .flags = SPFX_UI_TABULAR});
   spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "to",
@@ -239,7 +247,6 @@ void look_change(look *l, size_t index, bool name) {
                                      .role = SPFX_UI_ROLE_HIDDEN});
   spfx_ui_label(l->ui, c->now,
                 &(spfx_ui_box){.id = "now", .style = SPFX_UI_STYLE_CHANGED, .flags = SPFX_UI_TABULAR});
-  look_space(l);
   if (spfx_ui_button(l->ui, "Discard", &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET}))
     look_ask(l, LOOK_DO_DISCARD, index);
   if (spfx_ui_button(l->ui, "Keep",
