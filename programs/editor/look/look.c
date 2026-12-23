@@ -14,6 +14,26 @@ bool look_way_named(const char *name, look_way *out) {
   return false;
 }
 
+static bool sound(float length) {
+  return length > 0 && length < 100000; // False for a NAN as well.
+}
+
+static void take_kept(look *l, const look_kept *kept) {
+  for (int way = 0; way < LOOK_WAYS; way++)
+    for (int i = 0; i < 2; i++)
+      if (sound(kept->side[way][i])) l->side[way][i] = kept->side[way][i];
+  if (sound(kept->strip)) l->strip = kept->strip;
+  if (!kept->card_moved || !sound(kept->card_at.x + 1) || !sound(kept->card_at.y + 1)) return;
+  l->card.moved = true;
+  l->card.at = kept->card_at;
+}
+
+void look_get_kept(const look *l, look_kept *out) {
+  *out = (look_kept){.way = l->way, .shade = l->shade, .strip = l->strip, .card_moved = l->card.moved};
+  memcpy(out->side, l->side, sizeof(out->side));
+  if (l->card.moved) out->card_at = l->card.at;
+}
+
 look *look_create(const look_desc *desc) {
   look *l = look_grow(NULL, 1, sizeof(*l));
   *l = (look){.ses = desc->session,
@@ -22,6 +42,7 @@ look *look_create(const look_desc *desc) {
               .zoom = desc->zoom > 0 ? desc->zoom : 1,
               .strip = 180,
               .side = {[LOOK_BENCH] = {232, 344}, [LOOK_PAGES] = {0, 0}}};
+  if (desc->kept) take_kept(l, desc->kept);
   l->tree = spfx_ui_tree_create((spfx_allocator){0});
   return l;
 }
