@@ -356,6 +356,10 @@ TEST(the_columns_follow_the_window_until_a_person_drags_them) {
   desk_select(&d, "Fox");
   CHECK_NEAR(rect(&d, "table/Speed/label").w, 96 - 14, 0.5); // The labels get what they need there.
   CHECK_NEAR(rect(&d, "table/Speed/other").w, 68, 0.5);
+  // A box to tick begins where the words of the cells do, and the longest label has that room as well.
+  float into = spfx_ui_points(d.look->ui, SPFX_UI_N_SPACE_S);
+  CHECK_NEAR(rect(&d, "table/Flip horizontally/now").x, rect(&d, "table/Layer/now").x + into, 0.5);
+  CHECK_NEAR(rect(&d, "table/Flip horizontally/label").w, 96 - 14 + into, 0.5);
   desk_play(&d);
   desk_type_number(&d, desk_jump(LOOK_BENCH), "3.4");
   desk_frames(&d, 4);
