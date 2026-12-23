@@ -1,4 +1,5 @@
-# Every folder here is one test program over the files inside it, and one CTest entry of the same name.
+# Every folder here is one test program over the files inside it, and one CTest entry of the same name, or several in
+# parts.
 add_library(test_main OBJECT test_main.c image_compare.c)
 target_include_directories(test_main PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(test_main PRIVATE spfx_flags dep::sdl)
@@ -23,7 +24,7 @@ set(parts_editor 3)
 set(parts_limits_editor 3)
 set(parts_menus_editor 2)
 set(parts_pages_editor 9)
-set(parts_project 2)
+set(parts_project 3)
 set(parts_rows_editor 2)
 set(parts_scene_editor 2)
 set(parts_scenes_editor 2)
