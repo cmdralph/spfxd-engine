@@ -1,26 +1,31 @@
 // The bytes of a list of unsaved edits (draft.c), and what may stand in one.
 //
-//   magic, project, focus, number of items and of notes, root folder, notes, items, SHA-256 of all before it
+//   magic, project, focus, number of items, of notes, of bytes of the root folder and of contained lists,
+//   root folder, SHA-256 of each contained list, notes, items, SHA-256 of all before it
 //
-// The first form, "SPFXDRF1", had no root folder and no notes. It is still read, but not written.
+// The first form, "SPFXDRF1", had no root folder and no notes, and the second one no contained lists. Both
+// are still read, but not written.
 #include "project/project.h"
 
 #include <SDL3/SDL.h>
 
-#define MAGIC      "SPFXDRF2"
-#define OLD_MAGIC  "SPFXDRF1"
+#define MAGIC      "SPFXDRF3"
 #define MAGIC_SIZE 8
-#define OLD_HEAD   (MAGIC_SIZE + 8 + 8 + 4)
-#define HEAD       (OLD_HEAD + 4 + 2)      // Then the root folder.
+#define FIRST_HEAD (MAGIC_SIZE + 8 + 8 + 4)
+#define NOTED_HEAD (FIRST_HEAD + 4 + 2)    // Of the second form.
+#define HEAD       (NOTED_HEAD + 2)        // Then the root folder and the contained lists.
 #define NOTE_HEAD  (1 + 8 + 2 + 2 + 2)     // Then the path, what happened and what to do.
 #define ITEM_HEAD  (8 + 1 + 1 + 2 + 4 + 4) // Then the type, the path and the two texts.
 #define MOST_TYPE  31
 #define MOST_NOTES 200
+#define MOST_LISTS 128
 #define MOST_WORDS 2000 // Bytes of one text of a note.
 // Kept free of items, so that there is always room to say what became of them.
 #define NOTES_ROOM ((size_t)2 << 20)
 
-_Static_assert(MOST_NOTES *(NOTE_HEAD + 2 * MOST_WORDS + TLS_PATH_MAX) + PRJ_DRAFT_ROOT_MAX < NOTES_ROOM,
+_Static_assert(MOST_NOTES *(NOTE_HEAD + 2 * MOST_WORDS + TLS_PATH_MAX) + PRJ_DRAFT_ROOT_MAX +
+                       MOST_LISTS * sizeof(tls_sha256) <
+                   NOTES_ROOM,
                "notes need more room");
 
 enum { BASED = 1, CONFLICTED = 2, TOLD = 4 };
@@ -96,6 +101,23 @@ static const char *fault_of(const prj_draft_item *item, size_t others) {
       PRJ_DRAFT_LIMIT - HEAD - NOTES_ROOM - sizeof(tls_sha256) - others)
     return "can't be kept, because there is too much beside them that is unsaved";
   return NULL;
+}
+
+// ---- Contained lists ----
+
+bool prj_hash_in(const prj_hashes *hashes, const tls_sha256 *hash) {
+  for (int i = 0; i < hashes->count; i++)
+    if (!memcmp(&hashes->items[i], hash, sizeof(*hash))) return true;
+  return false;
+}
+
+void prj_hash_add(spfx_allocator a, prj_hashes *hashes, const tls_sha256 *hash) {
+  const tls_sha256 added = *hash; // It may be one of these.
+  int kept = 0;
+  for (int i = 0; i < hashes->count; i++)
+    if (memcmp(&hashes->items[i], &added, sizeof(added)) != 0) hashes->items[kept++] = hashes->items[i];
+  hashes->count = kept;
+  BAS_PUSH(a, hashes, added);
 }
 
 // ---- Notes ----
@@ -202,7 +224,9 @@ void prj_draft_encode(spfx_allocator a, const prj_draft *draft, tls_os_data *out
     size += NOTE_HEAD + strlen(note->path) + strlen(note->what) + strlen(note->hint);
     notes++;
   }
-  size += HEAD + root + sizeof(tls_sha256);
+  // The last ones are those that may still be on disk.
+  int lists = BAS_MIN(draft->contains.count, MOST_LISTS);
+  size += HEAD + root + (size_t)lists * sizeof(tls_sha256) + sizeof(tls_sha256);
   uint8_t *at = bas_alloc(a, size + 1);
   *out = (tls_os_data){at, size};
   put_text(&at, MAGIC, MAGIC_SIZE);
@@ -211,7 +235,10 @@ void prj_draft_encode(spfx_allocator a, const prj_draft *draft, tls_os_data *out
   put(&at, count, 4);
   put(&at, notes, 4);
   put(&at, root, 2);
+  put(&at, (uint64_t)lists, 2);
   put_text(&at, draft->root, root);
+  for (int i = draft->contains.count - lists; i < draft->contains.count; i++)
+    put_text(&at, draft->contains.items[i].bytes, sizeof(tls_sha256));
   for (int i = 0; notes; i++) {
     if (!can_hold(&draft->notes.items[i])) continue;
     put_note(&at, &draft->notes.items[i]);
@@ -273,33 +300,43 @@ static bool read_item(spfx_allocator a, const uint8_t **at, const uint8_t *end, 
 }
 
 // Everything between the magic and the sum.
-static bool read_body(spfx_allocator a, const uint8_t *at, const uint8_t *end, bool old, prj_draft *out) {
-  if ((size_t)(end - at) < (size_t)(old ? OLD_HEAD : HEAD) - MAGIC_SIZE) return false;
+static bool read_body(spfx_allocator a, const uint8_t *at, const uint8_t *end, int form, prj_draft *out) {
+  static const size_t heads[] = {FIRST_HEAD, NOTED_HEAD, HEAD};
+  if ((size_t)(end - at) < heads[form - 1] - MAGIC_SIZE) return false;
   out->project.value = get(&at, 8);
   out->focus.value = get(&at, 8);
-  uint64_t items = get(&at, 4), notes = old ? 0 : get(&at, 4);
-  size_t root = old ? 0 : (size_t)get(&at, 2);
+  uint64_t items = get(&at, 4), notes = form > 1 ? get(&at, 4) : 0;
+  size_t root = form > 1 ? (size_t)get(&at, 2) : 0;
+  uint64_t lists = form > 2 ? get(&at, 2) : 0;
   if (root > (size_t)(end - at) || (root && !is_root((const char *)at, root)) || notes > MOST_NOTES)
     return false;
   if (root) out->root = text_copy(a, at, root);
   at += root;
+  if (lists > MOST_LISTS || lists > (size_t)(end - at) / sizeof(tls_sha256)) return false;
+  for (uint64_t i = 0; i < lists; i++) {
+    tls_sha256 hash;
+    memcpy(hash.bytes, at, sizeof(hash.bytes));
+    at += sizeof(hash.bytes);
+    BAS_PUSH(a, &out->contains, hash);
+  }
   for (uint64_t i = 0; i < notes; i++)
     if (!read_note(a, &at, end, out)) return false;
   if (items > (size_t)(end - at) / ITEM_HEAD) return false;
   for (uint64_t i = 0; i < items; i++)
-    if (!read_item(a, &at, end, old ? BASED | CONFLICTED : BASED | CONFLICTED | TOLD, out)) return false;
+    if (!read_item(a, &at, end, form > 1 ? BASED | CONFLICTED | TOLD : BASED | CONFLICTED, out)) return false;
   return at == end;
 }
 
 bool prj_draft_decode(spfx_allocator a, const void *data, size_t size, prj_draft *out) {
   *out = (prj_draft){0};
   if (size < MAGIC_SIZE + sizeof(tls_sha256)) return false;
-  bool old = !memcmp(data, OLD_MAGIC, MAGIC_SIZE);
-  if (!old && memcmp(data, MAGIC, MAGIC_SIZE) != 0) return false;
+  // The forms differ in the last character.
+  int form = ((const uint8_t *)data)[MAGIC_SIZE - 1] - '0';
+  if (memcmp(data, MAGIC, MAGIC_SIZE - 1) != 0 || form < 1 || form > 3) return false;
   const uint8_t *end = (const uint8_t *)data + size - sizeof(tls_sha256);
   tls_sha256 sum = tls_sha256_of(data, size - sizeof(sum));
   if (memcmp(sum.bytes, end, sizeof(sum.bytes)) != 0) return false;
-  if (read_body(a, (const uint8_t *)data + MAGIC_SIZE, end, old, out)) return true;
+  if (read_body(a, (const uint8_t *)data + MAGIC_SIZE, end, form, out)) return true;
   prj_draft_free(a, out);
   return false;
 }
@@ -318,6 +355,7 @@ void prj_draft_free(spfx_allocator a, prj_draft *draft) {
   for (int i = 0; i < draft->items.count; i++) prj_draft_item_free(a, &draft->items.items[i]);
   BAS_ARRAY_FREE(a, &draft->items);
   prj_draft_notes_free(a, draft);
+  BAS_ARRAY_FREE(a, &draft->contains);
   if (draft->root) bas_free(a, draft->root, strlen(draft->root) + 1);
   *draft = (prj_draft){0};
 }

@@ -504,9 +504,10 @@ TEST(a_window_that_cannot_wait_keeps_its_edits_beside_the_list) {
   f.os.unlock(f.os.user, lock);
   CHECK_INT(drafts(&f), 2);
   open_keeping(&f);
-  CHECK_INT(value_of(&f, "speed"), 8); // The newer one, and nothing of the older one is lost.
+  CHECK_INT(value_of(&f, "speed"), 8); // The newer one.
   CHECK_INT(value_of(&f, "size"), 5);
-  CHECK(backed_up(&f, "speed = 7"));
+  CHECK(!backed_up(&f, "speed = 7")); // Whoever changed it to 8 had it, so there is nothing to rescue.
+  CHECK_STR(f.said, "");
   fixture_close(&f);
   CHECK_INT(drafts(&f), 1);
   open_keeping(&f);

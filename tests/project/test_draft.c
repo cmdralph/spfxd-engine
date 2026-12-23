@@ -361,8 +361,8 @@ static bool reads_back(const prj_draft *draft, prj_draft *out) {
   return good && !left.count;
 }
 
-TEST(both_forms_of_the_list_are_read) {
-  const char *const names[] = {"two_documents.bin", "second_form.bin"};
+TEST(all_forms_of_the_list_are_read) {
+  const char *const names[] = {"two_documents.bin", "second_form.bin", "third_form.bin"};
   for (int i = 0; i < BAS_COUNT(names); i++) {
     spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
     tls_os os = tls_os_system();
@@ -373,6 +373,7 @@ TEST(both_forms_of_the_list_are_read) {
     CHECK_INT(draft.items.count, 2);
     CHECK_INT(draft.notes.count, i ? 2 : 0);
     CHECK(i ? draft.root && !strcmp(draft.root, "/home/someone/game") : !draft.root);
+    CHECK_INT(draft.contains.count, i > 1 ? 2 : 0);
     prj_draft_free(heap, &draft);
     tls_os_data_free(heap, &data);
   }
@@ -416,6 +417,22 @@ TEST(notes_and_the_folder_are_read_back_as_plain_text) {
     prj_draft_free(heap, &read);
   }
   draft.root = NULL;
+  prj_draft_free(heap, &draft);
+}
+
+TEST(a_list_names_the_last_ones_it_contains) {
+  spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
+  prj_draft draft = {.project = {1}}, read;
+  for (int i = 0; i < 200; i++) prj_hash_add(heap, &draft.contains, &(tls_sha256){{(uint8_t)i}});
+  prj_hash_add(heap, &draft.contains, &draft.contains.items[3]); // Again, so it is the last one now.
+  CHECK_INT(draft.contains.count, 200);
+  CHECK(reads_back(&draft, &read));
+  CHECK_INT(read.contains.count, 128);
+  CHECK(prj_hash_in(&read.contains, &(tls_sha256){{3}}));
+  CHECK(prj_hash_in(&read.contains, &(tls_sha256){{199}}));
+  CHECK(!prj_hash_in(&read.contains, &(tls_sha256){{72}}));
+  CHECK_INT(read.contains.items[127].bytes[0], 3);
+  prj_draft_free(heap, &read);
   prj_draft_free(heap, &draft);
 }
 

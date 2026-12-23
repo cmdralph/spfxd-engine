@@ -1,5 +1,6 @@
-// The list of unsaved edits kept across a close, in its first form and in the one written now. Whatever is
-// accepted names only usable paths, says nothing but plain text, and is exactly what writing it would give.
+// The list of unsaved edits kept across a close, in its two older forms and in the one written now. Whatever
+// is accepted names only usable paths, says nothing but plain text, and is exactly what writing it would
+// give.
 #include "project/project.h"
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
@@ -32,6 +33,7 @@ static void check(const prj_draft *draft) {
     check_text(note->hint);
   }
   if (draft->root) check_text(draft->root);
+  if (draft->contains.count > 128) __builtin_trap();
 }
 
 static void decode(const uint8_t *data, size_t size) {
@@ -41,10 +43,12 @@ static void decode(const uint8_t *data, size_t size) {
   check(&draft);
   tls_os_data once, twice;
   prj_draft_encode(heap, &draft, &once, left_out, NULL);
-  bool old = !memcmp(data, "SPFXDRF1", 8); // Written in the form of now.
+  bool old = memcmp(data, "SPFXDRF3", 8) != 0; // Written in the form of now.
   if (!old && (once.size != size || memcmp(once.bytes, data, size) != 0)) __builtin_trap();
   if (!prj_draft_decode(heap, once.bytes, once.size, &second)) __builtin_trap();
-  if (second.items.count != draft.items.count || second.notes.count != draft.notes.count) __builtin_trap();
+  if (second.items.count != draft.items.count || second.notes.count != draft.notes.count ||
+      second.contains.count != draft.contains.count)
+    __builtin_trap();
   prj_draft_encode(heap, &second, &twice, left_out, NULL);
   if (once.size != twice.size || memcmp(once.bytes, twice.bytes, once.size) != 0) __builtin_trap();
   tls_os_data_free(heap, &once);

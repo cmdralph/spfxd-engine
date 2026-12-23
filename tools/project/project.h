@@ -147,8 +147,7 @@ struct spfx_project {
   spfx_store *store;
   // Unsaved edits are written to the user folder on close (draft.c).
   bool keeping;
-  spfx_id focus;         // Kept with them.
-  tls_sha256 draft_hash; // Of the list of them as it was last read or written here; zero if there is none.
+  spfx_id focus;                 // Kept with them.
   const spfx_doc_schema *schema; // May be NULL.
   // Set if the schema is ours to destroy.
   void (*destroy_schema)(const spfx_doc_schema *schema);
@@ -410,7 +409,7 @@ void prj_manifest_encode(spfx_allocator a, const prj_manifest *manifest, tls_os_
 bool prj_manifest_decode(spfx_allocator a, const void *data, size_t size, prj_manifest *out);
 void prj_manifest_free(spfx_allocator a, prj_manifest *manifest);
 
-// ---- Unsaved edits across a close (draft.c, draft_file.c, draft_find.c) ----
+// ---- Unsaved edits across a close (draft.c, draft_keep.c, draft_file.c, draft_find.c) ----
 
 #define PRJ_DRAFT_LIMIT ((size_t)256 << 20) // Bytes of a list.
 
@@ -430,11 +429,18 @@ typedef struct prj_draft_note {
   spfx_id doc;              // Zero if it is about none.
   char *path, *what, *hint; // The first and the last may be "".
 } prj_draft_note;
+typedef BAS_ARRAY(tls_sha256) prj_hashes;
+bool prj_hash_in(const prj_hashes *hashes, const tls_sha256 *hash);
+// Puts a hash at the end, also if it was there before.
+void prj_hash_add(spfx_allocator a, prj_hashes *hashes, const tls_sha256 *hash);
 typedef struct prj_draft {
   spfx_id project, focus;
   char *root; // The absolute path of the folder it was written for. NULL if that isn't known.
   BAS_ARRAY(prj_draft_item) items;
   BAS_ARRAY(prj_draft_note) notes;
+  // Older lists of which this one says what became of their edits: they are in it, or were saved, taken back
+  // or copied. If one of them is still on disk it counts for nothing. Only the last 128 are written.
+  prj_hashes contains;
 } prj_draft;
 
 // Told of each item that the list can't hold, with why: it ends a sentence that begins "Your unsaved changes
@@ -454,20 +460,21 @@ void prj_draft_notes_free(spfx_allocator a, prj_draft *draft);
 // A copy with a NUL behind it.
 tls_os_data prj_draft_copy(spfx_allocator a, const void *text, size_t size);
 
-// The path of this project's list in the user folder, or a new one beside it. False if there is no user
-// folder.
-bool prj_draft_name(spfx_project *project, bool beside, char out[PRJ_USER_NAME]);
+// The path in the user folder of the list for this project in the folder `root` (as from prj_draft_root, or
+// NULL), or a new one beside it. False if there is no user folder.
+bool prj_draft_name(const spfx_project *project, const char *root, bool beside, char out[PRJ_USER_NAME]);
 // The absolute path of the project's folder with every link in it followed. NULL if that can't be had.
 char *prj_draft_root(const spfx_project *project);
 typedef struct prj_draft_named {
   char path[PRJ_USER_NAME];
   tls_sha256 hash; // Of the list when it was read or written here.
+  bool contained;  // A newer list says what became of its edits.
 } prj_draft_named;
 typedef BAS_ARRAY(prj_draft_named) prj_draft_names;
 // The lists to put back into this project, the newest last. If it has none, those of a folder it took the
-// place of; that is reported, and so are lists that may be its own but can't be told to be. Free with
-// BAS_ARRAY_FREE.
-void prj_draft_find(spfx_project *project, prj_draft_names *out);
+// place of; that is reported, and so are lists that may be its own but can't be told to be. own is the name
+// of its list. Free with BAS_ARRAY_FREE.
+void prj_draft_find(spfx_project *project, const char *own, prj_draft_names *out);
 
 // Puts back what was kept at the last close and says what was said then. Called once.
 void prj_draft_restore(spfx_project *project);
