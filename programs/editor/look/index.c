@@ -178,7 +178,10 @@ static bool index_entry(look *l, size_t entry, uint64_t lit, float width) {
   spfx_ui_signal s = spfx_ui_get_signal(l->ui, id);
   bool carried = l->drag.id.id == id.id; // Letting go of what was dragged doesn't choose it.
   if (s.dragging && !l->drag.id.id) {
+    if (!chosen)
+      ses_select_item(l->ses, row->item, SES_SELECT_ONLY); // What is taken is chosen, as in a tree.
     l->drag.id = id;
+    l->drag.scrolled = l->clock;
     l->drag.node = node->id;
     spfx_ui_focus(l->ui, id); // Its row stays built then, however far the list scrolls on.
     spfx_ui_invalidate(l->ui, l->screen);
@@ -244,6 +247,11 @@ static void follow(look *l, const spfx_ui_id *ids, int64_t rows) {
   while (top < rows && (!ids[top].id || spfx_ui_rect_of(l->ui, ids[top]).y < box.y)) top++;
   uint64_t shows = 0;
   size_t i = l->entry_chosen;
+  if (l->drag.id.id) { // Nothing moves under what is being carried, not even to show what was just taken.
+    l->index_shows = look_node_id(l->chosen);
+    l->index_seen = false;
+    return;
+  }
   if (i < l->entry_count) {
     shows = look_node_id(l->chosen);
     int64_t at = (int64_t)i % rows, below = at + FADE_ROWS < rows ? at + FADE_ROWS : rows - 1;

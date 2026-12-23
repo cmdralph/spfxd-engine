@@ -94,8 +94,12 @@ static void place(look *l, size_t at, float part, float x) {
 static void go_on(look *l, spfx_rect list, spfx_vec2 p) {
   bool up = p.y < list.y + EDGE_ZONE && p.y > list.y - EDGE_ZONE;
   bool down = p.y > list.y + list.h - EDGE_ZONE && p.y < list.y + list.h + EDGE_ZONE;
-  if (p.x < list.x || p.x >= list.x + list.w || (!up && !down) || l->clock - l->drag.scrolled < EDGE_EVERY)
+  if (p.x < list.x || p.x >= list.x + list.w || (!up && !down)) {
+    l->drag.scrolled =
+        l->clock; // Only what stays there goes on: the way out of the list leads across the edge.
     return;
+  }
+  if (l->clock - l->drag.scrolled < EDGE_EVERY) return;
   int64_t row = (int64_t)floorf(((up ? list.y : list.y + list.h) - l->index_at.origin.y) / l->index_at.row);
   row += up ? -1 : 0;
   if (row < 0 || row >= (int64_t)l->index_at.rows) return;

@@ -4,12 +4,16 @@
 #define MOST_LIVELY 6
 #define MOST_SCENES 12
 
-// A part of the page that is one paragraph. Does what its pressed link is for.
-static void show(look *l, const char *part, const char *heading, const look_para *p) {
+// A part of the page that is one paragraph. Does what its pressed link is for; a link that chooses takes
+// `chooses`.
+static void show(look *l, const char *part, const char *heading, const look_para *p, ses_item chooses) {
   if (!p->count) return;
   look_prose_part(l, part, 0);
   if (heading) look_prose_heading(l, heading);
   look_do pressed = look_para_show(l, "paragraph", p);
+  // Only when it was pressed: the index, which is built before, says by the same field what was clicked
+  // there.
+  if (pressed == LOOK_DO_CHOOSE) l->wanted = chooses;
   if (pressed) look_ask(l, pressed, 0);
   spfx_ui_end(l->ui);
 }
@@ -28,7 +32,7 @@ static void unsaved(look *l) {
     }
     look_para_mark(&p, ".");
   }
-  show(l, "changes", NULL, &p);
+  show(l, "changes", NULL, &p, (ses_item){0});
 }
 
 // How to read about something, with the thing that is played as the first to try.
@@ -41,9 +45,8 @@ static void how(look *l) {
   if (look_node_id(player) && ses_row_of(l->ses, player, &row)) {
     look_para_link(&p, look_text(l, "Start with %s", look_short(l, row.name)), LOOK_DO_CHOOSE);
     look_para_mark(&p, ".");
-    l->wanted = player; // What the link is for, should it be pressed.
   }
-  show(l, "how", NULL, &p);
+  show(l, "how", NULL, &p, player);
 }
 
 // What has a script or an event sheet, because that is where a game happens.
@@ -90,7 +93,7 @@ static void here(look *l) {
     look_para_list(l, &p, view, count, true, count > 2);
     if (count) look_para_mark(&p, ".");
   }
-  show(l, "here", "What you can do here", &p);
+  show(l, "here", "What you can do here", &p, (ses_item){0});
 }
 
 // ---- The other scenes ----
