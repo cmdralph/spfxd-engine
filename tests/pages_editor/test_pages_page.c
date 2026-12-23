@@ -519,6 +519,25 @@ TEST(going_to_a_problem_about_a_file_brings_it_into_view) {
   desk_close(&d);
 }
 
+// It says more than the lines around it, so it must not be smaller than they are.
+TEST(the_problem_that_was_gone_to_is_as_large_as_the_others) {
+  desk d;
+  if (!desk_open(&d, "wrong-size", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  break_scripts(&d);
+  if (!desk_open_again(&d)) return;
+  for (int i = 0; i < 2; i++) {
+    desk_do(&d, LOOK_DO_PROBLEM);
+    desk_frames(&d, 20);
+  }
+  spfx_rect sign = {0}, what = {0};
+  CHECK(desk_find(&d, "wrong/problem/sign", &sign) && desk_find(&d, "wrong/problem/what", &what));
+  float line = LOOK_PAGE_LINE * look_prose_size(d.look);
+  CHECK_NEAR(what.h, line, 1);
+  CHECK_NEAR(sign.y + sign.h / 2, what.y + line / 2, 0.6);
+  desk_picture(&d, "wrong-size");
+  desk_close(&d);
+}
+
 // The sign belongs to the first line of its words, and problems are as far apart whatever they take.
 TEST(problems_stand_one_below_the_other_like_lines) {
   desk d;

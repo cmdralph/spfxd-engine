@@ -260,6 +260,8 @@ void look_change(look *l, size_t index) {
 
 void look_problem(look *l, size_t index, bool where) {
   const ses_problem *p = &l->problems[index];
+  // On a page it is read like everything around it, also like the shorter lines about the other problems.
+  float size = l->way == LOOK_PAGES ? look_prose_size(l) : 0;
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "problem",
                                       .key = p->key,
                                       .label = p->what,
@@ -269,15 +271,19 @@ void look_problem(look *l, size_t index, bool where) {
   spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "sign",
                                      .icon = SPFX_UI_ICON_PROBLEM,
                                      .style = l->classes[LOOK_ALARM],
-                                     .role = SPFX_UI_ROLE_HIDDEN});
+                                     .role = SPFX_UI_ROLE_HIDDEN,
+                                     .height = {.kind = SPFX_UI_SIZE_FIT, .min = size * LOOK_PAGE_LINE}});
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "words", .width = SPFX_UI_GROW, .gap = LOOK_TOKEN(SPACE_XS)});
-  spfx_ui_label(l->ui, p->count > 1 ? look_text(l, "%s (× %d)", p->what, p->count) : p->what,
-                &(spfx_ui_box){.id = "what", .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP});
+  spfx_ui_label(
+      l->ui, p->count > 1 ? look_text(l, "%s (× %d)", p->what, p->count) : p->what,
+      &(spfx_ui_box){.id = "what", .text_size = size, .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP});
   if (p->hint)
-    spfx_ui_label(
-        l->ui, p->hint,
-        &(spfx_ui_box){
-            .id = "hint", .style = SPFX_UI_STYLE_MUTED, .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP});
+    spfx_ui_label(l->ui, p->hint,
+                  &(spfx_ui_box){.id = "hint",
+                                 .style = SPFX_UI_STYLE_MUTED,
+                                 .text_size = size,
+                                 .width = SPFX_UI_GROW,
+                                 .flags = SPFX_UI_WRAP});
   bool named = p->where && p->where[0]; // What is missing altogether is nowhere to go to.
   bool goes = where && named && p->goes;
   const look_node *thing = look_node_of(l, look_node_id(p->item));
@@ -293,7 +299,10 @@ void look_problem(look *l, size_t index, bool where) {
     if (p->fix && spfx_ui_button(l->ui, p->fix, &(spfx_ui_box){.id = "fix"})) look_ask(l, LOOK_DO_FIX, index);
     // Alone, it is one more line of the words above it: it begins where they do and is as high.
     spfx_ui_box go = {.id = "go", .style = p->fix ? SPFX_UI_STYLE_QUIET : SPFX_UI_STYLE_LINK};
-    if (!p->fix) go.height = SPFX_UI_PT(18);
+    if (!p->fix) {
+      go.height = SPFX_UI_PT(size > 0 ? 21 : 18);
+      go.text_size = size;
+    }
     if (goes && spfx_ui_button(l->ui, name, &go)) look_ask(l, LOOK_DO_GO, index);
     spfx_ui_end(l->ui);
   }

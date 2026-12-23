@@ -93,10 +93,11 @@ Common rules are in `../design.md`. This file says only what is different here.
   the thing that has it, it stands on the ground of problems. On the page of the scene it is about something else, so
   it is a sign, the sentence and its links, without a ground. The sign stands beside the first line, the problems 8
   apart, at most five of them, then "and 3 more".
-* **"Next problem"** goes to the page of the thing. What is about a file has no page but the scene's, so there it is said
-  in full, as on the page of a thing: on the ground of problems, with what to do and "Open fox.luau, line 12". The
-  others stay lines. If it isn't among the first five it stands in place of the fifth. The page scrolls to it, and to
-  the problem at the top of a thing's page that was scrolled down, once: otherwise nothing seems to happen.
+* **"Next problem"** goes to the page of the thing. What is about a file has no page but the scene's, so there it is
+  said in full, as on the page of a thing: on the ground of problems, with what to do and "Open fox.luau, line 12", in
+  the size of the text around it. The others stay lines. If it isn't among the first five it stands in place of the
+  fifth. The page scrolls to it, and to the problem at the top of a thing's page that was scrolled down, once:
+  otherwise nothing seems to happen.
 * While the game runs the page says so under the name: "The game is running. What you change is only tried."
 * A change is said behind the sentence it belongs to, where the eye already is: "Jumps 3.4 m high. It was 2.5 m. Keep
   Discard". After Stop the sentence is true again: "Jumps 2.5 m high. You tried 3.4 m." It is added when the value is
