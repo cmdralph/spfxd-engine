@@ -110,3 +110,110 @@ TEST(a_session_that_forgets_neither_keeps_nor_puts_back) {
   CHECK(strcmp(name_of(&r, item_of(ELM)), "Gone") != 0);
   rig_end(&r);
 }
+
+TEST(going_back_to_the_saved_version_is_one_step_that_can_be_undone) {
+  rig r;
+  rig_start(&r, "revert");
+  CHECK(!ses_can_revert(r.ses)); // Nothing is unsaved.
+  CHECK(!ses_revert(r.ses));
+  CHECK(ses_undo_label(r.ses) == NULL);
+  char *saved = scene_text(&r);
+  CHECK(ses_rename(r.ses, item_of(FOX), "Mine"));
+  select_only(&r, SUN);
+  CHECK(ses_duplicate_selection(r.ses));
+  char *changed = scene_text(&r);
+  select_also(&r, FOX); // The copy goes with the revert, the fox stays.
+  CHECK(ses_can_revert(r.ses));
+  CHECK(ses_revert(r.ses));
+  char *now = scene_text(&r);
+  CHECK_STR(now, saved);
+  free(now);
+  CHECK(!ses_unsaved(r.ses));
+  CHECK(!ses_can_revert(r.ses));
+  CHECK_STR(only_selected(&r), "Fox");
+  CHECK_STR(ses_undo_label(r.ses), "Go back to the saved version");
+  CHECK_FRESH(&r, "going back");
+  CHECK(ses_undo(r.ses));
+  now = scene_text(&r);
+  CHECK_STR(now, changed);
+  free(now);
+  CHECK(ses_unsaved(r.ses));
+  CHECK(ses_redo(r.ses));
+  CHECK(!ses_unsaved(r.ses));
+  open_again(&r);
+  CHECK(!ses_unsaved(r.ses)); // Nothing was kept.
+  CHECK_STR(name_of(&r, item_of(FOX)), "Fox");
+  free(saved);
+  free(changed);
+  rig_end(&r);
+}
+
+TEST(changes_that_came_back_can_be_thrown_away) {
+  rig r;
+  rig_start(&r, "revert-kept");
+  CHECK(ses_rename(r.ses, item_of(FOX), "Mine"));
+  // The project's own settings are not the scene's business.
+  spfx_store *store = r.ses->store;
+  spfx_id settings = spfx_project_find(r.ses->project, "project.toml");
+  CHECK(spfx_doc_set_string(store, (spfx_at){settings, {0}}, "name", "Grove"));
+  open_again(&r);
+  CHECK(ses_can_revert(r.ses));
+  CHECK(ses_revert(r.ses));
+  CHECK_STR(name_of(&r, item_of(FOX)), "Fox");
+  CHECK(ses_unsaved(r.ses)); // The settings still are.
+  CHECK(!ses_can_revert(r.ses));
+  open_again(&r);
+  CHECK_STR(name_of(&r, item_of(FOX)), "Fox");
+  CHECK(ses_unsaved(r.ses));
+  rig_end(&r);
+}
+
+TEST(going_back_goes_to_what_is_on_disk_now) {
+  rig r;
+  rig_start(&r, "revert-outside");
+  CHECK(ses_rename(r.ses, item_of(FOX), "Mine"));
+  char *text = rig_read(&r, "scenes/one.scene.toml");
+  char *fox = strstr(text, "name = \"Fox\""), *elm = strstr(text, "name = \"Elm\"");
+  CHECK(fox && elm);
+  memcpy(fox + 8, "Cub", 3); // The same thing as the unsaved change, and another one.
+  memcpy(elm + 8, "Ash", 3);
+  rig_write(&r, "scenes/one.scene.toml", text);
+  CHECK(ses_revert(r.ses));
+  CHECK_STR(name_of(&r, item_of(FOX)), "Cub");
+  CHECK_STR(name_of(&r, item_of(ELM)), "Ash");
+  CHECK(!ses_unsaved(r.ses));
+  rig_frames(&r, 2);
+  CHECK(!problems_with(&r, "another program", NULL));
+  CHECK(!problems_with(&r, "Both", NULL));
+  char *now = scene_text(&r);
+  CHECK_STR(now, text);
+  CHECK(ses_undo(r.ses)); // The change comes back, on top of nothing but what was there.
+  CHECK_STR(name_of(&r, item_of(FOX)), "Mine");
+  free(now);
+  free(text);
+  rig_end(&r);
+}
+
+TEST(there_is_nothing_to_go_back_to_without_a_file_or_while_playing) {
+  rig r;
+  rig_start(&r, "revert-refused");
+  CHECK(ses_rename(r.ses, item_of(FOX), "Mine"));
+  rig_play(&r);
+  CHECK(ses_play_start(r.ses));
+  CHECK(!ses_can_revert(r.ses));
+  CHECK(!ses_revert(r.ses));
+  ses_play_stop(r.ses);
+  char *text = rig_read(&r, "scenes/one.scene.toml");
+  rig_write(&r, "scenes/one.scene.toml", "spfx = \"scene 1\"\nid = [broken\n");
+  CHECK(!ses_revert(r.ses)); // What is there can't be read, so the changes stay.
+  CHECK_STR(name_of(&r, item_of(FOX)), "Mine");
+  CHECK(ses_unsaved(r.ses));
+  rig_remove(&r, "scenes/one.scene.toml");
+  CHECK(!ses_revert(r.ses));
+  CHECK_STR(name_of(&r, item_of(FOX)), "Mine");
+  wait_for(&r, "removed", 1);
+  CHECK(!ses_can_revert(r.ses));
+  CHECK(!ses_revert(r.ses));
+  free(text);
+  rig_end(&r);
+}
