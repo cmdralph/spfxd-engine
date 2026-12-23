@@ -240,6 +240,45 @@ TEST(a_double_click_comes_with_the_second_activation) {
   ui_fixture_close(&s.f);
 }
 
+// A press and, after Ctrl may have been let go, its release. Both must be taken or not together.
+static bool primary(screen *s, float x, float y, uint8_t mods, bool taken) {
+  spfx_ui_event e = {.type = DOWN, .x = x, .y = y, .mods = mods};
+  bool down = spfx_ui_feed(s->f.ui, s->f.surface, &e) == taken;
+  ui_step(&s->f);
+  feed(s, MOVE, x + 1, y);
+  e = (spfx_ui_event){.type = UP, .x = x + 1, .y = y};
+  bool up = spfx_ui_feed(s->f.ui, s->f.surface, &e) == taken;
+  ui_step(&s->f);
+  return down && up;
+}
+
+TEST(ctrl_and_the_primary_button_are_a_secondary_press_on_macos_only) {
+#ifdef __APPLE__
+  const int secondary = 1;
+#else
+  const int secondary = 0;
+#endif
+  SHOW(s, {.box = {.id = "row", AT(0, 0, 100, 50)}, .holds = 1, .menu = true},
+       {.box = {.id = "button", AT(0, 0, 50, 50), .flags = SPFX_UI_CLICKABLE}});
+  CHECK(primary(&s, 10, 10, SPFX_UI_MOD_CTRL, true));
+  CHECK_INT(s.things[0].context, secondary);
+  CHECK_INT(s.things[1].pressed, 1 - secondary);
+  CHECK_INT(s.things[1].activated, 1 - secondary);
+  CHECK(!s.things[1].held);
+  CHECK(primary(&s, 10, 10, 0, true)); // The next press is an ordinary one again.
+  CHECK_INT(s.things[1].activated, 2 - secondary);
+  CHECK(primary(&s, 10, 10, SPFX_UI_MOD_CTRL | SPFX_UI_MOD_SUPER, true)); // With Cmd it stays primary.
+  CHECK_INT(s.things[1].activated, 3 - secondary);
+  CHECK_INT(s.things[0].context, secondary);
+  // Where only a secondary press is taken, this one is too.
+  CHECK(primary(&s, 80, 10, SPFX_UI_MOD_CTRL, secondary != 0));
+  CHECK_INT(s.things[0].context, 2 * secondary);
+  // Outside everything it stays the game's, from press to release.
+  CHECK(primary(&s, 190, 90, SPFX_UI_MOD_CTRL, false));
+  CHECK_INT(s.things[0].context, 2 * secondary);
+  ui_fixture_close(&s.f);
+}
+
 TEST(a_secondary_click_goes_to_the_box_with_the_menu) {
   SHOW(s, {.box = {.id = "row", AT(0, 0, 100, 50)}, .holds = 1, .menu = true},
        {.box = {.id = "button", AT(0, 0, 50, 50), .flags = SPFX_UI_CLICKABLE}});

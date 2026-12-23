@@ -376,7 +376,8 @@ typedef struct spfx_ui_event {
 } spfx_ui_event;
 
 // Queues an event. True if the UI takes it, decided now from what is on screen, so a game can drop it at
-// once. A release is taken exactly when its press was. Text beyond 1 MiB is cut.
+// once. A release is taken exactly when its press was. Text beyond 1 MiB is cut. On macOS the UI treats a
+// primary press with Ctrl, and without Cmd, as a secondary one.
 SPFX_API bool spfx_ui_feed(spfx_ui *ui, spfx_ui_surface surface, const spfx_ui_event *event);
 
 // ---- Building (only inside a build function) ----

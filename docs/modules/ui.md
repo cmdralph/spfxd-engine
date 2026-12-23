@@ -176,6 +176,9 @@ and answers at once, from the last layout, whether the UI takes it; a game drops
   popup takes everything outside itself. Tooltips look at the front-most box under the pointer either way.
 * A press captures the pointer to its box until release; activation needs the release inside. Releases are
   always delivered to whoever got the press. Window focus loss releases everything without activating.
+* On macOS a primary press with Ctrl held, and without Cmd, is a secondary press for the UI, as everywhere on
+  that system; its release stays one if Ctrl is let go in between. A press the UI does not take is still a
+  primary press for the game behind it, which gets the events unchanged.
 * Drag starts after 4 pt (mouse) or 8 pt (finger). Double click comes from the platform's click count.
 * Scroll goes to the innermost box under the pointer that can move that way. An open menu swallows scroll
   outside itself. Context requests rise to the nearest box with a context menu.
