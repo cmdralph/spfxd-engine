@@ -228,6 +228,12 @@ static bool find_field(look *l, float area) {
 
 // ---- All of it ----
 
+// The room above the first row and below the last: half a row each, so that rows are cut in their middle
+// where there is more. While finding, the list begins right under the field.
+static float lead_of(const look *l) {
+  return l->finding ? 0 : l->index_at.row / 2;
+}
+
 // The keyboard has come to the list or to one of its rows, which only hold the entries: it goes on to the one
 // it was on. After a press it takes one that is in view instead, so that the list doesn't move away from
 // under the pointer.
@@ -244,19 +250,21 @@ static void arrive(look *l, spfx_ui_signal s) {
   if (first >= 0 && first < (int64_t)rows) l->index_cursor = id_at(l, (size_t)first);
 }
 
-// What was chosen in the scene is found in the index without looking for it.
 // Rows are cut in their middle at both ends, which shows that there is more. Wherever the list was left by a
 // wheel or a finger, it moves on to where that is so, once it has come to rest.
 static void settle(look *l) {
   spfx_rect box = spfx_ui_rect_of(l->ui, l->index_at.list);
-  float row = l->index_at.row, scrolled = box.y + row / 2 - l->index_at.origin.y;
+  float row = l->index_at.row, lead = lead_of(l), scrolled = box.y + lead - l->index_at.origin.y;
   if (fabsf(scrolled - l->index_scroll) > 0.5f) l->index_still = l->clock;
   l->index_scroll = scrolled;
   float over = fmodf(scrolled, row);
-  if (box.h <= 0 || over < 0.5f || over > row - 0.5f || l->drag.id.id) return;
+  // At the very end it stays: the last row ends where the window does.
+  float end = (float)l->index_at.rows * row + 2 * lead - box.h;
+  if (box.h <= 0 || over < 0.5f || over > row - 0.5f || scrolled > end - 0.5f || l->drag.id.id) return;
   if (l->clock - l->index_still >= AT_REST && !spfx_ui_get_signal(l->ui, l->index_at.list).held) {
-    // The row that is cut at the nearer end comes wholly into view, which moves the list that way.
-    float edge = over <= row / 2 ? scrolled : scrolled + box.h - row;
+    // The row that is cut at the nearer end comes wholly into view, which moves the list that way. While
+    // finding, the list is no whole number of rows high and rests counted from its top only.
+    float edge = l->finding || over <= row / 2 ? scrolled : scrolled + box.h - row;
     spfx_ui_list_reveal(l->ui, l->index_at.list, (int64_t)floorf(edge / row));
   }
   spfx_ui_invalidate(l->ui, l->screen);
@@ -309,8 +317,7 @@ void look_index(look *l, float width, float height) {
   // A column is filled to the height of the index before the next one begins. More than that makes all of
   // them longer, and the list scrolls.
   float found = l->finding ? look_index_find_height(l) : 0, row_of = l->index_at.row;
-  // Half a row is above the first and half one below the last.
-  size_t fit = (size_t)fmaxf(1, floorf((height - found) / row_of) - 1);
+  size_t fit = (size_t)fmaxf(1, floorf((height - found - 2 * lead_of(l)) / row_of));
   size_t needed = (count + columns - 1) / columns;
   size_t rows = !count ? 0 : needed > fit ? needed : fit;
   l->index_at.rows = rows;
@@ -322,12 +329,9 @@ void look_index(look *l, float width, float height) {
   uint64_t lit = look_lit(l);
   ses_item under = {0};
   bool unused = false, held = false; // Of the field for finding, and of an entry.
-  float row_h = l->index_at.row;
-  if (l->finding) {
-    // The list keeps to whole rows, so what the field doesn't need of them is room below it.
-    float area = height - floorf((height - look_index_find_height(l)) / row_h) * row_h;
-    unused = find_field(l, area);
-    height -= area;
+  if (l->finding) {                  // The scene keeps its size: the field takes its room from the list.
+    unused = find_field(l, found);
+    height -= found;
   }
   spfx_ui_id *ids = look_keep(l, (rows + 1) * sizeof(*ids));
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "index",
@@ -349,7 +353,7 @@ void look_index(look *l, float width, float height) {
                                                   .height = SPFX_UI_GROW,
                                                   .pad_x = LOOK_TOKEN(SPACE_S),
                                                   // Inside what scrolls.
-                                                  .pad_y = SPFX_UI_PT(row_h / 2)}});
+                                                  .pad_y = SPFX_UI_PT(lead_of(l))}});
   int64_t row, built = -1;
   while (spfx_ui_list_next(l->ui, &row)) {
     arrive(l, spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui)));

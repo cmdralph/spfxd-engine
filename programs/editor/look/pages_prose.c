@@ -4,6 +4,10 @@
 
 #include <ctype.h>
 
+// A line of TEXT_L. A link is made no higher than the words around it, or its line would stand lower than
+// the others.
+#define LINE_H 21.0f
+
 float look_prose_size(look *l) {
   return spfx_ui_points(l->ui, SPFX_UI_N_TEXT_L);
 }
@@ -65,10 +69,13 @@ void look_prose(look *l, const char *text) {
 }
 
 bool look_prose_link(look *l, const char *id, uint64_t key, const char *text, const char *tip) {
-  return spfx_ui_button(
-      l->ui, text,
-      &(spfx_ui_box){
-          .id = id, .key = key, .tip = tip, .style = SPFX_UI_STYLE_LINK, .text_size = look_prose_size(l)});
+  return spfx_ui_button(l->ui, text,
+                        &(spfx_ui_box){.id = id,
+                                       .key = key,
+                                       .tip = tip,
+                                       .style = SPFX_UI_STYLE_LINK,
+                                       .height = SPFX_UI_PT(LINE_H),
+                                       .text_size = look_prose_size(l)});
 }
 
 bool look_prose_name(look *l, uint64_t key, const char *name) {
@@ -177,13 +184,16 @@ static void tried(look *l, const look_prop *p) {
   look_gap(l, 2);
   if (spfx_ui_button(l->ui, "Keep",
                      &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK,
+                                    .height = SPFX_UI_PT(LINE_H),
                                     .text_size = look_prose_size(l),
                                     .tip = p->cannot_keep ? p->cannot_keep : "Write it into the scene",
                                     .flags = p->cannot_keep ? SPFX_UI_DISABLED : 0}))
     look_ask_row(l, LOOK_DO_KEEP, prop, false);
   look_gap(l, 2);
   if (spfx_ui_button(l->ui, "Discard",
-                     &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK, .text_size = look_prose_size(l)}))
+                     &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK,
+                                    .height = SPFX_UI_PT(LINE_H),
+                                    .text_size = look_prose_size(l)}))
     look_ask_row(l, LOOK_DO_DISCARD, prop, false);
 }
 

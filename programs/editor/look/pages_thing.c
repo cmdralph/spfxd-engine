@@ -6,6 +6,7 @@
 #define MOST_AROUND 6     // Things around it that are named.
 #define MOST_PARTS  24    // Parts that are named before "and 12 more".
 #define OPEN_H      28.0f // The row of a heading.
+#define GROUP_H     18.0f // The name over a group of "Everything else": one line of its text.
 #define MARK_DOWN   5.0f  // From the top of a sentence to the mark in the margin.
 #define MARK_GAP    11.0f // Between the mark's room and the text, which leaves 14 between the dot and it.
 // What shows only while the pointer or the keyboard is in its part. Not quite gone, so that the keyboard can
@@ -231,13 +232,13 @@ static void heading_row(look *l, const look_section *s, size_t scripts, bool nea
 }
 
 // Begins a part that knows whether the pointer or the keyboard is in it.
-static bool part_begin(look *l, const char *id, uint64_t key, const char *label) {
+static bool part_begin(look *l, const char *id, uint64_t key, const char *label, spfx_ui_size gap) {
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = id,
                                       .key = key,
                                       .label = label,
                                       .role = SPFX_UI_ROLE_GROUP,
                                       .width = SPFX_UI_GROW,
-                                      .gap = LOOK_TOKEN(SPACE_S),
+                                      .gap = gap,
                                       // The page's own ground, which pointing at it doesn't change.
                                       .style = l->classes[LOOK_SIDE],
                                       .flags = SPFX_UI_CLICKABLE}); // Or the pointer isn't noticed in it.
@@ -270,7 +271,7 @@ static void marked(look *l, size_t prop, bool near) {
 static void section(look *l, const look_section *s, size_t scripts) {
   // A script is named even with no field, because it is what the thing does.
   if (!said_count(l, s) && !s->script) return;
-  bool near = part_begin(l, "section", s->type, s->name);
+  bool near = part_begin(l, "section", s->type, s->name, LOOK_TOKEN(SPACE_S));
   look_prose_above(l);
   heading_row(l, s, scripts, near);
   // Closer to each other than to the heading, so that what belongs together stands together.
@@ -329,31 +330,37 @@ static size_t listed_count(const look *l) {
   return count;
 }
 
+// The name over a component's values, as large as their labels and in the text's ink, which tells them apart.
+static void group_name(look *l, const look_section *s, bool near) {
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "name",
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .pad_x = SPFX_UI_PT(LOOK_MARK_W),
+                                      .width = SPFX_UI_GROW,
+                                      .height = SPFX_UI_PT(GROUP_H)});
+  spfx_ui_label(l->ui, s->name, &(spfx_ui_box){.id = "title"});
+  // A component without a sentence has its "..." here, or it couldn't be taken off.
+  if (!said_count(l, s) && !s->script) part_ways(l, s, near);
+  spfx_ui_end(l->ui);
+}
+
 static void rest_of(look *l, const look_section *s) {
-  bool began = false, near = false;
+  bool began = false;
   for (size_t p = s->first; p < s->first + s->count; p++) {
     if (!listed(l, s, p)) continue;
     if (!began) {
       began = true;
-      near = part_begin(l, "rest", s->type, s->name);
-      if (!is_place(l, s)) {
-        spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "name",
-                                            .layout = SPFX_UI_ROW,
-                                            .align = SPFX_UI_CENTER,
-                                            .pad_x = SPFX_UI_PT(LOOK_MARK_W),
-                                            .width = SPFX_UI_GROW,
-                                            .height = SPFX_UI_PT(OPEN_H)});
-        spfx_ui_label(l->ui, s->name, &(spfx_ui_box){.id = "title", .style = l->classes[LOOK_SMALL]});
-        // A component without a sentence has its "..." here, or it couldn't be taken off.
-        if (!said_count(l, s) && !s->script) part_ways(l, s, near);
-        spfx_ui_end(l->ui);
-      }
+      bool near = part_begin(l, "rest", s->type, s->name, LOOK_TOKEN(SPACE_XS));
+      if (!is_place(l, s)) group_name(l, s, near);
+      spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "rows", .width = SPFX_UI_GROW, .gap = LOOK_TOKEN(SPACE_S)});
     }
     if (!is_rest(l, l->props[p].id) && l->rest_count < LOOK_COUNT(l->rest))
       l->rest[l->rest_count++] = l->props[p].id;
     look_form_row(l, p);
   }
-  if (began) spfx_ui_end(l->ui);
+  if (!began) return;
+  spfx_ui_end(l->ui);
+  spfx_ui_end(l->ui);
 }
 
 // How far "Everything else" is open, from 0 to 1. Asked before the sentences, which leave out what is listed.
@@ -389,7 +396,7 @@ static void everything_else(look *l, float open) {
   spfx_ui_begin(l->ui,
                 &(spfx_ui_box){.id = "values",
                                .width = SPFX_UI_GROW,
-                               .gap = LOOK_TOKEN(SPACE_S),
+                               .gap = LOOK_TOKEN(SPACE_L), // Above a group's name.
                                // Clear of the link above; part of what opens, so nothing jumps.
                                .pad_y = shows ? LOOK_TOKEN(SPACE_S) : (spfx_ui_size){0},
                                .offset = {-LOOK_MARK_W, 0}}); // Their labels begin where the text does.

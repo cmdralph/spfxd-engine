@@ -73,6 +73,21 @@ TEST(what_is_off_says_so_and_how_to_switch_it_on) {
   desk_close(&d);
 }
 
+TEST(a_link_makes_its_line_no_higher_and_two_scripts_are_both_named) {
+  desk d;
+  if (!desk_open(&d, "lines-of-a-page", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  desk_select(&d, "Coins");
+  spfx_rect plain, linked;
+  CHECK(desk_find(&d, "top/what", &plain));
+  desk_do(&d, LOOK_DO_SWITCH); // The sentence and its link fit the same one line.
+  desk_frames(&d, 4);
+  CHECK(desk_has(&d, "top/what/switch"));
+  if (desk_find(&d, "top/what", &linked)) CHECK_NEAR(linked.h, plain.h, 0.5);
+  desk_select(&d, "Gate");
+  CHECK(desk_shows(&d, "A group with the scripts Solid and Gate."));
+  desk_close(&d);
+}
+
 TEST(of_several_things_it_speaks_of_them) {
   desk d;
   if (!desk_open(&d, "them", LOOK_PAGES, LOOK_LIGHT, 1)) return;

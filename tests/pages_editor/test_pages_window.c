@@ -122,6 +122,42 @@ TEST(the_index_rests_with_rows_cut_in_their_middle) {
   desk_close(&d);
 }
 
+// How far the list is scrolled while finding, where it has no room above its first row.
+static float found_scroll(desk *d, spfx_rect list) {
+  return list.y - d->look->index_at.origin.y;
+}
+
+TEST(finding_takes_its_field_from_the_list_and_rests_on_whole_rows) {
+  desk d;
+  if (!desk_open(&d, "find-rows", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  spfx_rect scene, after, field, list, one;
+  CHECK(desk_find(&d, "scene", &scene));
+  desk_do(&d, LOOK_DO_FIND);
+  desk_type(&d, "a"); // More than fit.
+  desk_frames(&d, 20);
+  if (desk_find(&d, "scene", &after)) CHECK_NEAR(after.h, scene.h, 0.5);
+  if (desk_find(&d, "find/Filter", &field) && desk_find(&d, "Everything in the scene", &list)) {
+    CHECK_NEAR(field.h, 28, 0.5);
+    CHECK_NEAR(list.y - field.y - field.h, 8, 0.5);
+    CHECK_NEAR(list.h, 196, 0.5); // Six rows and a half of the 240.
+    if (desk_find(&d, "index/Camera", &one)) CHECK_NEAR(one.y, list.y, 0.5);
+    desk_move(&d, list.x + list.w / 2, list.y + list.h / 2);
+    desk_wheel(&d, 0, -0.5f); // Most of a row: back to its top, never a part of one.
+    desk_frames(&d, 40);
+    CHECK_NEAR(found_scroll(&d, list), 0, 0.5);
+    desk_wheel(&d, 0, -0.9f); // A row and a little.
+    desk_frames(&d, 40);
+    CHECK_NEAR(found_scroll(&d, list), 30, 0.5);
+    for (int i = 0; i < 20; i++) desk_wheel(&d, 0, -1);
+    desk_frames(&d, 40);
+    // At the end it stays, with the last row whole.
+    float end = (float)d.look->index_at.rows * 30 - list.h;
+    CHECK_NEAR(found_scroll(&d, list), end, 0.5);
+    if (desk_find(&d, "index/Far coin", &one)) CHECK(one.y + one.h <= list.y + list.h + 0.5f);
+  }
+  desk_close(&d);
+}
+
 TEST(under_1000_the_page_goes_under_the_scene) {
   desk d;
   if (!desk_open_sized(&d, "under", LOOK_PAGES, 900, 700)) return;

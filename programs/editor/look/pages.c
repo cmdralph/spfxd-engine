@@ -74,8 +74,10 @@ static void page(look *l, spfx_ui_size width, float fade, bool narrow) {
 static void one_below_the_other(look *l, float wide, float high, float fade) {
   look_scene(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_PT(floorf(high * 0.4f))});
   look_pages_bar(l);
-  // The field for finding is added to the three rows, not taken from them: the page below can give it.
-  look_index(l, wide, SHORT_INDEX + (l->finding ? look_index_find_height(l) : 0));
+  // The field for finding is added to the three rows, not taken from them: the page below can give it. The
+  // list begins right under it then, and needs half a row less.
+  float found = l->finding ? look_index_find_height(l) - spfx_ui_points(l->ui, SPFX_UI_N_ROW_H) / 2 : 0;
+  look_index(l, wide, SHORT_INDEX + found);
   spfx_ui_separator(l->ui);
   page(l, SPFX_UI_GROW, fade, true);
 }
