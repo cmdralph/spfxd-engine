@@ -85,6 +85,12 @@ static spfx_ui_size width_of(look_shape shape) {
   return (spfx_ui_size){.kind = SPFX_UI_SIZE_FIT, .min = 8}; // As wide as its digits.
 }
 
+// In a table a number is as wide as it is with its unit: the unit belongs to it, not to the column's edge.
+static spfx_ui_size number_width(look_shape shape, int parts) {
+  if (shape != LOOK_IN_CELL || parts > 1) return width_of(shape);
+  return (spfx_ui_size){.kind = SPFX_UI_SIZE_FIT, .min = 40};
+}
+
 // In a flat view a sentence leaves out what has no meaning there: how deep a thing stands, how thick it is,
 // and turning it out of the picture. As one bit for each part. What was changed there all the same is said.
 static unsigned unsaid(const look *l, const look_prop *p, const unsigned char *value) {
@@ -122,7 +128,7 @@ static void numbers(look *l, const look_prop *p, look_shape shape) {
         l->ui, axis ? axis : p->p.label, &number,
         &(spfx_ui_number_desc){.box = {.label = axis ? look_text(l, "%s %s", p->p.label, axis) : p->p.label,
                                        .style = class_of(l, p, shape),
-                                       .width = width_of(shape),
+                                       .width = number_width(shape, parts),
                                        .flags = p->mixed ? SPFX_UI_MIXED : 0},
                                .min = p->p.min,
                                .max = p->p.max,

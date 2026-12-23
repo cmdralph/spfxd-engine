@@ -56,3 +56,5 @@ Mockups don't count.
 | 2026-12-23 | Canvas, a smaller window | A card put at the right lay outside of it | It is shown as far in as it has to be, and keeps its place for the large window |
 | 2026-12-23 | Workbench, round 1, playing | Saved repeated 25 equal values, so the one that differs had to be searched | It shows a value only where it differs |
 | 2026-12-23 | Workbench, round 1, strip | A problem stood among the lines of a play, as if that had made it | Problems first, then what was printed, play by play |
+| 2026-12-23 | Workbench, round 2 | Units stood at the edge of their column, a hand's width from their number | A number is as wide as it is with its unit, as in a sentence |
+| 2026-12-23 | Workbench, round 2, high contrast | A tried row looked like any other, because its wash is hardly there | A line around it in the colour of what was changed |
