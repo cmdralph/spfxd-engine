@@ -105,6 +105,12 @@ ui_node *ui_rows_holding(const ui_surface *surface, const ui_node *container, ui
   return NULL;
 }
 
+bool ui_rows_await(const ui_surface *surface, const ui_node *container) {
+  for (int i = 0; i < surface->popup_count; i++)
+    if (ui_rows_holding(surface, container, surface->popups[i].focus_before)) return true;
+  return false;
+}
+
 uint64_t ui_row_around(const spfx_ui *ui) {
   for (int d = ui->depth - 1; d > 0; d--) {
     const ui_node *n = ui_at(ui->building, ui->stack[d]);
@@ -318,7 +324,7 @@ void spfx_ui_list_begin(spfx_ui *ui, const char *name, const spfx_ui_list_desc *
     ui_rows_keep(&l->rows, l->heir);
     if (s->focus_visible) ui_rows_show(n, height, l->heir);
   }
-  if (l->has_cursor && held) ui_rows_keep(&l->rows, l->cursor);
+  if (l->has_cursor && (held || ui_rows_await(s, n))) ui_rows_keep(&l->rows, l->cursor);
   ui_rows_keep(&l->rows, l->target - 1);
   ui_rows_keep(&l->rows, l->successor - 1);
   ui_rows_keep(&l->rows, edited_row);
