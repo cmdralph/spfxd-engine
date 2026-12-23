@@ -217,8 +217,10 @@ static const char *why_not(const look *l, look_do what) {
   case LOOK_DO_COPY:
   case LOOK_DO_DUPLICATE:
   case LOOK_DO_DELETE:
-  case LOOK_DO_SWITCH:
-  case LOOK_DO_NUDGE: return chosen ? NULL : CHOOSE_FIRST;
+  case LOOK_DO_SWITCH: return chosen ? NULL : CHOOSE_FIRST;
+  case LOOK_DO_NUDGE:
+    if (look_nowhere(l)) return "The surroundings are everywhere.";
+    return chosen ? NULL : CHOOSE_FIRST;
   case LOOK_DO_UP:
   case LOOK_DO_DOWN:
   case LOOK_DO_INTO:

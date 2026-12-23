@@ -43,6 +43,31 @@ TEST(the_view_goes_to_what_has_a_place) {
   rig_end(&r);
 }
 
+// Whatever moves things leaves the surroundings alone, and what is written about a step is what it did.
+TEST(surroundings_are_never_moved) {
+  rig r;
+  rig_start_with(&r, "night-stays",
+                 "\n[entity." SUN "]\nname = \"Night\"\nenvironment.ambient_2d = \"#808080\"\n"
+                 "\n[entity." FOX "]\nname = \"Fox\"\nsprite.size = [1.0, 1.0]\n");
+  r.ses->view.pose = (ses_pose){.zoom = 1, .distance = 10};
+  select_only(&r, SUN);
+  ses_view_nudge(r.ses, 1, 0, true);
+  CHECK_VEC3(local_of(&r, SUN), 0, 0, 0, 0);
+  CHECK(!ses_unsaved(r.ses));
+  CHECK(!ses_undo_label(r.ses));
+  select_also(&r, FOX);
+  ses_view_nudge(r.ses, 1, 0, true);
+  CHECK(local_of(&r, FOX).x > 0);
+  CHECK_VEC3(local_of(&r, SUN), 0, 0, 0, 0);
+  CHECK_STR(ses_undo_label(r.ses), "Move Fox");
+  CHECK(ses_undo(r.ses));
+  drag(&r, 400, 300, 464, 300);
+  CHECK(local_of(&r, FOX).x > 0.5f);
+  CHECK_VEC3(local_of(&r, SUN), 0, 0, 0, 0);
+  CHECK_STR(ses_undo_label(r.ses), "Move Fox");
+  rig_end(&r);
+}
+
 TEST(a_damaged_model_has_a_mark_and_hides_none) {
   rig r;
   rig_start_with(&r, "handles-damaged",

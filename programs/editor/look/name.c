@@ -229,6 +229,7 @@ void look_off_eye(look *l, const look_node *n, float width) {
                                       .pad_x = SPFX_UI_PT(1),
                                       .flags = l->play == SES_EDITING ? 0 : SPFX_UI_DISABLED})) {
       l->wanted = n->row.item;
+      l->first_click = 0; // The eye goes, and a second click would land on the row.
       look_ask(l, LOOK_DO_SWITCH, 1);
     }
   }

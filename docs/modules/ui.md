@@ -181,7 +181,9 @@ and answers at once, from the last layout, whether the UI takes it; a game drops
 * On macOS a primary press with Ctrl held, and without Cmd, is a secondary press for the UI, as everywhere on
   that system; its release stays one if Ctrl is let go in between. A press the UI does not take is still a
   primary press for the game behind it, which gets the events unchanged.
-* Drag starts after 4 pt (mouse) or 8 pt (finger). Double click comes from the platform's click count.
+* Drag starts after 4 pt (mouse) or 8 pt (finger). Double click comes from the platform's click count, which goes on
+  within half a second and 32 pt, whatever lies there. So a mouse press counts as a first click again if it lands on
+  another box than the press before it and more than 4 pt away. A press that only closes a popup is no press before it.
 * Scroll goes to the innermost box under the pointer that can move that way. An open menu swallows scroll
   outside itself. Context requests rise to the nearest box with a context menu.
 * **Keys** go to the focused field, then to the focused control (Enter, Space, arrows), then to shortcuts from

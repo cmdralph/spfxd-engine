@@ -84,6 +84,9 @@ void look_go(look *l);  // To the problem in look.going, when a frame begins.
 // Brings what is chosen into the part of the scene that no panel covers, if it isn't there. Not while
 // playing.
 void look_show_chosen(look *l);
+// Brings it beside the card, no larger than it was. For a card that has no clear place after another
+// arrangement.
+void look_make_room(look *l);
 void look_keys(look *l);
 // The sentence over the scene, for what a person couldn't know otherwise. It goes by itself.
 void look_say(look *l, const char *format, ...) SPFX_PRINTF(2, 3);

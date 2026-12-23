@@ -48,6 +48,9 @@ void desk_move(desk *d, float x, float y);
 void desk_down(desk *d);
 void desk_up(desk *d);
 void desk_click(desk *d, float x, float y);
+// One more click of a quick series. The platform counts on within half a second and 32 points, so it says 2
+// or more, also where the pointer has gone to another row.
+void desk_click_again(desk *d, float x, float y, int clicks);
 void desk_double_click(desk *d, float x, float y);
 // As a slow hand does it: so many frames between the clicks, and so many while the second one is held.
 void desk_double_click_slowly(desk *d, float x, float y, int between, int held);

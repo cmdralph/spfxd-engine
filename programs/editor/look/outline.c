@@ -326,7 +326,7 @@ void look_outline(look *l, const spfx_ui_box *box) {
   const look_node *first = l->filter[0] ? first_match(l, l->nodes) : NULL;
   uint64_t lit = first ? first->id : look_lit(l);
   ses_item under = {0};
-  bool many = false;
+  bool only_chooses = false;
   look_list_empty(l);
   bring_name(l);
   l->by_name = (ses_item){0};
@@ -338,7 +338,10 @@ void look_outline(look *l, const spfx_ui_box *box) {
     bool made = !n->row.item.id.value; // By the running game.
     spfx_ui_signal signal = spfx_ui_get_signal(l->ui, row.id);
     if (signal.hovered) under = n->row.item; // Then the tree lights it up itself.
-    many |= signal.double_clicked && signal.mods;
+    if (signal.activated && !signal.dragging) {
+      only_chooses = signal.double_clicked && (signal.mods || l->first_click != n->id);
+      l->first_click = signal.mods ? 0 : n->id;
+    }
     if (signal.focused) l->listed = true;
     row_shape *shape = look_keep(l, sizeof(*shape));
     spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "kind",
@@ -367,9 +370,10 @@ void look_outline(look *l, const spfx_ui_box *box) {
   spfx_ui_tree_result result = spfx_ui_tree_end(l->ui);
   l->outline = spfx_ui_last_id(l->ui);
   const look_node *opened = look_node_of(l, result.activated);
-  // The same press may have chosen it just now, and only one wish is heard. With a key held it changed what
-  // is chosen, twice, and is about no one thing.
-  if (opened && !many) {
+  // The same press may have chosen it just now, and only one wish is heard. With a key held a double click
+  // changed what is chosen, twice, and is about no one thing. After a click on the crossed eye it is the
+  // first one on the row.
+  if (opened && !only_chooses) {
     look_ask(l, LOOK_DO_FRAME, 0);
   } else if (look_node_id(l->by_name)) { // Whoever chooses a thing by its name wants to see it.
     l->wanted = l->by_name;

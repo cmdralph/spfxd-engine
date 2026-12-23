@@ -26,8 +26,9 @@ Common rules are in `../design.md`. This file says only what is different here.
   between two hairlines, with 15 of room above the first row and below the last. As its height is a multiple of 30 and
   it comes to rest on one, the rows at both edges are cut in their middle where more follow, and never where nothing
   does. Nothing fades there: a pale row looks like one that is off. A chosen row comes up whole. Only an entry answers
-  to the pointer, not the row across all columns; but the second click of two counts wherever the rows have gone. Each
-  level is 20 further in. More than six parts that are all alike, such as pieces of ground, are one row, "Ground, 15 parts", and links on its own page.
+  to the pointer, not the row across all columns; but the second click of two counts wherever the rows have gone under a
+  resting pointer. Each level is 20 further in. More than six parts that are all alike, such as pieces of ground, are
+  one row, "Ground, 15 parts", and links on its own page.
 * **Right**, one page about one thing, read from top to bottom:
   0. Where it lies, as links in `TEXT_S`: "dusk › Coins". The first one leads to the page of the scene, so that there is
      always a way back.

@@ -620,11 +620,15 @@ TEST(a_double_click_still_activates_a_draggable_row_and_a_drag_does_not) {
   ui_fixture f;
   garden *g = open_garden(&f, 1);
   spfx_vec2 p = spot(&f, "Beta", 0.5f, 200);
-  spfx_ui_event e = {.type = SPFX_UI_EVENT_POINTER_DOWN, .x = p.x, .y = p.y, .clicks = 2};
-  spfx_ui_feed(f.ui, f.surface, &e);
-  e.type = SPFX_UI_EVENT_POINTER_UP;
-  spfx_ui_feed(f.ui, f.surface, &e);
-  settle(&f);
+  spfx_ui_event e = {.x = p.x, .y = p.y};
+  for (e.clicks = 1; e.clicks <= 2; e.clicks++) {
+    CHECK_INT(g->activated, 0);
+    e.type = SPFX_UI_EVENT_POINTER_DOWN;
+    spfx_ui_feed(f.ui, f.surface, &e);
+    e.type = SPFX_UI_EVENT_POINTER_UP;
+    spfx_ui_feed(f.ui, f.surface, &e);
+    settle(&f);
+  }
   CHECK_INT(g->activated, 2);
   g->activated = 0;
   e.type = SPFX_UI_EVENT_POINTER_DOWN;

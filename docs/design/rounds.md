@@ -128,3 +128,10 @@ Mockups don't count.
 | 2026-12-23 | Pages, high contrast, a sentence that names a thing before a comma | The comma stood 2 away from a word that has no edge | Only behind a value with an edge |
 | 2026-12-23 | All three, new surroundings, and the menu of "Night" | A light that nobody had set yet wasn't shown at all, only its name. The menu offered "Bring Night into view", which then said that it can't | The light always shows. The line in the menu is pale and says why |
 | 2026-12-23 | The sample with a lag of 1 s, played to both ends | The camera went 0.9 m past its stop while the fox was still near | It sets off early by a third of its reach at the most |
+| 2026-12-23 | All three, two quick clicks on neighbouring rows | The second was taken for a double click: the first thing came close, and in Pages the second wasn't even chosen | A press on another row, more than 4 points away, is a first click. A shaky hand on one row still double clicks |
+| 2026-12-23 | All three, two clicks on the crossed eye | The eye is gone after the first, so the second fell on the row and brought the thing close | The second one only chooses |
+| 2026-12-23 | Canvas, coming from Workbench or Pages | The card was placed by the view of the other arrangement and lay over its thing | It waits until the view has its size |
+| 2026-12-23 | Canvas, 900 × 700 to 1440 × 900, coming from there after F | The thing filled the window and left the card no side; a dragged card lay in the middle of it | The view makes room once, as F does in Canvas. Going back shows what was there before |
+| 2026-12-23 | Canvas, 2560 × 1440, the Well brought close in Workbench | 96 points of it were cut off at the top and at the bottom | What was wholly in view stays so |
+| 2026-12-23 | Canvas, 800 × 700, a thing chosen while the sheet was closed or the game paused | It lay under the sheet once that opened | It comes out when the sheet opens |
+| 2026-12-23 | All three, the arrow keys on "Night" | The surroundings got a place that nobody sees, and one more step to undo | They stay, and a notice says why |

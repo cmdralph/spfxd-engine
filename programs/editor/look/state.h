@@ -255,13 +255,16 @@ typedef struct look_card { // A floating panel's place, in points of the room th
   spfx_vec2 from;   // Its corner in the window when the drag began,
   spfx_vec2 before; // and what is right again if that is given up.
   bool had_moved, had_pinned;
-  bool to_edge;    // Letting go now pins it.
-  float least;     // How far to the left it may stand, in the last build.
-  bool slides;     // On its way to another place, because the outline needs this one.
-  bool aside;      // Its place was chosen beside the open outline.
-  float read;      // The height that the last build went by. -1: none did.
-  double waits;    // Until then the view is on its way to what is chosen. By look.clock.
-  bool came_close; // The thing gets larger on that way, so the card looks again whether it is clear of it.
+  bool to_edge; // Letting go now pins it.
+  float least;  // How far to the left it may stand, in the last build.
+  bool slides;  // On its way to another place, because the outline needs this one.
+  bool aside;   // Its place was chosen beside the open outline.
+  float read;   // The height that the last build went by. -1: none did.
+  double waits; // Until then the view is on its way to what is chosen. By look.clock.
+  // The look_chosen_key of what gets larger on that way, so the card looks again whether it is clear of it.
+  uint64_t came_close;
+  bool came_back; // So it does after another arrangement: there was no card, and the view may have moved.
+  bool crowded;   // There is no clear place for it, so the view makes room once this build is done.
 } look_card;
 
 // Where a list of values may end while more of them follow: in the middle of a row, so that it doesn't look
@@ -307,6 +310,7 @@ struct look {
   look_stretch stretch;      // What the view shows while editing.
   look_stretch home, fitted; // Before the arrangement changed, and what was made of it.
   bool refit;                // The arrangement changed, and the view has yet to follow.
+  bool makes_room;           // It is on its way to where the card has room, too.
   look_way built_way;        // The arrangement `scene` was measured in.
   bool stale_theme;
   uint64_t named; // The window's title, as a number.
@@ -339,7 +343,8 @@ struct look {
   size_t todo_index;
   bool todo_row; // For "Keep" and "Discard": see look_ask_row.
   ses_item wanted;
-  ses_item by_name; // What was just chosen in the outline, alone.
+  ses_item by_name;     // What was just chosen in the outline, alone.
+  uint64_t first_click; // What a plain click in a list chose last, which a second one is about too. 0: none.
   spfx_id wanted_scene;
   bool opening;   // The wanted scene opens when the next frame begins.
   uint64_t going; // The key of the problem that is gone to then. 0: none.
@@ -449,7 +454,8 @@ struct look {
   bool sheet_shows;               // What was chosen comes into view above it.
   bool sheet_open;                // In the last build.
   float sheet_high;
-  uint64_t sheet_for;
+  uint64_t sheet_for;  // For what the view has moved, if it had to,
+  bool sheet_for_open; // and whether the sheet was open then.
   look_card card;
   uint64_t card_for;
   look_cut cut;
@@ -481,7 +487,6 @@ struct look {
   bool index_go;         // It gets the keyboard with this build.
   bool index_chose;      // The next choice was made in the index, so the keyboard stays where it is.
   uint64_t index_anchor; // Where a range that is chosen with Shift starts.
-  uint64_t index_first;  // What a plain click there chose last, which a second one is about too. 0: none.
   spfx_ui_id index_on;   // The entry that had the keyboard last,
   size_t index_on_at, index_on_rows; // and where it stood.
   float index_scroll;                // How far the index is scrolled,

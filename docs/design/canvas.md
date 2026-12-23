@@ -28,11 +28,12 @@ Common rules are in `../design.md`. This file says only what is different here.
     muted and needs no label: it runs.
   * Where the scene is less than 664 wide, both halves are 152 and leave out what the menu "…" has as well: the scene's
     name, magnet and zoom. What stays is outline, +, undo, redo | problems, grid, "…", and the scenes hang from "…".
-* **Card**, 304 wide, as high as its content, at most the window minus the pill. It never touches the outline of the
+* **Card**, 304 wide, as high as its content, at most the window minus the pill. It opens clear of the outline of the
   thing it is about, with 12 points between them: where it stands above the thing it ends early and its values scroll,
-  also when a tried value adds a line. Values that go on end at a hairline, in the middle of a row and never faded: a
-  pale row looks like one that can't be changed. "All 32 values" and "Add a component" stay in view under them. Its
-  ground doesn't answer to the pointer.
+  also when a tried value adds a line. Only a thing that leaves no room beside it, a hand that drags the card or moves
+  the view, and a thing that grows can bring the two together. Values that go on end at a hairline, in the middle of a
+  row and never faded: a pale row looks like one that can't be changed. "All 32 values" and "Add a component" stay in
+  view under them. Its ground doesn't answer to the pointer.
   * **Where it opens**: beside the thing, above it or in a corner, wherever it hides least. Each thing counts by how
     much of it would vanish, the chosen one and the last jump most, backdrops not at all. A small one, up to 64 each
     way, counts twice as soon as the card touches it: a coin that the card cuts into looks like a mistake. A strip of
@@ -63,6 +64,10 @@ Common rules are in `../design.md`. This file says only what is different here.
   free. A card that was dragged stays, and the thing gets the larger side of it. Any other goes to a free place if it
   would lie over the thing. Where less than 280 of the scene would be left, or what is chosen doesn't get narrow enough, as
   the ground in a small window, it takes the side of the card too.
+* **Coming from another arrangement**, the card looks once more whether it is clear of its thing, because the view may
+  have moved while there was no card. If no place is clear, as after F there, the view makes room once, as F does here,
+  and the card comes when it has arrived. A dragged card stays; the view makes room for it only if the thing was just
+  brought close. Going back shows again what was there before.
 * **Add** opens above its button in the pill, the **scenes** above the scene's name, both as a pick list.
 * Several things selected: one card with what they share, beside their common outline.
 
@@ -147,7 +152,8 @@ usual amber is the accent here. Comfortable density. Floating surfaces: `RADIUS_
   again.
   * What was just chosen may lie where the sheet opens. Then the view moves once, so that all of it stands above the
     sheet and the pill. Only what is too large for that room may stay where it is. The same goes for what was carried
-    there. Whoever moves the view has the last word: it stays where the hand left it.
+    there, and for what was chosen while the sheet was closed or a game was there: it comes out when the sheet opens
+    or the game has stopped. Whoever moves the view has the last word: it stays where the hand left it.
   * While playing only the header is there until the sheet is asked for, because a game is played in the whole window.
 
 ## What it pays with

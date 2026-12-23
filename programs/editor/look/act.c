@@ -83,6 +83,16 @@ void look_show_chosen(look *l) { // Without changing the zoom.
   on_the_way(l);
 }
 
+void look_make_room(look *l) {
+  spfx_rect r, room = look_close_pixels(l);
+  if (l->play != SES_EDITING || !look_chosen_rect(l, &r)) return;
+  float k = look_pixels_per_point(l), edge = 2 * ses_view_feel(l->ses)->frame_margin;
+  bool large = (r.w + edge) * k > room.w || (r.h + edge) * k > room.h;
+  ses_view_frame(l->ses, room, large, in_time(l));
+  on_the_way(l);
+  l->makes_room = true;
+}
+
 // The way may lead into another scene, which opens only when a frame begins.
 void look_go(look *l) {
   uint64_t key = l->going;
@@ -329,7 +339,7 @@ static void do_it(look *l, look_do what, size_t index) {
   case LOOK_DO_FRAME:
     ses_view_frame(ses, look_close_pixels(l), true, in_time(l));
     on_the_way(l);
-    l->card.came_close = true;
+    l->card.came_close = look_chosen_key(l);
     break;
   case LOOK_DO_HOME: ses_view_frame_camera(ses, look_free_pixels(l), in_time(l)); break;
   case LOOK_DO_GRID: l->grid = !l->grid; break;

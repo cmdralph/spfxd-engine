@@ -165,3 +165,68 @@ TEST(the_view_stays_where_a_hand_has_moved_it) {
     }
   desk_close(&d);
 }
+
+// Where the open sheet will be, just above the header that a closed one is.
+static void lay_the_well_low(desk *d) {
+  desk_select(d, "Well");
+  desk_settle(d);
+  spfx_rect well = {0};
+  CHECK(look_chosen_rect(d->look, &well));
+  float by = 603 - well.y - well.h;
+  ses_select_none(d->ses);
+  desk_frames(d, 4);
+  desk_right_drag(d, 500, 200, 500, 200 + by);
+  desk_settle(d);
+  CHECK_NEAR(desk_place(d, -10, 0).y, 603, 1);
+}
+
+static void check_above_the_pill(desk *d) {
+  desk_frames(d, 20);
+  spfx_rect well = {0};
+  CHECK_STR(desk_chosen(d), "Well");
+  CHECK(look_chosen_rect(d->look, &well));
+  if (well.y < 0 || well.y + well.h > pill_of(d))
+    test_fail(__FILE__, __LINE__, "the well is at %.0f to %.0f, the pill at %.0f", (double)well.y,
+              (double)(well.y + well.h), (double)pill_of(d));
+}
+
+// Whenever it was chosen: what lies under the sheet comes out when the sheet opens.
+TEST(what_was_chosen_while_paused_comes_out_after_the_stop) {
+  desk d;
+  if (!desk_open_sized(&d, "sheet-paused", LOOK_CANVAS, 800, 700)) return;
+  lay_the_well_low(&d);
+  desk_play(&d);
+  desk_do(&d, LOOK_DO_PAUSE);
+  desk_select(&d, "Well");
+  desk_settle(&d);
+  desk_stop(&d);
+  desk_settle(&d);
+  check_above_the_pill(&d);
+  desk_close(&d);
+}
+
+TEST(what_was_chosen_with_a_closed_sheet_comes_out_when_it_opens) {
+  desk d;
+  if (!desk_open_sized(&d, "sheet-late", LOOK_CANVAS, 800, 700)) return;
+  lay_the_well_low(&d);
+  desk_select(&d, "High coin");
+  desk_press(&d, "card/head/fold");
+  desk_select(&d, "Well");
+  desk_settle(&d);
+  spfx_rect low, clear, moved;
+  CHECK(look_chosen_rect(d.look, &low));
+  CHECK_NEAR(low.y + low.h, 603, 1); // The header alone hides nothing of it.
+  CHECK(low.y + low.h < pill_of(&d));
+  desk_press(&d, "card/head/fold");
+  desk_settle(&d);
+  check_above_the_pill(&d);
+
+  // Once. Whoever moves the view then has the last word, also when the sheet closes and opens again.
+  CHECK(look_chosen_rect(d.look, &clear));
+  desk_right_drag(&d, 600, 100, 600, 160);
+  for (int i = 0; i < 2; i++) desk_press(&d, "card/head/fold");
+  desk_settle(&d);
+  CHECK(look_chosen_rect(d.look, &moved));
+  CHECK_NEAR(moved.y, clear.y + 60, 1);
+  desk_close(&d);
+}

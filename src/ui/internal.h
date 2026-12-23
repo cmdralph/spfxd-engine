@@ -26,6 +26,7 @@
 #define UI_HELD_KEYS      32
 #define UI_SLOP_MOUSE     4.0f // How far a pointer moves before a press becomes a drag, points.
 #define UI_SLOP_TOUCH     8.0f
+#define UI_SLOP_CLICK     4.0f // Between two clicks a hand that means the same place moves no further, points.
 
 typedef enum ui_widget { // What made the box; decides its default role, style, keys and cursor.
   UI_W_BOX = 0,
@@ -254,7 +255,9 @@ struct ui_surface {
   bool pointer_inside, pointer_locked, touch;
   spfx_vec2 pointer, press_at, drag;
   uint8_t press_mods, press_clicks;
-  uint8_t mods; // As of the last pointer event.
+  uint64_t press_on;     // What the last press landed on,
+  uint8_t press_earlier; // and how many of the platform's quick series went to something else before it.
+  uint8_t mods;          // As of the last pointer event.
   // Whoever acted last leads: true once the pointer moved, pressed or scrolled after the last key, pad press
   // or text. A pointer that only rests doesn't take over from keys.
   bool pointer_led;
