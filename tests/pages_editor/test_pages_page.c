@@ -635,6 +635,43 @@ TEST(a_text_and_a_reference_stand_in_their_sentence) {
   desk_close(&d);
 }
 
+static float middle_of(desk *d, const char *path) {
+  spfx_rect r = {0};
+  CHECK(desk_find(d, path, &r));
+  return r.y + r.h / 2;
+}
+
+// A field is higher than a word. Where that made its line higher, a sentence that goes on in a second line
+// stood closer to the next sentence than two sentences do to each other.
+TEST(lines_of_a_page_are_as_far_apart_with_and_without_a_field) {
+  static const struct {
+    const char *from, *to;
+    bool goes_on; // The same sentence, in its next line.
+  } lines[] = {{"lag/Lags", "look_ahead/Looks", false},     {"look_ahead/Looks", "leftmost/Stops", false},
+               {"leftmost/Stops", "leftmost/away", true}, // Only the first line has a field.
+               {"leftmost/away", "rightmost/Stops", false}, {"rightmost/Stops", "rightmost/away", true},
+               {"rightmost/away", "reach/Never", false}, // Neither has one.
+               {"reach/Never", "reach/middle", true}};   // Only the second one has.
+  desk d;
+  if (!desk_open_sized(&d, "lines", LOOK_PAGES, 900, 700)) return;
+  desk_select(&d, "Camera");
+  for (size_t i = 0; i < LOOK_COUNT(lines); i++) {
+    char from[64], to[64];
+    snprintf(from, sizeof(from), "script.camera.%s", lines[i].from);
+    snprintf(to, sizeof(to), "script.camera.%s", lines[i].to);
+    float apart = middle_of(&d, to) - middle_of(&d, from), wanted = lines[i].goes_on ? 30 : 37;
+    if (fabsf(apart - wanted) > 0.1f)
+      test_fail(__FILE__, __LINE__, "%s is %.1f below %s, not %.0f", lines[i].to, (double)apart,
+                lines[i].from, (double)wanted);
+  }
+  // Eight sentences are what a person who tunes the jump sees without scrolling.
+  desk_select(&d, "Fox");
+  spfx_rect eighth = {0};
+  CHECK(desk_find(&d, "script.fox.coyote_time", &eighth));
+  CHECK(eighth.y + eighth.h <= 700);
+  desk_close(&d);
+}
+
 TEST(of_very_many_parts_the_first_24_are_named) {
   desk d;
   if (!desk_open(&d, "many-parts", LOOK_PAGES, LOOK_LIGHT, 1)) return;

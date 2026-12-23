@@ -324,6 +324,9 @@ size_t look_index_entries(look *l);
 
 // The size of the page's text.
 float look_prose_size(look *l);
+// A line of a sentence with a value in it, and of the value: all of them are as high as this. The text's own
+// line of 21 has whole points above and below it, or some lines would be rounded to one more than others.
+#define LOOK_SAYS_H 25.0f
 void look_prose_above(look *l); // Before a heading: the room above it.
 void look_prose_heading(look *l, const char *text);
 // Begins a part of the page; spfx_ui_end closes it.

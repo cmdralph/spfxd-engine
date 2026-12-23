@@ -57,6 +57,9 @@ Common rules are in `../design.md`. This file says only what is different here.
   true: a thing at the top of its list "can go *down*". Of
   several things: "They can be *duplicated*, …". The links do the same as the menu, and their tooltip has the key.
   While playing the paragraph is "Stop the game to change more than these values. *Stop*".
+* **Every line of these sentences is 25 high**, with a value in it or not, so there are two distances and no more: 30
+  from line to line where a sentence goes on, 37 where the next one begins. In a window of 900 × 700 eight sentences of
+  the fox's script stand there whole.
 * A sentence comes from the field's `says` pattern, which has neither unit nor full stop: the value brings its unit.
   Without a pattern the line is "Label [value]", with values on one edge. A page may mix both and must still look
   deliberate.
@@ -117,7 +120,7 @@ show what was chosen out of view. A link answers by its line getting stronger, n
 
 Ink on a warm white, or warm white on green-black. Surfaces #FDFCF9 and #EFECE4, text #1F1C18, links and focus #1B6246,
 the filled button in ink. Dark: #1A1C1B and #282B29, text #ECE8DF, links and focus #8FD3AE. Text is `TEXT_L` with lines
-of 1.5; names in weight 600. No shadows except on menus.
+of 1.5, further apart where values stand in it; names in weight 600. No shadows except on menus.
 
 ## Sizes
 

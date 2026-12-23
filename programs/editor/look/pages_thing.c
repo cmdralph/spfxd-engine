@@ -6,7 +6,7 @@
 #define MOST_PARTS  24    // Parts that are named before "and 12 more".
 #define OPEN_H      28.0f // The row of a heading.
 #define GROUP_H     18.0f // The name over a group of "Everything else": one line of its text.
-#define MARK_DOWN   5.0f  // From the top of a sentence to the mark in the margin.
+#define MARK_DOWN   3.5f  // From the top of a sentence to the mark in the margin.
 #define MARK_GAP    11.0f // Between the mark's room and the text, which leaves 14 between the dot and it.
 // What shows only while the pointer or the keyboard is in its part. Not quite gone, so that the keyboard can
 // still get to it and nothing moves when it comes.
@@ -273,8 +273,8 @@ static void section(look *l, const look_section *s, size_t scripts) {
   bool near = part_begin(l, "section", s->type, s->name, LOOK_TOKEN(SPACE_S));
   look_prose_above(l);
   heading_row(l, s, scripts, near);
-  // Closer to each other than to the heading, so that what belongs together stands together.
-  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "lines", .width = SPFX_UI_GROW, .gap = LOOK_TOKEN(SPACE_XS)});
+  // More than between the lines of one sentence, so that a person sees where the next one begins.
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "lines", .width = SPFX_UI_GROW, .gap = LOOK_TOKEN(SPACE_M)});
   for (size_t p = s->first; p < s->first + s->count; p++)
     if (said(l, s, p)) marked(l, p, near);
   spfx_ui_end(l->ui);

@@ -101,6 +101,10 @@ static spfx_ui_size width_of(look_shape shape) {
   return (spfx_ui_size){.kind = SPFX_UI_SIZE_FIT, .min = 8}; // As wide as its digits.
 }
 
+static spfx_ui_size height_of(look_shape shape) {
+  return shape == LOOK_IN_SENTENCE ? SPFX_UI_PT(LOOK_SAYS_H) : (spfx_ui_size){0};
+}
+
 // In a table a number is as wide as it is with its unit: the unit belongs to it, not to the column's edge.
 static spfx_ui_size number_width(look_shape shape, int parts) {
   if (shape != LOOK_IN_CELL || parts > 1) return width_of(shape);
@@ -193,6 +197,7 @@ static void numbers(look *l, const look_prop *p, look_shape shape) {
         &(spfx_ui_number_desc){.box = {.label = axis ? look_text(l, "%s %s", p->p.label, axis) : p->p.label,
                                        .style = class_of(l, p, shape),
                                        .width = number_width(shape, parts),
+                                       .height = height_of(shape),
                                        .flags = p->mixed_parts >> part & 1 ? SPFX_UI_MIXED : 0},
                                .min = p->p.min,
                                .max = p->p.max,
@@ -234,6 +239,7 @@ static void choice(look *l, const look_prop *p, look_shape shape) {
   if (!spfx_ui_combo(l->ui, p->p.label, &index, p->p.choices, (int)info->value_count,
                      &(spfx_ui_box){.style = class_of(l, p, shape),
                                     .width = width_of(shape),
+                                    .height = height_of(shape),
                                     .flags = p->mixed ? SPFX_UI_MIXED : 0}) ||
       index < 0)
     return;
@@ -272,6 +278,7 @@ static void file_of(look *l, const look_prop *p, look_shape shape) {
   int chosen = index;
   spfx_ui_box box = {.style = class_of(l, p, shape),
                      .width = width_of(shape),
+                     .height = height_of(shape),
                      .icon = gone ? SPFX_UI_ICON_PROBLEM : SPFX_UI_ICON_NONE,
                      .tip = gone ? "This file, or this part of it, is gone. Choose another one." : NULL,
                      .flags = p->mixed ? SPFX_UI_MIXED : 0};
@@ -289,10 +296,11 @@ static void words(look *l, const look_prop *p, look_shape shape) {
   spfx_ui_size width = SPFX_UI_GROW;
   if (shape == LOOK_IN_SENTENCE)
     width = (spfx_ui_size){.kind = SPFX_UI_SIZE_FIT, .min = WORDS_LEAST, .max = WORDS_MOST};
-  uint32_t phases = spfx_ui_field(
-      l->ui, p->p.label, text, size,
-      &(spfx_ui_field_desc){
-          .box = {.style = class_of(l, p, shape), .width = width, .flags = p->mixed ? SPFX_UI_MIXED : 0}});
+  uint32_t phases = spfx_ui_field(l->ui, p->p.label, text, size,
+                                  &(spfx_ui_field_desc){.box = {.style = class_of(l, p, shape),
+                                                                .width = width,
+                                                                .height = height_of(shape),
+                                                                .flags = p->mixed ? SPFX_UI_MIXED : 0}});
   if (phases) look_tell(l, p, phases, text, SES_WHOLE);
 }
 
@@ -311,7 +319,8 @@ static void only_shown(look *l, const look_prop *p, const char *text, look_shape
     return;
   }
   spfx_ui_size beside = p->p.says ? SPFX_UI_PT(0) : SPFX_UI_PT(IN_WORD);
-  look_plain_value(l, text, &(spfx_ui_box){.text_size = look_prose_size(l), .pad_x = beside});
+  look_plain_value(
+      l, text, &(spfx_ui_box){.height = height_of(shape), .text_size = look_prose_size(l), .pad_x = beside});
 }
 
 void look_value(look *l, const look_prop *p, look_shape shape) {

@@ -200,11 +200,13 @@ void look_color(look *l, const look_prop *p, look_shape shape) {
                                                : 0;
   uint32_t phases = spfx_ui_field(
       l->ui, "number", text, sizeof(text),
-      &(spfx_ui_field_desc){.box = {.label = p->p.label,
-                                    .style = style,
-                                    .width = shape == LOOK_IN_SENTENCE ? SPFX_UI_PT(96) : SPFX_UI_GROW,
-                                    .flags = SPFX_UI_TABULAR | (p->mixed ? SPFX_UI_MIXED : 0)},
-                            .select_all_on_focus = true});
+      &(spfx_ui_field_desc){
+          .box = {.label = p->p.label,
+                  .style = style,
+                  .width = shape == LOOK_IN_SENTENCE ? SPFX_UI_PT(96) : SPFX_UI_GROW,
+                  .height = shape == LOOK_IN_SENTENCE ? SPFX_UI_PT(LOOK_SAYS_H) : (spfx_ui_size){0},
+                  .flags = SPFX_UI_TABULAR | (p->mixed ? SPFX_UI_MIXED : 0)},
+          .select_all_on_focus = true});
   if (phases) {
     // It counts while it is typed, because a click in the scene takes the field away before it can say that
     // it is done. What isn't a colour yet, or no longer, changes nothing.
