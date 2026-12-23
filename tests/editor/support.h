@@ -49,6 +49,8 @@ void desk_down(desk *d);
 void desk_up(desk *d);
 void desk_click(desk *d, float x, float y);
 void desk_double_click(desk *d, float x, float y);
+// As a slow hand does it: so many frames between the clicks, and so many while the second one is held.
+void desk_double_click_slowly(desk *d, float x, float y, int between, int held);
 void desk_drag(desk *d, float x0, float y0, float x1, float y1); // In several moves.
 void desk_right_click(desk *d, float x, float y);
 void desk_right_click_here(desk *d); // Where the pointer rests, without having moved.

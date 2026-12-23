@@ -318,9 +318,6 @@ void look_pages(look *l);
 
 // ---- Pages (pages*.c, index.c) ----
 
-// The entries of the index when nothing is looked for: what it needs height for.
-size_t look_index_entries(look *l);
-
 // The size of the page's text.
 float look_prose_size(look *l);
 // A line of a sentence with a value in it, and of the value: all of them are as high as this. The text's own
