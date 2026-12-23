@@ -262,6 +262,14 @@ TEST(finding_takes_its_field_from_the_list_and_rests_on_whole_rows) {
   desk_select(&d, "Far coin"); // At the end of the list, which is scrolled there.
   desk_frames(&d, 30);
   desk_do(&d, LOOK_DO_FIND);
+  desk_frames(&d, 10);
+  // Looked through by hand with the field open: what is then typed is still read from its first match.
+  if (desk_find(&d, "Everything in the scene", &list)) {
+    desk_move(&d, list.x + list.w / 2, list.y + list.h / 2);
+    for (int i = 0; i < 3; i++) desk_wheel(&d, 0, -1);
+    desk_frames(&d, 40);
+    CHECK(found_scroll(&d, list) > 30);
+  }
   desk_type(&d, "a"); // More than fit.
   desk_frames(&d, 20);
   if (desk_find(&d, "scene", &after)) CHECK_NEAR(after.h, scene.h, 0.5);
