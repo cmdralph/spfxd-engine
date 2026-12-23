@@ -107,6 +107,10 @@ neighbours never leave seams.
 * **Safe area**: a `SAFE_AREA` box pads by the part of the surface's insets that it actually overlaps.
 * **Scrolling**: offsets are doubles, clamped after layout. Wheel, trackpad, scrollbar drag, keyboard, focus
   movement and touch drag (8 pt slop, then momentum) all scroll. Scrollbars overlay the content.
+* **Sticky headings**: a box with `SPFX_UI_STICKY` stays at the top of the nearest box around it that scrolls
+  down, for as long as its parent is in view, and is pushed out by the parent's end; a child of the scrolling
+  box itself stays for good. It is drawn and hit after everything else in that box, so give it a filled style.
+  `spfx_ui_rect_of` says where it is seen, and moving the focus below it scrolls the focused box clear of it.
 
 ### Virtual lists and trees
 

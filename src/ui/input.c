@@ -48,7 +48,7 @@ static ui_node *grabber_before(const ui_surface *s, const ui_node *hit, spfx_vec
 
 ui_hit ui_hit_test(const spfx_ui *ui, const ui_surface *surface, spfx_vec2 point, bool secondary) {
   for (int i = surface->order.count - 1; i >= 0; i--) {
-    ui_node *n = ui_at(surface, surface->order.items[i]);
+    ui_node *n = ui_at(surface, ui_painted(surface)[i]);
     if (within_reach(n, point) && (n->takes || (secondary && n->decl.context_menu && !n->invisible))) {
       ui_node *grabber = n->decl.grab > 0 || is_popup(n) ? NULL : grabber_before(surface, n, point);
       if (grabber) return (ui_hit){.node = grabber};
@@ -81,7 +81,7 @@ ui_node *ui_context_target(const ui_surface *surface, ui_node *hit) {
 // or let the pointer through.
 static uint64_t tip_at(const ui_surface *s, spfx_vec2 point) {
   for (int i = s->order.count - 1; i > 0; i--) {
-    const ui_node *n = ui_at(s, s->order.items[i]);
+    const ui_node *n = ui_at(s, ui_painted(s)[i]);
     if (n->decl.widget != UI_W_TOOLTIP && !n->invisible && (n->takes || n->decl.box.tip) &&
         ui_contains(n->rect, point) && ui_contains(n->clip, point)) {
       for (; n; n = up(s, n))
@@ -95,7 +95,7 @@ static uint64_t tip_at(const ui_surface *s, spfx_vec2 point) {
 
 uint64_t ui_through(const ui_surface *surface, spfx_vec2 point) {
   for (int i = surface->order.count - 1; i >= 0; i--) {
-    const ui_node *n = ui_at(surface, surface->order.items[i]);
+    const ui_node *n = ui_at(surface, ui_painted(surface)[i]);
     if (n->passthrough && n->decl.box.cursor && !n->invisible && ui_contains(n->rect, point) &&
         ui_contains(n->clip, point))
       return n->id;

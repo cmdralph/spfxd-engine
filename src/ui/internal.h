@@ -138,9 +138,12 @@ struct ui_node {
   double scroll[2];     // Points.
   double content[2];    // Size of what it holds with its padding: scrolls when larger than the box.
   bool disabled;        // Itself or an ancestor.
-  bool passthrough;     // Itself or an ancestor.
-  bool invisible;       // Itself or an ancestor is faded out, so it takes no input.
-  bool takes;           // Takes the pointer.
+  uint32_t sticks;      // A sticky box: the scrolling box whose top it keeps to; else 0.
+  spfx_color ink;       // What those inside inherit, as last recorded.
+  float alpha;
+  bool passthrough; // Itself or an ancestor.
+  bool invisible;   // Itself or an ancestor is faded out, so it takes no input.
+  bool takes;       // Takes the pointer.
 
   double pos[2], size[2], pad[2][2], gap; // Layout, before snapping to pixels.
   double fit[2], least[2];                // The size it wants, and how far it shrinks when space is short.
@@ -223,7 +226,9 @@ struct ui_surface {
   uint32_t root, overlay;
   bool grabs;                // Some box has a `grab`.
   uint32_t box_count;        // Declared in this build.
-  BAS_ARRAY(uint32_t) order; // Draw order: parents before children, popups last.
+  BAS_ARRAY(uint32_t) order; // The tree's order: parents before children, popups last.
+  // The order of drawing when something is sticky, which lies over what was declared after it; else empty.
+  BAS_ARRAY(uint32_t) painted, waiting;
   bas_arena build_arenas[2]; // This build's strings and the last one's.
   int build_arena;           // Which is this build's.
   ui_scroll_memory forgotten[UI_SCROLL_MEMORY];
@@ -343,6 +348,18 @@ static inline bool ui_inert(const ui_node *node) {
 static inline bool ui_contains(spfx_rect r, spfx_vec2 p) {
   return p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h;
 }
+// The boxes from back to front, `order.count` of them.
+static inline const uint32_t *ui_painted(const ui_surface *surface) {
+  return surface->painted.count ? surface->painted.items : surface->order.items;
+}
+
+// ---- sticky.c ----
+
+// Moves a sticky box to where it is seen, once its parent and scrolling box are placed.
+void ui_stick(const ui_surface *surface, ui_node *node);
+void ui_paint_order(spfx_ui *ui, ui_surface *surface); // After a layout.
+// How much of the top of `scroller` the headings above `node` can cover.
+double ui_sticky_cover(const ui_surface *surface, const ui_node *node, uint32_t scroller);
 
 // ---- context.c ----
 
