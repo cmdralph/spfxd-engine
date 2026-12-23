@@ -352,6 +352,18 @@ void ses_view_frame(ses_session *ses, spfx_rect free, bool zoom, float seconds);
 // Shows what the scene's own active camera sees in a window of the project's size, all of it inside `free`. A
 // scene opens like this. Without such a camera, everything is shown.
 void ses_view_frame_camera(ses_session *ses, spfx_rect free, float seconds);
+typedef struct ses_pose { // Where the editor's own camera is.
+  spfx_vec2 center;       // 2D
+  float zoom;             // 2D
+  spfx_vec3 focus;        // 3D: what it turns around
+  float yaw, pitch;       // 3D, degrees
+  float distance;         // 3D
+} ses_pose;
+
+// Of a movement that isn't over: where it ends. Nothing but the camera changes it, so two that are the same
+// to the last bit show that nobody has moved the view.
+ses_pose ses_view_pose(const ses_session *ses);
+void ses_view_set_pose(ses_session *ses, ses_pose pose); // At once. Not while playing.
 // Lines at every unit behind the scene, or on the ground in 3D, further apart when zoomed out.
 void ses_view_set_grid(ses_session *ses, bool on, spfx_color color);
 float ses_view_snap(const ses_session *ses); // World units; 0: off.

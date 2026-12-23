@@ -493,8 +493,8 @@ const ses_thing_shape *look_things(look *l, size_t *count) {
   return things;
 }
 
-bool look_subject_rect(look *l, spfx_rect *out) {
-  if (look_chosen_rect(l, out) && out->w < l->scene.w && out->h < l->scene.h) return true;
+bool look_subject_rect(look *l, spfx_vec2 most, spfx_rect *out) {
+  if (look_chosen_rect(l, out) && out->w < most.x && out->h < most.y) return true;
   uint64_t player = look_node_id(ses_player(l->ses));
   size_t count;
   const ses_thing_shape *things = look_things(l, &count);

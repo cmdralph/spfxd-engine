@@ -87,7 +87,7 @@ void look_set_way(look *l, look_way way) {
   if (way == LOOK_CANVAS && l->filter[0]) l->outline_open = true;
   l->low = 0;
   l->refit = true;
-  l->card.came_back = way == LOOK_CANVAS;
+  l->settling = 3; // The first build gives a sheet its height, and in the second the pill stands on it.
   l->stale_theme = true;
   if (l->app) spfx_app_redraw(l->app);
 }
@@ -135,6 +135,10 @@ static void build(spfx_ui *ui, void *user) {
   (void)ui;
   l->builds++;
   l->index_again = false;
+  // An action may have changed the arrangement in this same update, after the scene was shown for the old
+  // one. Nobody should see that, so the scene is shown again once the new arrangement stands.
+  if (l->stale_theme) look_theme(l);
+  if (l->settling && !--l->settling) look_show_scene(l);
   look_read(l);
   if (l->way == LOOK_PAGES && l->filter[0]) l->finding = true; // A filtered index always shows why.
   look_place_check(l);
@@ -155,8 +159,9 @@ static void build(spfx_ui *ui, void *user) {
   }
   memcpy(l->covers, l->covering, sizeof(l->covers));
   l->cover_count = l->covering_count;
-  look_act(l);
   l->built_way = l->way;
+  look_act(l);
+  if (l->settling) spfx_ui_invalidate(l->ui, l->screen);
 }
 
 bool look_start(look *l, spfx_app *app) {
@@ -178,10 +183,6 @@ void look_event(look *l, const spfx_event *event) {
 
 // ---- One frame ----
 
-static bool same_rect(spfx_rect a, spfx_rect b) {
-  return fabsf(a.x - b.x) + fabsf(a.y - b.y) + fabsf(a.w - b.w) + fabsf(a.h - b.h) < 0.01f;
-}
-
 // What the person chose in their system. It can change while the editor runs.
 static void follow_system(look *l) {
   spfx_ui_prefs now = l->prefs;
@@ -194,88 +195,7 @@ static void follow_system(look *l) {
   l->stale_theme |= !same;
 }
 
-// What a flat view shows now.
-static look_stretch stretch_in_view(look *l) {
-  look_stretch s = {.width = l->scene.w, .height = l->scene.h, .zoom = ses_view_zoom(l->ses)};
-  spfx_vec2 origin, one;
-  if (ses_view_get_mode(l->ses) != SES_VIEW_2D || !ses_view_to_pixel(l->ses, (spfx_vec3){0, 0, 0}, &origin) ||
-      !ses_view_to_pixel(l->ses, (spfx_vec3){1, 0, 0}, &one) || !(one.x > origin.x))
-    return (look_stretch){0};
-  spfx_rect r = look_scene_pixels(l);
-  s.unit = one.x - origin.x;
-  s.middle = (spfx_vec2){(r.x + r.w / 2 - origin.x) / s.unit, (origin.y - r.y - r.h / 2) / s.unit};
-  return s;
-}
-
-static bool same_stretch(const look_stretch *a, const look_stretch *b) {
-  return a->width == b->width && fabsf(a->zoom - b->zoom) < 1e-3f * b->zoom &&
-         fabsf(a->middle.x - b->middle.x) + fabsf(a->middle.y - b->middle.y) < 2 / b->unit;
-}
-
-// How far something from `low` to `high` has to move so that it lies between 0 and `room`.
-static float way_into(float low, float high, float room) {
-  if (high - low > room) return 0; // It never fits.
-  return low < 0 ? -low : high > room ? room - high : 0;
-}
-
-#define SUBJECT_ROOM 48.0f // Points around the thing in question: enough to see what it stands on.
-
-// Moves the middle of the view that is to come so that what the work is about is in it, if it was before. If
-// all of it was and it would no longer fit, `zoom` gets smaller.
-static spfx_vec2 with_subject(look *l, const look_stretch *now, float *zoom) {
-  const look_stretch *home = &l->home;
-  spfx_vec2 middle = home->middle;
-  spfx_rect thing, scene = l->scene;
-  if (!look_subject_rect(l, &thing)) return middle;
-  float pixels = look_scene_pixels(l).w / scene.w, metres = pixels / now->unit;
-  float points = now->unit * *zoom / now->zoom / pixels;
-  // In the scene, where up is positive.
-  float left = now->middle.x + (thing.x - scene.x - scene.w / 2) * metres;
-  float top = now->middle.y - (thing.y - scene.y - scene.h / 2) * metres;
-  float w = thing.w * metres, h = thing.h * metres, before = home->width / scene.w;
-  if (fabsf(left + w / 2 - middle.x) * points > scene.w / 2 ||
-      fabsf(top - h / 2 - middle.y) * points * before > home->height / 2)
-    return middle;
-  const float room = SUBJECT_ROOM;
-  float most = scene.h - 2 * room, high = (fabsf(top - h / 2 - middle.y) + h / 2) * points * before;
-  bool lower = scene.h * home->width < home->height * scene.w;
-  if (lower && high <= home->height / 2 && h * points > most && most > 0) {
-    *zoom *= most / (h * points);
-    points = most / h;
-  }
-  float x = (left - middle.x) * points + scene.w / 2, y = (middle.y - top) * points + scene.h / 2;
-  middle.x -= way_into(x - room, x + w * points + room, scene.w) / points;
-  middle.y += way_into(y - room, y + h * points + room, scene.h) / points;
-  return middle;
-}
-
-// Another arrangement leaves the scene more or less room. The same stretch of it stays in view, and where it
-// gets lower, what the work is about does. Going back shows again what was there before.
-static void fit_view(look *l) {
-  if (ses_play_state(l->ses) != SES_EDITING || l->scene.w <= 0) return;
-  look_stretch now = stretch_in_view(l);
-  if (!l->refit) {
-    l->stretch = now;
-    if (!l->makes_room) return;
-    l->fitted = now; // Nobody's wish either, so going back still shows what was there before.
-    l->makes_room = ses_busy(l->ses);
-    return;
-  }
-  if (l->built_way != l->way) return;
-  l->refit = false;
-  if (l->stretch.width <= 0 || now.width <= 0) return;
-  if (!same_stretch(&l->stretch, &l->fitted)) l->home = l->stretch;
-  float zoom = l->home.zoom * l->scene.w / l->home.width;
-  spfx_vec2 to = with_subject(l, &now, &zoom);
-  ses_view_set_zoom(l->ses, zoom);
-  now = stretch_in_view(l);
-  if (now.width <= 0) return;
-  // As a wheel moves it, whose points know nothing of the UI's own zoom.
-  float scale = look_scene_pixels(l).w / l->scene.w / l->zoom, by = now.unit / scale;
-  ses_view_scroll(l->ses, &(ses_pointer){0},
-                  (spfx_vec2){(now.middle.x - to.x) * by, (to.y - now.middle.y) * by}, 0);
-  l->fitted = l->stretch = stretch_in_view(l);
-}
+// ---- Each frame ----
 
 static void name_window(look *l) {
   char title[256];
@@ -315,23 +235,11 @@ void look_frame(look *l, float dt) {
   say_what_came_back(l);
   look_text_reset(l);
   follow_system(l);
-  if (l->stale_theme) {
-    look_theme(l);
-    l->stale_theme = false;
-  }
-  // The hole for the scene is where the last build left it. When that moves, one more frame puts it right,
-  // and so it does for a card that has other rows now and may have to move up.
-  spfx_rect scene = spfx_ui_rect_of(l->ui, l->scene_box);
-  bool moved = !same_rect(scene, l->scene) || look_card_grew(l) || look_bar_moved(l);
-  l->scene = scene;
-  if (scene.w > 0 && scene.h > 0) {
-    ses_view_set_rect(l->ses, look_scene_pixels(l));
-    fit_view(l);
-    // A flat scene has its grid over the pictures, which would hide the one behind them (scene.c).
-    bool deep = ses_view_get_mode(l->ses) == SES_VIEW_3D;
-    ses_view_set_grid(l->ses, (l->grid || look_steps_show(l)) && deep, (spfx_color){1, 1, 1, 0.10f});
-    ses_view_draw(l->ses);
-  }
+  if (l->stale_theme) look_theme(l);
+  // When the hole for the scene has moved, one more frame puts it right, and so it does for a card that has
+  // other rows now and may have to move up.
+  bool moved = look_show_scene(l);
+  moved |= look_card_grew(l) || look_bar_moved(l);
   name_window(l);
   bool said = l->notice.until > 0;
   if (said && l->clock >= l->notice.until) {

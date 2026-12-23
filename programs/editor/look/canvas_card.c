@@ -159,29 +159,15 @@ spfx_rect look_close_pixels(look *l) {
   return free;
 }
 
-// What was brought close may have come to lie under a card that stood in the middle, and so may anything
-// while another arrangement was shown.
+// What was brought close, or has moved with a panel at the side, may have come to lie under the card.
 static void make_way_once(look *l) {
   look_card *c = &l->card;
   spfx_rect thing, here = {c->at.x, c->at.y, l->card_size.x, l->card_size.y};
-  if (!(c->came_close || c->came_back) || l->clock < c->waits) return;
-  if (!c->came_back) c->came_close = 0; // Else ask_for_room() has yet to see it.
-  if (!c->placed || c->moved || !chosen_rect(l, &thing) || !touches(here, thing, 0)) return;
+  if (!c->looks_again || l->clock < c->waits) return;
+  c->looks_again = false;
+  if (!c->placed || c->moved || !chosen_rect(l, &thing) || !touches(here, thing, CLEAR)) return;
   c->placed = false;
-  c->slides = !c->came_back; // It wasn't there to be seen.
-}
-
-// Canvas brings a thing close beside the card. In another arrangement it may have become too large for that.
-// A card that was dragged may lie over what it is about, but not over what was just brought close.
-static void ask_for_room(look *l, spfx_rect here) {
-  look_card *c = &l->card;
-  spfx_rect thing;
-  if (!c->came_back) return;
-  bool may_ask = !c->moved || c->came_close == look_chosen_key(l);
-  c->crowded = may_ask && chosen_rect(l, &thing) && touches(here, thing, CLEAR);
-  c->came_back = false;
-  c->came_close = 0;
-  if (c->crowded && !c->moved) c->placed = false; // It comes once there is room.
+  c->slides = true;
 }
 
 // The outline opens where the card may stand. Then the card steps aside until the outline closes: one that
@@ -479,9 +465,10 @@ static void sheet(look *l, uint64_t now) {
     return;
   }
   // What was chosen may lie where the sheet is now. Once, not under a hand that still holds it, and once more
-  // when the sheet opens, if only its header was there before. The view of a game is the game's.
-  if (l->scene_held || l->play != SES_EDITING || (l->sheet_for == now && (l->sheet_for_open || !open)))
-    return;
+  // when the sheet opens, if only its header was there before. The view of a game is the game's, and after
+  // another arrangement fit_view sees to it.
+  if (l->scene_held || l->play != SES_EDITING || l->refit) return;
+  if (l->sheet_for == now && (l->sheet_for_open || !open)) return;
   l->sheet_for = now;
   l->sheet_for_open = open;
   l->sheet_shows = true; // Once the pill stands on it.
@@ -538,8 +525,6 @@ static void floating(look *l, uint64_t now) {
   if (!ready || grew) spfx_ui_invalidate(l->ui, l->screen); // Just opened: it shows once it is measured.
   // Once more with the height it turned out to have, still inside the window.
   if (grew && !known) c->placed = false;
-  if (known && !grew && fits && l->play == SES_EDITING && !l->sides.sliding && l->clock >= c->waits)
-    ask_for_room(l, (spfx_rect){to.x, to.y, r.w, r.h});
 }
 
 bool look_card_grew(const look *l) {

@@ -449,6 +449,18 @@ void ses_view_frame_camera(ses_session *ses, spfx_rect free, float seconds) {
   go_to(ses, to, seconds);
 }
 
+ses_pose ses_view_pose(const ses_session *ses) {
+  return ses->view.moving ? ses->view.to : ses->view.pose;
+}
+
+void ses_view_set_pose(ses_session *ses, ses_pose pose) {
+  if (ses_playing(ses)) return;
+  const ses_feel *feel = &ses->view.feel;
+  pose.zoom = spfx_clamp(pose.zoom, feel->zoom_min, feel->zoom_max);
+  pose.distance = spfx_clamp(pose.distance, feel->distance_min, feel->distance_max);
+  go_to(ses, pose, 0);
+}
+
 // ---- Modes, zoom and grid ----
 
 // A scene opens in 3D if its camera has depth, or if it has models and no sprites.

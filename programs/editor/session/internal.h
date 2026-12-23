@@ -98,14 +98,6 @@ ses_lens ses_lens_of_layers(const ses_lens *lens);
 spfx_entity ses_game_camera(spfx_world *world, spfx_entity but);
 bool ses_lens_of_camera(spfx_world *world, spfx_entity camera, spfx_rect rect, ses_lens *out);
 
-typedef struct ses_pose { // Where the editor's own camera is.
-  spfx_vec2 center;       // 2D
-  float zoom;             // 2D
-  spfx_vec3 focus;        // 3D: what it turns around
-  float yaw, pitch;       // 3D, degrees
-  float distance;         // 3D
-} ses_pose;
-
 typedef struct ses_view {
   spfx_rect rect;
   float scale; // Pixels per point.

@@ -135,3 +135,9 @@ Mockups don't count.
 | 2026-12-23 | Canvas, 2560 × 1440, the Well brought close in Workbench | 96 points of it were cut off at the top and at the bottom | What was wholly in view stays so |
 | 2026-12-23 | Canvas, 800 × 700, a thing chosen while the sheet was closed or the game paused | It lay under the sheet once that opened | It comes out when the sheet opens |
 | 2026-12-23 | All three, the arrow keys on "Night" | The surroundings got a place that nobody sees, and one more step to undo | They stay, and a notice says why |
+| 2026-12-23 | All three, a change of the arrangement and back | "Making room once" zoomed out for the sky, forgot what a hand had zoomed into, moved the view long after the change and left 3D out | One rule instead: what F brought close is brought close there too, anything else is the same stretch, and each arrangement keeps its view until the scene is moved |
+| 2026-12-23 | All three, the first frame of another arrangement | For one frame the scene stood in the old one's hole with empty edges, in the old colours | The scene is shown once the new arrangement stands, still in the same frame |
+| 2026-12-23 | Canvas, 800 × 700, the Fox chosen in Workbench or Pages | It lay under the sheet | It stands above it, and the way back shows the old view |
+| 2026-12-23 | Canvas, 2560 × 1440, the Well brought close in Pages | Its lower edge lay 7 points behind the pill | It stands on the free part, 60 points above the pill |
+| 2026-12-23 | All three, a click that only closes a menu, on the row clicked before | The next click counted as a second one and zoomed | It is a first one, for a finger as well |
+| 2026-12-23 | Canvas, 900 × 600, F with the outline open, which was then pinned and let go | The Fox came back under the card | The card looks again for a clear place when a panel has moved its thing |

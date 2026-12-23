@@ -278,6 +278,13 @@ TEST(a_double_click_beside_a_menu_is_about_what_lies_there) {
     desk_double_click(&d, p.x, p.y);
     CHECK(!desk_has(&d, "Menu"));
     check_chosen_only(&d, (look_way)way, "Lantern", zoom);
+    // Nor does it count for the row that was clicked before the menu.
+    desk_click(&d, p.x, p.y);
+    desk_right_click_here(&d);
+    CHECK(desk_has(&d, "Menu"));
+    desk_double_click(&d, p.x - 20, p.y);
+    CHECK(!desk_has(&d, "Menu"));
+    check_chosen_only(&d, (look_way)way, "Lantern", zoom);
   }
   desk_close(&d);
 }
@@ -384,7 +391,6 @@ TEST(enter_on_the_surroundings_says_that_they_are_everywhere) {
   desk_close(&d);
 }
 
-// Several things chosen with the command key are being gathered, which is not somewhere to go.
 // Nobody would see that anything happened, but the scene would be unsaved.
 TEST(the_arrow_keys_leave_the_surroundings_alone_and_say_so) {
   desk d;
@@ -401,6 +407,7 @@ TEST(the_arrow_keys_leave_the_surroundings_alone_and_say_so) {
   desk_close(&d);
 }
 
+// Several things chosen with the command key are being gathered, which is not somewhere to go.
 TEST(adding_to_what_is_chosen_moves_nothing) {
   desk d;
   if (!desk_open(&d, "more", LOOK_BENCH, LOOK_DARK, 1)) return;

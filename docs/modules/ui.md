@@ -183,7 +183,8 @@ and answers at once, from the last layout, whether the UI takes it; a game drops
   primary press for the game behind it, which gets the events unchanged.
 * Drag starts after 4 pt (mouse) or 8 pt (finger). Double click comes from the platform's click count, which goes on
   within half a second and 32 pt, whatever lies there. So a mouse press counts as a first click again if it lands on
-  another box than the press before it and more than 4 pt away. A press that only closes a popup is no press before it.
+  another box than the press before it and more than 4 pt away. The press after one that only closed a popup counts as
+  a first one, too, wherever it lands.
 * Scroll goes to the innermost box under the pointer that can move that way. An open menu swallows scroll
   outside itself. Context requests rise to the nearest box with a context menu.
 * **Keys** go to the focused field, then to the focused control (Enter, Space, arrows), then to shortcuts from

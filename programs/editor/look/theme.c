@@ -152,6 +152,7 @@ static void set_classes(look *l) {
 }
 
 void look_theme(look *l) {
+  l->stale_theme = false;
   spfx_ui_theme theme;
   spfx_ui_theme_default(&theme);
   if (l->way == LOOK_CANVAS) look_theme_canvas(&theme);
