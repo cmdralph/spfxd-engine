@@ -109,9 +109,12 @@ const look_node *look_child(const look *l, const look_node *n, uint32_t index) {
   return index < n->shown ? &l->nodes[l->order[n->first + index]] : NULL;
 }
 
-static void find_scripted(look *l) {
+static void find_marked(look *l) {
   l->scripted_count = 0;
+  l->any_off = l->any_wrong = false;
   for (uint32_t i = 1; i < l->node_count; i++) {
+    l->any_off |= l->nodes[i].row.off;
+    l->any_wrong |= l->nodes[i].row.problems > 0;
     if (!l->nodes[i].row.scripted) continue;
     if (l->scripted_count == l->scripted_room) {
       l->scripted_room = l->scripted_room ? l->scripted_room * 2 : 64;
@@ -136,7 +139,7 @@ void look_outline_read(look *l) {
       if (!i || l->nodes[i].row.has_children) add_children(l, i);
     for (size_t i = 1; i < l->node_count; i++) l->nodes[i].row.name = l->names + l->nodes[i].name_at;
     sort_nodes(l);
-    find_scripted(l);
+    find_marked(l);
     l->nodes_version = version;
     if (first) // The first level is what a person made to keep things together, so it starts open.
       for (uint32_t i = 0; i < l->nodes[0].count; i++)
@@ -255,6 +258,35 @@ void look_list_empty(look *l) {
   spfx_ui_end(l->ui);
 }
 
+// The first row that the filter names, and not one that is only there because a match lies in it.
+static const look_node *first_match(const look *l, const look_node *in) {
+  for (uint32_t i = 0; i < in->shown; i++) {
+    const look_node *n = look_child(l, in, i);
+    if (look_matches(n->row.name, l->filter)) return n;
+    const look_node *deeper = first_match(l, n);
+    if (deeper) return deeper;
+  }
+  return NULL;
+}
+
+// At the right end of a row. Each sign has its column, so that they line up, but only while any row has one.
+static void signs(look *l, const look_node *n) {
+  float width = spfx_ui_points(l->ui, SPFX_UI_N_CONTROL_H);
+  if (n->row.off)
+    look_off_eye(l, n, width);
+  else if (l->any_off)
+    look_gap(l, width);
+  if (n->row.problems)
+    spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "problem",
+                                       .icon = SPFX_UI_ICON_PROBLEM,
+                                       .label = "Has a problem",
+                                       .style = l->classes[LOOK_ALARM],
+                                       .text_align = SPFX_UI_CENTER,
+                                       .width = SPFX_UI_PT(width)});
+  else if (l->any_wrong)
+    look_gap(l, width);
+}
+
 void look_outline(look *l, const spfx_ui_box *box) {
   spfx_ui_tree_model model = {.user = l,
                               .version = l->matched,
@@ -267,7 +299,9 @@ void look_outline(look *l, const spfx_ui_box *box) {
                               .can_move = look_can_move,
                               .move = look_move,
                               .no_find = true};
-  uint64_t lit = look_lit(l);
+  // While something is looked for, the row that Enter would choose.
+  const look_node *first = l->filter[0] ? first_match(l, l->nodes) : NULL;
+  uint64_t lit = first ? first->id : look_lit(l);
   ses_item under = {0};
   look_list_empty(l);
   spfx_ui_tree_begin(l->ui, "Outline", l->tree, &model, box);
@@ -300,13 +334,7 @@ void look_outline(look *l, const spfx_ui_box *box) {
                                    .draw_user = shape});
       measure_row(l, row.id, spfx_ui_last_id(l->ui), shape); // Before it is drawn.
     }
-    if (n->row.off) look_off_eye(l, n, spfx_ui_points(l->ui, SPFX_UI_N_CONTROL_H));
-    if (n->row.problems)
-      spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "problem",
-                                         .icon = SPFX_UI_ICON_PROBLEM,
-                                         .label = "Has a problem",
-                                         .style = l->classes[LOOK_ALARM],
-                                         .width = LOOK_TOKEN(CONTROL_H)});
+    signs(l, n);
     if (look_thing_menu(l, row.id)) l->listed = true; // So a name is changed here.
   }
   spfx_ui_tree_result result = spfx_ui_tree_end(l->ui);
@@ -316,17 +344,6 @@ void look_outline(look *l, const spfx_ui_box *box) {
   uint64_t now = look_node_id(under);
   if (now || l->lit_by_list) ses_set_hovered(l->ses, under);
   l->lit_by_list = now != 0;
-}
-
-// The first row that the filter names, and not one that is only there because a match lies in it.
-static const look_node *first_match(const look *l, const look_node *in) {
-  for (uint32_t i = 0; i < in->shown; i++) {
-    const look_node *n = look_child(l, in, i);
-    if (look_matches(n->row.name, l->filter)) return n;
-    const look_node *deeper = first_match(l, n);
-    if (deeper) return deeper;
-  }
-  return NULL;
 }
 
 void look_filter(look *l) {

@@ -62,6 +62,16 @@ void look_history(look *l) {
   look_icon_button(l, SPFX_UI_ICON_REDO, NULL, LOOK_DO_REDO, false);
 }
 
+// The size of a step and the zoom have a place of their own, as wide as their longest number, so that nothing
+// beside them moves. In it, the number is as wide as it is, or its unit would stand far from it.
+static void number_begin(look *l, const char *id, spfx_ui_align side) {
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = id,
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .justify = side,
+                                      .width = SPFX_UI_PT(56)});
+}
+
 void look_snap_switch(look *l) {
   float now = ses_view_snap(l->ses);
   if (now > 0) l->snap_step = now;
@@ -74,6 +84,7 @@ void look_snap(look *l, bool always) {
   look_icon_button(l, SPFX_UI_ICON_SNAP, "Snap to steps", LOOK_DO_SNAP, on);
   if (!on && !always) return;
   double step = (double)(on ? now : l->snap_step);
+  number_begin(l, "step", SPFX_UI_START);
   uint32_t did = spfx_ui_number(
       l->ui, "Size of a step", &step,
       &(spfx_ui_number_desc){.box = {.tip = "How large a step is. Drag, or type a number",
@@ -84,6 +95,7 @@ void look_snap(look *l, bool always) {
                              .max = 100,
                              .step = 0.05,
                              .unit = "m"});
+  spfx_ui_end(l->ui);
   if (!on || !(did & (SPFX_UI_EDIT_CHANGED | SPFX_UI_EDIT_CANCELLED))) return;
   l->snap_step = (float)step;
   ses_view_set_snap(l->ses, l->snap_step);
@@ -92,18 +104,37 @@ void look_snap(look *l, bool always) {
 void look_zoom(look *l) {
   bool editing = l->play == SES_EDITING;
   double percent = round((double)ses_view_zoom(l->ses) * 100);
+  number_begin(l, "zoom", SPFX_UI_END);
   uint32_t phases = spfx_ui_number(
       l->ui, "Zoom", &percent,
       &(spfx_ui_number_desc){.box = {.tip = "Zoom. Drag, or type a number",
                                      .style = l->classes[LOOK_CELL],
-                                     .width = {.kind = SPFX_UI_SIZE_FIT, .min = 30},
+                                     .width = {.kind = SPFX_UI_SIZE_FIT, .min = 30, .max = 56},
                                      .flags = SPFX_UI_TABULAR | (editing ? 0 : SPFX_UI_DISABLED)},
                              .min = 5,
                              .max = 6400,
                              .step = 1,
                              .unit = "%"});
+  spfx_ui_end(l->ui);
   if (phases & (SPFX_UI_EDIT_CHANGED | SPFX_UI_EDIT_CANCELLED))
     ses_view_set_zoom(l->ses, (float)percent / 100);
+}
+
+void look_divider(look *l, const char *name, spfx_ui_align panel, float *kept, float now, float min,
+                  float max) {
+  float size = now;
+  spfx_ui_splitter(l->ui, name, panel, &size, min, max);
+  if (size != now) *kept = size;
+  if (spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui)).double_clicked) *kept = 0;
+}
+
+const char *look_play_time(look *l) {
+  // The step of a paused game is a sixtieth, so there it says more.
+  long long tenths = (long long)(ses_play_time(l->ses) * 10 + 1e-6);
+  long long seconds = tenths / 10, minutes = seconds / 60, hours = minutes / 60;
+  const char *text = hours ? look_text(l, "%lld:%02lld:%02lld", hours, minutes % 60, seconds % 60)
+                           : look_text(l, "%lld:%02lld", minutes, seconds % 60);
+  return l->play == SES_PAUSED ? look_text(l, "%s.%lld", text, tenths % 10) : text;
 }
 
 void look_start_with(look *l) {

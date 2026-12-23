@@ -332,7 +332,8 @@ struct look {
   char *names;
   size_t names_used, names_room;
   spfx_ui_tree *tree;
-  uint32_t *scripted; // The nodes with a script or an event sheet.
+  bool any_off, any_wrong; // Whether any row has the sign for it.
+  uint32_t *scripted;      // The nodes with a script or an event sheet.
   size_t scripted_count, scripted_room;
   uint64_t revealed;
   look_entry *entries; // The index of Pages,
@@ -539,6 +540,12 @@ bool look_icon_button(look *l, spfx_ui_icon icon, const char *name, look_do what
 void look_transport(look *l, bool all, bool words);
 void look_zoom(look *l);
 void look_history(look *l); // Undo and redo.
+// A divider for a width or height that is 0 in `kept` for as long as it is as it comes: `now` is what it is
+// on the screen. Dragging it sets `kept`, a double click makes that 0 again. `panel` as for spfx_ui_splitter.
+void look_divider(look *l, const char *name, spfx_ui_align panel, float *kept, float now, float min,
+                  float max);
+// How long the game has run: "0:12", from an hour on "1:02:03", and "0:12.4" while it is paused.
+const char *look_play_time(look *l);
 // The magnet and the size of its steps. `always`: also while it is off, disabled.
 void look_snap(look *l, bool always);
 void look_snap_switch(look *l);
@@ -610,6 +617,7 @@ bool look_form_shows_tried(const look *l, bool few, size_t change);
 void look_section_name(look *l, const look_section *s);
 // At the end of that name: opening its file, and the "..." of a component.
 void look_section_ways(look *l, const look_section *s);
+#define LOOK_MARK_W 14.0f // Before every label, for the mark of a value that was set.
 // The mark before a value that was set by hand; a click takes it back to its default.
 void look_set_mark(look *l, size_t prop);
 
