@@ -1,0 +1,244 @@
+// The properties of the Workbench: a head with the thing's name, and one table over all its components with a
+// column for the value and one for the saved or tried one.
+#include "look/parts.h"
+
+#define BAR_ROOM   10.0f // For the scroll bar, which would cover the check marks.
+#define KEEP_W     22.0f // The check mark beside a saved value.
+#define MARK_W     14.0f // The mark of a value that was set by hand, before its label.
+#define NAME_LEAST 64.0f // What the thing's name keeps in the head, whatever else stands there.
+
+typedef struct columns {
+  float label, other;
+} columns;
+
+static columns columns_of(float width) {
+  return (columns){floorf(width * 0.32f), floorf(width * 0.27f)};
+}
+
+// ---- Head ----
+
+static void head(look *l, columns c) {
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "head",
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .gap = LOOK_TOKEN(SPACE_S),
+                                      .pad_x = LOOK_TOKEN(SPACE_M),
+                                      .width = SPFX_UI_GROW,
+                                      .height = LOOK_TOKEN(BAR_H)});
+  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "kind",
+                                     .icon = look_title_icon(l),
+                                     .style = SPFX_UI_STYLE_MUTED,
+                                     .role = SPFX_UI_ROLE_HIDDEN});
+  // The name in a box of its own, so that the buttons behind it never take all of its room.
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "title",
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .gap = LOOK_TOKEN(SPACE_S),
+                                      .width = {.kind = SPFX_UI_SIZE_GROW, .min = NAME_LEAST}});
+  if (l->chosen_count)
+    look_name(l, l->classes[LOOK_STRONG], false);
+  else
+    spfx_ui_label(l->ui, l->title,
+                  &(spfx_ui_box){.id = "name",
+                                 .style = l->classes[LOOK_STRONG],
+                                 .width = SPFX_UI_GROW,
+                                 .tip = strlen(l->title) > 24 ? l->title : NULL});
+  look_off_word(l);
+  spfx_ui_end(l->ui);
+  if (l->tried_count) {
+    if (spfx_ui_button(l->ui, "Discard all", &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET}))
+      look_ask(l, LOOK_DO_DISCARD_ALL, 0);
+    const char *tip = l->tried_count == 1
+                          ? "Keep the tried value"
+                          : look_text(l, "Keep all %zu tried values, of every thing", l->tried_count);
+    if (spfx_ui_button(l->ui, look_text(l, "Keep %zu", l->tried_count),
+                       &(spfx_ui_box){.id = "keep all", .tip = tip}))
+      look_ask(l, LOOK_DO_KEEP_ALL, 0);
+  }
+  if (l->chosen_count) {
+    look_thing_more(l);
+  } else {
+    spfx_ui_id bar = l->more; // The Menu key opens the menu below the "..." of the top bar, not this one.
+    look_scene_more(l);
+    l->more = bar;
+  }
+  spfx_ui_end(l->ui);
+  spfx_ui_separator(l->ui);
+  if (!l->chosen_count) return; // No values, so no columns.
+  bool playing = l->play != SES_EDITING;
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "columns",
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .width = SPFX_UI_GROW,
+                                      .height = LOOK_TOKEN(ROW_H)});
+  spfx_ui_leaf(l->ui,
+               &(spfx_ui_box){.id = "label", .width = SPFX_UI_PT(c.label), .role = SPFX_UI_ROLE_HIDDEN});
+  spfx_ui_label(
+      l->ui, playing ? "Now" : "Saved",
+      &(spfx_ui_box){
+          .id = "now", .style = l->classes[LOOK_SMALL], .pad_x = LOOK_TOKEN(SPACE_S), .width = SPFX_UI_GROW});
+  spfx_ui_label(l->ui,
+                playing          ? "Saved"
+                : l->tried_count ? "Tried"
+                                 : "",
+                &(spfx_ui_box){.id = "other",
+                               .style = l->classes[LOOK_SMALL],
+                               .pad_x = LOOK_TOKEN(SPACE_S),
+                               .width = SPFX_UI_PT(c.other)});
+  spfx_ui_end(l->ui);
+  spfx_ui_separator(l->ui);
+}
+
+// ---- Rows ----
+
+// The saved value of a row that nothing was tried on, while the game runs. It is muted also where the game
+// itself has changed the value, because there is nothing to keep or to take back then.
+static void saved_value(look *l, const look_prop *p) {
+  bool mixed = false;
+  const void *saved = ses_property_saved(l->ses, &p->p, &mixed);
+  if (!saved) return; // Made or added by the game.
+  const char *text = mixed ? "—" : look_formatted(l, &p->p, saved);
+  spfx_ui_label(l->ui, text,
+                &(spfx_ui_box){.id = "saved",
+                               .style = SPFX_UI_STYLE_MUTED,
+                               .pad_x = LOOK_TOKEN(SPACE_S),
+                               .width = SPFX_UI_GROW,
+                               .flags = SPFX_UI_TABULAR,
+                               .tip = text});
+}
+
+// The tried one, or the saved one while the game runs: a click goes back to it, and the check mark beside it
+// keeps what is new.
+static void tried_value(look *l, const look_prop *p, float width) {
+  const look_tried *c = &l->tried[p->change];
+  const char *word, *other = look_other(l, p, &word);
+  if (spfx_ui_button(l->ui, other,
+                     &(spfx_ui_box){.id = "back",
+                                    .label = look_text(l, "Go back to %s", c->before),
+                                    .tip = p->live ? "Go back to the saved value" : "Forget the tried value",
+                                    .style = l->classes[p->live ? LOOK_CELL : LOOK_CELL_CHANGED],
+                                    .pad_x = LOOK_TOKEN(SPACE_S),
+                                    // No wider than its words, which a button has in its middle.
+                                    .width = {.kind = SPFX_UI_SIZE_FIT, .max = width - KEEP_W - BAR_ROOM}}))
+    look_ask(l, LOOK_DO_DISCARD, p->change);
+  look_space(l);
+  if (spfx_ui_button(l->ui, NULL,
+                     &(spfx_ui_box){.id = "keep",
+                                    .label = look_text(l, "Keep %s", c->now),
+                                    .tip = c->cannot_keep ? c->cannot_keep : look_text(l, "Keep %s", c->now),
+                                    .icon = SPFX_UI_ICON_CHECK,
+                                    .style = SPFX_UI_STYLE_QUIET,
+                                    .pad_x = SPFX_UI_PT(2),
+                                    .width = SPFX_UI_PT(KEEP_W),
+                                    .text_align = SPFX_UI_CENTER,
+                                    .flags = c->cannot_keep ? SPFX_UI_DISABLED : 0}))
+    look_ask(l, LOOK_DO_KEEP, p->change);
+  look_gap(l, BAR_ROOM);
+}
+
+static void other_cell(look *l, const look_prop *p, float width) {
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "other",
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .width = SPFX_UI_PT(width),
+                                      .height = SPFX_UI_GROW});
+  if (p->tuned)
+    tried_value(l, p, width);
+  else if (l->play != SES_EDITING)
+    saved_value(l, p);
+  spfx_ui_end(l->ui);
+}
+
+static void table_row(look *l, size_t prop, columns c) {
+  const look_prop *p = &l->props[prop];
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = p->p.key,
+                                      .label = p->p.label,
+                                      .role = SPFX_UI_ROLE_GROUP,
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .style = p->tuned ? l->classes[LOOK_CHANGED] : 0,
+                                      .width = SPFX_UI_GROW,
+                                      .height = LOOK_TOKEN(ROW_H)});
+  look_set_mark(l, prop);
+  spfx_ui_label(l->ui, p->p.label,
+                &(spfx_ui_box){.id = "label",
+                               .width = SPFX_UI_PT(c.label - MARK_W),
+                               .style = p->set ? 0 : SPFX_UI_STYLE_MUTED,
+                               .tip = p->p.doc});
+  spfx_ui_begin(
+      l->ui,
+      &(spfx_ui_box){.id = "now", .layout = SPFX_UI_ROW, .align = SPFX_UI_CENTER, .width = SPFX_UI_GROW});
+  look_value(l, p, LOOK_IN_CELL);
+  spfx_ui_end(l->ui);
+  // While nothing stands there, the name of a file that is gone may use the empty column: it is what to look
+  // for.
+  if (p->tuned || l->play != SES_EDITING || !look_file_gone(l, p)) other_cell(l, p, c.other);
+  spfx_ui_end(l->ui);
+  spfx_ui_separator(l->ui);
+}
+
+// The band with a component's name lies at the top of the table while a row of its component is in view. The
+// hairline under it goes with it.
+static void section(look *l, const look_section *s, columns c) {
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "section",
+                                      .key = s->type,
+                                      .label = s->name,
+                                      .role = SPFX_UI_ROLE_GROUP,
+                                      .width = SPFX_UI_GROW});
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "band",
+                                      .style = l->classes[LOOK_BAND],
+                                      .flags = SPFX_UI_STICKY,
+                                      .width = SPFX_UI_GROW});
+  look_section_name(l, s);
+  spfx_ui_separator(l->ui);
+  spfx_ui_end(l->ui);
+  for (size_t p = s->first; p < s->first + s->count; p++) table_row(l, p, c);
+  spfx_ui_end(l->ui);
+  look_part_seen(l, s->type);
+}
+
+// A scene has no values of its own, so there are none to show: what is in it, and where to begin.
+static void nothing_chosen(look *l) {
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "nothing",
+                                      .width = SPFX_UI_GROW,
+                                      .gap = LOOK_TOKEN(SPACE_S),
+                                      .pad_x = SPFX_UI_PT(MARK_W),
+                                      .pad_y = LOOK_TOKEN(SPACE_M)});
+  size_t things = l->node_count - 1;
+  if (things) {
+    spfx_ui_label(l->ui, things == 1 ? "1 thing" : look_text(l, "%zu things", things),
+                  &(spfx_ui_box){.id = "things", .style = SPFX_UI_STYLE_MUTED});
+    spfx_ui_label(
+        l->ui, "Choose something in the scene or in the outline to see its values.",
+        &(spfx_ui_box){
+            .id = "how", .style = SPFX_UI_STYLE_MUTED, .flags = SPFX_UI_WRAP, .width = SPFX_UI_GROW});
+  }
+  look_start_with(l);
+  spfx_ui_end(l->ui);
+}
+
+void look_bench_table(look *l, float width) {
+  columns c = columns_of(width);
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "right",
+                                      .label = "Properties",
+                                      .style = l->classes[LOOK_SIDE],
+                                      .width = SPFX_UI_PT(width),
+                                      .height = SPFX_UI_GROW});
+  head(l, c);
+  spfx_ui_begin(l->ui,
+                &(spfx_ui_box){
+                    .id = "table", .flags = SPFX_UI_SCROLL_Y, .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
+  if (!l->chosen_count) nothing_chosen(l);
+  for (size_t i = 0; i < l->section_count; i++) section(l, &l->sections[i], c);
+  if (l->chosen_count) { // Also while playing, disabled, so that the table ends where it ended.
+    spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "more parts",
+                                        .layout = SPFX_UI_ROW,
+                                        .align = SPFX_UI_CENTER,
+                                        .width = SPFX_UI_GROW,
+                                        .height = LOOK_TOKEN(ROW_H)});
+    look_add_part(l, SPFX_UI_STYLE_QUIET);
+    spfx_ui_end(l->ui);
+  }
+  spfx_ui_end(l->ui);
+  spfx_ui_end(l->ui);
+}

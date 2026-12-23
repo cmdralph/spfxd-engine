@@ -42,7 +42,7 @@ look *look_create(const look_desc *desc) {
               .zoom = desc->zoom > 0 ? desc->zoom : 1,
               .strip = 180,
               .snap_step = 1,
-              .side = {[LOOK_BENCH] = {232, 344}, [LOOK_PAGES] = {0, 0}}};
+              .side = {[LOOK_PAGES] = {0, 0}}};
   if (desc->kept) take_kept(l, desc->kept);
   l->tree = spfx_ui_tree_create((spfx_allocator){0});
   return l;
