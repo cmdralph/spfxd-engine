@@ -2,6 +2,7 @@
 #include "editor/support.h"
 
 #include "session/internal.h"
+#include "ui/internal.h"
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -392,8 +393,7 @@ TEST(changes_that_come_from_another_window_are_said_in_every_arrangement) {
     CHECK_INT(desk_things(&d), things - 1);
     desk_frames(&d, 10);
     CHECK(desk_has(&d, "scene/notice"));
-    CHECK_STR(d.look->notice.text,
-              "The other window's unsaved changes are here now. Look them over, then save.");
+    CHECK_STR(d.look->notice.text, "The other window's unsaved changes are here. Look them over, then save.");
     desk_check_picture(&d, "came-back");
     desk_close(&d);
   }
@@ -427,6 +427,35 @@ TEST(the_bar_of_pages_fits_at_every_width) {
     char name[32];
     snprintf(name, sizeof(name), "bar-%d", widths[i]);
     desk_picture(&d, name);
+    desk_close(&d);
+  }
+}
+
+// What to do about it is the end of the sentence, so a narrow scene gives it a second line. One that has room
+// keeps its height and its place.
+TEST(a_sentence_over_a_narrow_scene_is_there_to_its_end) {
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    desk d;
+    if (!desk_open_sized(&d, "sentence", (look_way)way, 900, 700)) return;
+    look_say(d.look, "A file is back, and with it your unsaved changes to it. Look them over, then save.");
+    desk_frames(&d, 20);
+    spfx_rect scene, box, text;
+    if (desk_find(&d, "scene", &scene) && desk_find(&d, "scene/notice", &box) &&
+        desk_find(&d, "scene/notice/text", &text)) {
+      spfx_ui_id id = spfx_ui_find(d.look->ui, d.look->screen, "scene/notice/text");
+      const ui_node *n = ui_find_node(d.look->ui, id.id, NULL);
+      bool wide = (float)n->fit[0] > scene.w - 32 - (box.w - text.w);
+      if (way != LOOK_CANVAS) CHECK(wide);
+      CHECK_INT(n->text_lines, 0); // Every line that it wants.
+      if (wide) CHECK(n->decl.box.flags & SPFX_UI_WRAP && text.h > 30);
+      CHECK_NEAR(box.h, wide ? text.h + 8 : 32, 4.5);
+      CHECK(box.x >= scene.x + 15.5f && box.x + box.w <= scene.x + scene.w - 15.5f);
+      CHECK(box.y + box.h <= scene.y + scene.h - 15.5f);
+    }
+    desk_check_picture(&d, "sentence");
+    look_say(d.look, "A short one.");
+    desk_frames(&d, 20);
+    if (desk_find(&d, "scene/notice", &box)) CHECK_NEAR(box.h, 32, 0.5);
     desk_close(&d);
   }
 }

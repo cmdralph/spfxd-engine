@@ -169,7 +169,8 @@ void look_unsaved_dot(look *l);               // Behind it. Nothing if everythin
 
 // ---- Names (name.c) ----
 
-#define LOOK_NAME_H 42.0f // Where the name leads a page, also as a field, so that nothing moves.
+#define LOOK_PAGE_LINE 1.5f  // How far apart the lines of a page are, times the size of the text.
+#define LOOK_NAME_H    42.0f // Where the name leads a page, also as a field, so that nothing moves.
 
 void look_rename(look *l);
 void look_rename_stop(look *l, bool by_key);

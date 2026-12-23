@@ -6,6 +6,7 @@
 
 #define FIELD_MOST 320.0f
 #define PAGE_MOST  620.0f // As wide as the text of a page ever is.
+#define PAGE_LINES 3.0f   // Of a name that leads a page. After them it is cut.
 
 // ---- Changing it ----
 
@@ -92,12 +93,17 @@ static void draw_edge(spfx_ui_draw *draw, spfx_rect r, void *user) {
                     spfx_ui_draw_color(draw, SPFX_UI_C_BORDER_FIELD));
 }
 
+static float page_lines(const look *l) {
+  return ceilf(PAGE_LINES * LOOK_PAGE_LINE * spfx_ui_points(l->ui, SPFX_UI_N_TEXT_XL));
+}
+
 static spfx_ui_signal name(look *l, uint16_t style, bool leads_page) {
   spfx_ui_box box = {.id = "name", .style = style, .width = {.kind = SPFX_UI_SIZE_FIT}};
   if (leads_page) {
     box.role = SPFX_UI_ROLE_HEADING;
     box.width = SPFX_UI_GROW;
     box.flags = SPFX_UI_WRAP;
+    box.height = (spfx_ui_size){.kind = SPFX_UI_SIZE_FIT, .max = page_lines(l) + 1};
   }
   if (l->renaming.node && !l->renaming.in_list && l->renaming.node == look_node_id(l->chosen)) {
     // On a page the name is typed as large as it is read, over all of its line.
@@ -118,7 +124,7 @@ static spfx_ui_signal name(look *l, uint16_t style, bool leads_page) {
   edge *around = look_keep(l, sizeof(*around));
   box.text = l->title;
   box.tip = look_tip(l, LOOK_DO_RENAME, "Rename");
-  if (leads_page ? strlen(l->title) > 24 : l->name_cut) box.tip = look_text(l, "%s\n%s", l->title, box.tip);
+  if (l->name_cut) box.tip = look_text(l, "%s\n%s", l->title, box.tip);
   box.cursor = SPFX_UI_CURSOR_TEXT;
   box.flags |= SPFX_UI_CLICKABLE;
   box.draw = draw_edge;
@@ -136,7 +142,12 @@ static spfx_ui_signal name(look *l, uint16_t style, bool leads_page) {
 spfx_ui_signal look_name(look *l, uint16_t style, bool leads_page) {
   spfx_ui_signal s = name(l, style, leads_page);
   bool field = l->renaming.node && !l->renaming.in_list;
-  if (leads_page || field) return s; // On a page both fill the line, and elsewhere the field does.
+  if (field) return s;
+  if (leads_page) { // It fills the line. One that is cut wants more than its lines, so it takes the point as
+                    // well.
+    l->name_cut = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui)).h > page_lines(l) + 0.5f;
+    return s;
+  }
   look_space(l);
   // No room is left behind a name that is cut. Its tooltip has all of it then, with the next build.
   spfx_rect rest = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui));

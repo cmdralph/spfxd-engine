@@ -514,6 +514,39 @@ TEST(a_short_name_that_is_cut_at_the_head_has_all_of_it_in_its_tooltip) {
   }
 }
 
+// It has three lines for its name, so that the page under it stays in view. A name that has room there isn't
+// said twice.
+TEST(a_name_that_leads_a_page_is_cut_after_three_lines) {
+  static const struct {
+    const char *name;
+    int lines;
+    bool cut;
+  } names[] = {
+      {"Well", 1, false},
+      {"The old well at the edge of the hollow, where nobody goes", 3, false},
+      {"The very old and rather crooked signpost at the end of the long path to the well in the hollow", 3,
+       true},
+  };
+  desk d;
+  if (!desk_open_sized(&d, "page-lines", LOOK_PAGES, 900, 700)) return;
+  ses_item well = desk_item(&d, "Well");
+  desk_select(&d, "Well");
+  float line = LOOK_PAGE_LINE * spfx_ui_points(d.look->ui, SPFX_UI_N_TEXT_XL);
+  for (size_t i = 0; i < LOOK_COUNT(names); i++) {
+    CHECK(ses_rename(d.ses, well, names[i].name));
+    spfx_ui_invalidate(d.look->ui, d.look->screen);
+    hover(&d, "page/title/name");
+    spfx_rect r;
+    if (desk_find(&d, "page/title/name", &r)) CHECK_NEAR(r.h, line * (float)names[i].lines, 1.01);
+    char tip[160];
+    snprintf(tip, sizeof(tip), "%s%sRename  %s", names[i].cut ? names[i].name : "", names[i].cut ? "\n" : "",
+             look_chord(d.look, LOOK_DO_RENAME));
+    if (!desk_shows(&d, tip)) test_fail(__FILE__, __LINE__, "%s: no \"%s\"", names[i].name, tip);
+  }
+  desk_picture(&d, "page-lines");
+  desk_close(&d);
+}
+
 TEST(a_cut_name_in_a_tree_has_a_tooltip_too) {
   desk d;
   if (!desk_open(&d, "cut-tree", LOOK_BENCH, LOOK_LIGHT, 1)) return;

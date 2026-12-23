@@ -197,7 +197,7 @@ shown in the gallery.
 | Name | what a thing is called, where it leads | the edge of a field when pointed at, a field while renaming; "Off" behind it; "…" at the end |
 | Menu | what can be done with it | 160 to 360 wide, rows of `ROW_H`, shortcut at the right; dimmed lines say why in their tooltip |
 | Pick list | choosing one of many: things to add, components, scenes | 260 wide, at most 14 rows; a filter from 13 entries on; picture or icon, name, muted note, check mark; nothing found: "Nothing is called that." |
-| Notice | one sentence about what didn't happen | 32 high, 4 s, lower middle of the scene; stays while a place is looked for |
+| Notice | one sentence about what didn't happen | 32 high, or two lines in a narrow scene, 4 s, lower middle of the scene; stays while a place is looked for |
 | Placed thing | what is about to be added | its picture at 60 %, dashed outline, or the mark of its kind |
 | Panel | a titled surface | fixed (hairlines) or floating (shadow); title, one line of context, close |
 | Problem | what, where, what to do | new, repeated (× 12), gone to with "Next problem" (on the ground of problems), fixed; goes to its cause on click |
