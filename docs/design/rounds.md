@@ -152,3 +152,11 @@ Mockups don't count.
 | 2026-12-23 | All three with depth, a chosen thing at the side, then a narrower scene | It was cut off | It stays in view |
 | 2026-12-23 | All three with depth, close to something, and the Well chosen in the list | The camera stood in the Well, or the Well beside the view | It steps back as far as F does, and goes by the middle of the thing |
 | 2026-12-23 | Canvas, F, and then a window so narrow that the card becomes a sheet | Pages showed the thing smaller than F does | The sheet lifts the thing, and F still counts |
+| 2026-12-23 | All three with depth, the Well at the right edge, then a narrower scene | A strip of it was left, which counted as all of it, because an outline ends at the edge of the view | It is measured whole, and comes along whole |
+| 2026-12-23 | All three, a change of the arrangement during a game | The view jumped to the Fox, which only the game had shown | What the editor showed before the game counts |
+| 2026-12-23 | Canvas, something chosen in the list or F while a panel slides in | Nothing happened | It happens, and the panel comes as well |
+| 2026-12-23 | Pages, the High coin moved up, and back to Canvas | It was above the window | What was moved comes into view |
+| 2026-12-23 | Canvas, F in Pages, a lower window, the outline pinned and let go | The Fox came back too large and cut off | The panel leaves what is shown at that moment |
+| 2026-12-23 | Canvas with depth, a panel that comes beside a thing at the side | The panel pushed the thing out of view | It stays in view, as in a flat scene |
+| 2026-12-23 | Canvas, 1000 × 700, both panels pinned and let go | The view was another one | It is what it was |
+| 2026-12-23 | With depth, a long wall or a ground chosen in the list | The camera flew far away | It steps back only if it would stand in the thing |

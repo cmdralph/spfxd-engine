@@ -67,7 +67,9 @@ Common rules are in `../design.md`. This file says only what is different here.
 * **Another arrangement** shows a thing that F brought close as its own F would, and anything else as the same stretch
   of the scene. What is chosen and was in view stays in view, also where a narrower scene would cut it off. Each keeps its
   view until somebody moves the view in one of them, so going back changes nothing. Choosing something else brings that
-  into view, and choosing nothing leaves the view alone. A scene that has another width by now, as in a smaller window,
+  into view, and so does moving what is chosen; choosing nothing leaves the view alone. What counts is the view that
+  somebody left while editing, or had just asked for: a game in between, a movement that isn't over or a panel that still
+  slides makes no difference. A scene that has another width by now, as in a smaller window,
   gets its view anew, and one of another height only if F brought the thing close. The first frame is right already, and
   only the card fades in. One that wasn't dragged gets its place by the new view, and if no place is clear, it goes where
   it hides least. In a narrow window what is chosen stands above the sheet.

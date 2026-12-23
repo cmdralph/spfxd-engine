@@ -34,6 +34,7 @@ static float slid(look *l, int side, float to) {
 static void divide(look *l) {
   look_sides *s = &l->sides;
   spfx_window_info window = spfx_get_window(l->app);
+  const look_sides before = *s;
   s->wide = (float)window.width / l->zoom;
   s->high = (float)window.height / l->zoom;
   s->sheet = s->wide < SIDES_FROM;
@@ -45,6 +46,8 @@ static void divide(look *l) {
   s->no_room = left < OUTLINE_LEAST;
   if (!s->sheet && l->outline_pinned && !s->no_room)
     s->left = canvas_clamp(wanted(l, 0, CANVAS_OUTLINE_W), OUTLINE_LEAST, fminf(OUTLINE_MOST, left));
+  // It makes room for the card at once, before that begins to slide.
+  if (s->left != before.left && s->right != before.right && s->wide == before.wide) l->refit = true;
   s->left_now = slid(l, 0, s->left);
   s->right_now = slid(l, 1, s->right);
   s->sliding = s->left_now != s->left || s->right_now != s->right;

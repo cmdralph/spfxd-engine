@@ -75,13 +75,13 @@ static spfx_rect usable(spfx_rect r) {
   return r.w >= 1 && r.h >= 1 ? r : (spfx_rect){r.x, r.y, 1, 1};
 }
 
-static ses_lens lens_of(const ses_session *ses, const ses_pose *pose) {
+static ses_lens lens_in(const ses_session *ses, const ses_pose *pose, spfx_rect rect) {
   const ses_view *v = &ses->view;
   ses_lens lens = {.right = {1, 0, 0},
                    .up = {0, 1, 0},
                    .forward = {0, 0, -1},
                    .field_of_view = v->feel.field_of_view,
-                   .rect = usable(v->rect)};
+                   .rect = usable(rect)};
   if (v->mode == SES_VIEW_2D) {
     lens.flat = true;
     lens.height = lens.rect.h / pixels_per_unit(ses, pose->zoom);
@@ -95,6 +95,10 @@ static ses_lens lens_of(const ses_session *ses, const ses_pose *pose) {
   lens.position = spfx_vec3_sub(pose->focus, spfx_vec3_scale(lens.forward, pose->distance));
   lens.height = 2 * pose->distance * tan_half(ses); // 2D layers are as large as what lies at the focus.
   return lens;
+}
+
+static ses_lens lens_of(const ses_session *ses, const ses_pose *pose) {
+  return lens_in(ses, pose, ses->view.rect);
 }
 
 ses_lens ses_lens_edit(ses_session *ses) {
@@ -281,6 +285,44 @@ static bool seen_at(const ses_lens *lens, const ses_box *box, spfx_rect *out) {
   return true;
 }
 
+// What is at `at` is shown this many pixels further right and down.
+static void shift(ses_pose *pose, const ses_lens *lens, spfx_vec3 at, spfx_vec2 pixels) {
+  float unit = 1 / ses_lens_scale(lens, at);
+  pose->center = SPFX_VEC2(pose->center.x - pixels.x * unit, pose->center.y + pixels.y * unit);
+  pose->focus = spfx_vec3_add(pose->focus, spfx_vec3_add(spfx_vec3_scale(lens->right, -pixels.x * unit),
+                                                         spfx_vec3_scale(lens->up, pixels.y * unit)));
+}
+
+ses_pose ses_view_shifted(ses_session *ses, ses_pose pose, spfx_vec2 pixels) {
+  size_t count;
+  ses_item *items = ses_chosen(ses, &count);
+  ses_box box = {0};
+  if (count && ses->edit) box = box_of(ses, items, count);
+  if (!box.any) return pose;
+  ses_lens lens = lens_of(ses, &pose);
+  if (box.layers) lens = ses_lens_of_layers(&lens);
+  shift(&pose, &lens, spfx_vec3_lerp(box.min, box.max, 0.5f), pixels);
+  return pose;
+}
+
+bool ses_view_measure(ses_session *ses, const ses_pose *pose, spfx_rect view, spfx_rect *out) {
+  if (!ses->edit || ses_playing(ses)) return false;
+  ses_feel_check(&ses->view.feel);
+  ses_lens lens = lens_in(ses, pose, view);
+  size_t count;
+  ses_item *items = ses_chosen(ses, &count);
+  bool any = false;
+  for (size_t i = 0; i < count; i++) {
+    spfx_rect r;
+    if (!ses_extent(ses, ses_entity(ses, items[i]), &lens, &r)) continue;
+    spfx_rect a = any ? *out : r;
+    float x = spfx_min(a.x, r.x), y = spfx_min(a.y, r.y);
+    *out = (spfx_rect){x, y, spfx_max(a.x + a.w, r.x + r.w) - x, spfx_max(a.y + a.h, r.y + r.h) - y};
+    any = true;
+  }
+  return any;
+}
+
 // How far a stretch has to move to lie within another. If it is too long, its middle goes to the other's
 // middle: that of the thing, which from near isn't halfway between its ends.
 static float shift_into(float at, float size, float middle, float free_at, float free_size) {
@@ -313,6 +355,15 @@ static void frame_layers(ses_session *ses, ses_pose *to, const ses_box *box, spf
   to->focus.y += by.y;
 }
 
+// Or so near one of its sides that nothing else would be in view.
+static bool stands_in(spfx_vec3 eye, const ses_box *box) {
+  spfx_vec3 from = spfx_vec3_sub(eye, spfx_vec3_lerp(box->min, box->max, 0.5f));
+  spfx_vec3 size = spfx_vec3_sub(box->max, box->min);
+  const float more = 0.55f, near = 0.1f; // Of its size, and metres.
+  return fabsf(from.x) < size.x * more + near && fabsf(from.y) < size.y * more + near &&
+         fabsf(from.z) < size.z * more + near;
+}
+
 static ses_pose framed(ses_session *ses, spfx_rect free, bool zoom, const ses_box *box) {
   spfx_vec3 min = box->min, max = box->max;
   const ses_view *v = &ses->view;
@@ -333,12 +384,9 @@ static ses_pose framed(ses_session *ses, spfx_rect free, bool zoom, const ses_bo
                   seen.y + seen.h <= free.y + free.h;
     if (inside) return to;
     if (visible) {
-      spfx_vec2 by = {shift_into(seen.x, seen.w, at.x, room.x, room.w),
-                      shift_into(seen.y, seen.h, at.y, room.y, room.h)};
-      float unit = 1 / ses_lens_scale(&lens, middle);
-      to.center = SPFX_VEC2(to.center.x - by.x * unit, to.center.y + by.y * unit);
-      to.focus = spfx_vec3_add(to.focus, spfx_vec3_add(spfx_vec3_scale(lens.right, -by.x * unit),
-                                                       spfx_vec3_scale(lens.up, by.y * unit)));
+      shift(&to, &lens, middle,
+            SPFX_VEC2(shift_into(seen.x, seen.w, at.x, room.x, room.w),
+                      shift_into(seen.y, seen.h, at.y, room.y, room.h)));
       return to;
     }
   }
@@ -357,9 +405,8 @@ static ses_pose framed(ses_session *ses, spfx_rect free, bool zoom, const ses_bo
     frame_layers(ses, &to, box, room, off, zoom);
     return to;
   }
-  float half = spfx_vec3_distance(min, max) * 0.5f;
-  if (zoom || to.distance < half * 1.1f) { // Nearer than that, the camera would stand in it and show nothing.
-    float radius = spfx_max(half, 0.5f);
+  if (zoom) {
+    float radius = spfx_max(spfx_vec3_distance(min, max) * 0.5f, 0.5f);
     float part = spfx_max(spfx_min(room.w, room.h), 1) / usable(v->rect).h; // Of the height that is free.
     to.distance =
         spfx_clamp(radius / (sinf(atanf(tan_half(ses) * part))), v->feel.distance_min, v->feel.distance_max);
@@ -368,6 +415,7 @@ static ses_pose framed(ses_session *ses, spfx_rect free, bool zoom, const ses_bo
   float unit = 2 * to.distance * tan_half(ses) / lens.rect.h;
   to.focus = spfx_vec3_add(middle, spfx_vec3_add(spfx_vec3_scale(lens.right, -off.x * unit),
                                                  spfx_vec3_scale(lens.up, off.y * unit)));
+  if (!zoom && stands_in(lens_of(ses, &to).position, box)) return framed(ses, free, true, box);
   return to;
 }
 

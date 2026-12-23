@@ -73,9 +73,11 @@ void look_destroy(look *l) {
   free(l);
 }
 
+// Builds. A sheet has its height after four: it cuts its rows once their room is known.
+#define SETTLED_AFTER 5
+
 void look_set_way(look *l, look_way way) {
   if ((unsigned)way >= LOOK_WAYS || way == l->way) return;
-  if (!l->refit) l->saw_chosen = look_sees_chosen(l); // Else the scene has a place that nobody saw.
   l->way = way;
   look_rename_stop(l, false);
   l->placing = (look_placing){0};
@@ -88,7 +90,7 @@ void look_set_way(look *l, look_way way) {
   if (way == LOOK_CANVAS && l->filter[0]) l->outline_open = true;
   l->low = 0;
   l->refit = true;
-  l->settling = 5; // A sheet has its height after four builds: it cuts its rows once their room is known.
+  l->settling = SETTLED_AFTER;
   l->stale_theme = true;
   if (l->app) spfx_app_redraw(l->app);
 }
@@ -140,7 +142,10 @@ static void build(spfx_ui *ui, void *user) {
   // one. Nobody should see that, so the scene is shown again once the new arrangement stands.
   if (l->stale_theme) look_theme(l);
   if (l->settling && !--l->settling) look_show_scene(l);
+  const ses_play before = l->play;
   look_read(l);
+  // The arrangement changed during the game that has just ended, and its panels come back only now.
+  if (l->refit && before != SES_EDITING && l->play == SES_EDITING) l->settling = SETTLED_AFTER;
   if (l->way == LOOK_PAGES && l->filter[0]) l->finding = true; // A filtered index always shows why.
   look_place_check(l);
   if (l->held && l->held_with != look_chosen_key(l)) look_value_take(l); // Its field went with the others.

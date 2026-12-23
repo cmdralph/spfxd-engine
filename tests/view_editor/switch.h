@@ -14,6 +14,14 @@ typedef struct seen { // What a person sees of both.
 
 seen seen_now(desk *d);
 void switch_to(desk *d, look_way way); // And waits until everything has arrived.
+ses_lens lens_to_be(desk *d);          // Where the editor's camera is once it has arrived.
+// Where all of what is chosen is then, in points, also beyond the scene. Not as the editor measures it, but
+// by the corners of an upright box, which is a little larger than a model that is turned. False: it is
+// nowhere.
+bool whole_rect(desk *d, spfx_rect *out);
+// How much of that lies in the scene, from 0 to 1. `free`: in the part of it that nothing covers, and 1 is
+// what the editor calls seen: half of it, or as much as an eighth of that part.
+float part_in_view(desk *d, const spfx_rect *free);
 spfx_rect card_at(desk *d);
 bool touches_it(desk *d); // Whether the card lies over what it is about, or closer to it than 8 points.
 float middle_of(desk *d); // What the middle of a flat view shows, from the left.

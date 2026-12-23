@@ -162,6 +162,8 @@ bool ses_model_gone(ses_session *ses, const spfx_world *world, spfx_entity entit
 bool ses_body_shape(ses_session *ses, const ses_body *body, const ses_lens *lens, ses_outline_shape *out);
 // Its place on the screen, with that of its children if it shows nothing itself.
 bool ses_shape(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_outline_shape *out);
+// The box around that. With depth too it counts all that lies before the eye, in the view or not.
+bool ses_extent(ses_session *ses, spfx_entity entity, const ses_lens *lens, spfx_rect *out);
 typedef struct ses_box { // Around several bodies.
   bool any;
   bool layers; // Only 2D layers are in it, which are seen through a lens of their own.

@@ -56,23 +56,6 @@ static float in_time(const look *l) {
   return l->prefs.reduced_motion ? 0 : MOVE_S;
 }
 
-// How much of two stretches is the same.
-static float shared(float a, float a_size, float b, float b_size) {
-  return fmaxf(fminf(a + a_size, b + b_size) - fmaxf(a, b), 0);
-}
-
-// Whether what is chosen can be seen already: half of it, or as much as fills an eighth of the free part. A
-// sky or the ground never fits, and moving to its middle would only lose what somebody was looking at. From
-// under the sheet a thing comes out altogether, if there is room for it.
-bool look_sees_chosen(look *l) {
-  spfx_rect r, free = look_free_pixels(l);
-  if (!look_chosen_rect(l, &r)) return look_nowhere(l); // The light of those shows where the view is now.
-  float k = look_pixels_per_point(l), w = fmaxf(r.w * k, 1), h = fmaxf(r.h * k, 1);
-  if (l->sheet_shows && w <= free.w && h <= free.h) return false;
-  float seen = shared(r.x * k, w, free.x, free.w) * shared(r.y * k, h, free.y, free.h);
-  return seen >= w * h / 2 || seen >= free.w * free.h / 8;
-}
-
 static void on_the_way(look *l) { // The card finds its place once the thing is where it is going.
   if (ses_busy(l->ses)) l->card.waits = l->clock + (double)in_time(l);
 }

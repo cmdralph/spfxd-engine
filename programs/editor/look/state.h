@@ -291,6 +291,9 @@ typedef struct look_view { // What an arrangement shows of the scene. Zeroed: no
   ses_pose pose;
   ses_view_mode mode;
   float width, height; // Of the scene's box, in points.
+  spfx_rect scene_at;  // The same box in window pixels,
+  spfx_rect free;      // and the part of it that nothing covers.
+  spfx_rect thing;     // Where all of what is chosen was when somebody left the arrangement.
   look_way way;
   spfx_id scene;
   uint64_t chosen; // look_chosen_key
@@ -312,7 +315,6 @@ struct look {
   look_view shown, home, close, fitted;
   look_view views[LOOK_WAYS]; // What each arrangement showed last, until the view is moved in another.
   bool refit;                 // The arrangement changed, and the view has yet to follow.
-  bool saw_chosen;            // Whether what is chosen was in view in the one before.
   look_way built_way;         // The arrangement of the last build, and so of `scene_box`.
   uint8_t settling;           // Builds until another arrangement stands and the scene is shown in it.
   bool stale_theme;

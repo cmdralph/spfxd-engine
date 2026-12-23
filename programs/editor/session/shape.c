@@ -437,13 +437,15 @@ static void points_around(ses_session *ses, int count, ses_outline_shape *out) {
     out->point[i] = (ses_outline_point){band[i].at, (band[i].edges & band[(i + 1) % size].edges) != 0};
 }
 
-bool ses_body_shape(ses_session *ses, const ses_body *body, const ses_lens *lens, ses_outline_shape *out) {
+// `whole`: also what lies outside the view.
+static bool shape_of(ses_session *ses, const ses_body *body, const ses_lens *lens, bool whole,
+                     ses_outline_shape *out) {
   ses_lens layers = ses_lens_of_layers(lens);
   const ses_lens *through = body->layer ? &layers : lens;
   bool deep = body->axes && !through->flat, seen = false;
   spfx_rect box = {0};
   if (deep) {
-    int count = seen_spots(body, through, true, ses->spots);
+    int count = seen_spots(body, through, !whole, ses->spots);
     seen = spots_bounds(ses->spots, count, &box);
     out->point_count = 0;
     if (seen) points_around(ses, count, out);
@@ -488,40 +490,56 @@ bool ses_body_shape(ses_session *ses, const ses_body *body, const ses_lens *lens
   return true;
 }
 
+bool ses_body_shape(ses_session *ses, const ses_body *body, const ses_lens *lens, ses_outline_shape *out) {
+  return shape_of(ses, body, lens, false, out);
+}
+
 // Joins the outlines of everything below an entity that is seen. `looks` tells whether there is anything to
 // see, even if none of it is in the view now.
 static bool shape_below(ses_session *ses, spfx_world *world, spfx_entity entity, spfx_entity root,
-                        const ses_lens *lens, bool any, bool *looks, ses_outline_shape *out) {
+                        const ses_lens *lens, bool whole, bool any, bool *looks, ses_outline_shape *out) {
   for (spfx_entity c = spfx_first_child(world, entity); c.id; c = spfx_next_sibling(world, c)) {
     ses_body body;
     ses_outline_shape one;
     bool shows = body_under(ses, world, c, root, lens, &body) && body.axes;
     *looks |= shows;
-    if (shows && ses_body_shape(ses, &body, lens, &one)) {
+    if (shows && shape_of(ses, &body, lens, whole, &one)) {
       spfx_rect a = any ? out->bounds : one.bounds, b = one.bounds;
       rect_shape(out, spfx_min(a.x, b.x), spfx_min(a.y, b.y), spfx_max(a.x + a.w, b.x + b.w),
                  spfx_max(a.y + a.h, b.y + b.h));
       points_from_corners(out);
       any = true;
     }
-    any = shape_below(ses, world, c, root, lens, any, looks, out);
+    any = shape_below(ses, world, c, root, lens, whole, any, looks, out);
   }
   return any;
 }
 
-bool ses_shape(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_outline_shape *out) {
+static bool shape_with_all(ses_session *ses, spfx_entity entity, const ses_lens *lens, bool whole,
+                           ses_outline_shape *out) {
   spfx_world *world = ses_world(ses);
   ses_body body;
   *out = (ses_outline_shape){0};
   // While editing, what is switched off has the outline it has when on. A running game shows what is there.
   if (!world || !spfx_alive(world, entity) || (ses_running(ses) && !spfx_active(world, entity))) return false;
   body_under(ses, world, entity, entity, lens, &body);
-  if (body.axes) return ses_body_shape(ses, &body, lens, out);
+  if (body.axes) return shape_of(ses, &body, lens, whole, out);
   bool looks = false;
-  if (shape_below(ses, world, entity, entity, lens, false, &looks, out)) return true;
+  if (shape_below(ses, world, entity, entity, lens, whole, false, &looks, out)) return true;
   // The surroundings are everywhere, so lines around their place would say something wrong.
   if (looks || ses_kind_of(ses, entity) == SES_KIND_ENVIRONMENT) return false;
-  return ses_body_shape(ses, &body, lens, out);
+  return shape_of(ses, &body, lens, whole, out);
+}
+
+bool ses_shape(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_outline_shape *out) {
+  return shape_with_all(ses, entity, lens, false, out);
+}
+
+bool ses_extent(ses_session *ses, spfx_entity entity, const ses_lens *lens, spfx_rect *out) {
+  ses_outline_shape shape;
+  if (!shape_with_all(ses, entity, lens, true, &shape)) return false;
+  *out = shape.bounds;
+  return true;
 }
 
 void ses_box_add(ses_box *box, const ses_body *body) {
