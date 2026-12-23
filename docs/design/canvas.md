@@ -55,7 +55,8 @@ Common rules are in `../design.md`. This file says only what is different here.
 * **Outline**, a card of 264 at the left, 16 from both edges, by O or the pill. On top the filter, then as many rows as
   there are, at most down to 24 above the pill. Choosing something keeps it open. Escape or O closes it. ⌘F opens it with
   the keyboard in the filter. It stands before the card in the order of Tab. F brings things into the part of the scene
-  that the open outline leaves free.
+  that the open outline leaves free. Choosing a thing in it does so without zooming (`../design.md`, section
+  4), and the card comes once the view has arrived, or it could lie over the thing.
 * **Add** opens above its button in the pill, the **scenes** above the scene's name, both as a pick list.
 * Several things selected: one card with what they share, beside their common outline.
 

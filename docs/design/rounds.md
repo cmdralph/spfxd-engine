@@ -98,3 +98,4 @@ Mockups don't count.
 | 2026-12-23 | Pages, several things chosen | "What they do", and below it "Jumps 2.5 m high." | "What each of them does". The sentences stay, because their authors wrote them about one thing |
 | 2026-12-23 | Pages, 900 × 700 | Three lines of the page in view: "Fox", what it is, where it stands. A person who tunes the jump had to scroll to it | The page stands beside the scene from 900 on, with narrower edges, and shows eight sentences of the script |
 | 2026-12-23 | Pages, 900 × 700, stopped | "2 values tri…" in the line under the scene | "2 tried", once all else has left |
+| 2026-12-23 | Canvas, 900 × 700, the outline open | "Well" chosen in the outline, and nothing of it to be seen: it stood under the outline. "Arch" was out of view, also in the Workbench | The view moves to it, and the card waits for that. What can be seen well enough moves nothing: Pages used to centre the sky |

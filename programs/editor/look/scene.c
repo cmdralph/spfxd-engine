@@ -457,7 +457,7 @@ void look_scene(look *l, const spfx_ui_box *box) {
 }
 
 bool look_chosen_rect(look *l, spfx_rect *out) {
-  if (!l->chosen_count) return false;
+  if (!ses_selection(l->ses, NULL, 0)) return false; // As it is now, not as it was when the build began.
   float k = look_pixels_per_point(l);
   size_t count = ses_view_shapes(l->ses, NULL, 0);
   ses_outline_shape *shapes = look_keep(l, (count + 1) * sizeof(*shapes));

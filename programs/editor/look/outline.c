@@ -204,6 +204,11 @@ static void choose(void *user, const uint64_t *nodes, int64_t count, spfx_ui_sel
                       mode == SPFX_UI_SELECT_SET && !i ? SES_SELECT_ONLY : SES_SELECT_ADD);
     }
   }
+  // Whoever chooses a thing by its name wants to see it.
+  const look_node *one = mode == SPFX_UI_SELECT_SET && count == 1 ? look_node_of(l, nodes[0]) : NULL;
+  if (!one) return;
+  l->wanted = one->row.item;
+  look_ask(l, LOOK_DO_CHOOSE, 0);
 }
 
 // The whole row around its name, from the last frame, because only the tree knows how it lays its rows out.

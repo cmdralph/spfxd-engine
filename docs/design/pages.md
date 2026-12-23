@@ -108,7 +108,8 @@ Common rules are in `../design.md`. This file says only what is different here.
 ## Motion
 
 Choosing another thing fades the page's text over 120 ms, and it starts at its top. Sections open in 160 ms by moving
-what's below. The scene never moves. A link answers by its line getting stronger, nothing else.
+what's below. The scene only moves to
+show what was chosen out of view. A link answers by its line getting stronger, nothing else.
 
 ## Theme
 
@@ -126,7 +127,7 @@ of 1.5; names in weight 600. No shadows except on menus.
 * A page is 340 wide at the least. Its edges are 40 from a width of 420 on and shrink to 24 below that, evenly, so that
   nothing jumps while the line is dragged.
 * **What leaves the line under the scene** when it gets narrow: while playing "Playing a copy", because "Stop" beside it
-  says so too; while editing the step and the zoom, then undo and redo, then the magnet, all of which are in "…". Then,
+  says so too; while editing the zoom, then the step, then undo and redo, then the magnet, all of which are in "…". Then,
   in both, the word behind the number of problems, and last "values" in "2 values tried". The time of the game, the
   number of tried values and both ways out never leave.
 * From 1590 the page stops growing (620 of text and 2 × 40) and the scene takes the rest. At 2560 × 1440 the index has
