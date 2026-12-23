@@ -2,6 +2,7 @@
 #include "pages.h"
 
 #include <math.h>
+#include <stdio.h>
 
 static float page_from(desk *d) {
   spfx_rect line = {0};
@@ -160,6 +161,13 @@ TEST(finding_takes_its_field_from_the_list_and_rests_on_whole_rows) {
   desk_close(&d);
 }
 
+// The words of an empty list are others while something is looked for.
+static void look_for_nothing(desk *d) {
+  snprintf(d->look->filter, sizeof(d->look->filter), "zz");
+  spfx_ui_invalidate(d->look->ui, d->look->screen);
+  desk_frames(d, 4);
+}
+
 TEST(a_scene_with_little_in_it_has_a_low_index_and_more_scene) {
   desk d;
   if (!desk_open(&d, "low-index", LOOK_PAGES, LOOK_LIGHT, 1)) return;
@@ -170,6 +178,9 @@ TEST(a_scene_with_little_in_it_has_a_low_index_and_more_scene) {
   desk_frames(&d, 15);
   CHECK_NEAR(list_height(&d), 90, 0.5); // Room for "Nothing here yet.", and for finding.
   if (desk_find(&d, "scene", &low)) CHECK_NEAR(low.h - full.h, 150, 0.5);
+  spfx_rect words; // They are seen, and not only there: other words look different in the same place.
+  if (desk_find(&d, "index/empty/words", &words)) CHECK(desk_changed_by(&d, words, look_for_nothing) > 0.05f);
+  d.look->filter[0] = 0;
   desk_do(&d, LOOK_DO_UNDO);
   desk_frames(&d, 15);
   CHECK_NEAR(list_height(&d), 240, 0.5);

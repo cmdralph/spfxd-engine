@@ -361,7 +361,6 @@ void look_index(look *l, float width, float height) {
   l->listed |= spfx_ui_get_signal(l->ui, l->index_at.box).focus_within;
   keys(l);
   look_index_drag(l);
-  look_list_empty(l);
   spfx_ui_list_begin(l->ui, "Everything in the scene",
                      &(spfx_ui_list_desc){.count = (int64_t)rows,
                                           // A row holds several things, and must not answer as one.
@@ -395,6 +394,7 @@ void look_index(look *l, float width, float height) {
   spfx_ui_list_end(l->ui);
   l->index_at.list = spfx_ui_last_id(l->ui);
   l->outline = l->index_at.list;
+  look_list_empty(l); // Over the list, whose ground would hide the words.
   if (built >= 0) {
     spfx_rect r = spfx_ui_rect_of(l->ui, ids[built]);
     l->index_at.origin = (spfx_vec2){r.x, r.y - (float)built * l->index_at.row};
