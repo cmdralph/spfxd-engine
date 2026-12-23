@@ -418,7 +418,8 @@ void ses_problems_forget_dropped(ses_session *ses, spfx_id file) {
   for (size_t i = ses->problems.count; i-- > 0;) {
     const ses_known *p = &ses->problems.items[i];
     if (p->origin == SES_FROM_PROJECT && p->file.value == file.value &&
-        (is(p->code, "document.conflict") || is(p->code, "project.kept-changes")))
+        (is(p->code, "document.conflict") || is(p->code, "project.kept-changes") ||
+         is(p->code, "project.kept-changes-back")))
       drop(ses, i);
   }
 }

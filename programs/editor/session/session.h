@@ -57,6 +57,15 @@ bool ses_unsaved(const ses_session *ses);
 bool ses_save(ses_session *ses);
 // Whether the open scene has unsaved changes and a file to go back to. False while playing.
 bool ses_can_revert(const ses_session *ses);
+typedef enum ses_back {
+  SES_BACK_NOT = 0,
+  SES_BACK_FROM_WINDOW, // Another window of the project closed, and this one has its unsaved changes now.
+  SES_BACK_WITH_FILE    // They waited for a file that was away.
+} ses_back;
+// Whether unsaved changes came in since the last call while the project was open. They look as if nobody had
+// made them, so the screen has to say so.
+ses_back ses_came_back(ses_session *ses);
+
 // Puts the open scene back to what its file says, as one step that can be undone; it then counts as saved.
 // Other documents, such as the project's settings, keep their changes. False, with the scene as it was, if
 // there is nothing to go back to or the file can't be read, which the problems then say.

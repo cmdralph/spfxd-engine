@@ -105,14 +105,25 @@ void look_set_shade(look *l, look_shade shade) {
 
 #define GREETING_S 8.0
 
+static void say_long(look *l, const char *what) {
+  look_say(l, "%s", what);
+  l->notice.until = l->clock + GREETING_S;
+  l->notice.stays = true;
+}
+
 // Whoever closed the editor without saving may have forgotten it. Once, and without a question.
 static void greet(look *l) {
   if (l->greeted) return;
   l->greeted = true;
-  if (!ses_unsaved(l->ses)) return;
-  look_say(l, "Your changes from last time are here. They aren't saved yet.");
-  l->notice.until = l->clock + GREETING_S;
-  l->notice.stays = true;
+  if (ses_unsaved(l->ses)) say_long(l, "Your changes from last time are here. They aren't saved yet.");
+}
+
+static void say_what_came_back(look *l) {
+  ses_back back = ses_came_back(l->ses);
+  if (back == SES_BACK_FROM_WINDOW)
+    say_long(l, "The other window's unsaved changes are here now. Look them over, then save.");
+  else if (back == SES_BACK_WITH_FILE)
+    say_long(l, "A file is back, and with it your unsaved changes to it. Look them over, then save.");
 }
 
 static void build(spfx_ui *ui, void *user) {
@@ -286,6 +297,7 @@ void look_frame(look *l, float dt) {
   ses_play before = ses_play_state(l->ses);
   bool was_busy = ses_busy(l->ses); // The last step of a movement is made in the frame in which it ends.
   ses_update(l->ses, dt);
+  say_what_came_back(l);
   look_text_reset(l);
   follow_system(l);
   if (l->stale_theme) {

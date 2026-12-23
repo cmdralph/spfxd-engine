@@ -221,6 +221,9 @@ never asks anything and never reports a success that can be seen.
 * **At the start**, if something isn't saved from last time: "Your changes from last time are here. They aren't saved
   yet." It stays 8 s and also while a person already works, because whoever forgot them should read it once. Playing
   takes it away. After that the dot beside the scene's name says it, as always.
+* **Changes that come in by themselves** look as if nobody had made them, so they are said the same way: "The other
+  window's unsaved changes are here now. Look them over, then save." and "A file is back, and with it your unsaved
+  changes to it. Look them over, then save."
 
 ## 4. Renaming in place
 

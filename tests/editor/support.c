@@ -169,7 +169,7 @@ bool desk_open_sized(desk *d, const char *name, look_way way, int width, int hei
   return copy_and_open(d, name, way, LOOK_LIGHT);
 }
 
-bool desk_open_again(desk *d) {
+bool desk_open_beside(desk *d, ses_session **other) {
   look_way way = look_get_way(d->look);
   look_shade shade = d->look->shade;
   look_get_kept(d->look, &d->kept);
@@ -178,7 +178,12 @@ bool desk_open_again(desk *d) {
   d->look = NULL;
   d->ses = NULL;
   d->pointer = (spfx_vec2){0};
+  if (other) *other = ses_open(&(ses_desc){.project = d->root, .user_dir = d->user});
   return open_there(d, way, shade);
+}
+
+bool desk_open_again(desk *d) {
+  return desk_open_beside(d, NULL);
 }
 
 static SDL_EnumerationResult forget_project(void *user, const char *folder, const char *name) {
@@ -540,13 +545,13 @@ static void collect(void *user, const char *text, size_t length) {
 bool desk_shows(desk *d, const char *text) {
   search s = {0};
   spfx_ui_dump(d->look->ui, d->look->screen, collect, &s);
-  // As the dump writes it, with a backslash before a quotation mark.
+  // As the dump writes it, with a backslash before a quotation mark and for a new line.
   char quoted[600];
   size_t length = 0;
   quoted[length++] = '"';
   for (const char *c = text; *c && length + 4 < sizeof(quoted); c++) {
-    if (*c == '"' || *c == '\\') quoted[length++] = '\\';
-    quoted[length++] = *c;
+    if (*c == '"' || *c == '\\' || *c == '\n') quoted[length++] = '\\';
+    quoted[length++] = *c == '\n' ? 'n' : *c;
   }
   snprintf(quoted + length, sizeof(quoted) - length, "\"");
   bool found = false;

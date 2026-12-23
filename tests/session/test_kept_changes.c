@@ -32,6 +32,7 @@ TEST(changes_are_still_there_after_closing_without_saving) {
   CHECK(ses_unsaved(r.ses));
   CHECK_STR(name_of(&r, item_of(FOX)), "Sir Kept");
   CHECK(!problems_with(&r, "Another program", NULL));
+  CHECK_INT(ses_came_back(r.ses), SES_BACK_NOT); // They were there from the start.
   char *file = rig_read(&r, "scenes/two.scene.toml");
   CHECK_STR(file, before); // Still not saved.
   open_again(&r);          // Twice over, and not applied twice.
@@ -143,6 +144,78 @@ TEST(a_second_window_is_told_until_the_first_one_closes) {
   CHECK(ses_unsaved(other.ses));
   CHECK_STR(name_of(&other, item_of(FOX)), "Mine");
   rig_end(&other);
+}
+
+TEST(what_comes_from_another_window_is_told_once) {
+  rig r, other;
+  rig_start(&r, "kept-came");
+  other = r;
+  other.blocks = 0;
+  rig_open(&other);
+  CHECK(ses_rename(r.ses, item_of(FOX), "Theirs"));
+  CHECK_INT(ses_came_back(other.ses), SES_BACK_NOT);
+  ses_close(r.ses);
+  wait_for(&other, "open in another window", 0);
+  CHECK_STR(name_of(&other, item_of(FOX)), "Theirs");
+  CHECK_INT(ses_came_back(other.ses), SES_BACK_FROM_WINDOW);
+  CHECK_INT(ses_came_back(other.ses), SES_BACK_NOT);
+  CHECK_INT(problems_with(&other, "are back", NULL), 1);
+  CHECK(ses_save(other.ses));
+  CHECK_INT(problems_with(&other, "are back", NULL), 0); // It asks to save.
+  rig_end(&other);
+}
+
+TEST(what_comes_back_with_its_file_is_told_as_well) {
+  static const char other[] = "spfx = \"scene 1\"\nid = \"3w7t9c2mr5xa\"\n";
+  rig r;
+  rig_start(&r, "kept-with-file");
+  char *text = rig_read(&r, "scenes/two.scene.toml");
+  CHECK(ses_open_scene(r.ses, id_of(SECOND)));
+  CHECK(ses_rename(r.ses, item_of(FOX), "Mine"));
+  rig_close(&r);
+  rig_write(&r, "scenes/two.scene.toml", other); // Another scene has its place.
+  rig_open(&r);
+  CHECK_INT(problems_with(&r, "another file took its place", NULL), 1);
+  CHECK_INT(ses_came_back(r.ses), SES_BACK_NOT);
+  CHECK(ses_save(r.ses));
+  CHECK_INT(problems_with(&r, "another file took its place", NULL), 1); // They still wait.
+  rig_write(&r, "scenes/two.scene.toml", text);
+  wait_for(&r, "are back", 1);
+  CHECK_INT(ses_came_back(r.ses), SES_BACK_WITH_FILE);
+  CHECK(ses_open_scene(r.ses, id_of(SECOND)));
+  CHECK_STR(name_of(&r, item_of(FOX)), "Mine");
+  free(text);
+  rig_end(&r);
+}
+
+// What a save answers is no problem any more. What still waits for its file is one.
+TEST(a_save_ends_the_warnings_that_asked_for_it) {
+  rig r;
+  rig_start(&r, "kept-saved");
+  CHECK(ses_rename(r.ses, item_of(FOX), "Mine"));
+  rig_close(&r);
+  char *text = rig_read(&r, "scenes/one.scene.toml");
+  size_t size = strlen(text) + 40;
+  char *longer = malloc(size);
+  snprintf(longer, size, "%s\n# From another program\n", text);
+  rig_write(&r, "scenes/one.scene.toml", longer);
+  rig_open(&r);
+  CHECK_INT(problems_with(&r, "Another program changed", NULL), 1);
+  CHECK(ses_save(r.ses));
+  CHECK_INT(problems_with(&r, "Another program changed", NULL), 0);
+  free(longer);
+  free(text);
+  rig_end(&r);
+
+  rig_start(&r, "kept-saved-gone");
+  CHECK(ses_rename(r.ses, item_of(FOX), "Mine"));
+  rig_close(&r);
+  rig_remove(&r, "scenes/one.scene.toml");
+  rig_open(&r);
+  CHECK_INT(problems_with(&r, "Another program removed", NULL), 1);
+  CHECK(ses_save(r.ses));
+  CHECK_INT(problems_with(&r, "Another program removed", NULL), 0);
+  rig_end(&r);
 }
 
 TEST(a_drag_still_going_on_at_the_close_is_kept) {

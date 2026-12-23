@@ -35,6 +35,8 @@ bool desk_open_sized(desk *d, const char *name, look_way way, int width, int hei
 // Closes everything and opens the same folder once more, as on the next day. Another width and height may be
 // set before.
 bool desk_open_again(desk *d);
+// The same, but the project is opened in another window first, which the test closes with ses_close.
+bool desk_open_beside(desk *d, ses_session **other);
 void desk_close(desk *d); // And removes the folder.
 void desk_frames(desk *d, int count);
 void desk_until(desk *d, ses_play state); // Fails the test if that takes more than 20 seconds.

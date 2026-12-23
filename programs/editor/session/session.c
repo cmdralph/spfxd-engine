@@ -41,6 +41,8 @@ static void heard(void *user, const spfx_doc_edit *edit, spfx_doc_origin origin)
 static void project_diag(void *user, const spfx_diag *diag) {
   // check_references says the same with a line and a hint.
   if (diag->code && !strcmp(diag->code, "import.scene-missing")) return;
+  if (diag->code && !strcmp(diag->code, "project.kept-changes-back"))
+    ((ses_session *)user)->back = SES_BACK_WITH_FILE;
   ses_problem_add(user, SES_FROM_PROJECT, diag);
 }
 
@@ -229,7 +231,10 @@ void ses_update(ses_session *ses, float dt) {
   spfx_project_update(ses->project);
   bool kept = ses->keeps;
   ses->keeps = spfx_project_keeps_unsaved(ses->project);
-  if (ses->keeps && !kept) ses_problems_forget_code(ses, "project.kept-changes-other-window");
+  if (ses->keeps && !kept) {
+    ses_problems_forget_code(ses, "project.kept-changes-other-window");
+    if (ses->back) ses->back = SES_BACK_FROM_WINDOW;
+  }
   take_events(ses);
   ses_assets_update(ses);
   ses_scripts_ask(ses); // After the update, which finds out anew whether anything is waited for.
@@ -286,10 +291,23 @@ bool ses_unsaved(const ses_session *shared) {
 bool ses_save(ses_session *ses) {
   ses_settle(ses);
   ses->unsaved_known = false;
+  size_t count = spfx_store_documents(ses->store, NULL, 0), dirty = 0;
+  spfx_id *ids = ses_arena_alloc(ses->frame, count * sizeof(*ids));
+  count = spfx_store_documents(ses->store, ids, count);
+  for (size_t i = 0; i < count; i++)
+    if (spfx_store_dirty(ses->store, ids[i])) ids[dirty++] = ids[i];
   if (!spfx_project_save(ses->project)) return false;
   ses_changed(ses, false, false);
-  ses_problems_forget_code(ses, "document.conflict"); // What is on disk now is what was chosen here.
+  // What is on disk now is what was chosen here. Edits that still wait for their file weren't saved.
+  ses_problems_forget_code(ses, "document.conflict");
+  for (size_t i = 0; i < dirty; i++) ses_problems_forget_dropped(ses, ids[i]);
   return true;
+}
+
+ses_back ses_came_back(ses_session *ses) {
+  ses_back back = ses->back;
+  ses->back = SES_BACK_NOT;
+  return back;
 }
 
 bool ses_can_revert(const ses_session *ses) {

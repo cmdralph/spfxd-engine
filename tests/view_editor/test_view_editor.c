@@ -3,6 +3,7 @@
 
 #include "session/internal.h"
 
+#include <SDL3/SDL.h>
 #include <math.h>
 
 static spfx_rect card_of(desk *d) {
@@ -310,6 +311,35 @@ TEST(the_zoom_is_right_when_the_view_has_come_to_rest) {
       snprintf(percent, sizeof(percent), "%.0f%%", round((double)ses_view_zoom(d.ses) * 100));
       if (!desk_shows(&d, percent)) test_fail(__FILE__, __LINE__, "%s: it isn't %s", things[i], percent);
     }
+    desk_close(&d);
+  }
+}
+
+// Things change and vanish by themselves then, so every arrangement has to say why.
+TEST(changes_that_come_from_another_window_are_said_in_every_arrangement) {
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    desk d;
+    ses_session *other = NULL;
+    if (!desk_open(&d, "came-back", (look_way)way, LOOK_LIGHT, 1)) return;
+    if (!desk_open_beside(&d, &other) || !other) return;
+    size_t things = desk_things(&d);
+    desk_select(&d, "Well");
+    ses_select_item(other, desk_item(&d, "Well"), SES_SELECT_ONLY);
+    CHECK(ses_delete_selection(other));
+    desk_frames(&d, 30);
+    CHECK_INT(desk_things(&d), things);
+    CHECK(!desk_has(&d, "scene/notice"));
+    ses_close(other);
+    for (int i = 0; i < 300 && desk_things(&d) == things; i++) {
+      SDL_Delay(10);
+      desk_frames(&d, 1);
+    }
+    CHECK_INT(desk_things(&d), things - 1);
+    desk_frames(&d, 10);
+    CHECK(desk_has(&d, "scene/notice"));
+    CHECK_STR(d.look->notice.text,
+              "The other window's unsaved changes are here now. Look them over, then save.");
+    desk_check_picture(&d, "came-back");
     desk_close(&d);
   }
 }

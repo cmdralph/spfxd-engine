@@ -447,7 +447,8 @@ struct ses_session {
   ses_clip clip;
   bool forget; // Unsaved changes go when it closes.
   bool keeps;  // They are kept here, and not in another window.
-  char *why;   // What the last ses_can_move_items said.
+  ses_back back;
+  char *why; // What the last ses_can_move_items said.
   ses_held held;
   ses_view view;
   // For working out one outline. Not on the stack, because groups are gone through to any depth.
