@@ -38,6 +38,7 @@ typedef enum look_class {
   LOOK_STRONG,      // A name among other text.
   LOOK_SMALL,       // Muted and small: counts, places, times.
   LOOK_ALARM,       // Text of a problem.
+  LOOK_SIGN,        // A problem in the scene, at its thing.
   LOOK_ALARM_BUTTON,
   LOOK_FAINT, // A button that waits at the edge: muted until the pointer comes.
   LOOK_DOT,   // The mark of a value that was set by hand.

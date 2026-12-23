@@ -186,6 +186,7 @@ void look_canvas(look *l) {
   look_scene(l, &(spfx_ui_box){.width = SPFX_UI_PT(s->wide - s->left_now - s->right_now),
                                .height = SPFX_UI_GROW,
                                .offset = {s->left_now, 0}});
+  canvas_signs(l);
   outline(l); // Before the card, so that Tab gets there first.
   canvas_card(l);
   if (s->right > 0)
