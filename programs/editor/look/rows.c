@@ -189,10 +189,11 @@ bool look_form_shows_tried(const look *l, bool few, size_t change) {
   return false;
 }
 
-void look_form(look *l, bool few) {
+void look_form(look *l, bool few, look_form_part part) {
   for (size_t i = 0; i < l->section_count; i++) {
     const look_section *s = &l->sections[i];
     bool main = is_main(l, s);
+    if (part && main != (part == LOOK_FORM_MAIN)) continue;
     spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "section",
                                         .key = s->type,
                                         .label = s->name,

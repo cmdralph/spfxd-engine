@@ -23,6 +23,8 @@ typedef struct look_kept {
   float strip;              // Height of the open list of problems.
   bool card_moved;          // The card of Canvas was put somewhere,
   spfx_vec2 card_at;        // and this is where.
+  bool outline_pinned;      // Canvas: they are kept at the side.
+  bool card_pinned;
 } look_kept;
 
 typedef struct look_desc {

@@ -23,13 +23,20 @@ static void take_kept(look *l, const look_kept *kept) {
     for (int i = 0; i < 2; i++)
       if (sound(kept->side[way][i])) l->side[way][i] = kept->side[way][i];
   if (sound(kept->strip)) l->strip = kept->strip;
+  l->outline_pinned = kept->outline_pinned;
+  l->card_pinned = kept->card_pinned;
   if (!kept->card_moved || !sound(kept->card_at.x + 1) || !sound(kept->card_at.y + 1)) return;
   l->card.moved = true;
   l->card.at = kept->card_at;
 }
 
 void look_get_kept(const look *l, look_kept *out) {
-  *out = (look_kept){.way = l->way, .shade = l->shade, .strip = l->strip, .card_moved = l->card.moved};
+  *out = (look_kept){.way = l->way,
+                     .shade = l->shade,
+                     .strip = l->strip,
+                     .card_moved = l->card.moved,
+                     .outline_pinned = l->outline_pinned,
+                     .card_pinned = l->card_pinned};
   memcpy(out->side, l->side, sizeof(out->side));
   if (l->card.moved) out->card_at = l->card.at;
 }
@@ -62,6 +69,7 @@ void look_destroy(look *l) {
   free(l->order);
   free(l->scripted);
   free(l->entries);
+  free(l->looked);
   free(l);
 }
 

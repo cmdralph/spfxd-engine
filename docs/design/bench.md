@@ -40,7 +40,7 @@ Common rules are in `../design.md`. This file says only what is different here.
     a row of its section is in view, and the next band pushes it out. It keeps its fill (`LOOK_BAND`) and gets the
     hairline under it that every row has. It never lies over the focus: what the keyboard reaches scrolls clear of it.
     At its right end "open" for a script, and "…".
-  * The last row of the table is "Add a component", as high as any row, with a plus where the mark of a set value is.
+  * The last row of the table is "Add a component", as high as any row, with a plus where a section has its icon.
 * **Strip**, bottom, 26 high when closed: the latest problem in one line, its fix, and the count. It opens to 180 (100 to
   half the window) as a list with the newest on top. Two kinds of rows on the same three edges:
   * A problem takes two rows of 22: its sign, the sentence, and at the right end, in `TEXT_S`, the place ("dusk,

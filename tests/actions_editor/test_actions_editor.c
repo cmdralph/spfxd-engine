@@ -389,6 +389,12 @@ static void looking(desk *d) {
   CHECK_INT(ses_view_get_mode(d->ses), SES_VIEW_3D);
   act(d, LOOK_DO_MODE);
   CHECK_INT(ses_view_get_mode(d->ses), SES_VIEW_2D);
+  static const look_do pins[] = {LOOK_DO_PIN_OUTLINE, LOOK_DO_PIN_CARD};
+  for (size_t i = 0; i < LOOK_COUNT(pins);
+       i++) { // Only in Canvas do panels float. Its tests say what they do.
+    did[pins[i]] = true;
+    CHECK(look_can(d->look, pins[i], NULL) == (look_get_way(d->look) == LOOK_CANVAS));
+  }
 
   act(d, LOOK_DO_MENU);
   CHECK(desk_has(d, "Menu/Rename")); // Of the thing.

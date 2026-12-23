@@ -43,6 +43,7 @@ void desk_move(desk *d, float x, float y);
 void desk_down(desk *d);
 void desk_up(desk *d);
 void desk_click(desk *d, float x, float y);
+void desk_double_click(desk *d, float x, float y);
 void desk_drag(desk *d, float x0, float y0, float x1, float y1); // In several moves.
 void desk_right_click(desk *d, float x, float y);
 void desk_right_drag(desk *d, float x0, float y0, float x1, float y1);

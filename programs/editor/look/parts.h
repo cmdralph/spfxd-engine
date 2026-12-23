@@ -22,6 +22,7 @@ typedef enum look_class {
   LOOK_WINDOW = 0, // What lies behind the panels.
   LOOK_SIDE,       // A panel that touches its neighbours.
   LOOK_FLOAT,      // A panel that floats over the scene.
+  LOOK_SHEET,      // One that lies along the lower edge.
   LOOK_CELL,       // A value in a table: no fill of its own, an edge when the pointer is over it.
   LOOK_CELL_CHANGED,
   LOOK_WORD, // A value inside a sentence.
@@ -36,8 +37,10 @@ typedef enum look_class {
   LOOK_STRONG,      // A name among other text.
   LOOK_SMALL,       // Muted and small: counts, places, times.
   LOOK_ALARM,       // Text of a problem.
-  LOOK_DOT,         // The mark of a value that was set by hand.
-  LOOK_STOP,        // The main button while the game runs.
+  LOOK_ALARM_BUTTON,
+  LOOK_FAINT, // A button that waits at the edge: muted until the pointer comes.
+  LOOK_DOT,   // The mark of a value that was set by hand.
+  LOOK_STOP,  // The main button while the game runs.
   LOOK_CLASSES
 } look_class;
 
@@ -142,7 +145,9 @@ typedef enum look_do { // Everything a person can do here (actions.c, docs/desig
   LOOK_DO_LIST,
   LOOK_DO_FIND,
   LOOK_DO_MENU,
-  LOOK_DO_WAY, // The arrangement with the index.
+  LOOK_DO_WAY,         // The arrangement with the index.
+  LOOK_DO_PIN_OUTLINE, // Canvas: at the side, or floating again.
+  LOOK_DO_PIN_CARD,
   // Problems and tried values.
   LOOK_DO_PROBLEM, // The next one.
   LOOK_DO_GO,      // To the problem with the index.
@@ -218,13 +223,32 @@ typedef struct look_notice { // One sentence over the scene.
 
 typedef enum look_menu { LOOK_NO_MENU = 0, LOOK_MENU_THING, LOOK_MENU_SCENE } look_menu;
 
-typedef struct look_card { // A floating panel's place.
+typedef enum look_drag { LOOK_DRAG_NONE = 0, LOOK_DRAG_READY, LOOK_DRAG_ON } look_drag;
+
+typedef struct look_card { // A floating panel's place, in points of the room the pinned ones leave.
   bool placed, moved;      // `moved`: by hand, so it stays.
-  spfx_vec2 at;            // Points.
-  spfx_vec2 grabbed;
+  spfx_vec2 at;
   float rest; // Its height without the values, which scroll.
   float most; // How high it may become without covering what it is about. 0: as high as the window allows.
+  look_drag drag;
+  spfx_vec2 from;   // Its corner in the window when the drag began,
+  spfx_vec2 before; // and what is right again if that is given up.
+  bool had_moved, had_pinned;
+  bool to_edge; // Letting go now pins it.
+  float least;  // How far to the left it may stand, in the last build.
+  bool slides;  // On its way to another place, because the outline needs this one.
 } look_card;
+
+typedef struct look_sides {  // Canvas: how the window is divided, in points.
+  float wide, high;          // The window.
+  float left, right;         // The pinned outline and card. 0: it floats.
+  float left_now, right_now; // The same while one comes or goes.
+  float was[2], part[2];     // Of each its last width, and how much of that is there.
+  bool sliding;
+  bool sheet;   // Too narrow for panels at the sides.
+  bool no_room; // For the outline beside the pinned card.
+  bool tight;   // The pill has to leave something out.
+} look_sides;
 
 typedef struct look_hsv { // Hue, how strong, how bright: 0 to 1.
   float h, s, v;
@@ -363,14 +387,26 @@ struct look {
   int clicks;
   bool grid;
   uint64_t seen_problem; // The newest one a person has looked at.
-  bool trouble_open;     // Canvas: it is about a file, so it is said over the pill and not at a thing.
+  uint64_t *looked;      // The keys of all that were looked at (trouble.c),
+  size_t looked_count, looked_room;
+  uint64_t looked_for; // and the problems for which `unseen` is right.
+  bool unseen;
+  bool trouble_open; // Canvas: it is about a file, so it is said over the pill and not at a thing.
 
   // The arrangements' own.
   float side[LOOK_WAYS][2]; // Widths that a divider changes.
   float strip;              // Height of the open list of problems.
   bool strip_open, outline_open, all_open, all_lively;
+  bool outline_pinned, card_pinned; // Canvas: wanted at the side. look.sides says whether they are.
+  look_sides sides;
+  bool sheet_closed, sheet_plays; // `sheet_plays`: open while playing too, where it covers the game.
+  bool sheet_shows;               // What was chosen comes into view above it.
+  bool sheet_open;                // In the last build.
+  float sheet_high;
+  uint64_t sheet_for;
   look_card card;
   uint64_t card_for;
+  spfx_ui_id card_box;
   spfx_vec2 card_size;
   int problem_open; // One more than the index; 0: none.
 };
@@ -435,6 +471,9 @@ bool look_can(const look *l, look_do what, const char **why);
 // Remembers it for after the build, so that nothing changes under the rows that are still to come.
 void look_ask(look *l, look_do what, size_t index);
 void look_act(look *l); // Does it.
+// Brings what is chosen into the part of the scene that no panel covers, if it isn't there. Not while
+// playing.
+void look_show_chosen(look *l);
 void look_keys(look *l);
 // The sentence over the scene, for what a person couldn't know otherwise. It goes by itself.
 void look_say(look *l, const char *format, ...) SPFX_PRINTF(2, 3);
@@ -530,6 +569,12 @@ const look_node *look_off_above(const look *l, const look_node *n);
 // Behind a name: "Off", as a button that switches it on, or why it is off all the same.
 void look_off_word(look *l);
 
+// ---- Problems that were looked at (trouble.c) ----
+
+void look_saw(look *l, uint64_t key);
+void look_saw_all(look *l);
+bool look_unseen(look *l); // Whether there is one that wasn't. Scripts' printed lines don't count.
+
 // ---- Components (parts.c, outline.c, scene.c, hand.c) ----
 
 void look_space(look *l); // Takes up what is left.
@@ -600,6 +645,7 @@ bool look_command_held(const look *l); // Cmd on macOS, Ctrl elsewhere.
 // Whether the lines of the steps show, because something is moved or placed along them.
 bool look_steps_show(const look *l);
 spfx_rect look_scene_pixels(const look *l);
+spfx_rect look_free_pixels(const look *l); // Without what the open outline and the panels below cover.
 // The part of the scene the selected things cover, in points. False: nothing is selected or it isn't in view.
 bool look_chosen_rect(look *l, spfx_rect *out);
 // The same for what the work is about: the selected things, or else what a person plays.
@@ -611,9 +657,11 @@ const ses_thing_shape *look_things(look *l, size_t *count);
 
 // One line of a form: what it is called, its value, and under it what it was if it is only tried.
 void look_form_row(look *l, size_t prop);
+typedef enum look_form_part { LOOK_FORM_ALL = 0, LOOK_FORM_MAIN, LOOK_FORM_REST } look_form_part;
+
 // Every section as a form. `few`: only the position and the scripts, and the other components by name, to be
-// opened.
-void look_form(look *l, bool few);
+// opened. The parts are for two columns: what matters most, and the rest.
+void look_form(look *l, bool few, look_form_part part);
 // Whether look_form shows this tried value, with its own way out below it.
 bool look_form_shows_tried(const look *l, bool few, size_t change);
 void look_section_name(look *l, const look_section *s);
@@ -626,6 +674,7 @@ void look_set_mark(look *l, size_t prop);
 // ---- The three ----
 
 void look_canvas(look *l);
+bool look_card_stop(look *l); // Gives up dragging the card of Canvas. False if nobody does.
 void look_bench(look *l);
 void look_pages(look *l);
 

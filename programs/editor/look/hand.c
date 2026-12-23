@@ -1,6 +1,6 @@
 // What the pointer does in the scene's part of the window. A running game has it to itself; otherwise it
 // chooses, drags, pans, puts down what waits for its place, and asks for a menu.
-#include "look/parts.h"
+#include "look/canvas.h"
 
 #define DOUBLE_CLICK_S 0.4
 #define NOTCH_PT       48.0f // One click of a mouse wheel.
@@ -15,6 +15,15 @@ float look_pixels_per_point(const look *l) {
 spfx_rect look_scene_pixels(const look *l) {
   float k = look_pixels_per_point(l);
   return (spfx_rect){l->scene.x * k, l->scene.y * k, l->scene.w * k, l->scene.h * k};
+}
+
+spfx_rect look_free_pixels(const look *l) {
+  spfx_rect r = look_scene_pixels(l);
+  float left = fminf(canvas_left(l) * look_pixels_per_point(l), r.w / 2);
+  r.x += left;
+  r.w -= left;
+  r.h = fmaxf(r.h - l->low * look_pixels_per_point(l), r.h / 4);
+  return r;
 }
 
 // ---- The pointer ----

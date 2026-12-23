@@ -32,12 +32,12 @@ static float in_time(const look *l) {
   return l->prefs.reduced_motion ? 0 : MOVE_S;
 }
 
-// Shows what is selected if it is out of sight, without changing the zoom.
-static void show_chosen(look *l) {
-  if (l->play == SES_EDITING) ses_view_frame(l->ses, look_scene_pixels(l), false, in_time(l));
+void look_show_chosen(look *l) { // Without changing the zoom.
+  if (l->play == SES_EDITING) ses_view_frame(l->ses, look_free_pixels(l), false, in_time(l));
 }
 
 static void next_problem(look *l) {
+  look_saw_all(l); // Whoever goes through them knows how many there are.
   size_t first = l->problem_count, after = l->problem_count;
   for (size_t i = 0; i < l->problem_count; i++) {
     if (l->problems[i].severity == SPFX_NOTE) continue;
@@ -52,7 +52,7 @@ static void next_problem(look *l) {
   const look_node *thing = look_node_of(l, look_node_id(l->problems[to].item));
   if (thing) {
     ses_select_item(l->ses, thing->row.item, SES_SELECT_ONLY);
-    show_chosen(l);
+    look_show_chosen(l);
   } else if (l->way == LOOK_BENCH) {
     l->strip_open = true; // It is about a file. Opening that is for whoever has read what is wrong.
   } else {
@@ -119,17 +119,27 @@ static void set_zoom(look *l, float zoom) {
   ses_view_set_zoom(l->ses, fminf(fmaxf(zoom, ZOOM_LEAST), ZOOM_MOST));
 }
 
+static bool floats(const look *l) { // The outline, instead of standing at the side.
+  return l->way == LOOK_CANVAS && l->sides.left <= 0;
+}
+
 static void to_list(look *l) {
-  if (l->way == LOOK_CANVAS)
+  if (floats(l))
     l->outline_open = !l->outline_open;
   else
     spfx_ui_focus(l->ui, l->outline);
 }
 
 static void find_thing(look *l) {
-  if (l->way == LOOK_CANVAS) l->outline_open = true;
+  if (floats(l)) l->outline_open = true;
   if (l->way == LOOK_PAGES) l->finding = true;
   l->find = true;
+}
+
+// It is open once it floats again: whoever lets go of it still wants to see it.
+static void pin_outline(look *l) {
+  l->outline_pinned = !l->outline_pinned;
+  l->outline_open = !l->outline_pinned;
 }
 
 static void open_menu(look *l) {
@@ -161,7 +171,7 @@ static void undo(look *l, bool (*step)(ses_session *ses)) {
 static void paste(look *l, bool there) {
   float k = look_pixels_per_point(l);
   spfx_vec2 pixel = {(l->menu_at.x + l->scene.x) * k, (l->menu_at.y + l->scene.y) * k};
-  if (ses_paste(l->ses, there && l->menu_pointed ? &pixel : NULL)) show_chosen(l);
+  if (ses_paste(l->ses, there && l->menu_pointed ? &pixel : NULL)) look_show_chosen(l);
 }
 
 static void do_it(look *l, look_do what, size_t index) {
@@ -205,7 +215,7 @@ static void do_it(look *l, look_do what, size_t index) {
   case LOOK_DO_NOTHING: ses_select_none(ses); break;
   case LOOK_DO_CHOOSE:
     ses_select_item(ses, l->wanted, SES_SELECT_ONLY);
-    show_chosen(l);
+    look_show_chosen(l);
     break;
 
   case LOOK_DO_ADD: open_list(l, LOOK_LIST_ADD, (ses_item){0}); break;
@@ -222,8 +232,8 @@ static void do_it(look *l, look_do what, size_t index) {
     if (index < l->prop_count) ses_property_reset(ses, &l->props[index].p);
     break;
 
-  case LOOK_DO_FRAME: ses_view_frame(ses, look_scene_pixels(l), true, in_time(l)); break;
-  case LOOK_DO_HOME: ses_view_frame_camera(ses, look_scene_pixels(l), in_time(l)); break;
+  case LOOK_DO_FRAME: ses_view_frame(ses, look_free_pixels(l), true, in_time(l)); break;
+  case LOOK_DO_HOME: ses_view_frame_camera(ses, look_free_pixels(l), in_time(l)); break;
   case LOOK_DO_GRID: l->grid = !l->grid; break;
   case LOOK_DO_SNAP: look_snap_switch(l); break;
   case LOOK_DO_MODE:
@@ -236,12 +246,14 @@ static void do_it(look *l, look_do what, size_t index) {
   case LOOK_DO_FIND: find_thing(l); break;
   case LOOK_DO_MENU: open_menu(l); break;
   case LOOK_DO_WAY: look_set_way(l, (look_way)index); break;
+  case LOOK_DO_PIN_OUTLINE: pin_outline(l); break;
+  case LOOK_DO_PIN_CARD: l->card_pinned = !l->card_pinned; break;
 
   case LOOK_DO_PROBLEM: next_problem(l); break;
   case LOOK_DO_GO:
     if (index < l->problem_count) l->seen_problem = l->problems[index].key;
     if (ses_go_to_problem(ses, index))
-      show_chosen(l);
+      look_show_chosen(l);
     else
       look_say(l, "It couldn't be opened. The problems say why.");
     break;
@@ -279,7 +291,7 @@ void look_act(look *l) {
 
 // One step back: what is held, what waits for its place, what was said, an open panel, what is chosen.
 static void escape(look *l) {
-  if (ses_view_cancel(l->ses)) return;
+  if (ses_view_cancel(l->ses) || look_card_stop(l)) return;
   l->notice.until = 0;
   if (l->renaming.node) {
     look_rename_stop(l, true);

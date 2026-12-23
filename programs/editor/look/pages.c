@@ -334,7 +334,7 @@ static void page(look *l, bool below) {
     if (spfx_ui_button(l->ui, l->all_open ? "Hide everything else" : "Everything else",
                        &(spfx_ui_box){.id = "all", .style = SPFX_UI_STYLE_LINK}))
       l->all_open = !l->all_open;
-    if (l->all_open) look_form(l, false);
+    if (l->all_open) look_form(l, false, LOOK_FORM_ALL);
   }
   spfx_ui_end(l->ui);
   spfx_ui_end(l->ui);

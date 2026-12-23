@@ -67,6 +67,8 @@ static const look_action actions[LOOK_DO_COUNT] = {
     [LOOK_DO_FIND] = {"find", "Find a thing", {{CMD, 'f'}}, false},
     [LOOK_DO_MENU] = {"menu", "Everything you can do", {MENU_KEYS}, false},
     [LOOK_DO_WAY] = {"way", "Arrangement", {{CMD, '1'}, {CMD, '2'}, {CMD, '3'}}, true},
+    [LOOK_DO_PIN_OUTLINE] = {"pin-outline", "Keep the outline at the side", {{0}}, true},
+    [LOOK_DO_PIN_CARD] = {"pin-card", "Keep the card at the side", {{0}}, true},
 
     [LOOK_DO_PROBLEM] = {"problem", "Next problem", {{0, SPFX_UI_KEY_F8}}, true},
     [LOOK_DO_GO] = {"go", "Show it", {{0}}, true},
@@ -174,6 +176,15 @@ const char *look_tip(look *l, look_do what, const char *name) {
 
 #define CHOOSE_FIRST "Choose something first."
 
+static const char *why_no_pin(const look *l, look_do what) {
+  if (l->way != LOOK_CANVAS) return "Nothing floats here. The panels are at the side already.";
+  if (l->sides.sheet) return "There is no room for it in a window this narrow.";
+  // What already waits for room can still be let go of.
+  if (what == LOOK_DO_PIN_OUTLINE && l->sides.no_room && !l->outline_pinned)
+    return "There is no room for it beside the card. Make the window wider.";
+  return NULL;
+}
+
 static const char *why_not(const look *l, look_do what) {
   const size_t chosen = l->chosen_count, things = l->node_count ? l->node_count - 1 : 0;
   switch (what) {
@@ -213,6 +224,8 @@ static const char *why_not(const look *l, look_do what) {
   case LOOK_DO_ALL:
   case LOOK_DO_FRAME: return things ? NULL : "The scene is empty.";
   case LOOK_DO_NOTHING: return chosen ? NULL : "Nothing is chosen.";
+  case LOOK_DO_PIN_OUTLINE:
+  case LOOK_DO_PIN_CARD: return why_no_pin(l, what);
   case LOOK_DO_PROBLEM: return l->trouble_count ? NULL : "There are no problems.";
   case LOOK_DO_KEEP_ALL:
   case LOOK_DO_DISCARD_ALL: return l->tried_count ? NULL : "Nothing was tried.";
