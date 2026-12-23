@@ -205,22 +205,32 @@ static spfx_rect ground_in_view(desk *d) {
 
 // The first thing anybody sees is a picture up to every edge, in all three, in small windows and in wide
 // ones.
+static void first_view(int width, int height) {
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    desk d;
+    if (!desk_open_sized(&d, "first", (look_way)way, width, height)) return;
+    spfx_rect scene = d.look->scene, sky = bounds_of(&d, "Sky"), earth = bounds_of(&d, "Grass 5");
+    spfx_rect hills = bounds_of(&d, "Hills"), ground = ground_in_view(&d);
+    CHECK(sky.x <= scene.x && sky.x + sky.w >= scene.x + scene.w);
+    CHECK(hills.x <= scene.x && hills.x + hills.w >= scene.x + scene.w);
+    CHECK(ground.x <= scene.x && ground.x + ground.w >= scene.x + scene.w);
+    CHECK(sky.y <= scene.y);
+    CHECK(earth.y + earth.h >= scene.y + scene.h);
+    CHECK(over(scene, desk_place(&d, -6, 0.2f)));
+    desk_close(&d);
+  }
+}
+
 TEST(the_first_view_ends_nowhere) {
-  static const int sizes[][2] = {{1440, 900}, {900, 700}, {2560, 1080}};
-  for (size_t i = 0; i < LOOK_COUNT(sizes); i++)
-    for (int way = 0; way < LOOK_WAYS; way++) {
-      desk d;
-      if (!desk_open_sized(&d, "first", (look_way)way, sizes[i][0], sizes[i][1])) return;
-      spfx_rect scene = d.look->scene, sky = bounds_of(&d, "Sky"), earth = bounds_of(&d, "Grass 5");
-      spfx_rect hills = bounds_of(&d, "Hills"), ground = ground_in_view(&d);
-      CHECK(sky.x <= scene.x && sky.x + sky.w >= scene.x + scene.w);
-      CHECK(hills.x <= scene.x && hills.x + hills.w >= scene.x + scene.w);
-      CHECK(ground.x <= scene.x && ground.x + ground.w >= scene.x + scene.w);
-      CHECK(sky.y <= scene.y);
-      CHECK(earth.y + earth.h >= scene.y + scene.h);
-      CHECK(over(scene, desk_place(&d, -6, 0.2f)));
-      desk_close(&d);
-    }
+  first_view(1440, 900);
+}
+
+TEST(the_first_view_ends_nowhere_in_a_small_window) {
+  first_view(900, 700);
+}
+
+TEST(the_first_view_ends_nowhere_in_a_wide_window) {
+  first_view(2560, 1080);
 }
 
 // Whoever goes on to the gate and past it sees the hills and the sky go on as well.
@@ -315,74 +325,86 @@ TEST(the_fox_stays_in_the_picture_up_to_both_ends) {
 }
 
 // "Stops at -2 m on the left, unless the fox gets too far away", also for somebody who has made the lag long.
-TEST(the_camera_keeps_to_its_stops_however_late_it_is) {
-  static const struct {
-    spfx_key key;
-    float from, until, stop;
-  } runs[] = {{SPFX_KEY_LEFT, -1, -4.5f, -2}, {SPFX_KEY_RIGHT, 20, 24.5f, 22}};
+static void run_past_a_stop(spfx_key key, float from, float until, float stop) {
   desk d;
   if (!desk_open(&d, "stops", LOOK_BENCH, LOOK_DARK, 1)) return;
   desk_select(&d, "Camera");
   desk_play(&d);
   desk_type_number(&d, "table/Lag/now/Lag", "1");
-  for (size_t i = 0; i < LOOK_COUNT(runs); i++) {
-    spfx_world *world = ses_world(d.ses);
-    spfx_entity fox = spfx_find(world, (spfx_entity){0}, "Fox"),
-                camera = spfx_find(world, (spfx_entity){0}, "Camera");
-    spfx_transform *at = spfx_transform_edit(world, fox);
-    if (at) at->position.x = runs[i].from;
-    desk_frames(&d, 300); // Until it has come to rest there.
-    float side = runs[i].stop < 0 ? -1 : 1, past = -INFINITY, furthest = 0;
-    desk_hold(&d, runs[i].key, true);
-    for (int frame = 0; frame < 240; frame++) {
-      desk_frames(&d, 1);
-      float x = spfx_world_position(world, fox).x, seen = spfx_world_position(world, camera).x;
-      if (side * (x - runs[i].until) >= 0) desk_hold(&d, runs[i].key, false);
-      past = fmaxf(past, side * (seen - runs[i].stop));
-      furthest = fmaxf(furthest, fabsf(x - seen));
+  spfx_world *world = ses_world(d.ses);
+  spfx_entity fox = spfx_find(world, (spfx_entity){0}, "Fox"),
+              camera = spfx_find(world, (spfx_entity){0}, "Camera");
+  spfx_transform *at = spfx_transform_edit(world, fox);
+  if (at) at->position.x = from;
+  desk_frames(&d, 300); // Until it has come to rest there.
+  float side = stop < 0 ? -1 : 1, past = -INFINITY, furthest = 0;
+  desk_hold(&d, key, true);
+  for (int frame = 0; frame < 240; frame++) {
+    desk_frames(&d, 1);
+    float x = spfx_world_position(world, fox).x, seen = spfx_world_position(world, camera).x;
+    if (side * (x - until) >= 0) desk_hold(&d, key, false);
+    past = fmaxf(past, side * (seen - stop));
+    furthest = fmaxf(furthest, fabsf(x - seen));
+  }
+  desk_hold(&d, key, false);
+  CHECK(side * (spfx_world_position(world, fox).x - until) >= 0);
+  CHECK(furthest <= 4.001f);
+  if (past > 0.001f)
+    test_fail(__FILE__, __LINE__, "the camera went %.2f m past its stop at %.0f", (double)past, (double)stop);
+  desk_close(&d);
+}
+
+TEST(the_camera_keeps_to_its_left_stop_however_late_it_is) {
+  run_past_a_stop(SPFX_KEY_LEFT, -1, -4.5f, -2);
+}
+
+TEST(the_camera_keeps_to_its_right_stop_however_late_it_is) {
+  run_past_a_stop(SPFX_KEY_RIGHT, 20, 24.5f, 22);
+}
+
+// Also with a line more, for a value that was tried, and with all values open.
+static void never_touches(int width, int height) {
+  static const char *const names[] = {"Fox", "Signpost", "High coin", "Well", "High ledge", "Low ledge"};
+  desk d;
+  if (!desk_open_sized(&d, "clear", LOOK_CANVAS, width, height)) return;
+  for (size_t n = 0; n < LOOK_COUNT(names); n++) {
+    desk_select(&d, names[n]);
+    desk_frames(&d, 20);
+    if (!n) try_jump(&d, 3.4f);
+    for (int all = 0; all < 2; all++) {
+      d.look->all_open = all != 0;
+      spfx_ui_invalidate(d.look->ui, d.look->screen);
+      desk_frames(&d, 20);
+      spfx_rect card = card_of(&d), thing, button;
+      bool there = look_chosen_rect(d.look, &thing);
+      CHECK(there);
+      if (!there) continue;
+      bool on_it = card.x < thing.x + thing.w + 8 && thing.x < card.x + card.w + 8 &&
+                   card.y < thing.y + thing.h + 8 && thing.y < card.y + card.h + 8;
+      bool too_low = card.y + card.h >= (float)height - 50; // The pill is there.
+      if (on_it || too_low)
+        test_fail(__FILE__, __LINE__, "%d x %d, %s, all values %d: the card is at %.0f, %.0f to %.0f%s",
+                  width, height, names[n], all, (double)card.x, (double)card.y, (double)(card.y + card.h),
+                  on_it ? " and touches the thing" : "");
+      CHECK(desk_find(&d, "card/all", &button) && button.y + button.h <= card.y + card.h);
     }
-    desk_hold(&d, runs[i].key, false);
-    CHECK(side * (spfx_world_position(world, fox).x - runs[i].until) >= 0);
-    CHECK(furthest <= 4.001f);
-    if (past > 0.001f)
-      test_fail(__FILE__, __LINE__, "the camera went %.2f m past its stop at %.0f", (double)past,
-                (double)runs[i].stop);
+    d.look->all_open = false;
   }
   desk_close(&d);
 }
 
-// Also with a line more, for a value that was tried, and with all values open.
 TEST(the_card_never_touches_what_it_is_about) {
-  static const int sizes[][2] = {{1440, 900}, {1280, 720}, {1600, 1000}, {900, 700}, {2560, 1440}};
-  static const char *const names[] = {"Fox", "Signpost", "High coin", "Well", "High ledge", "Low ledge"};
-  for (size_t i = 0; i < LOOK_COUNT(sizes); i++) {
-    desk d;
-    if (!desk_open_sized(&d, "clear", LOOK_CANVAS, sizes[i][0], sizes[i][1])) return;
-    for (size_t n = 0; n < LOOK_COUNT(names); n++) {
-      desk_select(&d, names[n]);
-      desk_frames(&d, 20);
-      if (!n) try_jump(&d, 3.4f);
-      for (int all = 0; all < 2; all++) {
-        d.look->all_open = all != 0;
-        spfx_ui_invalidate(d.look->ui, d.look->screen);
-        desk_frames(&d, 20);
-        spfx_rect card = card_of(&d), thing, button;
-        bool there = look_chosen_rect(d.look, &thing);
-        CHECK(there);
-        if (!there) continue;
-        bool on_it = card.x < thing.x + thing.w + 8 && thing.x < card.x + card.w + 8 &&
-                     card.y < thing.y + thing.h + 8 && thing.y < card.y + card.h + 8;
-        bool too_low = card.y + card.h >= (float)sizes[i][1] - 50; // The pill is there.
-        if (on_it || too_low)
-          test_fail(__FILE__, __LINE__, "%d x %d, %s, all values %d: the card is at %.0f, %.0f to %.0f%s",
-                    sizes[i][0], sizes[i][1], names[n], all, (double)card.x, (double)card.y,
-                    (double)(card.y + card.h), on_it ? " and touches the thing" : "");
-        CHECK(desk_find(&d, "card/all", &button) && button.y + button.h <= card.y + card.h);
-      }
-      d.look->all_open = false;
-    }
-    desk_close(&d);
-  }
+  never_touches(1440, 900);
+  never_touches(1600, 1000);
+}
+
+TEST(the_card_never_touches_what_it_is_about_in_a_small_window) {
+  never_touches(900, 700);
+  never_touches(1280, 720);
+}
+
+TEST(the_card_never_touches_what_it_is_about_in_a_large_window) {
+  never_touches(2560, 1440);
 }
 
 // While a game is there the view follows no arrangement, and the card waits for none.
@@ -463,31 +485,41 @@ TEST(the_zoom_is_right_when_the_view_has_come_to_rest) {
 }
 
 // Things change and vanish by themselves then, so every arrangement has to say why.
-TEST(changes_that_come_from_another_window_are_said_in_every_arrangement) {
-  for (int way = 0; way < LOOK_WAYS; way++) {
-    desk d;
-    ses_session *other = NULL;
-    if (!desk_open(&d, "came-back", (look_way)way, LOOK_LIGHT, 1)) return;
-    if (!desk_open_beside(&d, &other) || !other) return;
-    size_t things = desk_things(&d);
-    desk_select(&d, "Well");
-    ses_select_item(other, desk_item(&d, "Well"), SES_SELECT_ONLY);
-    CHECK(ses_delete_selection(other));
-    desk_frames(&d, 30);
-    CHECK_INT(desk_things(&d), things);
-    CHECK(!desk_has(&d, "scene/notice"));
-    ses_close(other);
-    for (int i = 0; i < 300 && desk_things(&d) == things; i++) {
-      SDL_Delay(10);
-      desk_frames(&d, 1);
-    }
-    CHECK_INT(desk_things(&d), things - 1);
-    desk_frames(&d, 10);
-    CHECK(desk_has(&d, "scene/notice"));
-    CHECK_STR(d.look->notice.text, "The other window's unsaved changes are here. Look them over, then save.");
-    desk_check_picture(&d, "came-back");
-    desk_close(&d);
+static void another_window_says(look_way way) {
+  desk d;
+  ses_session *other = NULL;
+  if (!desk_open(&d, "came-back", way, LOOK_LIGHT, 1)) return;
+  if (!desk_open_beside(&d, &other) || !other) return;
+  size_t things = desk_things(&d);
+  desk_select(&d, "Well");
+  ses_select_item(other, desk_item(&d, "Well"), SES_SELECT_ONLY);
+  CHECK(ses_delete_selection(other));
+  desk_frames(&d, 30);
+  CHECK_INT(desk_things(&d), things);
+  CHECK(!desk_has(&d, "scene/notice"));
+  ses_close(other);
+  for (int i = 0; i < 300 && desk_things(&d) == things; i++) {
+    SDL_Delay(10);
+    desk_frames(&d, 1);
   }
+  CHECK_INT(desk_things(&d), things - 1);
+  desk_frames(&d, 10);
+  CHECK(desk_has(&d, "scene/notice"));
+  CHECK_STR(d.look->notice.text, "The other window's unsaved changes are here. Look them over, then save.");
+  desk_check_picture(&d, "came-back");
+  desk_close(&d);
+}
+
+TEST(changes_that_come_from_another_window_are_said_in_canvas) {
+  another_window_says(LOOK_CANVAS);
+}
+
+TEST(changes_that_come_from_another_window_are_said_in_the_workbench) {
+  another_window_says(LOOK_BENCH);
+}
+
+TEST(changes_that_come_from_another_window_are_said_in_pages) {
+  another_window_says(LOOK_PAGES);
 }
 
 // Playing with a tried value has the most to say. Nothing of it may leave the bar but "Playing a copy", where

@@ -142,34 +142,52 @@ TEST(the_first_frame_of_another_arrangement_is_right_already) {
 // ---- Nothing touched, nothing changed ----
 
 // Backdrops, a thing at the edge, and things that somebody has zoomed into: no place is clear of those.
-TEST(a_round_trip_changes_neither_the_view_nor_the_card) {
+static void round_trips(int width, int height, bool deep, bool backdrops) {
   static const struct {
     const char *name;
     int closer; // Steps, after it was brought close. -1: it wasn't.
   } things[] = {{"Sky", -1}, {"Hills", -1}, {"Fox", -1}, {"Fox", 0}, {"Well", 2}, {"High coin", 0}};
-  static const int sizes[][2] = {{1440, 900}, {900, 700}};
-  for (size_t s = 0; s < LOOK_COUNT(sizes); s++) {
-    desk d;
-    if (!desk_open_sized(&d, "round", LOOK_CANVAS, sizes[s][0], sizes[s][1])) return;
-    for (int deep = 0; deep < 2; deep++) {
-      if (deep) desk_do(&d, LOOK_DO_MODE);
-      for (size_t i = 0; i < LOOK_COUNT(things); i++)
-        for (int way = 0; way < LOOK_WAYS; way++) {
-          switch_to(&d, (look_way)way);
-          desk_do(&d, LOOK_DO_HOME);
-          desk_select(&d, things[i].name);
-          if (things[i].closer >= 0) desk_do(&d, LOOK_DO_FRAME);
-          desk_frames(&d, 16);
-          for (int n = 0; n < things[i].closer; n++) desk_do(&d, LOOK_DO_CLOSER);
-          desk_frames(&d, 30);
-          char what[80];
-          snprintf(what, sizeof(what), "%d wide, %s, %s, %d closer", sizes[s][0], deep ? "3D" : "2D",
-                   things[i].name, things[i].closer);
-          check_round_trips(&d, what);
-        }
+  desk d;
+  if (!desk_open_sized(&d, "round", LOOK_CANVAS, width, height)) return;
+  if (deep) desk_do(&d, LOOK_DO_MODE);
+  for (size_t i = backdrops ? 0 : 2; i < (backdrops ? 2 : LOOK_COUNT(things)); i++)
+    for (int way = 0; way < LOOK_WAYS; way++) {
+      switch_to(&d, (look_way)way);
+      desk_do(&d, LOOK_DO_HOME);
+      desk_select(&d, things[i].name);
+      if (things[i].closer >= 0) desk_do(&d, LOOK_DO_FRAME);
+      desk_frames(&d, 16);
+      for (int n = 0; n < things[i].closer; n++) desk_do(&d, LOOK_DO_CLOSER);
+      desk_frames(&d, 30);
+      char what[80];
+      snprintf(what, sizeof(what), "%d wide, %s, %s, %d closer", width, deep ? "3D" : "2D", things[i].name,
+               things[i].closer);
+      check_round_trips(&d, what);
     }
-    desk_close(&d);
-  }
+  desk_close(&d);
+}
+
+TEST(a_round_trip_changes_neither_the_view_nor_the_card) {
+  round_trips(1440, 900, false, false);
+  round_trips(1440, 900, false, true);
+}
+
+TEST(a_round_trip_changes_nothing_with_depth) {
+  round_trips(1440, 900, true, false);
+}
+
+TEST(a_round_trip_changes_nothing_with_depth_and_a_backdrop) {
+  round_trips(1440, 900, true, true);
+}
+
+TEST(a_round_trip_changes_nothing_in_a_small_window) {
+  round_trips(900, 700, false, false);
+  round_trips(900, 700, false, true);
+}
+
+TEST(a_round_trip_changes_nothing_with_depth_in_a_small_window) {
+  round_trips(900, 700, true, false);
+  round_trips(900, 700, true, true);
 }
 
 // ---- What was done long ago ----
