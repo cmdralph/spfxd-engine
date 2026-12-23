@@ -291,8 +291,9 @@ static float no_cell(const look *l, const look_prop *p) {
   return bare && p->p.info->count == 1 ? spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S) : 0;
 }
 
-// A place takes half of the empty second column while nobody plays and nothing is tried: three numbers with
-// their letters need it, and each gets as much room as one of two in the rows below, so that they line up.
+// A place is half as wide again as its own column while nobody plays and nothing is tried, which is about
+// four fifths of the empty second one. Three numbers with their letters need it, and each gets as much room
+// as one of two in the rows below, so that they line up.
 static bool goes_on(const look *l, const look_prop *p) {
   return p->p.info->kind == SPFX_KIND_VEC3 && p->p.info->count == 1 && l->play == SES_EDITING &&
          !l->tried_count;
