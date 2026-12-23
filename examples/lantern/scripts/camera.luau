@@ -25,8 +25,10 @@ function Camera.tick(self: Self, dt: number)
     end
     local ahead = fox:get("velocity_x") / math.max(fox:get("speed"), 1) * self.look_ahead
     local goal = math.clamp(fox.x + ahead, self.leftmost, self.rightmost)
-    -- The camera is this far behind its goal while the fox runs, so it sets off that much earlier.
-    local behind = fox:get("velocity_x") * self.lag
+    -- The camera is this far behind its goal while the fox runs, so it sets off that much earlier. Not more
+    -- than a third of the reach, or with a long lag it would leave its stops while the fox is still near.
+    local early = self.reach / 3
+    local behind = math.clamp(fox:get("velocity_x") * self.lag, -early, early)
     goal = math.clamp(goal, fox.x + behind - self.reach, fox.x + behind + self.reach)
     local share = if self.lag > 0 then 1 - math.exp(-dt / self.lag) else 1
     self.entity.x += (goal - self.entity.x) * share

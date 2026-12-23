@@ -282,7 +282,10 @@ TEST(the_fox_stays_in_the_picture_up_to_both_ends) {
   desk_select(&d, "Camera");
   desk_play(&d);
   for (size_t i = 0; i < LOOK_COUNT(runs); i++) {
-    if (runs[i].lag) desk_type_number(&d, "table/Lag/now", runs[i].lag);
+    if (runs[i].lag) {
+      desk_type_number(&d, "table/Lag/now/Lag", runs[i].lag);
+      CHECK_NEAR(desk_number(&d, "script.camera.lag"), 1, 1e-6);
+    }
     spfx_world *world = ses_world(d.ses);
     spfx_entity fox = spfx_find(world, (spfx_entity){0}, "Fox");
     spfx_transform *at = spfx_transform_edit(world, fox);
@@ -306,6 +309,43 @@ TEST(the_fox_stays_in_the_picture_up_to_both_ends) {
                 "%s: the fox at %.2f stands from %.0f to %.0f, the picture from %.0f to %.0f", runs[i].what,
                 (double)feet.x, (double)left.x, (double)right.x, (double)lens.rect.x,
                 (double)(lens.rect.x + lens.rect.w));
+  }
+  desk_close(&d);
+}
+
+// "Stops at -2 m on the left, unless the fox gets too far away", also for somebody who has made the lag long.
+TEST(the_camera_keeps_to_its_stops_however_late_it_is) {
+  static const struct {
+    spfx_key key;
+    float from, until, stop;
+  } runs[] = {{SPFX_KEY_LEFT, -1, -4.5f, -2}, {SPFX_KEY_RIGHT, 20, 24.5f, 22}};
+  desk d;
+  if (!desk_open(&d, "stops", LOOK_BENCH, LOOK_DARK, 1)) return;
+  desk_select(&d, "Camera");
+  desk_play(&d);
+  desk_type_number(&d, "table/Lag/now/Lag", "1");
+  for (size_t i = 0; i < LOOK_COUNT(runs); i++) {
+    spfx_world *world = ses_world(d.ses);
+    spfx_entity fox = spfx_find(world, (spfx_entity){0}, "Fox"),
+                camera = spfx_find(world, (spfx_entity){0}, "Camera");
+    spfx_transform *at = spfx_transform_edit(world, fox);
+    if (at) at->position.x = runs[i].from;
+    desk_frames(&d, 300); // Until it has come to rest there.
+    float side = runs[i].stop < 0 ? -1 : 1, past = -INFINITY, furthest = 0;
+    desk_hold(&d, runs[i].key, true);
+    for (int frame = 0; frame < 240; frame++) {
+      desk_frames(&d, 1);
+      float x = spfx_world_position(world, fox).x, seen = spfx_world_position(world, camera).x;
+      if (side * (x - runs[i].until) >= 0) desk_hold(&d, runs[i].key, false);
+      past = fmaxf(past, side * (seen - runs[i].stop));
+      furthest = fmaxf(furthest, fabsf(x - seen));
+    }
+    desk_hold(&d, runs[i].key, false);
+    CHECK(side * (spfx_world_position(world, fox).x - runs[i].until) >= 0);
+    CHECK(furthest <= 4.001f);
+    if (past > 0.001f)
+      test_fail(__FILE__, __LINE__, "the camera went %.2f m past its stop at %.0f", (double)past,
+                (double)runs[i].stop);
   }
   desk_close(&d);
 }
