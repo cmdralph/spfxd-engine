@@ -219,11 +219,15 @@ static void numbers(look *l, const look_prop *p, look_shape shape) {
 
 // ---- Switches and choices ----
 
-static void yes_or_no(look *l, const look_prop *p) {
+static void yes_or_no(look *l, const look_prop *p, look_shape shape) {
   bool on = *(const unsigned char *)p->value != 0;
-  if (!spfx_ui_checkbox(
-          l->ui, "", &on,
-          &(spfx_ui_box){.id = p->p.key, .label = p->p.label, .flags = p->mixed ? SPFX_UI_MIXED : 0}))
+  if (!spfx_ui_checkbox(l->ui, "", &on,
+                        &(spfx_ui_box){.id = p->p.key,
+                                       .label = p->p.label,
+                                       .height = height_of(shape),
+                                       // It has no words, but stands on the line as if it had.
+                                       .text_size = shape == LOOK_IN_SENTENCE ? look_prose_size(l) : 0,
+                                       .flags = p->mixed ? SPFX_UI_MIXED : 0}))
     return;
   unsigned char value = on;
   ses_property_set(l->ses, &p->p, &value, SES_EDIT_DONE);
@@ -333,7 +337,7 @@ void look_value(look *l, const look_prop *p, look_shape shape) {
     return;
   }
   switch (p->p.info->kind) {
-  case SPFX_KIND_BOOL: yes_or_no(l, p); break;
+  case SPFX_KIND_BOOL: yes_or_no(l, p, shape); break;
   case SPFX_KIND_ENUM: choice(l, p, shape); break;
   case SPFX_KIND_COLOR: look_color(l, p, shape); break;
   case SPFX_KIND_ASSET: file_of(l, p, shape); break;

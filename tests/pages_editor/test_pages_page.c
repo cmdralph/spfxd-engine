@@ -565,6 +565,8 @@ static void add_a_note(desk *d) {
                                "    called = spfx.text(\"Rex\", 200),\n"
                                "    -- Follows {} wherever it goes.\n"
                                "    follows = spfx.entity(),\n"
+                               "    -- Minds {}, whoever comes.\n"
+                               "    minds = spfx.entity(),\n"
                                "    nickname = spfx.text(\"\", 40),\n"
                                "})\n"
                                "return { fields = fields }\n";
@@ -650,8 +652,9 @@ TEST(lines_of_a_page_are_as_far_apart_with_and_without_a_field) {
   } lines[] = {{"lag/Lags", "look_ahead/Looks", false},     {"look_ahead/Looks", "leftmost/Stops", false},
                {"leftmost/Stops", "leftmost/away", true}, // Only the first line has a field.
                {"leftmost/away", "rightmost/Stops", false}, {"rightmost/Stops", "rightmost/away", true},
-               {"rightmost/away", "reach/Never", false}, // Neither has one.
-               {"reach/Never", "reach/middle", true}};   // Only the second one has.
+               {"rightmost/away", "reach/Never", false},                   // Neither has one.
+               {"reach/Never", "reach/middle", true}};                     // Only the second one has.
+  static const char *const values[] = {"image", "size", "layer", "unlit"}; // The last is a box to tick.
   desk d;
   if (!desk_open_sized(&d, "lines", LOOK_PAGES, 900, 700)) return;
   desk_select(&d, "Camera");
@@ -663,6 +666,12 @@ TEST(lines_of_a_page_are_as_far_apart_with_and_without_a_field) {
     if (fabsf(apart - wanted) > 0.1f)
       test_fail(__FILE__, __LINE__, "%s is %.1f below %s, not %.0f", lines[i].to, (double)apart,
                 lines[i].from, (double)wanted);
+  }
+  desk_select(&d, "Sky");
+  for (size_t i = 0; i < LOOK_COUNT(values); i++) {
+    char path[32];
+    snprintf(path, sizeof(path), "sprite.%s", values[i]);
+    CHECK_NEAR(box_of(&d, path).h, 25, 0.01);
   }
   // Eight sentences are what a person who tunes the jump sees without scrolling.
   desk_select(&d, "Fox");
@@ -688,6 +697,12 @@ TEST(punctuation_stands_clear_of_the_edge_of_a_value) {
     CHECK(desk_find(&d, "camera.projection/.", &stop));
     CHECK_NEAR(stop.x - (lens.x + lens.w), contrast ? 2 : 0, 0.01);
   }
+  add_a_note(&d); // What can't be changed is one of the words, and has no edge.
+  if (!desk_open_again(&d)) return;
+  app_prefs_take(d.app, &(app_prefs){.high_contrast = true});
+  desk_select(&d, "Note");
+  spfx_rect nobody = box_of(&d, "script.note.minds/nothing");
+  CHECK_NEAR(box_of(&d, "script.note.minds/,").x - nobody.x - nobody.w, 0, 0.01);
   desk_close(&d);
 }
 

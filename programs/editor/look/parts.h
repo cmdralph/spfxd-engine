@@ -331,8 +331,8 @@ void look_prose_part(look *l, const char *id, uint64_t key);
 void look_prose_begin(look *l, const char *id, const char *label);
 // One word of it. `glued` stays with what came before, as a comma does.
 void look_prose_word(look *l, const char *from, size_t length, bool glued);
-// Before a comma or a full stop right behind a value: with high contrast that has an edge, which they would
-// touch.
+// Before a comma or a full stop right behind a value that is drawn as a field: with high contrast that has an
+// edge, which they would touch.
 void look_prose_clear(look *l);
 void look_prose(look *l, const char *text); // Word by word.
 // A word that is a link. True when it was pressed.
