@@ -472,6 +472,85 @@ TEST(a_problem_about_a_file_can_be_read_however_far_down_the_list_it_is) {
   desk_close(&d);
 }
 
+// A thing with a script whose values are words and a thing, said in sentences and as a label.
+static void add_a_note(desk *d) {
+  char path[1000];
+  snprintf(path, sizeof(path), "%s/scripts/note.luau", d->root);
+  static const char script[] = "-- spfx:id 5q6r7s8t9v0w\n"
+                               "--!strict\n"
+                               "local fields = spfx.fields({\n"
+                               "    -- Is called {} by everyone.\n"
+                               "    called = spfx.text(\"Rex\", 200),\n"
+                               "    -- Follows {} wherever it goes.\n"
+                               "    follows = spfx.entity(),\n"
+                               "    nickname = spfx.text(\"\", 40),\n"
+                               "})\n"
+                               "return { fields = fields }\n";
+  CHECK(SDL_SaveFile(path, script, strlen(script)));
+  snprintf(path, sizeof(path), "%s/scenes/dusk.scene.toml", d->root);
+  size_t size = 0;
+  char *file = SDL_LoadFile(path, &size);
+  CHECK(file != NULL);
+  if (!file) return;
+  char *more = SDL_malloc(size + 300);
+  size_t length = (size_t)snprintf(more, size + 300,
+                                   "%s\n[entity.9a8b7c6d5e4f] # Note\nname = \"Note\"\n"
+                                   "script.note.source = \"@5q6r7s8t9v0w scripts/note.luau\"\n",
+                                   file);
+  CHECK(SDL_SaveFile(path, more, length));
+  SDL_free(more);
+  SDL_free(file);
+}
+
+static spfx_rect box_of(desk *d, const char *path) {
+  spfx_rect r = {0};
+  desk_find(d, path, &r);
+  return r;
+}
+
+static bool on_one_line(spfx_rect a, spfx_rect b) {
+  return a.y < b.y + b.h / 2 && b.y < a.y + a.h / 2;
+}
+
+TEST(a_text_and_a_reference_stand_in_their_sentence) {
+  desk d;
+  if (!desk_open(&d, "note", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  add_a_note(&d);
+  if (!desk_open_again(&d)) return;
+  desk_select(&d, "Note");
+  spfx_rect called = box_of(&d, "script.note.called/Called"), is = box_of(&d, "script.note.called/called"),
+            by = box_of(&d, "script.note.called/by");
+  CHECK(on_one_line(called, is));
+  CHECK(on_one_line(called, by));
+  CHECK_NEAR(by.x - called.x - called.w, 5, 0.5); // As far apart as words are.
+  CHECK(called.w >= 40 && called.w < 100);        // As wide as what it says.
+  spfx_rect follows = box_of(&d, "script.note.follows/nothing"),
+            word = box_of(&d, "script.note.follows/Follows"),
+            where = box_of(&d, "script.note.follows/wherever");
+  CHECK(on_one_line(follows, word));
+  CHECK(on_one_line(follows, where));
+  CHECK_NEAR(follows.h, word.h, 0.5); // In the text's size.
+  // Without a sentence it stands beside its label, also while it is empty.
+  spfx_rect label = box_of(&d, "script.note.nickname/label"),
+            nickname = box_of(&d, "script.note.nickname/Nickname");
+  CHECK(on_one_line(label, nickname));
+  CHECK(nickname.x >= label.x + label.w);
+  CHECK(nickname.w >= 40 && nickname.w < 100);
+
+  // A long one stops growing where a value does on a page, and the sentence goes on around it.
+  desk_click(&d, called.x + called.w / 2, called.y + called.h / 2);
+  desk_key(&d, SPFX_UI_MOD_PRIMARY, 'a');
+  desk_type(&d, "Bartholomew the very long named keeper of the lantern at the far end of the hollow");
+  desk_key(&d, 0, SPFX_UI_KEY_ENTER);
+  desk_frames(&d, 10);
+  spfx_rect line = box_of(&d, "script.note.called");
+  called = box_of(&d, "script.note.called/Called");
+  CHECK_NEAR(called.w, 280, 0.5);
+  CHECK(called.x + called.w <= line.x + line.w + 0.5f);
+  CHECK(desk_picture(&d, "pages-sentences") > 20);
+  desk_close(&d);
+}
+
 TEST(of_very_many_parts_the_first_24_are_named) {
   desk d;
   if (!desk_open(&d, "many-parts", LOOK_PAGES, LOOK_LIGHT, 1)) return;
