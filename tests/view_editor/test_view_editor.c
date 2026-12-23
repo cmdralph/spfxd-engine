@@ -150,15 +150,33 @@ static spfx_rect bounds_of(desk *d, const char *name) {
   return (spfx_rect){0};
 }
 
-// The first thing anybody sees is a picture up to every edge, in all three and in small windows, too.
+// From the first piece of the ground in view to the last.
+static spfx_rect ground_in_view(desk *d) {
+  size_t count;
+  const ses_thing_shape *things = look_things(d->look, &count);
+  float left = INFINITY, right = -INFINITY;
+  for (size_t i = 0; i < count; i++) {
+    const look_node *n = look_node_of(d->look, look_node_id(things[i].item));
+    if (!n || strncmp(n->row.name, "Grass ", 6) != 0) continue;
+    left = fminf(left, things[i].bounds.x);
+    right = fmaxf(right, things[i].bounds.x + things[i].bounds.w);
+  }
+  return (spfx_rect){left, 0, right - left, 0};
+}
+
+// The first thing anybody sees is a picture up to every edge, in all three, in small windows and in wide
+// ones.
 TEST(the_first_view_ends_nowhere) {
-  static const int sizes[][2] = {{1440, 900}, {900, 700}};
+  static const int sizes[][2] = {{1440, 900}, {900, 700}, {2560, 1080}};
   for (size_t i = 0; i < LOOK_COUNT(sizes); i++)
     for (int way = 0; way < LOOK_WAYS; way++) {
       desk d;
       if (!desk_open_sized(&d, "first", (look_way)way, sizes[i][0], sizes[i][1])) return;
       spfx_rect scene = d.look->scene, sky = bounds_of(&d, "Sky"), earth = bounds_of(&d, "Grass 5");
+      spfx_rect hills = bounds_of(&d, "Hills"), ground = ground_in_view(&d);
       CHECK(sky.x <= scene.x && sky.x + sky.w >= scene.x + scene.w);
+      CHECK(hills.x <= scene.x && hills.x + hills.w >= scene.x + scene.w);
+      CHECK(ground.x <= scene.x && ground.x + ground.w >= scene.x + scene.w);
       CHECK(sky.y <= scene.y);
       CHECK(earth.y + earth.h >= scene.y + scene.h);
       CHECK(over(scene, desk_place(&d, -6, 0.2f)));
