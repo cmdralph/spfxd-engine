@@ -94,3 +94,7 @@ Mockups don't count.
 | 2026-12-23 | Pages, round 7, sentences | "Follows   nothing   wherever it goes." had holes, left from a field that isn't there | What can't be changed is one of the words |
 | 2026-12-23 | Workbench, round 7, 900 and 1280 wide | "Flip horizonta…", and at 1280 the label touched its box, which began 6 points left of all other values | The box begins where the values do, and the label has that room |
 | 2026-12-23 | All three, the menu of a tried value, several things that had different values, Pages at 1000 and 1280 wide while playing | Nothing that needs a change | |
+| 2026-12-23 | The sample, played to both ends | The fox ran out of the picture: the camera stopped and the fox did not. In the Workbench and in Pages it was gone after a few steps to the left. In the editor the sky ended behind the gate | The camera lets the fox no further than 4 m from the middle, a value of its script. Sky and hills reach as far as the ground |
+| 2026-12-23 | Pages, several things chosen | "What they do", and below it "Jumps 2.5 m high." | "What each of them does". The sentences stay, because their authors wrote them about one thing |
+| 2026-12-23 | Pages, 900 × 700 | Three lines of the page in view: "Fox", what it is, where it stands. A person who tunes the jump had to scroll to it | The page stands beside the scene from 900 on, with narrower edges, and shows eight sentences of the script |
+| 2026-12-23 | Pages, 900 × 700, stopped | "2 values tri…" in the line under the scene | "2 tried", once all else has left |

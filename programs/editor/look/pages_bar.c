@@ -6,6 +6,7 @@
 
 #define NUMBER_W     56.0f // The room of the size of a step, and of the zoom (parts.c).
 #define WORD_W       80.0f // More than "problem" and "problems" take.
+#define VALUES_W     60.0f // More than "values" takes.
 #define COPY_IN_TEXT 8.0f  // More than "Playing a copy" takes, in heights of its text.
 
 // What leaves a line that is too narrow, one after the other. "Playing a copy" is only there while the game
@@ -15,7 +16,8 @@ typedef enum leaves {
   LEAVES_SIZES,    // The size of a step and the zoom.
   LEAVES_HISTORY,  // Undo and redo.
   LEAVES_SNAP,     // The magnet.
-  LEAVES_WORD      // The word behind the number of problems.
+  LEAVES_WORD,     // The word behind the number of problems.
+  LEAVES_VALUES    // "values", which leaves "2 tried".
 } leaves;
 
 // How much room it takes to have back what left at this level. 0 if it isn't there at all just now.
@@ -27,7 +29,8 @@ static float freed_by(look *l, int level) {
   case LEAVES_SIZES: return playing ? 0 : 2 * (NUMBER_W + gap);
   case LEAVES_HISTORY: return playing ? 0 : 2 * (control + gap);
   case LEAVES_SNAP: return playing ? 0 : control + gap;
-  default: return l->trouble_count ? WORD_W : 0;
+  case LEAVES_WORD: return l->trouble_count ? WORD_W : 0;
+  default: return l->tried_count ? VALUES_W : 0;
   }
 }
 
@@ -42,7 +45,7 @@ static void room(look *l) {
   l->bar_was = space.w;
   if (space.h <= 0) return; // Not laid out yet.
   int level = l->bar_level;
-  if (space.w < 1 && level < LEAVES_WORD)
+  if (space.w < 1 && level < LEAVES_VALUES)
     level++;
   else if (level > 0 && space.w >= freed_by(l, level) + 1)
     level--;
@@ -60,9 +63,9 @@ bool look_bar_moved(const look *l) {
 static void tried(look *l) {
   if (!l->tried_count) return;
   look_gap(l, 8);
-  spfx_ui_label(l->ui,
-                l->tried_count == 1 ? "1 value tried" : look_text(l, "%zu values tried", l->tried_count),
-                &(spfx_ui_box){.id = "tried", .style = SPFX_UI_STYLE_CHANGED});
+  const char *all = l->tried_count == 1 ? "1 value tried" : look_text(l, "%zu values tried", l->tried_count);
+  spfx_ui_label(l->ui, l->bar_level < LEAVES_VALUES ? all : look_text(l, "%zu tried", l->tried_count),
+                &(spfx_ui_box){.id = "tried", .label = all, .style = SPFX_UI_STYLE_CHANGED});
   if (l->tried_count == 1 && look_pages_says(l, 0)) return; // Its sentence has both ways out: said once.
   if (spfx_ui_button(l->ui, l->tried_count > 1 ? "Keep all" : "Keep",
                      &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))

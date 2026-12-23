@@ -480,7 +480,7 @@ TEST(a_problem_about_a_file_can_be_read_however_far_down_the_list_it_is) {
 // It stands at the top of the page of its thing, which may be scrolled down and doesn't change.
 TEST(going_to_a_problem_brings_it_into_view_on_the_page_that_is_open) {
   desk d;
-  if (!desk_open_sized(&d, "wrong-up", LOOK_PAGES, 900, 700)) return;
+  if (!desk_open_sized(&d, "wrong-up", LOOK_PAGES, 890, 700)) return;
   desk_select(&d, "Signpost");
   spfx_rect trouble = {0}, page = {0};
   CHECK(desk_find(&d, "page", &page));
@@ -499,10 +499,10 @@ TEST(going_to_a_problem_brings_it_into_view_on_the_page_that_is_open) {
   desk_close(&d);
 }
 
-// So low a window that what is wrong lies below the end of the scene's page.
+// So low a page that what is wrong lies below the end of the scene's page.
 TEST(going_to_a_problem_about_a_file_brings_it_into_view) {
   desk d;
-  if (!desk_open_sized(&d, "wrong-down", LOOK_PAGES, 900, 700)) return;
+  if (!desk_open_sized(&d, "wrong-down", LOOK_PAGES, 890, 700)) return;
   break_scripts(&d);
   if (!desk_open_again(&d)) return;
   spfx_rect full = {0}, page = {0};

@@ -399,7 +399,8 @@ TEST(changes_that_come_from_another_window_are_said_in_every_arrangement) {
   }
 }
 
-// Playing with a tried value has the most to say. Nothing of it may leave the bar.
+// Playing with a tried value has the most to say. Nothing of it may leave the bar but "Playing a copy", where
+// the scene is as narrow as it gets beside a page: the button says Stop, which says it too.
 TEST(the_bar_of_pages_fits_at_every_width) {
   static const int widths[] = {1440, 1280, 1040, 900};
   for (size_t i = 0; i < LOOK_COUNT(widths); i++) {
@@ -421,7 +422,7 @@ TEST(the_bar_of_pages_fits_at_every_width) {
                     playing);
       }
       CHECK(desk_has(&d, "controls/problems"));
-      CHECK(desk_has(&d, "controls/copy") == (playing != 0));
+      CHECK(desk_has(&d, "controls/copy") == (playing != 0 && widths[i] > 900));
     }
     char name[32];
     snprintf(name, sizeof(name), "bar-%d", widths[i]);

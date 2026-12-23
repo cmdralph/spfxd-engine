@@ -119,18 +119,21 @@ of 1.5; names in weight 600. No shadows except on menus.
 ## Sizes
 
 * 1280 × 720: scene 716 wide, text 483, three columns in the index.
-* **The scene keeps 600**, whatever the page wants, because the line under it needs that for tried values and both ways
-  out of them, once all that may leave it has. (It is 40 times the size of its text, so it grows with larger text.) At
-  1000 the page has 399 instead of its 440, and at 1280 it can be dragged to 679 at most. What a person dragged is kept
-  for a wider window.
+* **The scene keeps 555**, whatever the page wants, because the line under it needs that for tried values and both ways
+  out of them, once all that may leave it has. (It is 37 times the size of its text, so it grows with larger text.) At
+  900 the page has 344 instead of its 396, and at 1280 it can be dragged to 700. What a person dragged is kept for a
+  wider window.
+* A page is 340 wide at the least. Its edges are 40 from a width of 420 on and shrink to 24 below that, evenly, so that
+  nothing jumps while the line is dragged.
 * **What leaves the line under the scene** when it gets narrow: while playing "Playing a copy", because "Stop" beside it
-  says so too; while editing the step and the zoom, then undo and redo, then the magnet, all of which are in "…". Last,
-  in both, the word behind the number of problems. The time of the game, the number of tried values and both ways out
-  never leave.
+  says so too; while editing the step and the zoom, then undo and redo, then the magnet, all of which are in "…". Then,
+  in both, the word behind the number of problems, and last "values" in "2 values tried". The time of the game, the
+  number of tried values and both ways out never leave.
 * From 1590 the page stops growing (620 of text and 2 × 40) and the scene takes the rest. At 2560 × 1440 the index has
   eight columns and keeps its height: that is room for 56 things, and the rest belongs to the scene.
-* The index is as high as its rows need, at most 240 at 1440 × 900 and above, 210 at 1280 × 720 and 120 at 900 × 700.
-* Under 1000, also at 900 × 700, the page goes under the scene, with the index between them. Its first line is then 24
+* The index is as high as its rows need, at most 240 at 1440 × 900 and above, 210 at 1280 × 720 and
+  900 × 700, and 120 where the page is under the scene.
+* Under 900 the page goes under the scene, with the index between them. Its first line is then 24
   below the index, and the page of the scene has no empty line where a thing would say what it lies in.
 
 ## What it pays with
