@@ -299,11 +299,15 @@ TEST(a_window_that_a_disk_was_mounted_anew_under_leaves_the_lists_alone) {
   CHECK(spfx_project_save(f.project));
   fixture_close(&f);
   os.computer = 1; // Which gives all disks other numbers.
+  second.said[0] = 0;
   fixture_close(&second);
+  CHECK_STR(second.said, ""); // They are kept.
+  CHECK(!there(&second, ".spfx/backup"));
   CHECK(open_shows(&f, 9));
   CHECK(!dirty(&f));
   CHECK_INT(value_in(&f, TWO_ID, "speed"), 5);
   CHECK(!said(&f, "project.kept-changes"));
+  CHECK(!said(&f, "project.kept-changes-closing"));
   fixture_end(&f);
 }
 

@@ -316,7 +316,8 @@ static tls_os_status take_lock(const spfx_project *project, prj_draft_state *sta
   return status == TLS_OS_OK ? os->lock(os->user, project->user_dir, state->lock_name, &state->lock) : status;
 }
 
-// The file goes with the lock, so that they don't pile up.
+// The file goes with the lock. After a crash it stays, empty, until a window has the claim under the same
+// name.
 static void drop_lock(const spfx_project *project, prj_draft_state *state) {
   const tls_os *os = &project->os;
   if (!state->lock) return;
@@ -326,7 +327,8 @@ static void drop_lock(const spfx_project *project, prj_draft_state *state) {
 }
 
 // Whether the disk at the project's path has another number than when it was opened. It may be the same one,
-// mounted anew, or another. So whose the lists are that were written there since can't be told.
+// mounted anew, or another. So whose the lists are that were written there since can't be told, and what is
+// unsaved goes into a list apart.
 static bool is_on_another_disk(const spfx_project *project) {
   tls_os_info info;
   return project->os.info(project->os.user, project->root, "", &info) == TLS_OS_OK &&
@@ -340,11 +342,8 @@ bool prj_draft_claim(spfx_project *project) {
   state->elsewhere = false;
   if (!project->user_dir) return false; // Which was said when it was looked for.
   state->tried_ns = clock_of(project);
-  if (state->opened && is_on_another_disk(project)) {
-    state->unclaimed =
-        "were not kept for the next start, because the project's disk was changed while it was open";
-    return false;
-  }
+  // While its folder is away nothing can be put back. At the close that doesn't matter: all goes into a list.
+  if (state->opened && (state->closing ? is_on_another_disk(project) : !prj_in_place(project))) return false;
   tls_os_status status = take_lock(project, state);
   if (status != TLS_OS_OK) {
     state->elsewhere = status == TLS_OS_BUSY;
