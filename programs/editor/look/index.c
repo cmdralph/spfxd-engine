@@ -4,10 +4,9 @@
 
 #include <ctype.h>
 
-#define COLUMN_W  210.0f // Of a column, at least.
-#define STEP      20.0f  // For each level.
-#define FADE_ROWS 2      // What the fade at the lower edge may lie on.
-#define MANY      6      // More parts than this that are all alike are one row.
+#define COLUMN_W 210.0f // Of a column, at least.
+#define STEP     20.0f  // For each level.
+#define MANY     6      // More parts than this that are all alike are one row.
 
 // "Grass 7" is called "Grass".
 static size_t stem(const char *name) {
@@ -240,7 +239,7 @@ static void arrive(look *l, spfx_ui_signal s) {
 }
 
 // What was chosen in the scene is found in the index without looking for it.
-static void follow(look *l, const spfx_ui_id *ids, int64_t rows) {
+static void follow(look *l, const spfx_ui_id *ids, int64_t rows, int64_t fit) {
   spfx_ui_id list = l->index_at.list;
   spfx_rect box = spfx_ui_rect_of(l->ui, list);
   int64_t top = 0; // The first row that is wholly in view.
@@ -254,14 +253,16 @@ static void follow(look *l, const spfx_ui_id *ids, int64_t rows) {
   }
   if (i < l->entry_count) {
     shows = look_node_id(l->chosen);
-    int64_t at = (int64_t)i % rows, below = at + FADE_ROWS < rows ? at + FADE_ROWS : rows - 1;
+    // A fade lies on two rows at each edge. A list of three rows has room for one: the chosen one between.
+    int64_t at = (int64_t)i % rows, under = fit > 3 ? 2 : 1;
+    int64_t below = at + under < rows ? at + under : rows - 1, above = at > under ? at - under : 0;
     size_t place = (i * 31 + (size_t)rows) * 31 + l->index_at.columns; // It moves when others come and go.
     // Whoever has scrolled to something else isn't pulled back by a game that makes things all the time.
     if (shows != l->index_shows || (place != l->index_place && l->index_seen)) {
       l->index_settles = 2;
       l->index_seen = true;
-      // One that is further down comes up as far as the fade reaches, or it would look switched off there.
-      spfx_ui_list_reveal(l->ui, list, at < top ? at : below);
+      // It comes clear of the fade, or it would look switched off there.
+      spfx_ui_list_reveal(l->ui, list, top > 0 && at < top + under ? above : below);
     } else if (place == l->index_place && !l->index_settles) {
       spfx_rect r = spfx_ui_rect_of(l->ui, ids[at]);
       l->index_seen = ids[at].id && r.y >= box.y - 1 && r.y + r.h <= box.y + box.h + 1;
@@ -279,13 +280,18 @@ static void follow(look *l, const spfx_ui_id *ids, int64_t rows) {
 void look_index(look *l, float width, float height) {
   read_entries(l);
   size_t count = l->entry_count;
-  size_t columns = (size_t)fmaxf(1, floorf((width - 32) / COLUMN_W)), rows = (count + columns - 1) / columns;
+  size_t columns = (size_t)fmaxf(1, floorf((width - 32) / COLUMN_W));
   // Between the columns, and at both ends that of the list and that of its rows.
   float space = spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S);
   float each = floorf((width - space * (float)(columns + 3)) / (float)columns);
   l->index_at.each = each;
   l->index_at.apart = space;
   l->index_at.row = spfx_ui_points(l->ui, SPFX_UI_N_ROW_H);
+  // A column is filled to the height of the index before the next one begins. More than that makes all of
+  // them longer, and the list scrolls.
+  float shown = height - 2 * space - (l->finding ? look_index_find_height(l) : 0);
+  size_t fit = (size_t)fmaxf(1, floorf(shown / l->index_at.row)), needed = (count + columns - 1) / columns;
+  size_t rows = !count ? 0 : needed > fit ? needed : fit;
   l->index_at.rows = rows;
   l->index_at.columns = columns;
   // The keyboard's place goes along with what gets chosen elsewhere.
@@ -347,14 +353,15 @@ void look_index(look *l, float width, float height) {
     l->index_at.origin = (spfx_vec2){r.x, r.y - (float)built * l->index_at.row};
   }
   arrive(l, spfx_ui_get_signal(l->ui, l->index_at.list)); // Where Tab and the shortcut for the list lead.
-  follow(l, ids, (int64_t)rows);
+  follow(l, ids, (int64_t)rows, (int64_t)fit);
   if (l->index_go && count) { // The row the keyboard goes to may not be built yet.
     spfx_ui_list_reveal(l->ui, l->index_at.list, (int64_t)(cursor_at(l) % rows));
     spfx_ui_invalidate(l->ui, l->screen);
   }
   // Without this a list whose rows end exactly at the edge looks complete.
   spfx_rect box = spfx_ui_rect_of(l->ui, l->index_at.list), end = spfx_ui_rect_of(l->ui, last);
-  if (!last.id || end.y + end.h > box.y + box.h + 1) look_goes_on(l);
+  if (rows && (!last.id || end.y + end.h > box.y + box.h + 1)) look_goes_on(l);
+  if (built > 0 || (built == 0 && spfx_ui_rect_of(l->ui, ids[0]).y < box.y - 1)) look_goes_back(l);
   look_index_carried(l);
   spfx_ui_end(l->ui);
   uint64_t now = look_node_id(under);

@@ -14,9 +14,11 @@
 #define SHORT_INDEX 106.0f // Three rows: what is chosen, and what the fade lies on.
 #define UNSEEN      0.999f
 
+// The page of a thing says what is wrong with it on top. On the scene's page the problems are one line each,
+// further down (pages_scene.c).
 static bool about_page(const look *l, const ses_problem *p) {
-  if (p->severity == SPFX_NOTE) return false;
-  return !l->chosen_count || (p->item.id.value && p->item.id.value == l->chosen.id.value);
+  if (p->severity == SPFX_NOTE || !l->chosen_count) return false;
+  return p->item.id.value && p->item.id.value == l->chosen.id.value;
 }
 
 static void troubles(look *l) {
@@ -28,8 +30,9 @@ static void troubles(look *l) {
                                         .width = SPFX_UI_GROW,
                                         .pad_x = LOOK_TOKEN(SPACE_M),
                                         .pad_y = LOOK_TOKEN(SPACE_M)});
-    look_problem(l, i, !l->chosen_count);
+    look_problem(l, i, false);
     spfx_ui_end(l->ui);
+    look_saw(l, l->problems[i].key);
   }
 }
 

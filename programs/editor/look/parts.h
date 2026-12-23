@@ -738,6 +738,7 @@ void look_pages(look *l);
 
 // The size of the page's text.
 float look_prose_size(look *l);
+void look_prose_above(look *l); // Before a heading: the room above it.
 void look_prose_heading(look *l, const char *text);
 // Begins a part of the page; spfx_ui_end closes it.
 void look_prose_part(look *l, const char *id, uint64_t key);
@@ -785,10 +786,11 @@ look_do look_para_show(look *l, const char *id, const look_para *p);
 // A property as a sentence with its value in it.
 void look_prose_prop(look *l, const look_prop *p);
 
-void look_pages_bar(look *l);   // The line under the scene.
-void look_pages_head(look *l);  // Where it lies, the name, what it is.
-void look_pages_thing(look *l); // What the page says about its thing.
-void look_pages_scene(look *l); // And about the scene, with nothing chosen.
+void look_pages_bar(look *l);                       // The line under the scene.
+void look_pages_head(look *l);                      // Where it lies, the name, what it is.
+void look_pages_thing(look *l);                     // What the page says about its thing.
+bool look_pages_says(const look *l, size_t change); // The page shows this tried value with its ways out.
+void look_pages_scene(look *l);                     // And about the scene, with nothing chosen.
 
 void look_index(look *l, float width, float height);
 float look_index_find_height(look *l); // Of the field for finding, which lies in that height.

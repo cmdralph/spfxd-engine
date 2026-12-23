@@ -2,16 +2,16 @@
 // game runs, the tools leave, because none of them does anything then (docs/design/pages.md).
 #include "look/parts.h"
 
-#define STEP_W 56.0f // The room of the size of a step, and of the zoom (parts.c).
-#define WORD_W 80.0f // More than "problem" and "problems" take.
-#define LEVELS 4     // Of what can leave.
+#define NUMBER_W 56.0f // The room of the size of a step, and of the zoom (parts.c).
+#define WORD_W   80.0f // More than "problem" and "problems" take.
+#define LEVELS   4     // Of what can leave.
 
 // What leaves a line that is too narrow, one after the other: the size of a step and the zoom, undo and redo,
 // the magnet, and last the word behind the number of problems.
 static float freed_by(look *l, int level) {
   float control = spfx_ui_points(l->ui, SPFX_UI_N_CONTROL_H), gap = spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S);
   switch (level) {
-  case 1: return 2 * (STEP_W + gap);
+  case 1: return 2 * (NUMBER_W + gap);
   case 2: return 2 * (control + gap);
   case 3: return control + gap;
   default: return WORD_W;
@@ -42,6 +42,7 @@ static void tried(look *l) {
   spfx_ui_label(l->ui,
                 l->tried_count == 1 ? "1 value tried" : look_text(l, "%zu values tried", l->tried_count),
                 &(spfx_ui_box){.id = "tried", .style = SPFX_UI_STYLE_CHANGED});
+  if (l->tried_count == 1 && look_pages_says(l, 0)) return; // Its sentence has both ways out: said once.
   if (spfx_ui_button(l->ui, l->tried_count > 1 ? "Keep all" : "Keep",
                      &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))
     look_ask(l, LOOK_DO_KEEP_ALL, 0);
@@ -52,6 +53,7 @@ static void tried(look *l) {
 
 static void problems(look *l) {
   if (!l->trouble_count) return;
+  bool unseen = look_unseen(l); // Red only until it has been looked at.
   const char *all = l->trouble_count == 1 ? "1 problem" : look_text(l, "%zu problems", l->trouble_count);
   bool short_of_room = l->bar_level >= 4;
   if (spfx_ui_button(l->ui, short_of_room ? look_text(l, "%zu", l->trouble_count) : all,
@@ -59,7 +61,7 @@ static void problems(look *l) {
                                     .label = all,
                                     .tip = look_tip(l, LOOK_DO_PROBLEM, "Show the next problem"),
                                     .icon = SPFX_UI_ICON_PROBLEM,
-                                    .style = SPFX_UI_STYLE_QUIET}))
+                                    .style = unseen ? l->classes[LOOK_ALARM_BUTTON] : SPFX_UI_STYLE_QUIET}))
     look_ask(l, LOOK_DO_PROBLEM, 0);
 }
 
@@ -67,8 +69,7 @@ static void tools(look *l) {
   look_add_button(l);
   if (l->bar_level < 2) look_history(l);
   if (l->bar_level < 1) {
-    look_snap(l, false);
-    if (ses_view_snap(l->ses) <= 0) look_gap(l, STEP_W); // The number comes without moving anything.
+    look_snap(l, true); // The step is there always, dimmed while nothing snaps, so there is no hole.
     look_zoom(l);
   } else if (l->bar_level < 3) {
     look_icon_button(l, SPFX_UI_ICON_SNAP, "Snap to steps", LOOK_DO_SNAP, ses_view_snap(l->ses) > 0);

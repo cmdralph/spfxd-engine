@@ -3,13 +3,17 @@
 
 #define MOST_LIVELY 6
 #define MOST_SCENES 12
+#define MOST_WRONG  5
 
 // A part of the page that is one paragraph. Does what its pressed link is for; a link that chooses takes
 // `chooses`.
 static void show(look *l, const char *part, const char *heading, const look_para *p, ses_item chooses) {
   if (!p->count) return;
   look_prose_part(l, part, 0);
-  if (heading) look_prose_heading(l, heading);
+  if (heading) {
+    look_prose_above(l);
+    look_prose_heading(l, heading);
+  }
   look_do pressed = look_para_show(l, "paragraph", p);
   // Only when it was pressed: the index, which is built before, says by the same field what was clicked
   // there.
@@ -32,7 +36,7 @@ static void unsaved(look *l) {
     }
     look_para_mark(&p, ".");
   }
-  show(l, "changes", NULL, &p, (ses_item){0});
+  show(l, "unsaved", NULL, &p, (ses_item){0}); // Named as the mark of it is elsewhere.
 }
 
 // How to read about something, with the thing that is played as the first to try.
@@ -49,11 +53,72 @@ static void how(look *l) {
   show(l, "how", NULL, &p, player);
 }
 
+// One line for each problem: the sign, what is wrong, and what can be done about it as links. The page of the
+// thing says the rest.
+static void one_wrong(look *l, size_t index) {
+  const ses_problem *p = &l->problems[index];
+  const char *what = p->count > 1 ? look_text(l, "%s (× %d)", p->what, p->count) : p->what;
+  float line = spfx_ui_points(l->ui, SPFX_UI_N_CONTROL_H);
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "problem",
+                                      .key = p->key,
+                                      .label = what,
+                                      .role = SPFX_UI_ROLE_GROUP,
+                                      .layout = SPFX_UI_ROW,
+                                      .gap = LOOK_TOKEN(SPACE_S),
+                                      .width = SPFX_UI_GROW});
+  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "sign",
+                                     .icon = SPFX_UI_ICON_PROBLEM,
+                                     .style = l->classes[LOOK_ALARM],
+                                     .role = SPFX_UI_ROLE_HIDDEN,
+                                     .height = SPFX_UI_PT(line)});
+  look_prose_begin(l, "words", what);
+  look_prose(l, what);
+  if (p->fix) {
+    look_gap(l, 2);
+    if (look_prose_link(l, "fix", 0, p->fix, NULL)) look_ask(l, LOOK_DO_FIX, index);
+  }
+  if (p->where && p->where[0] && p->goes) {
+    const look_node *thing = look_node_of(l, look_node_id(p->item));
+    const char *name = look_short(l, thing ? thing->row.name : p->where);
+    look_gap(l, 2);
+    if (look_prose_link(l, "go", 0, look_text(l, thing ? "Show %s" : "Open %s", name), NULL))
+      look_ask(l, LOOK_DO_GO, index);
+  }
+  spfx_ui_end(l->ui);
+  spfx_ui_end(l->ui);
+  look_saw(l, p->key);
+}
+
+static void wrong(look *l) {
+  size_t count = 0, shown = 0;
+  for (size_t i = 0; i < l->problem_count; i++) count += l->problems[i].severity != SPFX_NOTE;
+  if (!count) return;
+  look_prose_part(l, "wrong", 0);
+  look_prose_above(l);
+  look_prose_heading(l, "What is wrong");
+  for (size_t i = 0; i < l->problem_count && shown < MOST_WRONG; i++) {
+    if (l->problems[i].severity == SPFX_NOTE) continue;
+    one_wrong(l, i);
+    shown++;
+  }
+  if (count > shown) {
+    look_prose_begin(l, "rest", "More problems");
+    look_prose(l, "and");
+    if (look_prose_link(l, "more", 0, look_text(l, "%zu more", count - shown),
+                        look_tip(l, LOOK_DO_PROBLEM, "Show the next problem")))
+      look_ask(l, LOOK_DO_PROBLEM, 0);
+    look_prose_word(l, ".", 1, true);
+    spfx_ui_end(l->ui);
+  }
+  spfx_ui_end(l->ui);
+}
+
 // What has a script or an event sheet, because that is where a game happens.
 static void lively(look *l) {
   size_t count = l->scripted_count, shown = 0;
   if (!count) return;
   look_prose_part(l, "lively", 0);
+  look_prose_above(l);
   look_prose_heading(l, "What has a script");
   look_prose_begin(l, "parts", "What has a script");
   while (shown < count && (shown < MOST_LIVELY || l->all_lively)) {
@@ -127,6 +192,7 @@ static void other_scenes(look *l) {
   for (size_t i = 0; i < count; i++) others += all[i].id.value != ses_scene(l->ses).value;
   if (!others) return;
   look_prose_part(l, "others", 0);
+  look_prose_above(l);
   look_prose_heading(l, "The other scenes");
   look_prose_begin(l, "parts", "The other scenes");
   for (size_t i = 0; i < count && shown < MOST_SCENES; i++) {
@@ -172,10 +238,12 @@ static void key_line(look *l, look_do what, const char *does) {
 void look_pages_scene(look *l) {
   unsaved(l);
   how(l);
+  wrong(l);
   lively(l);
   here(l);
   other_scenes(l);
   look_prose_part(l, "keys", 0);
+  look_prose_above(l);
   look_prose_heading(l, "Good to know");
   key_line(l, LOOK_DO_PLAY, "plays the scene, and stops it");
   key_line(l, LOOK_DO_FRAME, "brings what is chosen into view");

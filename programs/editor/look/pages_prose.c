@@ -8,12 +8,15 @@ float look_prose_size(look *l) {
   return spfx_ui_points(l->ui, SPFX_UI_N_TEXT_L);
 }
 
+// Parts have SPACE_XL between them already. This and the gap to the heading make it the 36 above a heading.
+void look_prose_above(look *l) {
+  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "above", .height = LOOK_TOKEN(SPACE_XS)});
+}
+
 void look_prose_heading(look *l, const char *text) {
-  spfx_ui_label(l->ui, text,
-                &(spfx_ui_box){.id = "heading",
-                               .role = SPFX_UI_ROLE_HEADING,
-                               .style = l->classes[LOOK_STRONG],
-                               .text_size = look_prose_size(l)});
+  spfx_ui_label(
+      l->ui, text,
+      &(spfx_ui_box){.id = "heading", .role = SPFX_UI_ROLE_HEADING, .style = l->classes[LOOK_HEADING]});
 }
 
 void look_prose_part(look *l, const char *id, uint64_t key) {
@@ -46,11 +49,13 @@ void look_prose_word(look *l, const char *from, size_t length, bool glued) {
 }
 
 static void words_to(look *l, const char *from, const char *to, uint16_t style) {
-  while (from < to) {
+  // Punctuation that goes on from a value or a link stays with it. Further on, a quote or a bracket begins a
+  // word like any other.
+  for (bool first = true; from < to; first = false) {
     while (from < to && *from == ' ') from++;
     const char *end = from;
     while (end < to && *end != ' ') end++;
-    if (end > from) word(l, from, (size_t)(end - from), style, ispunct((unsigned char)*from) != 0);
+    if (end > from) word(l, from, (size_t)(end - from), style, first && strchr(".,:;!?", *from));
     from = end;
   }
 }

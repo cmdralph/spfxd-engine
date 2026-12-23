@@ -113,7 +113,7 @@ TEST(the_scene_has_a_page_of_its_own) {
   if (!desk_open(&d, "scene-page", LOOK_PAGES, LOOK_LIGHT, 1)) return;
   says(&d, "Choose something in the scene, or in the list below it, to read about it here. Start with Fox.");
   says(&d, "Add something, find a thing, or see everything at once. " HERE);
-  CHECK(!desk_has(&d, "changes/paragraph"));
+  CHECK(!desk_has(&d, "unsaved/paragraph"));
   press(&d, "Start with Fox");
   CHECK_STR(desk_chosen(&d), "Fox");
   size_t saved = desk_things(&d);
@@ -124,7 +124,7 @@ TEST(the_scene_has_a_page_of_its_own) {
   says(&d, "It has changes that aren't saved. Save them, or go back to the saved version.");
   press(&d, "go back to the saved version");
   CHECK_INT(desk_things(&d), saved);
-  CHECK(!desk_has(&d, "changes/paragraph"));
+  CHECK(!desk_has(&d, "unsaved/paragraph"));
   press(&d, "Show the grid");
   press(&d, "snap to steps");
   says(&d, AFTER_PASTE "Hide the grid, let things move freely, or look at it in depth.");
@@ -146,7 +146,7 @@ TEST(a_change_is_saved_from_the_page) {
   pages_choose_nothing(&d);
   press(&d, "Save");
   CHECK(!ses_unsaved(d.ses));
-  CHECK(!desk_has(&d, "changes/paragraph"));
+  CHECK(!desk_has(&d, "unsaved/paragraph"));
   desk_close(&d);
 }
 
@@ -177,15 +177,27 @@ TEST(the_other_scenes_are_links_and_no_more_than_twelve) {
   desk d;
   if (!desk_open(&d, "rooms", LOOK_PAGES, LOOK_LIGHT, 1)) return;
   CHECK(!desk_shows(&d, "The other scenes")); // There is none.
-  for (int i = 0; i < 14; i++) CHECK(add_scene(&d, 10 + i));
+  CHECK(add_scene(&d, 10));
+  CHECK(add_scene(&d, 11));
+  if (!desk_open_again(&d)) return;
+  CHECK(desk_has(&d, "others/room10")); // With few of them, each is one press away.
+  CHECK(!desk_has(&d, "others/more"));
+  press(&d, "others/room11");
+  desk_settle(&d);
+  says(&d, "room11");
+  CHECK(desk_has(&d, "others/dusk"));
+  press(&d, "others/dusk");
+  desk_settle(&d);
+  for (int i = 2; i < 14; i++) CHECK(add_scene(&d, 10 + i));
   if (!desk_open_again(&d)) return;
   says(&d, "The other scenes");
   CHECK(desk_has(&d, "others/room10"));
   CHECK(desk_has(&d, "others/room21"));
   CHECK(!desk_has(&d, "others/room22"));
   CHECK(desk_has(&d, "others/2 more"));
-  press(&d, "others/2 more");
-  CHECK(desk_has(&d, "all scenes"));
+  press(&d, "others/2 more"); // With the pointer, every scene is one more press away.
+  CHECK(desk_has(&d, "all scenes/room22"));
+  CHECK(desk_has(&d, "all scenes/room23"));
   desk_key(&d, 0, SPFX_UI_KEY_ESCAPE);
   desk_frames(&d, 4);
   press(&d, "others/room10");

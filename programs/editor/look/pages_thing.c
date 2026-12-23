@@ -17,22 +17,20 @@ static const look_node *only(const look *l) {
 
 // ---- Where it lies ----
 
-// The scene, and from there on down to what the page is about: always a way back.
+// The scene, and from there on down to what a thing's page is about: always a way back.
 static void where_it_lies(look *l) {
   float small = spfx_ui_points(l->ui, SPFX_UI_N_TEXT_S);
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "where", .layout = SPFX_UI_STACK, .width = SPFX_UI_GROW});
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "line",
                                       .label = "Where it lies",
+                                      .height = LOOK_TOKEN(CONTROL_H),
                                       .role = SPFX_UI_ROLE_GROUP,
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,
-                                      .gap = LOOK_TOKEN(SPACE_XS),
-                                      // A button's words begin inside it, and the first one is to begin where
-                                      // the text does.
-                                      .offset = {l->chosen_count ? 0.0f : -8.0f, 0}});
-  if (!l->chosen_count) {
-    look_scene_name(l, 200); // The page is the scene's, so its name leads to the others.
-  } else {
+                                      .gap = LOOK_TOKEN(SPACE_XS)});
+  // The scene's page is called by the scene's name already, so the line is empty there and only keeps its
+  // height. The list of scenes, which "and 3 more" further down opens, hangs from it.
+  if (l->chosen_count) {
     const char *scene = ses_scene_name(l->ses);
     if (spfx_ui_button(l->ui, scene[0] ? scene : "No scene",
                        &(spfx_ui_box){.id = "scenes",
@@ -43,8 +41,15 @@ static void where_it_lies(look *l) {
                                       .width = {.kind = SPFX_UI_SIZE_FIT, .max = 200}}))
       l->to_scene = true;
     look_scene_list(l); // It hangs from the link when the shortcut asks for it.
+    look_unsaved_dot(l);
+  } else {
+    // A list hangs from a box that has a size.
+    spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "empty",
+                                       .width = LOOK_TOKEN(CONTROL_H),
+                                       .height = LOOK_TOKEN(CONTROL_H),
+                                       .role = SPFX_UI_ROLE_HIDDEN});
+    look_scene_list(l);
   }
-  look_unsaved_dot(l);
   const look_node *n = only(l);
   const look_node *around[MOST_AROUND];
   int count = 0;
@@ -83,6 +88,9 @@ static const char *a_kind(const look *l) {
 
 static const char *what_it_is(look *l) {
   size_t things = l->node_count - 1;
+  // What a change means just now matters more than what the thing is, which hasn't changed.
+  if (l->chosen_count && l->play != SES_EDITING)
+    return "The game is running. What you change is only tried until you keep it.";
   if (!l->chosen_count && !things) return look_text(l, "An empty scene of %s.", ses_project_name(l->ses));
   if (!l->chosen_count)
     return look_text(l, "A scene of %s with %s in it.", ses_project_name(l->ses),
@@ -245,9 +253,13 @@ static void section(look *l, const look_section *s, size_t scripts) {
   // A script is named even with no field, because it is what the thing does.
   if (!said_count(l, s) && !s->script) return;
   bool near = part_begin(l, "section", s->type, s->name);
+  look_prose_above(l);
   heading_row(l, s, scripts, near);
+  // Closer to each other than to the heading, so that what belongs together stands together.
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "lines", .width = SPFX_UI_GROW, .gap = LOOK_TOKEN(SPACE_XS)});
   for (size_t p = s->first; p < s->first + s->count; p++)
     if (said(l, s, p)) marked(l, p, near);
+  spfx_ui_end(l->ui);
   spfx_ui_end(l->ui);
   look_part_seen(l, s->type);
 }
@@ -259,6 +271,7 @@ static void inside(look *l) {
   if (!n || !n->count) return;
   uint32_t shown = l->all_parts == n->id || n->count <= MOST_PARTS ? n->count : MOST_PARTS;
   look_prose_part(l, "inside", 0);
+  look_prose_above(l);
   look_prose_heading(l, "What is in it");
   look_prose_begin(l, "parts", "What is in it");
   for (uint32_t i = 0; i < shown; i++) {
@@ -425,10 +438,21 @@ static void what_can_be_done(look *l) {
     changes(l, &p);
   if (!p.count) return;
   look_prose_part(l, "actions", 0);
+  look_prose_above(l);
   look_prose_heading(l, l->chosen_count > 1 ? "What you can do with them" : "What you can do with it");
   look_do pressed = look_para_show(l, "paragraph", &p);
   if (pressed) look_ask(l, pressed, 0);
   spfx_ui_end(l->ui);
+}
+
+bool look_pages_says(const look *l, size_t change) {
+  if (!l->chosen_count) return false;
+  for (size_t i = 0; i < l->section_count; i++) {
+    const look_section *s = &l->sections[i];
+    for (size_t p = s->first; p < s->first + s->count; p++)
+      if (l->props[p].tuned && l->props[p].change == change) return said(l, s, p) || l->all_open;
+  }
+  return false;
 }
 
 void look_pages_thing(look *l) {
