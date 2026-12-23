@@ -56,7 +56,7 @@ static void where_it_lies(look *l) {
                                        .style = SPFX_UI_STYLE_MUTED,
                                        .role = SPFX_UI_ROLE_HIDDEN});
     if (spfx_ui_button(
-            l->ui, around[count]->row.name,
+            l->ui, look_short(l, around[count]->row.name),
             &(spfx_ui_box){
                 .id = "part", .key = around[count]->id, .style = SPFX_UI_STYLE_LINK, .text_size = small})) {
       l->wanted = around[count]->row.item;
@@ -136,10 +136,7 @@ void look_pages_head(look *l) {
                                       .height = {.kind = SPFX_UI_SIZE_FIT, .min = NAME_H}});
   look_name(l, l->classes[LOOK_NAME], true);
   look_off_word(l);
-  if (l->chosen_count) {
-    look_space(l);
-    look_thing_more(l);
-  }
+  if (l->chosen_count) look_thing_more(l); // The name fills the line, so this stands at the column's end.
   spfx_ui_end(l->ui);
   what_line(l);
   spfx_ui_end(l->ui);
@@ -266,7 +263,7 @@ static void inside(look *l) {
   look_prose_begin(l, "parts", "What is in it");
   for (uint32_t i = 0; i < shown; i++) {
     const look_node *child = &l->nodes[n->first + i];
-    if (look_prose_link(l, "part", child->id, child->row.name, NULL)) {
+    if (look_prose_name(l, child->id, child->row.name)) {
       l->wanted = child->row.item;
       look_ask(l, LOOK_DO_CHOOSE, 0);
     }
@@ -354,7 +351,9 @@ static void everything_else(look *l, float open) {
                                .layout = SPFX_UI_STACK,
                                .width = SPFX_UI_GROW,
                                .height = open < 1 ? SPFX_UI_PT(open * l->rest_height) : (spfx_ui_size){0},
-                               .flags = open < 1 ? SPFX_UI_CLIP : 0});
+                               // While it opens or closes. A box that only clips would squeeze what is in it,
+                               // and there would be nothing to measure and nothing to see until the end.
+                               .flags = open < 1 ? SPFX_UI_SCROLL_Y : 0});
   l->rest_box = spfx_ui_last_id(l->ui);
   spfx_ui_begin(l->ui,
                 &(spfx_ui_box){.id = "values",

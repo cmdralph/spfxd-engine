@@ -54,6 +54,14 @@ static uint64_t parent_of(const look *l, const look_node *n) {
   return n->parent ? l->nodes[n->parent].id : 0;
 }
 
+// Whether the entry is what is being carried, or lies in it.
+static bool in_hand(const look *l, const look_node *n, const uint64_t *carried, size_t count) {
+  if (is_carried(carried, count, n->id)) return true;
+  for (uint32_t up = n->parent; up; up = l->nodes[up].parent)
+    if (is_carried(carried, count, l->nodes[up].id)) return true;
+  return false;
+}
+
 // Where it would land with the pointer `part` of the way down the entry and `x` into its column.
 static void place(look *l, size_t at, float part, float x) {
   uint64_t *carried;
@@ -61,6 +69,7 @@ static void place(look *l, size_t at, float part, float x) {
   if (!count) return;
   const look_entry *e = &l->entries[at];
   const look_node *n = &l->nodes[e->node];
+  if (in_hand(l, n, carried, count)) return; // Where it is already. Nothing needs to be said about that.
   l->drag.over = n->id;
   l->drag.where = part < 0.25f ? BEFORE : part < 0.75f ? INTO : AFTER;
   l->drag.depth = e->depth;
@@ -88,6 +97,8 @@ static void place(look *l, size_t at, float part, float x) {
     l->drag.after = n->id;
   }
   l->drag.offered = look_can_move(l, carried, (int64_t)count, l->drag.parent, l->drag.after);
+  if (l->drag.offered && l->drag.told) l->notice.until = 0; // It was about where it was held before.
+  l->drag.told = !l->drag.offered;
 }
 
 // Near an edge of the list, and a little beyond it, more of it comes into view.

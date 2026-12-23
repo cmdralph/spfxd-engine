@@ -400,6 +400,7 @@ struct look {
     int depth; // Of the line.
     bool offered;
     bool given_up; // Escape. The button is still down.
+    bool told;     // Why it can't go there is being said.
     spfx_vec2 pointer;
     double scrolled; // When the list last went on by itself, by look.clock.
   } drag;
@@ -674,6 +675,8 @@ void look_prose(look *l, const char *text); // Word by word.
 void look_prose_muted(look *l, const char *text);
 // A word that is a link. True when it was pressed.
 bool look_prose_link(look *l, const char *id, uint64_t key, const char *text, const char *tip);
+// The same for the name of a thing or a scene, which is cut short if it is long.
+bool look_prose_name(look *l, uint64_t key, const char *name);
 
 typedef struct look_piece { // Some words of a paragraph, or a link among them.
   const char *text;

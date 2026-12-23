@@ -58,7 +58,7 @@ static void lively(look *l) {
   look_prose_begin(l, "parts", "What has a script");
   while (shown < count && (shown < MOST_LIVELY || l->all_lively)) {
     const look_node *n = &l->nodes[l->scripted[shown]];
-    if (look_prose_link(l, "part", n->id, n->row.name, NULL)) {
+    if (look_prose_name(l, n->id, n->row.name)) {
       l->wanted = n->row.item;
       look_ask(l, LOOK_DO_CHOOSE, 0);
     }
@@ -134,7 +134,7 @@ static void other_scenes(look *l) {
     const char *name = stem(l, all[i].path);
     for (size_t k = 0; k < count; k++)
       if (k != i && !strcmp(stem(l, all[k].path), stem(l, all[i].path))) name = whole(l, all[i].path);
-    if (look_prose_link(l, "part", all[i].id.value, name, NULL)) {
+    if (look_prose_name(l, all[i].id.value, name)) {
       l->wanted_scene = all[i].id;
       look_ask(l, LOOK_DO_OPEN_SCENE, 0);
     }

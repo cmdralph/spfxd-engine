@@ -140,7 +140,7 @@ static void name_of(look *l, const look_node *node, bool folded) {
   spfx_ui_end(l->ui);
 }
 
-static bool index_entry(look *l, size_t entry, uint64_t lit, float width) {
+static bool index_entry(look *l, size_t entry, uint64_t lit, float width, bool *held) {
   const look_entry *e = &l->entries[entry];
   const look_node *node = &l->nodes[e->node];
   const ses_row *row = &node->row;
@@ -176,6 +176,7 @@ static bool index_entry(look *l, size_t entry, uint64_t lit, float width) {
   spfx_ui_end(l->ui);
   spfx_ui_id id = spfx_ui_last_id(l->ui);
   spfx_ui_signal s = spfx_ui_get_signal(l->ui, id);
+  *held |= s.held;
   bool carried = l->drag.id.id == id.id; // Letting go of what was dragged doesn't choose it.
   if (s.dragging && !l->drag.id.id) {
     if (!chosen)
@@ -206,7 +207,8 @@ float look_index_find_height(look *l) {
   return spfx_ui_points(l->ui, SPFX_UI_N_CONTROL_H) + 2 * spfx_ui_points(l->ui, SPFX_UI_N_SPACE_XS);
 }
 
-static void find_field(look *l) {
+// True if nothing is looked for and nobody is writing, so that there is no reason for a field.
+static bool find_field(look *l) {
   bool fresh = l->find; // It gets the keyboard with this build.
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "find",
                                       .style = l->classes[LOOK_SIDE],
@@ -216,9 +218,7 @@ static void find_field(look *l) {
   look_filter(l);
   bool left = !spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui)).focused;
   spfx_ui_end(l->ui);
-  if (fresh || !left || l->filter[0]) return;
-  l->finding = false; // Nothing is looked for and nobody is writing, so there is no field.
-  spfx_ui_invalidate(l->ui, l->screen);
+  return !fresh && left && !l->filter[0];
 }
 
 // ---- All of it ----
@@ -294,8 +294,9 @@ void look_index(look *l, float width, float height) {
   if (count) l->index_cursor = id_at(l, cursor_at(l));
   uint64_t lit = look_lit(l);
   ses_item under = {0};
+  bool unused = false, held = false; // Of the field for finding, and of an entry.
   if (l->finding) {
-    find_field(l);
+    unused = find_field(l);
     height -= look_index_find_height(l);
   }
   spfx_ui_id last = {0}, *ids = look_keep(l, (rows + 1) * sizeof(*ids));
@@ -330,7 +331,7 @@ void look_index(look *l, float width, float height) {
       if (at >= count)
         spfx_ui_leaf(l->ui,
                      &(spfx_ui_box){.id = "none", .width = SPFX_UI_PT(each), .role = SPFX_UI_ROLE_HIDDEN});
-      else if (index_entry(l, at, lit, each))
+      else if (index_entry(l, at, lit, each, &held))
         under = l->nodes[l->entries[at].node].row.item;
     }
     spfx_ui_end(l->ui);
@@ -359,4 +360,7 @@ void look_index(look *l, float width, float height) {
   uint64_t now = look_node_id(under);
   if (now || l->lit_by_list) ses_set_hovered(l->ses, under);
   l->lit_by_list = now != 0;
+  if (!unused || held) return; // The entries mustn't move up under a press: its release would miss.
+  l->finding = false;
+  spfx_ui_invalidate(l->ui, l->screen);
 }

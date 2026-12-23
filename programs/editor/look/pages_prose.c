@@ -66,6 +66,11 @@ bool look_prose_link(look *l, const char *id, uint64_t key, const char *text, co
           .id = id, .key = key, .tip = tip, .style = SPFX_UI_STYLE_LINK, .text_size = look_prose_size(l)});
 }
 
+bool look_prose_name(look *l, uint64_t key, const char *name) {
+  const char *text = look_short(l, name); // A link is one box, which a long name would push off the page.
+  return look_prose_link(l, "part", key, text, text == name ? NULL : name);
+}
+
 size_t look_prose_can(const look *l, look_verb *verbs, size_t count) {
   size_t kept = 0;
   for (size_t i = 0; i < count; i++)

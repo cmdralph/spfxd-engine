@@ -91,6 +91,56 @@ TEST(the_index_goes_on_under_what_is_carried_to_its_edge) {
   desk_close(&d);
 }
 
+TEST(what_was_said_about_one_place_goes_at_the_next) {
+  desk d;
+  if (!desk_open(&d, "said", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  spfx_rect from, child, good;
+  if (entry(&d, "Level", &from) && entry(&d, "Night", &good) && entry(&d, "Well", &child)) {
+    desk_move(&d, from.x + from.w / 2, from.y + from.h / 2);
+    desk_down(&d);
+    desk_move(&d, from.x + from.w / 2 + 20, from.y + from.h / 2);
+    desk_frames(&d, 2);
+    CHECK(d.look->notice.until <= d.look->clock); // Over itself: nothing to say.
+    desk_move(&d, child.x + child.w / 2, child.y + child.h / 2);
+    desk_frames(&d, 2);
+    CHECK(d.look->notice.until <= d.look->clock); // Nor over what lies in it.
+    desk_move(&d, good.x + good.w / 2, good.y + 2);
+    desk_frames(&d, 2);
+    CHECK(d.look->notice.until <= d.look->clock);
+    desk_key(&d, 0, SPFX_UI_KEY_ESCAPE);
+    desk_up(&d);
+    desk_frames(&d, 2);
+  }
+  desk_close(&d);
+}
+
+TEST(a_name_is_changed_in_its_place_in_the_column) {
+  desk d;
+  if (!desk_open(&d, "renamed", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  desk_do(&d, LOOK_DO_FIND);
+  desk_type(&d, "well");
+  desk_key(&d, 0, SPFX_UI_KEY_ESCAPE); // The whole index is back, with the field still there.
+  desk_frames(&d, 4);
+  CHECK(desk_has(&d, "find/Filter") && desk_has(&d, "index/Camera"));
+  click(&d, "Well", 0); // The field goes away only after the click has landed.
+  CHECK_STR(desk_chosen(&d), "Well");
+  CHECK(!desk_has(&d, "find/Filter"));
+  spfx_rect before, field;
+  if (entry(&d, "Well", &before)) {
+    desk_key(&d, 0, SPFX_UI_KEY_F2);
+    desk_frames(&d, 4);
+    CHECK(d.look->renaming.node && d.look->renaming.in_list);
+    CHECK(desk_find(&d, "index/Well", &field));
+    CHECK_NEAR(field.y, before.y, 1);
+    desk_type(&d, "Spring");
+    desk_key(&d, 0, SPFX_UI_KEY_ENTER);
+    desk_frames(&d, 4);
+    CHECK_STR(desk_chosen(&d), "Spring");
+    CHECK(desk_has(&d, "index/Spring"));
+  }
+  desk_close(&d);
+}
+
 TEST(a_drop_that_cannot_be_says_why_and_changes_nothing) {
   desk d;
   if (!desk_open(&d, "cannot", LOOK_PAGES, LOOK_LIGHT, 1)) return;
