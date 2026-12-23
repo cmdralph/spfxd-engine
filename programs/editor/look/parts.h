@@ -281,7 +281,8 @@ struct look {
   size_t todo_index;
   ses_item wanted;
   spfx_id wanted_scene;
-  bool opening; // The wanted scene opens when the next frame begins.
+  bool opening;   // The wanted scene opens when the next frame begins.
+  uint64_t going; // The key of the problem that is gone to then. 0: none.
 
   // What is going on: a list or a menu that is asked for, a name that is typed, a thing without a place.
   look_list list;       // To be opened by the next build.
@@ -435,6 +436,7 @@ bool look_can(const look *l, look_do what, const char **why);
 // Remembers it for after the build, so that nothing changes under the rows that are still to come.
 void look_ask(look *l, look_do what, size_t index);
 void look_act(look *l); // Does it.
+void look_go(look *l);  // To the problem in look.going, when a frame begins.
 void look_keys(look *l);
 // The sentence over the scene, for what a person couldn't know otherwise. It goes by itself.
 void look_say(look *l, const char *format, ...) SPFX_PRINTF(2, 3);
@@ -499,6 +501,7 @@ bool look_matches(const char *name, const char *filter);
 void look_add_button(look *l);
 void look_place_start(look *l, const ses_new *what, bool carried);
 void look_place_stop(look *l);
+void look_place_check(look *l); // Ends it when the thing it was to lie in is gone. For the build.
 // Adds it there, in window pixels. NULL: in the middle of the view.
 void look_place_down(look *l, const spfx_vec2 *pixel, bool again);
 // Whether something that is let go here, in window pixels, lands in the scene.
@@ -518,7 +521,8 @@ void look_unsaved_dot(look *l);               // Behind it. Nothing if everythin
 
 void look_rename(look *l);
 void look_rename_stop(look *l, bool by_key);
-void look_rename_act(look *l); // Takes the new name, after the build.
+void look_rename_act(look *l);  // Takes the new name, after the build.
+void look_rename_take(look *l); // Ends the renaming and takes what has been typed, at once.
 // The name of what is chosen, where it leads the card, the table or the page, and the free room behind it in
 // that row. A click on it renames; what else the pointer does with it is for the caller.
 spfx_ui_signal look_name(look *l, uint16_t style, bool leads_page);

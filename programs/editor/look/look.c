@@ -106,6 +106,7 @@ static void build(spfx_ui *ui, void *user) {
   look *l = user;
   (void)ui;
   look_read(l);
+  look_place_check(l);
   // Something else was chosen while a name was typed: that name counts, as after a click anywhere else.
   if (l->renaming.node && (l->chosen_count != 1 || look_node_id(l->chosen) != l->renaming.node))
     l->renaming.done = true;
@@ -254,6 +255,7 @@ static bool heard_news(look *l) {
 static void open_wanted(look *l) {
   if (!l->opening) return;
   l->opening = false;
+  look_place_stop(l); // Its place would have been in the other one.
   if (!ses_open_scene(l->ses, l->wanted_scene)) look_say(l, "It couldn't be opened. The problems say why.");
   spfx_ui_invalidate(l->ui, l->screen);
 }
@@ -262,6 +264,7 @@ void look_frame(look *l, float dt) {
   if (!l->ui) return;
   l->clock += (double)dt;
   open_wanted(l);
+  look_go(l);
   ses_play before = ses_play_state(l->ses);
   ses_update(l->ses, dt);
   look_text_reset(l);

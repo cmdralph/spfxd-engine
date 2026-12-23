@@ -264,7 +264,9 @@ bool ses_property_set(ses_session *ses, const spfx_property *property, const voi
   size_t size = bytes_of(property);
   value = memcpy(ses_arena_alloc(ses->frame, size), value, size);
   if (!same) {
-    ses_settle(ses);
+    finish_live(ses, true);
+    // A field gives its value only after the press that took the keyboard from it. That press must live on.
+    if (ses->held.hold == SES_HOLD_MOVE) ses_settle(ses);
     size_t count;
     ses_item *items = ses_chosen(ses, &count);
     if (!count || !begin_live(ses, property, items, count)) return false;

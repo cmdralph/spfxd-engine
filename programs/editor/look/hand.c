@@ -93,8 +93,14 @@ static void press(look *l, const spfx_event *event) {
     look_place_down(l, &p.position, p.shift);
     return;
   }
+  look_rename_take(l); // Taking the name later would end the drag that begins here.
   l->turning = p.button == SPFX_BUTTON_RIGHT;
   l->turned_from = p.position;
+  if (l->turning && !l->scene_held) { // The view may have moved under a pointer that didn't.
+    ses_pointer rests = p;
+    rests.button = 0;
+    ses_view_move(l->ses, &rests);
+  }
   if (!l->turning || !look_pointed(l, &l->turned_on)) l->turned_on = (ses_item){0};
   l->scene_held = true;
   ses_view_press(l->ses, &p);

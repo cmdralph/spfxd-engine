@@ -30,7 +30,8 @@ void look_rename_act(look *l) {
   l->renaming.done = false;
   look_rename_stop(l, r.by_key);
   const look_node *n = look_node_of(l, r.node);
-  if (!n || l->play != SES_EDITING || !r.name[0]) return; // Without a name it keeps the one it has.
+  if (!n || l->play != SES_EDITING) return;
+  if (!r.name[strspn(r.name, " \t")]) return; // Without a name it keeps the one it has.
   ses_row now;
   if (!ses_row_of(l->ses, n->row.item, &now) || !strcmp(now.name, r.name)) return;
   if (strchr(r.name, '/')) {
@@ -39,6 +40,13 @@ void look_rename_act(look *l) {
   }
   if (!ses_rename(l->ses, n->row.item, r.name))
     look_say(l, "%s couldn't be renamed. The problems say why.", look_short(l, n->row.name));
+}
+
+void look_rename_take(look *l) {
+  if (!l->renaming.node || l->renaming.fresh) return;
+  l->renaming.done = true;
+  l->renaming.by_key = false;
+  look_rename_act(l);
 }
 
 void look_name_field(look *l, const spfx_ui_box *box) {
