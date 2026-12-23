@@ -524,6 +524,21 @@ static void put_rows(sht_compiler *c, const sht_sheet *sheet, sht_row *const *ro
 
 // ---- The whole file ----
 
+// The comment above a variable stands above its field too, so it says what the value does, as in a script.
+static void put_explanation(sht_compiler *c, spfx_at at) {
+  size_t length = spfx_doc_comment(c->job->store, at, NULL, 0);
+  if (!length) return;
+  char *line = BAS_ARENA_ARRAY(c->arena, char, length + 1);
+  spfx_doc_comment(c->job->store, at, line, length + 1);
+  while (line) {
+    char *next = strchr(line, '\n');
+    if (next) *next++ = 0;
+    // The space keeps "[[" from beginning a comment of several lines.
+    put(c, (spfx_id){0}, "-- %s", line);
+    line = next;
+  }
+}
+
 static bool read_variables(sht_compiler *c, const sht_id_list *variables, sht_output *out) {
   c->out = out;
   c->ids = BAS_ARENA_ARRAY(c->arena, sct_field_id, variables->count);
@@ -547,6 +562,7 @@ static bool read_variables(sht_compiler *c, const sht_id_list *variables, sht_ou
       if (twice)
         sht_report(c, SPFX_ERROR, "sheet.name", at.object, "Rename or remove one of them.",
                    "There are two variables called `%s`.", variable->name);
+      put_explanation(c, at);
       put(c, (spfx_id){0}, show ? "%s = %s," : "%s = spfx.hidden(%s),", variable->name, code);
       variable->next = c->names.variables;
       c->names.variables = variable;

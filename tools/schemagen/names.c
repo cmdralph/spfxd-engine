@@ -16,7 +16,7 @@ const char *const gen_engine_names[] = {
     "command_run", "command_run_args", "commands", "commands_add", "commands_at", "commands_count",
     "commands_create", "commands_destroy", "commands_find", "commands_write_docs", "components", "cook",
     "cook_target", "cooked_free", "count", "current_scene", "despawn", "despawn_at", "diag", "diag_sink",
-    "distance", "doc_add", "doc_add_component", "doc_apply", "doc_begin", "doc_cancel", "doc_children",
+    "distance", "doc_add", "doc_add_component", "doc_apply", "doc_begin", "doc_cancel", "doc_children", "doc_comment",
     "doc_commit", "doc_copy_value", "doc_diff", "doc_edit", "doc_edit_kind", "doc_edits", "doc_edits_free",
     "doc_field_rule", "doc_field_type", "doc_find", "doc_get", "doc_get_bool", "doc_get_float",
     "doc_get_floats", "doc_get_int", "doc_get_ref", "doc_get_string", "doc_has_component", "doc_keys",
