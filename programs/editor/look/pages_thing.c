@@ -390,6 +390,8 @@ static void everything_else(look *l, float open) {
                 &(spfx_ui_box){.id = "values",
                                .width = SPFX_UI_GROW,
                                .gap = LOOK_TOKEN(SPACE_S),
+                               // Clear of the link above; part of what opens, so nothing jumps.
+                               .pad_y = shows ? LOOK_TOKEN(SPACE_S) : (spfx_ui_size){0},
                                .offset = {-LOOK_MARK_W, 0}}); // Their labels begin where the text does.
   if (shows)
     for (size_t i = 0; i < l->section_count; i++) rest_of(l, &l->sections[i]);
