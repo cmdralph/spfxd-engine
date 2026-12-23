@@ -3,7 +3,7 @@
 How the editor, the templates and the games look, move and speak. One design owner keeps this file. Everybody else
 builds with the tokens and components named here and asks when something is missing. Read `rejected.md` first.
 
-The three directions for the scene screen are in `design/{canvas,bench,pages}.md`. What each round of looking found
+The three arrangements of the scene screen are in `design/{canvas,bench,pages}.md`. What each round of looking found
 weakest, and its fix, is one line in `design/rounds.md`.
 
 ## 1. What it should feel like

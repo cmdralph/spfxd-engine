@@ -9,7 +9,8 @@ Phase 1 is built: the sample project Lantern Hollow opens in the editor and in a
 and 3D models together on Metal and OpenGL, a script and event sheets that change while the game runs, and an export
 for macOS. All of it is on the branch `phase-1`, pull request 3.
 
-**The next step is the owner's:** pick one of three arrangements of the editor, and approve the phase.
+The phase is approved, and all three arrangements of the editor stay. The scene screen is now finished in each, on the
+branch `editor-screens`.
 
 ## Start here
 
@@ -20,17 +21,14 @@ for macOS. All of it is on the branch `phase-1`, pull request 3.
 Cmd+1, Cmd+2 and Cmd+3 switch between Canvas, Workbench and Pages. `docs/design/directions.md` says what each is good
 at. The game alone: `./dev build example_lantern && build/dev/bin/lantern examples/lantern`.
 
-## After the choice
+## Next
 
-1. Write what was turned down, and why, into `docs/rejected.md` the same day.
-2. The design owner finishes the chosen screen completely and it is shown again. No other panel is built before that.
-   What is still missing on it is at the end of `docs/design/directions.md`.
-3. Remove the two other arrangements from `programs/editor/look/`, unless the owner wants to keep a part of one.
-4. Then Phase 2, the 2D platformer. Freeze its shared headers and formats first.
+1. Finish the scene screen: first what the three share, then Canvas, Workbench and Pages. What is missing is at the end
+   of `docs/design/directions.md`. Then it is shown to the owner. No other panel is built before that.
+2. Then Phase 2, the 2D platformer. Freeze its shared headers and formats first.
 
 ## Decisions waiting for the owner
 
-* The arrangement of the editor. Recommended: Canvas.
 * The project format, before anything depends on it. With it: a unit and a range for variables of event sheets
   (recommended), a list of earlier names for them, so that values in scenes survive a renaming (recommended), and the
   git merge driver.

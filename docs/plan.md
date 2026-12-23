@@ -80,8 +80,8 @@ browser.
 1. **Prototype.** One project opens in a bare-bones editor and in a plain C program, showing a lit sprite and a 3D
    mesh together on both backends, with a hot-reloading script, a working event sheet and a running macOS export.
    The same commit passes on Linux and Windows. Ends with three clearly different directions for the editor, shown as
-   the same real screen running in the engine. The owner picks one; that screen is finished completely and shown again
-   before any other panel is built.
+   the same real screen running in the engine. All three stay (`decisions/0004-three-arrangements-of-one-editor.md`):
+   that screen is finished completely in each and shown again before any other panel is built.
 2. **2D platformer.** 3. **3D third-person game.** 4. **Pixel art in a 3D world.**
 5. **Production quality.** Every budget met, docs complete, crash recovery survives killing the editor at random
    moments, first run works from a clean install on each platform.

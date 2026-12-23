@@ -45,9 +45,9 @@ Look and feel matter as much as the code. Passing tests says nothing about them,
   this repository is public and the pictures may be other people's work.
 * What the owner rejects goes into `docs/rejected.md` with the reason, the same day. Read it before designing
   anything. Never bring a rejected idea back unless the owner asks for it.
-* At the end of Phase 1 the owner sees three clearly different directions as the same real screen, running in the
-  engine with a real project, not as mockups. Then all work on editor panels stops until they pick one. That screen
-  is finished completely and shown again before any other panel is built.
+* The editor keeps three arrangements, Canvas (the default), Workbench and Pages: `docs/decisions/0004-*.md`. The scene
+  screen is finished completely in all three, in that order, and shown to the owner again before any other panel is
+  built. What can be done in one can be done in all, with the same shortcut and words.
 * Values that shape how a game feels (speeds, gravity, jump height, coyote time, camera lag, shake, hit-stop,
   timings) are named fields with a unit and a range, never numbers buried in code. They can be changed while the game
   is running, take effect at once, and can be kept or discarded.

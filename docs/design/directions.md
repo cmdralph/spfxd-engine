@@ -1,4 +1,4 @@
-# Three directions
+# Three arrangements
 
 The same real screen, with the sample game Lantern Hollow open in it, arranged in three ways. All three work on one
 session, so switching (Cmd+1, 2, 3, or `editor --look=canvas|bench|pages`) shows the same moment. What they have in
@@ -55,23 +55,23 @@ core busy. How long the graphics card draws isn't in it.
 
 A frame at 60 pictures a second has 16.6 ms, so speed doesn't decide between them.
 
-## Recommendation
+## Which one opens first
 
-**Canvas.** It is the only one where making the game and playing it look like the same thing, and the only one nobody
+All three stay (`../decisions/0004-three-arrangements-of-one-editor.md`). A new installation opens in **Canvas**. It is the only one where making the game and playing it look like the same thing, and the only one nobody
 would mistake for another engine. The sample shows best in it, and it asks least of a beginner.
 
 Its price is real: people who place a hundred things a day want the outline and the values in fixed places. A card can
-be dragged to a fixed place already, and the outline stays open until it is closed. If Canvas is picked, both should be
-able to dock at the sides next, so that it can be worked in like the Workbench on long days.
+be dragged to a fixed place already, and the outline stays open until it is closed. Both should be able to dock at the
+sides next, so that it can be worked in like the Workbench on long days.
 
 The Workbench is the safe choice: nothing about it has to be explained to people who know such programs, and nothing
 about it is remembered. Pages reads best of all three, but its sentences are the costliest to write and keep right, for
-every new component and script. They are worth keeping whatever is picked, as the text that explains a value.
+every new component and script.
 
 ## What isn't there yet
 
-The comparison is one screen. These parts are described in the three files but not built, and come once a direction is
-picked: renaming in place, a menu for the rest of what can be done with a thing, choosing where to put something new by
+The comparison is one screen. These parts are described in the three files but not built yet:
+renaming in place, a menu for the rest of what can be done with a thing, choosing where to put something new by
 clicking in the scene (it appears in the middle of the view), the play time in the pill of Canvas, a problem's sign at
 the thing itself in Canvas, and section names that stay in view in the table of the Workbench. Headings can only be
 larger, not bolder, because the bundled font has one weight.
