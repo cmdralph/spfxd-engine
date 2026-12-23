@@ -150,6 +150,7 @@ typedef struct spfx_ui_tree_model {
   // are built; change `version` if it is not 0. `after` is never one of `nodes`. A drop where the nodes
   // already are is passed on like any other.
   void (*move)(void *user, const uint64_t *nodes, int64_t count, uint64_t parent, uint64_t after);
+  bool no_find; // Typed letters don't look for a row, so they stay shortcuts.
 } spfx_ui_tree_model;
 
 typedef struct spfx_ui_tree_row {

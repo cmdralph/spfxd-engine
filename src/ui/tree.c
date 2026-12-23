@@ -304,6 +304,7 @@ void spfx_ui_tree_begin(spfx_ui *ui, const char *name, spfx_ui_tree *tree, const
   v->tree = tree;
   v->model = *model;
   v->activated = 0;
+  if (model->no_find) n->decl.keys &= (uint8_t)~UI_KEYS_FIND;
 
   double height = ui_row_height(ui, s, (spfx_ui_size){0});
   if (!(v->rows.height > 0)) v->rows.height = height;
@@ -388,7 +389,8 @@ bool spfx_ui_tree_next(spfx_ui *ui, spfx_ui_tree_row *row) {
   r->decl.level = entry.depth + 1;
   r->decl.position = entry.position + 1;
   r->decl.set_size = entry.siblings;
-  r->decl.keys = UI_KEYS_X | UI_KEYS_Y | UI_KEYS_PAGES | UI_KEYS_ACTIVATE | UI_KEYS_FIND;
+  r->decl.keys = UI_KEYS_X | UI_KEYS_Y | UI_KEYS_PAGES | UI_KEYS_ACTIVATE |
+                 (uint8_t)(v->model.no_find ? 0 : UI_KEYS_FIND);
   r->decl.state = (uint8_t)((selected ? UI_IS_SELECTED : 0) |
                             (entry.has_children ? (entry.open ? UI_IS_EXPANDED : UI_IS_COLLAPSED) : 0));
   if (entry.has_children) r->decl.actions |= 1u << SPFX_UI_ACT_EXPAND | 1u << SPFX_UI_ACT_COLLAPSE;
