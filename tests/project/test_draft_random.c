@@ -5,6 +5,7 @@
 // edits goes or is named as dealt with before that is true of what is in it.
 #include "document/model.h"
 #include "document/store.h"
+#include "project/draft.h"
 #include "project/draft_fixture.h"
 
 #include <stdarg.h>
@@ -42,8 +43,8 @@ typedef struct sight {
 // A list of unsaved edits, as it was last seen.
 typedef struct seen_list {
   uint64_t number;
-  bool dealt_with;         // Named by another one.
-  uint64_t folder, device; // By which numbers the window that wrote it knew these.
+  bool dealt_with; // Named by another one.
+  uint64_t folder; // By which number the window that wrote it knew that.
   prj_draft draft;
 } seen_list;
 
@@ -278,6 +279,16 @@ static bool holds(const prj_draft *draft, int slot, int number) {
   return false;
 }
 
+// Whether a window has dealt with a list, so that its next one says so.
+static bool took_in(const model *m, int w, uint64_t list) {
+  const prj_draft_state *state = prj_draft_state_of(m->window[w].project);
+  if (!state->lock) return false;
+  bool found = state->list.path[0] && state->list.number == list;
+  for (int i = 0; i < state->old.count; i++) found |= state->old.items[i].number == list;
+  for (int i = 0; i < state->borrowed.count; i++) found |= state->borrowed.items[i].number == list;
+  return found;
+}
+
 static void type_over(model *m, int w, int slot) {
   int number = m->shown[w][slot];
   value *v = &m->values[number];
@@ -293,8 +304,8 @@ static void type_over(model *m, int w, int slot) {
     if (i != w && is_open(m, i) && m->shown[i][slot] == m->shown[w][slot]) v->may_return = true;
   for (int i = 0; i < m->lists.count; i++) { // So may one that has closed since.
     const seen_list *list = &m->lists.items[i];
-    bool other = list->folder != m->sights[w].folder || list->device != m->sights[w].device;
-    if (other && !list->dealt_with && holds(&list->draft, slot, number)) v->may_return = true;
+    if (!list->dealt_with && !took_in(m, w, list->number) && holds(&list->draft, slot, number))
+      v->may_return = true;
   }
 }
 
@@ -372,28 +383,25 @@ static bool same_root(const char *a, const char *b) {
 // Whether a list was written for the folder that a window has open now, as far as that can be told: if its
 // disk had another name then, the folder may as well have been a copy.
 static bool is_of_this(const model *m, int w, const seen_list *list) {
-  const sight *here = &m->sights[w];
   int mount, name;
   return same_root(list->draft.root, m->window[w].root) ||
-         (list->folder == here->folder && list->device == here->device && list->draft.root &&
+         (list->folder == m->sights[w].folder && list->draft.root &&
           find_place(list->draft.root, &mount, &name) && m->mounted[mount]);
 }
 
 // Whether a list holds a value that a window may still put back though it was taken back somewhere. That is
-// so if no list says that it was dealt with, and the window says whose it is. It is also so if only another
-// folder's says so, since that may have been a copy. But what this folder or the list's own had dealt with
-// must not return, whatever is said.
+// so if no list says that it was dealt with, and the window says whose it is. One of this folder may also be
+// named by another folder, since that may have been a copy. Anything else must not return, whatever is said.
 static bool may_come(const model *m, int w, int slot, int number, bool lent) {
   for (int i = 0; i < m->lists.count; i++) {
     const seen_list *list = &m->lists.items[i];
-    bool named = false, settled = false;
+    bool ours = is_of_this(m, w, list), named = false, settled = false;
     if (!holds(&list->draft, slot, number)) continue;
     for (int k = 0; k < m->lists.count; k++) {
       const seen_list *by = &m->lists.items[k];
       if (!has_named(by, list)) continue;
       named = true;
-      settled |=
-          is_of_this(m, w, by) || (by->folder == list->folder && same_root(by->draft.root, list->draft.root));
+      settled |= !ours || is_of_this(m, w, by);
     }
     if (!settled && (named || lent)) return true;
   }
@@ -456,14 +464,9 @@ static void check_lists(model *m, int w) {
     for (int i = 0; i < found.count; i++) {
       const char *path = found.items[i].path;
       if (!is_list(path)) continue;
-      seen_list list = {.number = strtoull(strrchr(path, '-') + 1, NULL, 16),
-                        .folder = m->sights[w].folder,
-                        .device = m->sights[w].device};
+      seen_list list = {.number = strtoull(strrchr(path, '-') + 1, NULL, 16), .folder = m->sights[w].folder};
       for (int k = 0; k < old.lists.count; k++)
-        if (old.lists.items[k].number == list.number) {
-          list.folder = old.lists.items[k].folder;
-          list.device = old.lists.items[k].device;
-        }
+        if (old.lists.items[k].number == list.number) list.folder = old.lists.items[k].folder;
       tls_os_data data;
       CHECK_INT(m->inner.read_file(NULL, user, path, PRJ_DRAFT_LIMIT, heap, &data), TLS_OS_OK);
       CHECK(prj_draft_decode(heap, data.bytes, data.size, &list.draft));
@@ -618,14 +621,15 @@ static void change_failures(model *m) {
 // Something happens to the folder or its disk, whether it is open or not.
 static void travel(model *m) {
   int mount = pick(m, MOUNTS);
-  bool back = pick(m, 2);
+  bool back = !pick(m, 3);
   switch (pick(m, 6)) {
   case 0: m->name = !m->name; break;
-  case 1:
+  case 1: // Replaced by a copy, which may get a number that was free.
     m->number = 7 + (uint64_t)pick(m, 3);
-    break; // Replaced by a copy, which may get a number that was free.
+    break;
   case 2: m->device++; break;
-  case 3: // Moved to another disk, or back from there.
+  case 3:
+  case 4: // Moved to another disk, or back from there.
     m->device = back ? 0 : m->device + 1;
     m->number = back ? 7 : m->number + 1;
     m->mounted[mount] = true;
