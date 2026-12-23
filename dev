@@ -54,7 +54,9 @@ case $command in
     for name in $names; do echo "== $name"; "build/release/bin/bench_$name" || failed=1; done
     exit $failed ;;
   build) build dev "$@" ;;
-  test) build_for dev "$@"; run_tests dev "$@" ;;
+  test)
+    [ $# -eq 0 ] || set -- "$(with_parts "$1")"
+    build_for dev "$@"; run_tests dev "$@" ;;
   schema)
     build dev program_schemagen
     build/dev/bin/schemagen --root . schema/*.toml ;;

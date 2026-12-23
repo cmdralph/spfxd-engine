@@ -10,30 +10,28 @@ target_include_directories(test_private INTERFACE
 target_link_libraries(test_private INTERFACE spfx_flags spfx_tools spfx
   dep::sdl dep::luau_tools dep::freetype dep::harfbuzz dep::tomlc17)
 
-# On GitHub's machines the processor draws, and the sanitizers make everything slower, so that some programs take longer
-# than one test may. There they run in parts: "canvas_editor", "canvas_editor_2" and so on. Everywhere else a name
-# stands for the whole program.
-if(DEFINED ENV{CI} OR SPFX_SANITIZE)
-  set(parts_app 2)
-  set(parts_actions_editor 2)
-  set(parts_bench_editor 4)
-  set(parts_canvas_editor 4)
-  set(parts_changing_editor 7)
-  set(parts_document 2)
-  set(parts_editor 3)
-  set(parts_limits_editor 3)
-  set(parts_menus_editor 2)
-  set(parts_pages_editor 9)
-  set(parts_project 2)
-  set(parts_rows_editor 2)
-  set(parts_scene_editor 2)
-  set(parts_scenes_editor 2)
-  set(parts_session 2)
-  set(parts_slice 2)
-  set(parts_tried_editor 3)
-  set(parts_ui_gallery 2)
-  set(parts_view_editor 5)
-endif()
+# These programs take longer than one test may where the processor draws, as on GitHub's machines, and with the
+# sanitizers. So they run in parts: "canvas_editor", "canvas_editor_2" and so on. ./dev knows that "^canvas_editor$"
+# means all of them.
+set(parts_app 2)
+set(parts_actions_editor 2)
+set(parts_bench_editor 4)
+set(parts_canvas_editor 4)
+set(parts_changing_editor 7)
+set(parts_document 2)
+set(parts_editor 3)
+set(parts_limits_editor 3)
+set(parts_menus_editor 2)
+set(parts_pages_editor 9)
+set(parts_project 2)
+set(parts_rows_editor 2)
+set(parts_scene_editor 2)
+set(parts_scenes_editor 2)
+set(parts_session 2)
+set(parts_slice 2)
+set(parts_tried_editor 3)
+set(parts_ui_gallery 2)
+set(parts_view_editor 5)
 
 file(GLOB folders LIST_DIRECTORIES true CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*")
 foreach(folder IN LISTS folders)
