@@ -186,10 +186,10 @@ typedef struct number_call {
 static void apply(number_call *c, double v) {
   v = limit(v, c->desc->min, c->desc->max);
   if (!c->d->editing) {
-    if (v == *c->value) return;
+    if (v == *c->value && !c->mixed) return; // Where values differ, it is new for some of them.
     c->d->editing = true;
     c->d->original = *c->value;
-    c->flags |= SPFX_UI_EDIT_BEGAN;
+    c->flags |= SPFX_UI_EDIT_BEGAN | SPFX_UI_EDIT_CHANGED;
   }
   if (v != c->d->current) c->flags |= SPFX_UI_EDIT_CHANGED;
   c->d->current = *c->value = v;
@@ -551,20 +551,20 @@ typedef struct slider_call {
   ui_slider *d;
   double *value;
   double min, max;
+  bool mixed;
   uint32_t flags;
 } slider_call;
 
 static void slide_to(slider_call *c, double v) {
   v = c->max > c->min ? limit(v, c->min, c->max) : c->min;
-  if (v != *c->value) c->flags |= SPFX_UI_EDIT_CHANGED;
+  if (v != *c->value || (c->mixed && !c->d->editing)) c->flags |= SPFX_UI_EDIT_CHANGED;
   c->d->current = *c->value = v;
 }
 
 // A key or a test: a whole edit at once.
 static void slide_once(slider_call *c, double v) {
-  double before = *c->value;
   slide_to(c, v);
-  if (*c->value != before) c->flags |= SPFX_UI_EDIT_BEGAN | SPFX_UI_EDIT_COMMITTED;
+  if (c->flags & SPFX_UI_EDIT_CHANGED) c->flags |= SPFX_UI_EDIT_BEGAN | SPFX_UI_EDIT_COMMITTED;
 }
 
 static void slider_key(slider_call *c, const ui_event *ev) {
@@ -602,7 +602,7 @@ uint32_t spfx_ui_slider(spfx_ui *ui, const char *name, double *value, double min
   }
   ui_surface *s = ui->building;
   ui_slider *d = ui_widget_state(ui, n, sizeof(*d), slider_drop);
-  slider_call c = {.d = d, .value = value, .min = min, .max = max};
+  slider_call c = {.d = d, .value = value, .min = min, .max = max, .mixed = box.flags & SPFX_UI_MIXED};
   bool disabled = ui_declared_disabled(ui);
   spfx_ui_signal signal = ui_signal_of(s, n);
   if (d->editing) *value = d->current;

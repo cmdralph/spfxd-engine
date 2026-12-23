@@ -419,7 +419,7 @@ bool spfx_ui_combo(spfx_ui *ui, const char *name, int *index, const char *const 
   if (!items) count = 0;
   count = BAS_MAX(count, 0);
   bool disabled = ui_declared_disabled(ui), mixed = box.flags & SPFX_UI_MIXED;
-  int chosen = *index;
+  int before = mixed ? -1 : *index, chosen = before; // Where values differ, picking any of them is a change.
   uint64_t popup = ui_popup_id(ui, "items");
   if (disabled && ui_popup_index(s, popup) >= 0) ui_popup_pop_to(s, ui_popup_index(s, popup));
   if (!disabled && count && ui_signal_of(s, n).activated)
@@ -428,11 +428,11 @@ bool spfx_ui_combo(spfx_ui *ui, const char *name, int *index, const char *const 
   if (ev && ev->action) chosen = acted(ev, chosen, items, count);
   bool open = ui_popup_index(s, popup) >= 0;
   if (open) {
-    int picked = combo_list(ui, n, name, items, count, mixed ? -1 : chosen, popup);
+    int picked = combo_list(ui, n, name, items, count, chosen, popup);
     if (picked >= 0) chosen = picked;
     open = picked < 0;
   }
-  bool changed = chosen != *index;
+  bool changed = chosen != before;
   if (changed) *index = chosen;
 
   bool dash = mixed && !changed;

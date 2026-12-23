@@ -7,18 +7,20 @@ typedef struct panel {
   double value, amount, level;
   spfx_ui_number_desc desc;
   story number, slider;
-  bool hidden, disabled;
+  bool hidden, disabled, mixed;
   int locks, unlocks;
 } panel;
 
 static void build(spfx_ui *ui, void *user) {
   panel *a = user;
   spfx_ui_box off = {.flags = a->disabled ? SPFX_UI_DISABLED : 0u};
+  uint32_t mixed = a->mixed ? SPFX_UI_MIXED : 0u;
+  a->desc.box.flags = mixed;
   spfx_ui_begin(ui, &off);
   note(&a->number, spfx_ui_number(ui, "Speed", &a->value, &a->desc));
   if (!a->hidden)
-    note(&a->slider,
-         spfx_ui_slider(ui, "Volume", &a->level, 0, 10, &(spfx_ui_box){.width = SPFX_UI_PT(216)}));
+    note(&a->slider, spfx_ui_slider(ui, "Volume", &a->level, 0, 10,
+                                    &(spfx_ui_box){.width = SPFX_UI_PT(216), .flags = mixed}));
   spfx_ui_button(ui, "Other", NULL);
   spfx_ui_end(ui);
 }
@@ -197,6 +199,36 @@ TEST(typing_over_a_focused_number_replaces_it) {
   CHECK_NEAR(a.value, 4, 0);
   CHECK_STR(a.number.text, "BC K");
   SEES(&f, "focused");
+  ui_fixture_close(&f);
+}
+
+// The value it is given is one of several, so for the others it is a new one.
+TEST(what_is_shown_as_different_can_be_set_to_the_value_it_is_given) {
+  panel a = {.value = 5, .level = 5, .mixed = true, .desc = {.min = 0, .max = 6, .step = 1}};
+  ui_fixture f;
+  open_panel(&f, &a);
+  CHECK(act(&f, "Speed", SPFX_UI_ACT_FOCUS, NULL));
+  write_text(&f, "5");
+  press(&f, SPFX_UI_KEY_ENTER, 0);
+  settle(&f);
+  CHECK_STR(a.number.text, "BC K");
+  CHECK_NEAR(a.value, 5, 0);
+  write_text(&f, "5");
+  press(&f, SPFX_UI_KEY_ESCAPE, 0); // Given up, so everything goes back.
+  settle(&f);
+  CHECK_STR(a.number.text, "BC K BC CX");
+  press(&f, SPFX_UI_KEY_ENTER, 0); // Nothing was typed.
+  press(&f, SPFX_UI_KEY_ENTER, 0);
+  CHECK_STR(a.number.text, "BC K BC CX");
+  CHECK(act(&f, "Volume", SPFX_UI_ACT_SET_VALUE, "5"));
+  CHECK_STR(a.slider.text, "BCK");
+  a.mixed = false;
+  spfx_ui_invalidate(f.ui, f.surface);
+  settle(&f);
+  CHECK(act(&f, "Volume", SPFX_UI_ACT_SET_VALUE, "5"));
+  CHECK(act(&f, "Speed", SPFX_UI_ACT_SET_VALUE, "5"));
+  CHECK_STR(a.slider.text, "BCK");
+  CHECK_STR(a.number.text, "BC K BC CX");
   ui_fixture_close(&f);
 }
 

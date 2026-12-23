@@ -100,8 +100,8 @@ enum {                           // spfx_ui_box.flags
   SPFX_UI_MONOSPACE = 1u << 11,
   SPFX_UI_TABULAR = 1u << 12,       // Digits of equal width, so a changing number does not jitter.
   SPFX_UI_SHOW_CONTROLS = 1u << 13, // Draws direction-override characters visibly (file names).
-  SPFX_UI_MIXED = 1u << 14,         // Several values selected: a dash until edited.
-  SPFX_UI_MODAL = 1u << 15,         // Popups: dims and blocks what is behind.
+  SPFX_UI_MIXED = 1u << 14, // Several values selected: a dash until edited, also to the value that is given.
+  SPFX_UI_MODAL = 1u << 15, // Popups: dims and blocks what is behind.
   SPFX_UI_GLUE = 1u << 16, // In a wrapping ROW: stays with the box before it, no gap and no new line between.
   // The box stays at the top of the scrolling box around it (SPFX_UI_SCROLL_Y) for as long as its parent box
   // is in view, and is pushed out by the parent's end: a section's heading. It draws over what scrolls and

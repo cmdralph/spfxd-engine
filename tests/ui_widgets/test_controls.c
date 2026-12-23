@@ -211,6 +211,14 @@ TEST(a_mixed_choice_shows_no_item_until_one_is_picked) {
   LACKS(&f, "pos=1/3 focused checked");
   click(&f, "Two");
   CHECK_INT(a.mode, 1);
+  CHECK_INT(a.mode_changes, 1);
+  click(&f, "Mode"); // The one it is given is new for the others.
+  click(&f, "Two");
+  CHECK_INT(a.mode, 1);
+  CHECK_INT(a.mode_changes, 2);
+  click(&f, "Mode");
+  press(&f, SPFX_UI_KEY_ESCAPE, 0);
+  CHECK_INT(a.mode_changes, 2);
   ui_fixture_close(&f);
 }
 
