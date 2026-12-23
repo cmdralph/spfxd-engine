@@ -525,6 +525,20 @@ TEST(a_press_that_closes_a_popup_is_no_first_click) {
   counted(&s, 10, 30, 2, false);
   CHECK_INT(s.things[1].activated, 1);
   CHECK_INT(s.things[1].doubled, 0);
+  // Also where the same box was clicked before the popup opened, and with a finger.
+  for (int touch = 0; touch < 2; touch++) {
+    counted(&s, 10, 30, 1, touch);
+    s.things[1].activated = s.things[1].doubled = 0;
+    s.open_popup = true;
+    ui_step(&s.f);
+    CHECK_INT(ui_inner(&s.f)->popup_count, 1);
+    counted(&s, 10, 30, 1, touch);
+    counted(&s, 10, 30, 2, touch);
+    CHECK_INT(s.things[1].activated, 1);
+    CHECK_INT(s.things[1].doubled, 0);
+    counted(&s, 10, 30, 3, touch); // This is the second one on it.
+    CHECK_INT(s.things[1].doubled, 1);
+  }
   ui_fixture_close(&s.f);
 }
 

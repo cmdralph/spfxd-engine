@@ -119,7 +119,7 @@ static int popup_around(const ui_surface *s, const ui_node *n) {
 static uint8_t count_clicks(ui_surface *s, const spfx_ui_event *e, uint64_t on) {
   uint8_t clicks = e->clicks ? e->clicks : 1;
   bool there = hypotf(s->pointer.x - s->press_at.x, s->pointer.y - s->press_at.y) <= UI_SLOP_CLICK;
-  if (s->touch || clicks <= s->press_earlier) s->press_earlier = 0; // The platform began again.
+  if (clicks <= s->press_earlier) s->press_earlier = 0; // The platform began again.
   if (!s->touch && !there && on != s->press_on) s->press_earlier = clicks - 1;
   return clicks - s->press_earlier;
 }
@@ -142,7 +142,14 @@ static bool route_press(spfx_ui *ui, ui_surface *s, const ui_event *ev) {
     const ui_popup *modal = ui_modal(s);
     int keep = BAS_MAX(inside, modal ? (int)(modal - s->popups) : -1) + 1;
     if (keep < s->popup_count) ui_popup_pop_to(s, keep);
-    if (inside < 0) return false; // Closing was all it did.
+    if (inside < 0) {
+      // Closing was all it did. The next press is a first one, also on what was clicked before.
+      if (e->button == 0) {
+        s->press_earlier = e->clicks ? e->clicks : 1;
+        s->press_on = 0;
+      }
+      return false;
+    }
   }
   if (!hit.node || e->button == 2) return false;
   ui_node *target = ui_click_target(s, hit.node);
