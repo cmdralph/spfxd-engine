@@ -59,8 +59,8 @@ static void one_wrong(look *l, size_t index) {
   const ses_problem *p = &l->problems[index];
   const char *what = p->count > 1 ? look_text(l, "%s (× %d)", p->what, p->count) : p->what;
   float line = spfx_ui_points(l->ui, SPFX_UI_N_CONTROL_H);
-  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "problem",
-                                      .key = p->key,
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "trouble",
+                                      .key = p->key, // Its ids are those of the card, which says more.
                                       .label = what,
                                       .role = SPFX_UI_ROLE_GROUP,
                                       .layout = SPFX_UI_ROW,
@@ -71,7 +71,7 @@ static void one_wrong(look *l, size_t index) {
                                      .style = l->classes[LOOK_ALARM],
                                      .role = SPFX_UI_ROLE_HIDDEN,
                                      .height = SPFX_UI_PT(line)});
-  look_prose_begin(l, "words", what);
+  look_prose_begin(l, "what", what);
   look_prose(l, what);
   if (p->fix) {
     look_gap(l, 2);

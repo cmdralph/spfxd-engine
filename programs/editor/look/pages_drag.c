@@ -111,8 +111,9 @@ static void go_on(look *l, spfx_rect list, spfx_vec2 p) {
     return;
   }
   if (l->clock - l->drag.scrolled < EDGE_EVERY) return;
-  int64_t row = (int64_t)floorf(((up ? list.y : list.y + list.h) - l->index_at.origin.y) / l->index_at.row);
-  row += up ? -1 : 0;
+  // The row that is cut at that edge comes wholly into view.
+  float edge = up ? list.y : list.y + list.h - 1;
+  int64_t row = (int64_t)floorf((edge - l->index_at.origin.y) / l->index_at.row);
   if (row < 0 || row >= (int64_t)l->index_at.rows) return;
   l->drag.scrolled = l->clock;
   spfx_ui_list_reveal(l->ui, l->index_at.list, row);

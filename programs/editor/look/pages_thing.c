@@ -90,8 +90,7 @@ static const char *a_kind(const look *l) {
 static const char *what_it_is(look *l) {
   size_t things = l->node_count - 1;
   // What a change means just now matters more than what the thing is, which hasn't changed.
-  if (l->chosen_count && l->play != SES_EDITING)
-    return "The game is running. What you change is only tried until you keep it.";
+  if (l->chosen_count && l->play != SES_EDITING) return "The game is running. What you change is only tried.";
   if (!l->chosen_count && !things) return look_text(l, "An empty scene of %s.", ses_project_name(l->ses));
   if (!l->chosen_count)
     return look_text(l, "A scene of %s with %s in it.", ses_project_name(l->ses),
@@ -133,20 +132,31 @@ static void what_line(look *l) {
   look_ask(l, LOOK_DO_SWITCH, 1); // The one in `wanted`, which needn't be chosen.
 }
 
-void look_pages_head(look *l) {
+void look_pages_head(look *l, bool narrow) {
   look_prose_part(l, "top", 0);
-  where_it_lies(l);
-  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "title",
-                                      .role = SPFX_UI_ROLE_GROUP,
-                                      .layout = SPFX_UI_ROW,
-                                      .align = SPFX_UI_CENTER,
-                                      .gap = LOOK_TOKEN(SPACE_S),
-                                      .width = SPFX_UI_GROW,
-                                      .height = {.kind = SPFX_UI_SIZE_FIT, .min = NAME_H}});
+  // Under a narrow window's scene there is no height to keep an empty line in.
+  bool bare = narrow && !l->chosen_count;
+  if (!bare) where_it_lies(l);
+  spfx_ui_begin(l->ui,
+                &(spfx_ui_box){.id = "title",
+                               .role = SPFX_UI_ROLE_GROUP,
+                               .layout = SPFX_UI_ROW,
+                               .align = SPFX_UI_START, // A long name has the "..." beside its first line.
+                               .gap = LOOK_TOKEN(SPACE_S),
+                               .width = SPFX_UI_GROW,
+                               .height = {.kind = SPFX_UI_SIZE_FIT, .min = NAME_H}});
   look_name(l, l->classes[LOOK_NAME], true);
-  look_off_word(l);
-  if (l->chosen_count) look_thing_more(l); // The name fills the line, so this stands at the column's end.
+  if (l->chosen_count > 1) look_off_word(l); // Of one thing the sentence below says it.
+  if (l->chosen_count) {                     // The name fills the line, so this stands at the column's end.
+    spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "more",
+                                        .layout = SPFX_UI_ROW,
+                                        .align = SPFX_UI_CENTER,
+                                        .height = SPFX_UI_PT(NAME_H)});
+    look_thing_more(l);
+    spfx_ui_end(l->ui);
+  }
   spfx_ui_end(l->ui);
+  if (bare) look_scene_list(l);
   what_line(l);
   spfx_ui_end(l->ui);
 }

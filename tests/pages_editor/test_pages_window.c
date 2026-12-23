@@ -1,6 +1,8 @@
 // The screen in windows of other sizes: what gives way, and that nothing is lost or pushed outside.
 #include "pages.h"
 
+#include <math.h>
+
 static float page_from(desk *d) {
   spfx_rect line = {0};
   desk_find(d, "Width of the page", &line);
@@ -10,14 +12,14 @@ static float page_from(desk *d) {
 TEST(the_page_takes_its_share_and_stops_growing) {
   static const struct {
     int width, height;
-    float page;
-  } sizes[] = {{1280, 720, 563}, {1440, 900, 633}, {2560, 1440, 700}};
+    float page, list; // The list is half a row, whole rows and half a row.
+  } sizes[] = {{1280, 720, 563, 210}, {1440, 900, 633, 240}, {2560, 1440, 700, 240}};
   for (size_t i = 0; i < LOOK_COUNT(sizes); i++) {
     desk d;
     if (!desk_open_sized(&d, "wide", LOOK_PAGES, sizes[i].width, sizes[i].height)) return;
     CHECK_NEAR((float)sizes[i].width - page_from(&d), sizes[i].page, 1);
     spfx_rect list, bar;
-    if (desk_find(&d, "Everything in the scene", &list)) CHECK_NEAR(list.h, 7 * 30, 1);
+    if (desk_find(&d, "Everything in the scene", &list)) CHECK_NEAR(list.h, sizes[i].list, 0.5);
     if (desk_find(&d, "controls", &bar)) CHECK(bar.x + bar.w <= (float)sizes[i].width - sizes[i].page);
     desk_close(&d);
   }
@@ -39,23 +41,40 @@ TEST(the_index_fills_a_column_before_the_next_begins) {
   if (!desk_open_sized(&d, "columns", LOOK_PAGES, 2560, 1440)) return;
   // There is room for all of them, so the columns are seven rows long and not as short as they could be.
   column_begins(&d, "index/Camera", "index/High ledge");
-  CHECK(!desk_has(&d, "index/goes on"));
-  CHECK(!desk_has(&d, "index/goes back"));
   desk_close(&d);
 }
 
-TEST(a_scrolled_index_fades_where_it_goes_on_and_where_it_was) {
+// Where the first row of the list would be if it began here: rows are cut in their middle at both ends, so
+// whole rows begin 15 below the upper edge.
+static void check_rests(desk *d, const char *when) {
+  spfx_rect list;
+  if (!desk_find(d, "Everything in the scene", &list)) return;
+  float origin = d->look->index_at.origin.y, row = 30;
+  float over = fmodf(list.y + row / 2 - origin, row);
+  if (over > 0.5f && over < row - 0.5f)
+    test_fail(__FILE__, __LINE__, "%s: the list rests %.1f into a row", when, (double)over);
+}
+
+TEST(the_index_rests_with_rows_cut_in_their_middle) {
   desk d;
-  if (!desk_open_sized(&d, "fades", LOOK_PAGES, 900, 700)) return;
-  CHECK(desk_has(&d, "index/goes on"));
-  CHECK(!desk_has(&d, "index/goes back")); // It begins here.
+  if (!desk_open_sized(&d, "rests", LOOK_PAGES, 900, 700)) return;
+  spfx_rect list, one;
+  if (desk_find(&d, "Everything in the scene", &list) && desk_find(&d, "index/Camera", &one))
+    CHECK_NEAR(one.y - list.y, 15, 0.5); // Three whole rows and half of the next.
   desk_select(&d, "Lantern");
-  desk_frames(&d, 10);
-  CHECK(desk_has(&d, "index/goes back"));
-  CHECK(desk_has(&d, "index/goes on"));
-  spfx_rect list, chosen;
-  if (desk_find(&d, "Everything in the scene", &list) && desk_find(&d, "index/Lantern", &chosen))
-    CHECK_NEAR(chosen.y + chosen.h / 2, list.y + list.h / 2, 2); // Between the two fades.
+  desk_frames(&d, 30);
+  if (desk_find(&d, "Everything in the scene", &list) && desk_find(&d, "index/Lantern", &one)) {
+    CHECK(one.y >= list.y + 14.5f && one.y + one.h <= list.y + list.h - 14.5f);
+    check_rests(&d, "after showing what was chosen");
+    // A wheel moves by less or more than a row; it settles on one.
+    static const float notches[] = {-1, -0.2f, 0.4f, 1};
+    for (size_t i = 0; i < LOOK_COUNT(notches); i++) {
+      desk_move(&d, list.x + list.w / 2, list.y + list.h / 2);
+      desk_wheel(&d, 0, notches[i]);
+      desk_frames(&d, 40);
+      check_rests(&d, "after the wheel");
+    }
+  }
   desk_close(&d);
 }
 
@@ -67,7 +86,7 @@ TEST(under_1000_the_page_goes_under_the_scene) {
   if (desk_find(&d, "Everything in the scene", &list) && desk_find(&d, "controls", &bar) &&
       desk_find(&d, "text", &text)) {
     CHECK(d.look->scene.y + d.look->scene.h <= bar.y + 1);
-    CHECK_NEAR(list.h, 3 * 30, 1);
+    CHECK_NEAR(list.h, 4 * 30, 0.5); // Three rows and two halves.
     CHECK(list.y >= bar.y + bar.h - 1);
     CHECK(text.y >= list.y + list.h);
     CHECK(text.x + text.w <= 900);

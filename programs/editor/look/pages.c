@@ -7,11 +7,13 @@
 #define TEXT_W      620.0f
 #define EDGE        40.0f
 #define NARROW      1000.0f // Below this the page is under the scene.
-#define INDEX_ROWS  7       // At every size, so that the scene keeps the rest.
+#define INDEX_SHARE 0.3f    // Of the window's height, in whole rows:
+#define INDEX_ROWS  8       // half a row, seven rows and half a row, or fewer in a low window.
 #define INDEX_LEAST 90.0f
 #define INDEX_MOST  420.0f
 #define SCENE_LEAST 200.0f // What a dragged index leaves of the scene.
-#define SHORT_INDEX 106.0f // Three rows: what is chosen, and what the fade lies on.
+#define SHORT_INDEX 120.0f // Three rows, with half a row on either side.
+#define NARROW_TOP  16.0f  // Above the page under the scene, where every line counts.
 #define UNSEEN      0.999f
 
 // The page of a thing says what is wrong with it on top. On the scene's page the problems are one line each,
@@ -46,7 +48,7 @@ static float fading(look *l, spfx_ui_id stays) {
   return fminf(fmaxf(turn - at, 0), UNSEEN);
 }
 
-static void page(look *l, spfx_ui_size width, float fade) {
+static void page(look *l, spfx_ui_size width, float fade, bool narrow) {
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "page",
                                       .key = l->page_about, // Another thing's page starts at its top.
                                       .label = l->title,
@@ -54,13 +56,13 @@ static void page(look *l, spfx_ui_size width, float fade) {
                                       .width = width,
                                       .height = SPFX_UI_GROW,
                                       .pad_x = SPFX_UI_PT(EDGE),
-                                      .pad_y = SPFX_UI_PT(EDGE - 8),
+                                      .pad_y = SPFX_UI_PT(narrow ? NARROW_TOP : EDGE - 8),
                                       .flags = SPFX_UI_SCROLL_Y});
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "text",
                                       .width = {.kind = SPFX_UI_SIZE_GROW, .value = 1, .max = TEXT_W},
                                       .gap = LOOK_TOKEN(SPACE_XL),
                                       .fade = fade});
-  look_pages_head(l);
+  look_pages_head(l, narrow);
   troubles(l);
   if (!l->chosen_count) look_pages_scene(l);
   look_pages_thing(l);
@@ -75,7 +77,7 @@ static void one_below_the_other(look *l, float wide, float high, float fade) {
   // The field for finding is added to the three rows, not taken from them: the page below can give it.
   look_index(l, wide, SHORT_INDEX + (l->finding ? look_index_find_height(l) : 0));
   spfx_ui_separator(l->ui);
-  page(l, SPFX_UI_GROW, fade);
+  page(l, SPFX_UI_GROW, fade, true);
 }
 
 static void side_by_side(look *l, float wide, float high, float fade) {
@@ -84,9 +86,10 @@ static void side_by_side(look *l, float wide, float high, float fade) {
   float page_width =
       kept[1] > 0 ? fminf(fmaxf(kept[1], PAGE_LEAST), most) : floorf(fminf(wide * PAGE_SHARE, most));
   float row = spfx_ui_points(l->ui, SPFX_UI_N_ROW_H), bar = spfx_ui_points(l->ui, SPFX_UI_N_BAR_H);
-  float rows = INDEX_ROWS * row + 2 * spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S);
-  float height = kept[0] > 0 ? kept[0] : rows;
-  height = fminf(height, fmaxf(INDEX_LEAST, high - bar - SCENE_LEAST));
+  float height =
+      kept[0] > 0 ? roundf(kept[0] / row) * row : fminf(floorf(high * INDEX_SHARE / row), INDEX_ROWS) * row;
+  // In whole rows, and the scene takes or gives the difference.
+  height = floorf(fminf(height, fmaxf(INDEX_LEAST, high - bar - SCENE_LEAST)) / row) * row;
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "left", .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
   look_scene(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
   look_pages_bar(l);
@@ -94,7 +97,7 @@ static void side_by_side(look *l, float wide, float high, float fade) {
   look_index(l, wide - page_width, height);
   spfx_ui_end(l->ui);
   look_divider(l, "Width of the page", SPFX_UI_END, &kept[1], page_width, PAGE_LEAST, most);
-  page(l, SPFX_UI_PT(page_width), fade);
+  page(l, SPFX_UI_PT(page_width), fade, false);
 }
 
 void look_pages(look *l) {

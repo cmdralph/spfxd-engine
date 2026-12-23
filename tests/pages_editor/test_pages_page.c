@@ -93,7 +93,7 @@ TEST(while_the_game_runs_the_pages_say_to_stop_first) {
   desk_select(&d, "Fox");
   says(&d, "A sprite with the script Fox.");
   desk_play(&d);
-  says(&d, "The game is running. What you change is only tried until you keep it.");
+  says(&d, "The game is running. What you change is only tried.");
   CHECK(!desk_shows(&d, "A sprite with the script Fox."));
   says(&d, "Stop the game to change more than these values. Stop");
   CHECK(!desk_has(&d, "add part"));
@@ -346,17 +346,17 @@ TEST(the_scene_s_page_says_what_is_wrong_and_leads_there) {
   desk d;
   if (!desk_open(&d, "wrong", LOOK_PAGES, LOOK_LIGHT, 1)) return;
   says(&d, "What is wrong");
-  CHECK(desk_has(&d, "wrong/problem/go"));
-  CHECK(!desk_has(&d, "trouble")); // The card is for the page of the thing itself.
+  CHECK(desk_has(&d, "wrong/trouble/go"));
+  CHECK(!desk_has(&d, "trouble/hint")); // The card is for the page of the thing itself.
   CHECK(!desk_has(&d, "wrong/more"));
-  press(&d, "wrong/problem/go");
+  press(&d, "wrong/trouble/go");
   CHECK_STR(desk_chosen(&d), "Signpost");
   CHECK(desk_has(&d, "trouble"));
   CHECK(!desk_shows(&d, "What is wrong"));
   pages_choose_nothing(&d);
-  press(&d, "wrong/problem/fix");
+  press(&d, "wrong/trouble/fix");
   CHECK(!desk_shows(&d, "What is wrong")); // Nothing is, any more.
-  CHECK(!desk_has(&d, "wrong/problem/fix"));
+  CHECK(!desk_has(&d, "wrong/trouble/fix"));
   desk_close(&d);
 }
 

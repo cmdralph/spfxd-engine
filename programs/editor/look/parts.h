@@ -443,6 +443,8 @@ struct look {
   int bar_level;         // How much has left the line under the scene for want of room.
   uint64_t index_cursor; // The entry of the index that the keyboard is on.
   bool index_go;         // It gets the keyboard with this build.
+  float index_scroll;    // How far the index is scrolled,
+  double index_still;    // and since when, by look.clock, it hasn't moved.
   struct {               // Where the columns of the index were laid out, for what is dragged over them.
     spfx_ui_id box, list;
     spfx_vec2 origin; // Of the first column's first row, also while that is scrolled away.
@@ -791,7 +793,7 @@ look_do look_para_show(look *l, const char *id, const look_para *p);
 void look_prose_prop(look *l, const look_prop *p);
 
 void look_pages_bar(look *l);                       // The line under the scene.
-void look_pages_head(look *l);                      // Where it lies, the name, what it is.
+void look_pages_head(look *l, bool narrow);         // Where it lies, the name, what it is.
 void look_pages_thing(look *l);                     // What the page says about its thing.
 bool look_pages_says(const look *l, size_t change); // The page shows this tried value with its ways out.
 void look_pages_scene(look *l);                     // And about the scene, with nothing chosen.
