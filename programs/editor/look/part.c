@@ -36,15 +36,39 @@ static size_t lines(look *l, look_pick **out) {
   return count;
 }
 
+// The last row of the table: the plus stands where other rows have the mark of a set value, and the words
+// where they have their label.
+static bool table_row(look *l, const spfx_ui_box *button) {
+  spfx_ui_box row = *button;
+  row.label = "Add a component";
+  row.icon = 0;
+  row.role = SPFX_UI_ROLE_BUTTON;
+  row.style = l->classes[LOOK_ROW];
+  row.layout = SPFX_UI_ROW;
+  row.align = SPFX_UI_CENTER;
+  row.width = SPFX_UI_GROW;
+  row.height = LOOK_TOKEN(ROW_H);
+  row.flags |= SPFX_UI_CLICKABLE | SPFX_UI_FOCUSABLE;
+  spfx_ui_begin(l->ui, &row);
+  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "plus",
+                                     .icon = SPFX_UI_ICON_PLUS,
+                                     .style = SPFX_UI_STYLE_MUTED,
+                                     .width = SPFX_UI_PT(LOOK_MARK_W),
+                                     .role = SPFX_UI_ROLE_HIDDEN});
+  spfx_ui_label(l->ui, row.label, &(spfx_ui_box){.id = "words", .width = SPFX_UI_GROW});
+  spfx_ui_end(l->ui);
+  return spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui)).activated;
+}
+
 void look_add_part(look *l, uint16_t style) {
   const char *why = NULL;
   bool can = look_can(l, LOOK_DO_ADD_PART, &why);
-  if (spfx_ui_button(l->ui, "Add a component",
-                     &(spfx_ui_box){.id = "add part",
-                                    .icon = style == SPFX_UI_STYLE_LINK ? 0 : SPFX_UI_ICON_PLUS,
-                                    .style = style,
-                                    .tip = look_tip(l, LOOK_DO_ADD_PART, "Add a component"),
-                                    .flags = can ? 0 : SPFX_UI_DISABLED}))
+  spfx_ui_box box = {.id = "add part",
+                     .icon = style == SPFX_UI_STYLE_LINK ? 0 : SPFX_UI_ICON_PLUS,
+                     .style = style,
+                     .tip = look_tip(l, LOOK_DO_ADD_PART, "Add a component"),
+                     .flags = can ? 0 : SPFX_UI_DISABLED};
+  if (l->way == LOOK_BENCH ? table_row(l, &box) : spfx_ui_button(l->ui, "Add a component", &box))
     look_ask(l, LOOK_DO_ADD_PART, 0);
   bool open = look_list_opens(l, LOOK_LIST_PART);
   int64_t chosen = look_pick_list(

@@ -39,15 +39,17 @@ Common rules are in `../design.md`. This file says only what is different here.
   * The last row of the table is "Add a component", as high as any row, with a plus where the mark of a set value is.
 * **Strip**, bottom, 26 high when closed: the latest problem in one line, its fix, and the count. It opens to 180 (100 to
   half the window) as a list with the newest on top. Two kinds of rows on the same three edges:
-  * A problem: its sign, the sentence, muted under it what to do, and the ways out; at the right end, in `TEXT_S`, the
-    place ("dusk, Signpost") as a link.
+  * A problem takes two rows of 22: its sign, the sentence, and at the right end, in `TEXT_S`, the place ("dusk,
+    Signpost") as a link; under the sentence, muted, what to do, and behind it the fix. A long sentence is cut, with all
+    of it in the tooltip. Without anything to do there is no second row.
   * **What a script printed**: one line, muted, no sign; in front of it the time of the game in `TEXT_S` with digits of
     equal width, `12.4 s`, in the column of the signs (48 wide); at the right end the place as a link, "player.luau, line
     12". The same line again counts up, "× 12", instead of filling the list. Long lines are cut, with all of it in the
     tooltip.
   * Under everything that a play printed, a line across the list says "Played at 14:02" in `TEXT_S`, because the newest
     is on top. What the play before printed comes below that line and goes with the next play.
-  * Its head says "2 problems, 14 printed lines", with "Clear" at the right for the printed ones. The list stays at the
+  * Its head says "2 problems, 14 printed lines", only what there is, or "No problems", with "Clear" at the right for the
+    printed ones. A line that came twelve times is one line. The list stays at the
     top, with its newest line, unless it was scrolled away.
 * The name of a missing file runs on into the second column while that is empty, because it is what to look for.
 * **Nothing selected**: a scene has no values of its own today, so the table shows none and has no column titles. The
@@ -59,7 +61,9 @@ Common rules are in `../design.md`. This file says only what is different here.
 ## Playing and problems
 
 * The outline keeps its rows and order. Things made by the game come at the end, with a muted name.
-* All changes together: the header of the Saved column says "3 changed", with Keep all and Discard all.
+* All changes together: "Discard all" and "Keep 3" stand in the header of the properties, before its "…", also when what
+  was changed is about other things or nothing is chosen. Nothing appears in the table for it, so no row moves. The name
+  gets shorter for them, but keeps 64.
 * A new problem never opens the strip. Its line in the closed strip turns to the danger colour and stays until seen.
 
 ## Motion
@@ -75,8 +79,11 @@ hairlines, no shadows, corners of 4 on controls and none on panels.
 ## Sizes
 
 * 1280 × 720: outline 200, properties 312, the scene keeps 768.
-* 900 × 700: outline 180, properties 280, the scene keeps 440. The step of the magnet goes from the top bar first, then
-  the word after the scene's name; both are still in the menu and in the window's title.
+* 900 × 700: outline 180, properties 280, the scene keeps 440. In between, up to 1280, the
+  same two widths as here; from 1440, those of "The screen".
+* Nothing leaves the top bar while there is room. What would come closer than 16 to Play goes: at the right the step of
+  the magnet, at the left the word after the scene's name. Both are still in the menu and in the window's title. It is
+  reckoned with the widest words there can be ("Playing a copy 1:00:00"), so that nothing comes and goes by itself.
 * From 1700 the scene takes the extra width. At 2560 × 1440 nothing else changes: the panels don't grow, because the eye
   would have to travel from a name to its value.
 * Every divider drags, and a double click on it puts it back. What a person dragged wins over the widths above as long
