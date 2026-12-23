@@ -1,5 +1,6 @@
 // Going through the problems, and where the strip leads.
 #include "helpers.h"
+#include "ui/internal.h"
 
 #include <SDL3/SDL.h>
 
@@ -259,6 +260,16 @@ TEST(a_note_that_nobody_printed_is_a_sentence_with_its_hint) {
   desk_frames(&d, 4);
   CHECK(desk_shows(&d, "1 problem")); // The signpost's, and no printed line.
   CHECK(desk_shows(&d, "Saving moves its settings file too."));
+  // A triangle, in whatever colour, would say that something is wrong. The signpost's is above it.
+  spfx_ui_id first = spfx_ui_find(d.look->ui, d.look->screen, "lines/sign");
+  const ui_node *sign = ui_find_node(d.look->ui, first.id, NULL);
+  CHECK(sign && sign->decl.box.icon == SPFX_UI_ICON_PROBLEM);
+  desk_select(&d, "Signpost");
+  CHECK(ses_delete_selection(d.ses));
+  redraw(&d);
+  first = spfx_ui_find(d.look->ui, d.look->screen, "lines/sign");
+  sign = ui_find_node(d.look->ui, first.id, NULL);
+  CHECK(sign && sign->decl.box.icon == SPFX_UI_ICON_INFO);
   CHECK(desk_press(&d, "latest/clear"));
   desk_frames(&d, 4);
   CHECK(!desk_shows(&d, "Saving moves its settings file too."));

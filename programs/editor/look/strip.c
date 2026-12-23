@@ -115,9 +115,10 @@ static void sign_column(look *l, spfx_ui_icon icon, uint16_t style) {
 // ---- The rows ----
 
 static void said(look *l, spfx_ui_id row, const ses_problem *p, size_t index) {
-  sign_column(l, SPFX_UI_ICON_PROBLEM,
-              p->severity == SPFX_NOTE ? SPFX_UI_STYLE_MUTED : l->classes[LOOK_ALARM]);
-  words_of(l, row, "what", p->what, p->severity == SPFX_NOTE ? SPFX_UI_STYLE_MUTED : 0);
+  bool note = p->severity == SPFX_NOTE;
+  sign_column(l, note ? SPFX_UI_ICON_INFO : SPFX_UI_ICON_PROBLEM,
+              note ? SPFX_UI_STYLE_MUTED : l->classes[LOOK_ALARM]);
+  words_of(l, row, "what", p->what, note ? SPFX_UI_STYLE_MUTED : 0);
   count(l, p);
   rest_of(l, row);
   place(l, p, index);
