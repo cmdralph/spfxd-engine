@@ -115,7 +115,8 @@ void look_section_name(look *l, const look_section *s) {
                                       .gap = LOOK_TOKEN(SPACE_XS),
                                       .width = SPFX_UI_GROW,
                                       .height = LOOK_TOKEN(ROW_H)});
-  look_gap(l, 10); // With the gap behind it, where the labels begin.
+  // With the gap behind it, where the labels begin.
+  look_gap(l, LOOK_MARK_W - spfx_ui_points(l->ui, SPFX_UI_N_SPACE_XS));
   const char *name = s->name;
   if (s->script) { // It often has the thing's own name, so it says what it is.
     name = look_text(l, "%s script", s->name);
