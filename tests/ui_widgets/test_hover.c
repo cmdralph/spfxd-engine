@@ -89,17 +89,21 @@ static const ui_node *row_of(ui_fixture *f, kind k, int index) {
   return ui_at(s, s->root);
 }
 
-// Whether a fill covers all of the row.
-static bool filled(ui_fixture *f, const ui_node *row) {
+// Of the fill that covers all of the row, all its parts added up. 0: there is none.
+static float lightness(ui_fixture *f, const ui_node *row) {
   const ui_draw_list *list = ui_surface_list(f->ui, f->surface);
   spfx_rect r = row->rect;
   for (uint32_t i = 0; i < list->quad_count; i++) {
     const ui_quad *q = &list->quads[i];
     if (q->kind == UI_QUAD_BOX && q->color[3] > 0 && q->rect[0] == r.x && q->rect[1] == r.y &&
         q->rect[2] == r.x + r.w && q->rect[3] == r.y + r.h)
-      return true;
+      return (float)q->color[0] + (float)q->color[1] + (float)q->color[2] + (float)q->color[3];
   }
-  return false;
+  return 0;
+}
+
+static bool filled(ui_fixture *f, const ui_node *row) {
+  return lightness(f, row) > 0;
 }
 
 static void faded(ui_fixture *f) {
@@ -140,5 +144,40 @@ TEST(a_resting_pointer_paints_nothing_while_keys_or_a_pad_lead) {
       ui_fixture_close(&f);
       spfx_ui_tree_destroy(a.tree);
     }
+  }
+}
+
+// Two things side by side in each row of a list.
+static void build_pairs(spfx_ui *ui, void *user) {
+  spfx_ui_look still = {.fill = {.token = SPFX_UI_C_SURFACE_1}};
+  spfx_ui_style pairs = {.normal = still, .hover = still, .pressed = still};
+  spfx_ui_begin(ui, UI_BOX(.width = SPFX_UI_GROW, .height = SPFX_UI_GROW));
+  spfx_ui_list_begin(
+      ui, "Pairs",
+      &(spfx_ui_list_desc){.box = {.height = SPFX_UI_PT(200)},
+                           .count = 2,
+                           .row_style = *(bool *)user ? spfx_ui_style_set(ui, "pairs", &pairs) : 0});
+  int64_t row;
+  while (spfx_ui_list_next(ui, &row))
+    for (int i = 0; i < 2; i++)
+      spfx_ui_button(ui, names[row * 2 + i], UI_BOX(.style = SPFX_UI_STYLE_QUIET, .width = SPFX_UI_GROW));
+  spfx_ui_list_end(ui);
+  spfx_ui_end(ui);
+}
+
+TEST(a_row_with_a_style_of_its_own_lights_up_only_where_the_pointer_is) {
+  for (int round = 0; round < 2; round++) {
+    bool own = round;
+    ui_fixture f;
+    ui_fixture_open(&f, 300, 300, build_pairs, &own);
+    settle(&f);
+    float before = lightness(&f, row_of(&f, LIST, 0));
+    const spfx_rect at = row_of(&f, BUTTONS, 1)->rect;
+    pointer(&f, SPFX_UI_EVENT_POINTER_MOVE, at.x + at.w / 2, at.y + at.h / 2);
+    faded(&f);
+    CHECK(filled(&f, row_of(&f, BUTTONS, 1)));
+    CHECK(!filled(&f, row_of(&f, BUTTONS, 0)));
+    CHECK_INT(lightness(&f, row_of(&f, LIST, 0)) != before, !own);
+    ui_fixture_close(&f);
   }
 }

@@ -100,7 +100,9 @@ typedef struct spfx_ui_list_desc {
   spfx_ui_size row_height;                  // Zero means the ROW_H token.
   uint64_t (*key)(void *user, int64_t row); // Stable row identity; NULL uses the row number.
   void *user;
-  bool stick_to_end; // Logs: follows new rows while scrolled to the end.
+  bool stick_to_end;  // Logs: follows new rows while scrolled to the end.
+  uint16_t row_style; // Of every row; 0: its usual one. For rows that hold several things side by side, which
+                      // light up one by one and not as a whole.
 } spfx_ui_list_desc;
 
 // Starts a scrolling list of `count` rows of one height.
