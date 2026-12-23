@@ -1,10 +1,12 @@
 spfx = "sheet 1"
 id = "1c7n2k5m0q8y"
 
+# Is picked up from {} m away.
 [variable.1a7c3e9g5j2k] # reach
 name = "reach"
 value = 0.9
 
+# Turns through {} pictures a second.
 [variable.2b8d4f0h6k3m] # spin
 name = "spin"
 value = 8
