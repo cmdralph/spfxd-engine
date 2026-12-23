@@ -173,6 +173,9 @@ bool ses_paste(ses_session *ses, const spfx_vec2 *pixel);
 size_t ses_properties(ses_session *ses, spfx_property *out, size_t max);
 // The value in the edited scene, or in the running game while playing. `mixed`: selected things differ.
 const void *ses_property_get(ses_session *ses, const spfx_property *property, bool *mixed);
+// The value in the edited scene, also while playing: what a tried one goes back to. An entity in it is the
+// running game's. NULL if the scene has no such thing or component. Valid until the next update or change.
+const void *ses_property_saved(ses_session *ses, const spfx_property *property, bool *mixed);
 // True if it was set by hand rather than being the default.
 bool ses_property_is_set(ses_session *ses, const spfx_property *property);
 
@@ -438,6 +441,8 @@ typedef struct ses_problem {
   int line;
 } ses_problem;
 
+// In the order they first happened. One that happens again, or is printed again, keeps its place and counts
+// up.
 size_t ses_problems(const ses_session *ses, ses_problem *out, size_t max);
 // In one step that can be undone.
 bool ses_fix_problem(ses_session *ses, size_t index);

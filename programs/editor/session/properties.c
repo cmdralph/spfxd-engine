@@ -62,6 +62,11 @@ static size_t bytes_of(const spfx_property *p) {
   return (size_t)p->info->size * (p->info->count ? p->info->count : 1);
 }
 
+static bool differs(const spfx_property *p, const void *a, const void *b) {
+  return p->info->kind == SPFX_KIND_STRING ? strncmp(a, b, p->info->size) != 0
+                                           : memcmp(a, b, bytes_of(p)) != 0;
+}
+
 const void *ses_property_get(ses_session *ses, const spfx_property *property, bool *mixed) {
   if (mixed) *mixed = false;
   size_t count;
@@ -71,11 +76,58 @@ const void *ses_property_get(ses_session *ses, const spfx_property *property, bo
   const void *value = spfx_property_get(world, items[count - 1].entity, property);
   for (size_t i = 0; value && mixed && i + 1 < count; i++) {
     const void *other = spfx_property_get(world, items[i].entity, property);
-    if (!other) continue;
-    *mixed |= property->info->kind == SPFX_KIND_STRING ? strncmp(value, other, property->info->size) != 0
-                                                       : memcmp(value, other, bytes_of(property)) != 0;
+    if (other) *mixed |= differs(property, value, other);
   }
   return value;
+}
+
+// The same property of a thing in the edited scene. The game has component types of its own, so it is found
+// by its key.
+static const spfx_property *edited(ses_session *ses, spfx_entity entity, const spfx_property *p) {
+  if (ses->saved.made != ses->updates || ses->saved.entity.id != entity.id) {
+    size_t count = spfx_inspect(ses->saved_inspector, ses->edit, entity, NULL, 0);
+    ses->saved.items = ses_arena_alloc(ses->frame, (count + 1) * sizeof(*ses->saved.items));
+    ses->saved.count = spfx_inspect(ses->saved_inspector, ses->edit, entity, ses->saved.items, count);
+    ses->saved.entity = entity;
+    ses->saved.made = ses->updates;
+  }
+  for (size_t i = 0; i < ses->saved.count; i++) {
+    const spfx_property *q = &ses->saved.items[i];
+    if (!strcmp(q->key, p->key))
+      return q->info->kind == p->info->kind && q->info->size == p->info->size &&
+                     q->info->count == p->info->count
+                 ? q
+                 : NULL; // The script was changed since, and only one of them has it like this.
+  }
+  return NULL;
+}
+
+// For things of the edited scene the ones that are the same in the game.
+static const void *running_entities(ses_session *ses, const spfx_property *p, const void *value) {
+  size_t count = p->info->count ? p->info->count : 1;
+  spfx_entity *out = ses_arena_alloc(ses->frame, count * sizeof(*out));
+  memcpy(out, value, count * sizeof(*out));
+  for (size_t i = 0; i < count; i++)
+    if (out[i].id) out[i] = spfx_find_stable(ses_world(ses), spfx_stable_id(ses->edit, out[i]));
+  return out;
+}
+
+const void *ses_property_saved(ses_session *ses, const spfx_property *property, bool *mixed) {
+  if (!ses_running(ses)) return ses_property_get(ses, property, mixed);
+  if (mixed) *mixed = false;
+  size_t count;
+  ses_item *items = ses_chosen(ses, &count);
+  const void *value = NULL;
+  for (size_t i = property ? count : 0; i-- > 0;) { // The one selected last is the one that is shown.
+    spfx_entity entity =
+        items[i].id.value ? spfx_find_stable(ses->edit, ses_stable(ses, items[i].id)) : (spfx_entity){0};
+    const spfx_property *p = entity.id ? edited(ses, entity, property) : NULL;
+    const void *one = p ? spfx_property_get(ses->edit, entity, p) : NULL;
+    if (i + 1 == count) value = one;
+    if (!value || !mixed) break;
+    if (one) *mixed |= differs(property, value, one);
+  }
+  return value && property->info->kind == SPFX_KIND_ENTITY ? running_entities(ses, property, value) : value;
 }
 
 bool ses_property_is_set(ses_session *ses, const spfx_property *property) {
