@@ -1,0 +1,11 @@
+spfx = "asset 1"
+id = "3pm5q1nxw1rn"
+size = 229
+hash = "76e014b9d4e88b48d1ca480d70e77ac0"
+filter = "nearest"
+grid = [16, 16]
+
+[animation.0s8v2c6x4q1z] # spin
+name = "spin"
+frames = [0, 1, 2, 3]
+fps = 10.0

@@ -1,0 +1,149 @@
+{
+  "packages": [
+    {
+      "name": "sdl",
+      "version": "3.4.22",
+      "license": "Zlib",
+      "license_files": ["LICENSE.txt", "src/hidapi/LICENSE-bsd.txt", "src/video/yuv2rgb/LICENSE"],
+      "ships": "runtime",
+      "url": "https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz",
+      "sha256": "60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427"
+    },
+    {
+      "name": "luau",
+      "version": "0.751",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE.txt",
+        "lua_LICENSE.txt"
+      ],
+      "ships": "runtime",
+      "url": "https://github.com/luau-lang/luau/archive/refs/tags/0.751.tar.gz",
+      "sha256": "d3646b335c301c2a178ebf4569d4e850941a98ae0a48c53e23d60ce002302112"
+    },
+    {
+      "name": "freetype",
+      "version": "2.15.0",
+      "license": "FTL",
+      "license_files": [
+        "LICENSE.TXT",
+        "docs/FTL.TXT"
+      ],
+      "ships": "runtime",
+      "url": "https://github.com/freetype/freetype/archive/refs/tags/VER-2-15-0.tar.gz",
+      "sha256": "87c7f1f8699b91e89f773f7dcfa505b044e1dae67f62a55d4e29c3afdcac4fb8"
+    },
+    {
+      "name": "harfbuzz",
+      "version": "15.2.0",
+      "license": "MIT-Modern-Variant",
+      "license_files": ["COPYING", "src/ms-use/COPYING"],
+      "ships": "runtime",
+      "url": "https://github.com/harfbuzz/harfbuzz/archive/refs/tags/15.2.0.tar.gz",
+      "sha256": "4e0a74d85b38a5ade5e4556e00d07fbfb9fa6b0ef24816949d46518fea89e2df"
+    },
+    {
+      "name": "sheenbidi",
+      "version": "3.1.0",
+      "license": "Apache-2.0",
+      "license_files": [
+        "LICENSE",
+        "NOTICE"
+      ],
+      "ships": "runtime",
+      "url": "https://github.com/Tehreer/SheenBidi/archive/refs/tags/v3.1.0.tar.gz",
+      "sha256": "623545ee563622f60e87a8bdb9c4ae708d979416dcaad10d497ac06c5cd5dac1"
+    },
+    {
+      "name": "libunibreak",
+      "version": "8.0.1",
+      "license": "Zlib",
+      "license_files": [
+        "LICENCE"
+      ],
+      "ships": "runtime",
+      "url": "https://github.com/adah1972/libunibreak/archive/refs/tags/libunibreak_8_0_1.tar.gz",
+      "sha256": "96e9074daf1f45ae9ddf461b5a9801991a6fe8b2025ea786486e0e023c34a2c5"
+    },
+    {
+      "name": "tomlc17",
+      "version": "R261116",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "ships": "tools",
+      "url": "https://github.com/cktan/tomlc17/archive/refs/tags/R261116.tar.gz",
+      "sha256": "0a9fd8636cf79a08a01e75cb04a1a62b7e0e689576c2407cc1d571e92df7df4b"
+    },
+    {
+      "name": "wuffs",
+      "version": "0.4.0-alpha.13",
+      "license": "Apache-2.0 OR MIT",
+      "license_files": [
+        "LICENSE",
+        "LICENSE-MIT",
+        "LICENSE-APACHE"
+      ],
+      "ships": "tools",
+      "url": "https://github.com/google/wuffs/archive/refs/tags/v0.4.0-alpha.13.tar.gz",
+      "sha256": "1e3c403a5741c80945d2cfcc3f917ac676de121e202e33ac7a08411bfd8d3c0f"
+    },
+    {
+      "name": "cgltf",
+      "version": "1.15",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE",
+        "../include/cgltf.h#Copyright (c) 2010 Serge A. Zaitsev"
+      ],
+      "ships": "tools",
+      "url": "https://github.com/jkuhlmann/cgltf/archive/refs/tags/v1.15.tar.gz",
+      "sha256": "84e352092e5cd6aab7f66de62ddb66beb5e6f18d412ca9d12950d7a55bfef25a"
+    },
+    {
+      "name": "spirv-cross",
+      "version": "1.4.370.0",
+      "license": "Apache-2.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "ships": "tools",
+      "url": "https://github.com/KhronosGroup/SPIRV-Cross/archive/refs/tags/vulkan-sdk-1.4.370.0.tar.gz",
+      "sha256": "b18cbcbc564ba21853e2d77956de949157cf70cf50928a7f97a5287e70494093"
+    },
+    {
+      "name": "slang",
+      "version": "2026.24.2",
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "license_files": [
+        "LICENSE", "third-party-notices/glslang-LICENSE.txt", "third-party-notices/spirv-tools-LICENSE",
+        "third-party-notices/lz4-LICENSE", "third-party-notices/miniz-LICENSE",
+        "third-party-notices/unordered_dense-LICENSE", "third-party-notices/cmark-COPYING"
+      ],
+      "ships": "tools",
+      "platforms": {
+        "macos-arm64": {
+          "url": "https://github.com/shader-slang/slang/releases/download/v2026.24.2/slang-2026.24.2-macos-aarch64.tar.gz",
+          "sha256": "e32ec16326f23a1fe707d8006c185497f74e85075645ecf87c628d7d7b1f362f"
+        },
+        "linux-x64": {
+          "url": "https://github.com/shader-slang/slang/releases/download/v2026.24.2/slang-2026.24.2-linux-x86_64-glibc-2.28.tar.gz",
+          "sha256": "043e3a4e6ad9a22354e4eb7f4ee4738557f65c49bf6174d22b5369d45707c633"
+        },
+        "linux-arm64": {
+          "url": "https://github.com/shader-slang/slang/releases/download/v2026.24.2/slang-2026.24.2-linux-aarch64-glibc-2.28.tar.gz",
+          "sha256": "fd9cd662183037efcd58c477d2d72c946c9063faaff35d5f06c6ab8acb7a39ee"
+        },
+        "windows-x64": {
+          "url": "https://github.com/shader-slang/slang/releases/download/v2026.24.2/slang-2026.24.2-windows-x86_64.tar.gz",
+          "sha256": "b02d0ed88d9268734266d41f42b9b813aa55df7aef0d7356bce8f27eaf14bf60"
+        },
+        "windows-arm64": {
+          "url": "https://github.com/shader-slang/slang/releases/download/v2026.24.2/slang-2026.24.2-windows-aarch64.tar.gz",
+          "sha256": "e401dedf5f610581bd14c14dafc4f423e4d6212dead834a8afe2aad5ad1b4eb7"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+schema = 1
+
+# Attaching a script adds a component of its own type, named "script:<asset id>" so that renaming the file
+# keeps every scene and save. That type starts with these fields, followed by the ones the script declares.
+[component.script]
+id = 6
+label = "Script"
+doc = "Fields every script starts with."
+base = true # never added by itself
+
+[component.script.fields]
+source = { type = "asset<script>", hidden = true }
+disabled = { type = "bool", net = true, sheet = "{entity} script is off", doc = "Keep the script's data but do not run it.", says = "Its script is off: {}" }
+started = { type = "bool", transient = true, hidden = true }
+
+[event.script_error]
+id = 2
+doc = "A script stopped with an error. It stays stopped until its file changes."
+sheet = "{entity} script fails"
+
+[event.script_error.fields]
+source = { type = "asset<script>" }
+line = { type = "u32" }
+message = { type = "string", max = 192 }

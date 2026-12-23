@@ -1,0 +1,24 @@
+schema = 1
+
+[component.transform]
+id = 1
+label = "Transform"
+doc = "Where an entity is, relative to its parent. Every entity has one."
+intrinsic = true # stored with the entity: the header gets only the struct
+
+[component.transform.fields]
+position = { type = "vec3", unit = "m", net = "smooth", sheet = "{entity} position", says = "Stands at {}" }
+rotation = { type = "vec3", unit = "deg", net = "smooth", sheet = "{entity} rotation", doc = "Degrees: around Y, then X, then Z.", says = "Is turned by {}" }
+scale = { type = "vec3", default = [1, 1, 1], net = "smooth", sheet = "{entity} scale", doc = "Zero at spawn means (1, 1, 1).", says = "Is scaled by {}" }
+
+[function.move]
+c = "spfx_move"
+doc = "Moves an entity by an amount in its parent's space."
+sheet = "Move {entity} by {delta}"
+params = [{ name = "entity", type = "entity" }, { name = "delta", type = "vec3", unit = "m" }]
+
+[function.face]
+c = "spfx_face"
+doc = "Turns an entity so that it looks at a point."
+sheet = "Make {entity} face {point}"
+params = [{ name = "entity", type = "entity" }, { name = "point", type = "vec3", unit = "m" }]

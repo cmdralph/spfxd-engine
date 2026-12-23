@@ -1,0 +1,15 @@
+if(SPFX_DEP_IMPORT)
+  spfx_import(wuffs LIBS wuffs INCLUDES include)
+  return()
+endif()
+
+# Only the decoders the importers use are compiled in.
+file(WRITE "${CMAKE_BINARY_DIR}/wuffs.c" "#define WUFFS_IMPLEMENTATION\n#include \"wuffs-v0.4.c\"\n")
+add_library(wuffs STATIC "${CMAKE_BINARY_DIR}/wuffs.c")
+target_include_directories(wuffs PRIVATE "${SPFX_DEP_SOURCE}/release/c")
+target_compile_definitions(wuffs PRIVATE WUFFS_CONFIG__MODULES)
+foreach(module BASE ADLER32 CRC32 DEFLATE ZLIB PNG JPEG)
+  target_compile_definitions(wuffs PRIVATE WUFFS_CONFIG__MODULE__${module})
+endforeach()
+install(TARGETS wuffs ARCHIVE DESTINATION lib)
+install(FILES "${SPFX_DEP_SOURCE}/release/c/wuffs-v0.4.c" DESTINATION include RENAME wuffs.h)

@@ -1,0 +1,46 @@
+# Rounds
+
+One line per round of looking at the running program: what was weakest, and what was done about it. Newest last.
+Mockups don't count.
+
+| Date | Screen | Weakest part | Fix |
+|---|---|---|---|
+| 2026-12-22 | Controls, all modes | A button looked like a field, so nothing said what can be changed | Buttons are an edge without a fill, a choice looks like a field |
+| 2026-12-22 | Controls, dark | Text thinner than in other programs, 84 % of the system's ink | Heavier glyphs on dark, 94 % when measured again |
+| 2026-12-22 | Controls, all modes | The caret covers the end of a selected value, and a link's line cuts the g | No caret beside a selection, the line behind the letters |
+| 2026-12-22 | Controls and menus, light and dark | The caret touches the first letter, menus touch the edge of the window | Asked for: caret 1 point further left at the start, menus and popups `SPACE_XS` from the edge |
+| 2026-12-22 | Lantern Hollow, first view | The lantern lights a wide, even disc, so nothing is brightest | Asked for: lamps that are bright in the middle and fade softly, in the engine itself; the cut off tree moves out of the first view |
+| 2026-12-22 | Canvas, tuning a jump | The card was 735 high and lay on the very jump it changes | Only position and scripts are open in it (540 high), and it moves to the side or corner that hides nothing of the last jump |
+| 2026-12-22 | Workbench, tuning a jump | The new jump was blue on a blue night, and "Saved" stood beside its values | The line is white on every sky, both columns start at one edge, the problem's fix is in the bottom line |
+| 2026-12-22 | Pages, tuning a jump | Twelve pieces of grass filled the index, headings were as light as the text | Parts that are all alike are one row and listed on the page of the whole, headings are larger |
+| 2026-12-22 | All three, after Stop | "2.5 m, was 2.5 m": the field showed the saved value and called it changed | While playing: now and "was". After Stop: saved and "tried" |
+| 2026-12-22 | All three, the scene | The mark of the light covered the lantern, lines around the sky came and went | No mark on what shows itself, no lines around a backdrop |
+| 2026-12-22 | Canvas, tuning a jump | The card lay over the high ledge a jump is meant for, and went to the corner when play started | It counts what each place would hide, picks one when it opens, and stays there |
+| 2026-12-22 | Canvas, after Stop | "Fox" stood twice, and what was tried was said far from its field | "Fox script", and the tried value with its two ways out under the field, on the form's own edges |
+| 2026-12-22 | Canvas, the path of a jump | It bent just above the ground, because a landing is caught between two steps | The last point moves to where the path meets the ground |
+| 2026-12-22 | Pages, nothing chosen | An empty page, and later a list that ended in a dead "and 8 more" | What to do, what has a script, the few keys worth knowing; the rest of the list opens |
+| 2026-12-22 | Workbench, first view | A line of empty grid above the night, and letters at two of four numbers | A larger sky, no letters where four numbers stand in a cell |
+| 2026-12-22 | Workbench, problems opened | The same sentence twice, in the bar and right under it | The bar names the list while it is open |
+| 2026-12-22 | Canvas and Pages, a problem | The button stuck to its hint, the box to the next row | Room around both |
+| 2026-12-22 | Pages, the index | Columns of three widths, and no use below 1000 points | Equal columns; in a narrow window the page goes under the scene |
+| 2026-12-22 | Canvas, 1280 × 720 | The card opened in the middle of the picture, just where the next jump goes | A place counts against itself the nearer it is to the middle |
+| 2026-12-22 | All three, switching between them | The zoom stayed, so in a narrower scene the fox was cut off | The same stretch of the scene stays in view |
+| 2026-12-22 | All three, a chosen model that goes on outside the view | A line along the view's edge would look like a frame | The outline follows the model's own turned box and stays open where the view ends |
+| 2026-12-22 | All three, a chosen model | "Looks like", and nothing behind it | Names the model, offers the others, and marks one whose file is gone with a sign and "Missing:", which comes first so that a narrow cell can't cut it off |
+| 2026-12-22 | Canvas, a chosen model | The card showed where it is, but not which model | Without a script, the thing's first component is open |
+| 2026-12-22 | Canvas and Workbench, three things chosen | "3 things" had the sign of a scene | The sign of a group |
+| 2026-12-22 | Pages, three things chosen | "Where it is", and a lost full stop behind a box to tick | "Where they are"; no full stop there |
+| 2026-12-22 | All three, high contrast | Chosen rows and values in sentences were told apart by a pale fill only | They have edges |
+| 2026-12-22 | Pages, a chosen row in the last column | Cut off at its right edge | The columns count the room at both ends |
+| 2026-12-22 | Pages, choosing in the scene | The chosen thing's row could lie below the end of the index | The index brings it into view |
+| 2026-12-22 | Workbench, first view | The ground ended in a hard edge, with 74 points of bare grid below | The sample's earth and sky reach further, so the first view is a picture up to every edge, also in a window of 900 × 700 |
+| 2026-12-22 | Canvas, tuning a jump | The card lay on a corner of the fox's outline, and on more of it once a value was tried | It ends 12 points above the thing and scrolls. Moved to the right instead, it hid the high ledge a jump is meant for |
+| 2026-12-22 | All three, the grid | Its button was lit and no grid could be seen | Off at first; when on, it lies over the pictures |
+| 2026-12-22 | Pages, the index | The chosen row stopped in the fade and looked switched off; rows were cut in two at the top; steps of 24 and 16 | It comes up two rows further, the height is that of whole rows, every step is 20 |
+| 2026-12-22 | Canvas, the card | Its whole ground changed colour under the pointer | It doesn't answer |
+| 2026-12-22 | Canvas and Pages, playing | Nothing said that this is a copy | "Playing a copy" beside Stop |
+| 2026-12-22 | Pages, playing in 1280 × 720 | The bar under the scene had more to say than room | "1 value tried", and no undo or zoom there while playing |
+| 2026-12-22 | Pages in 900 × 700, after switching | The fox's feet and the ground were cut off | What the work is about stays in view with what it stands on |
+| 2026-12-22 | Workbench, the outline | A box in a box around a lit row, and around a chosen one in high contrast | One, around the whole row |
+| 2026-12-22 | Workbench, a tried value | It began 9 points right of its title, and "Missing: well.gl..." was cut beside an empty column | One edge; the name uses the empty column |
+| 2026-12-22 | All three, a missing model | A dark yellow sign on a dark disc could not be seen in the light theme | A dark sign on a light disc in both |

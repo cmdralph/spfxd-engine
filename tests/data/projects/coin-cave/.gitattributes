@@ -1,0 +1,12 @@
+project.toml        text eol=lf merge=spfx diff=spfx
+*.scene.toml        text eol=lf merge=spfx diff=spfx
+*.prefab.toml       text eol=lf merge=spfx diff=spfx
+*.sheet.toml        text eol=lf merge=spfx diff=spfx
+*.material.toml     text eol=lf merge=spfx diff=spfx
+*.meta.toml         text eol=lf merge=spfx diff=spfx
+*.luau              text eol=lf
+*.png               binary
+*.jpg               binary
+*.glb               binary
+*.wav               binary
+*.ttf               binary

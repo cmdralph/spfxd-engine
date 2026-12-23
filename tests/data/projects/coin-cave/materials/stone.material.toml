@@ -1,0 +1,5 @@
+spfx = "material 1"
+id = "1fv4dk79q9g8"
+base_color = "#b8b4aa"
+base_color_map = "@8j47e65gh2bh art/stone.png"
+roughness = 0.85

@@ -1,0 +1,11 @@
+schema = 1
+
+# The first switched-on entity with one sets the scene's light. Without any, these defaults apply.
+[component.environment]
+id = 8
+label = "Environment"
+doc = "The light that reaches everything in the scene."
+
+[component.environment.fields]
+ambient = { type = "color", default = [0.35, 0.37, 0.4, 1], net = true, sheet = "{entity} ambient light", doc = "Light that reaches meshes and 3D sprites from everywhere.", says = "Light from everywhere is {}" }
+ambient_2d = { type = "color", default = [1, 1, 1, 1], net = true, sheet = "{entity} ambient light in 2D", doc = "Light on lit sprites in 2D layers. White shows them as drawn; darken it to let lights show.", says = "Light on the 2D layers is {}" }

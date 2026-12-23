@@ -1,2 +1,6 @@
-bin/
-build/
+/.cache/
+/build/
+/.claude/worktrees/
+/.claude/settings.local.json
+.DS_Store
+/references/

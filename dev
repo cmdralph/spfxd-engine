@@ -1,0 +1,63 @@
+#!/bin/sh
+# Builds and tests the engine. One heavy job runs at a time on this machine, whichever worktree starts it.
+set -eu
+cd "$(dirname "$0")"
+
+usage() { sed -n '/^```$/,/^```$/p' CLAUDE.md | sed '1d;$d'; exit "${1:-0}"; }
+
+cache=${SPFX_CACHE_DIR:-$(git rev-parse --path-format=absolute --git-common-dir)/../.cache}
+mkdir -p "$cache"
+if [ -z "${SPFX_LOCKED:-}" ] && [ "${1:-}" != fmt ] && [ $# -gt 0 ]; then
+  export SPFX_LOCKED=1
+  if command -v lockf >/dev/null; then exec lockf -k "$cache/heavy.lock" "$0" "$@"; fi
+  if command -v flock >/dev/null; then exec flock "$cache/heavy.lock" "$0" "$@"; fi
+fi
+
+export CCACHE_DIR="${CCACHE_DIR:-$cache/ccache}" CCACHE_BASEDIR="$PWD" CCACHE_NOHASHDIR=1 CCACHE_MAXSIZE=8G
+export SPFX_JOBS="${SPFX_JOBS:-6}"
+launcher=
+if command -v ccache >/dev/null; then
+  launcher="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache"
+fi
+
+configure() { cmake --preset "$1" --log-level=NOTICE $launcher >/dev/null; }
+build() {
+  p=$1; shift; configure "$p"
+  nice -n 5 cmake --build "build/$p" --parallel "$SPFX_JOBS" ${1:+--target "$@"}
+}
+# Builds only the programs behind the tests whose names match, or everything without a pattern.
+build_for() {
+  p=$1; shift
+  [ $# -gt 0 ] || { build "$p"; return; }
+  configure "$p"
+  names=$(ctest --test-dir "build/$p" -N -R "$1" | sed -n 's/^ *Test *#[0-9]*: *//p')
+  [ -n "$names" ] || { echo "No test matches \"$1\"." >&2; exit 1; }
+  build "$p" $(echo "$names" | sed '/^fuzz_/!s/^/test_/')
+}
+run_tests() { p=$1; shift; ctest --test-dir "build/$p" --output-on-failure --no-tests=error -j 4 ${1:+-R "$1"}; }
+
+command=${1:-help}
+[ $# -gt 0 ] && shift
+case $command in
+  check) build dev; run_tests dev ;;
+  asan) build_for asan "$@"; run_tests asan "$@" ;;
+  tsan) build_for tsan "$@"; run_tests tsan "$@" ;;
+  release) build release "$@" ;;
+  bench)
+    names=$(ls bench/*.c | sed 's|.*/||; s|\.c$||' | grep -E "${1:-.}") || { echo "No benchmark matches \"$1\"." >&2; exit 1; }
+    build release $(echo "$names" | sed 's/^/bench_/')
+    failed=0
+    for name in $names; do echo "== $name"; "build/release/bin/bench_$name" || failed=1; done
+    exit $failed ;;
+  build) build dev "$@" ;;
+  test) build_for dev "$@"; run_tests dev "$@" ;;
+  schema)
+    build dev program_schemagen
+    build/dev/bin/schemagen --root . schema/*.toml ;;
+  fmt)
+    files=$( { git diff --name-only --diff-filter=d HEAD; git ls-files --others --exclude-standard; } |
+      grep -E '\.(c|h|cpp|m)$' || true)
+    [ -z "$files" ] || $(xcrun -f clang-format 2>/dev/null || command -v clang-format) -i $files ;;
+  help) usage ;;
+  *) echo "./dev doesn't know the command \"$command\"." >&2; usage 1 ;;
+esac

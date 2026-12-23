@@ -1,0 +1,407 @@
+// The properties of what is selected. While editing they are written to the document; while playing they tune
+// the running game, which the documents hear nothing of until a value is kept.
+#include "internal.h"
+
+#include <spfx/script_component.h>
+
+// ---- Reading ----
+
+// "script.player": the place of a script among an object's components. With `create`, a free one named after
+// the file if the script isn't there.
+static const char *slot_of(ses_session *ses, spfx_at at, spfx_id script, const char *create) {
+  size_t count = spfx_doc_keys(ses->store, at, NULL, 0);
+  const char **keys = ses_arena_alloc(ses->frame, count * sizeof(*keys));
+  spfx_doc_keys(ses->store, at, keys, count);
+  for (size_t i = 0; i < count; i++) {
+    size_t length = strlen(keys[i]);
+    spfx_ref ref;
+    if (strncmp(keys[i], "script.", 7) != 0 || length < 7 + 8 || strcmp(keys[i] + length - 7, ".source") != 0)
+      continue;
+    if (spfx_doc_get_ref(ses->store, at, keys[i], &ref) && ref.asset.value == script.value)
+      return ses_text(ses->frame, "%.*s", (int)(length - 7), keys[i]);
+  }
+  if (!create) return NULL;
+  // Only what a bare key may hold.
+  char *stem = ses_text(ses->frame, "%s", create[0] ? create : "script");
+  for (char *c = stem; *c; c++) {
+    if (*c >= 'A' && *c <= 'Z') *c = (char)(*c - 'A' + 'a');
+    if (!((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '_')) *c = '_';
+  }
+  const char *slot = ses_text(ses->frame, "script.%s", stem);
+  for (unsigned number = 2; spfx_doc_has_component(ses->store, at, slot); number++)
+    slot = ses_text(ses->frame, "script.%s_%u", stem, number);
+  return slot;
+}
+
+// Where a property of a thing stands in its document. The same script may have another place in each.
+static const char *key_of(ses_session *ses, ses_item item, const spfx_property *p) {
+  spfx_id script;
+  if (!ses_script_of(ses->registry, p->type, &script)) return p->key;
+  const char *slot = slot_of(ses, ses_at(ses, item.id), script, NULL);
+  return slot ? ses_text(ses->frame, "%s.%s", slot, p->info->name) : p->key;
+}
+
+const char *ses_property_key(ses_session *ses, ses_item item, const spfx_property *p) {
+  return ses_running(ses) ? p->key : key_of(ses, item, p);
+}
+
+// The thing whose properties are shown.
+static ses_item shown(const ses_session *ses) {
+  size_t count;
+  ses_item *items = ses_chosen(ses, &count);
+  return count ? items[count - 1] : (ses_item){0};
+}
+
+size_t ses_properties(ses_session *ses, spfx_property *out, size_t max) {
+  ses_item item = shown(ses);
+  if (!item.entity.id) return 0;
+  return spfx_inspect(ses->inspector, ses_world(ses), item.entity, out, max);
+}
+
+static size_t bytes_of(const spfx_property *p) {
+  return (size_t)p->info->size * (p->info->count ? p->info->count : 1);
+}
+
+const void *ses_property_get(ses_session *ses, const spfx_property *property, bool *mixed) {
+  if (mixed) *mixed = false;
+  size_t count;
+  ses_item *items = ses_chosen(ses, &count);
+  if (!count || !property) return NULL;
+  const spfx_world *world = ses_world(ses);
+  const void *value = spfx_property_get(world, items[count - 1].entity, property);
+  for (size_t i = 0; value && mixed && i + 1 < count; i++) {
+    const void *other = spfx_property_get(world, items[i].entity, property);
+    if (!other) continue;
+    *mixed |= property->info->kind == SPFX_KIND_STRING ? strncmp(value, other, property->info->size) != 0
+                                                       : memcmp(value, other, bytes_of(property)) != 0;
+  }
+  return value;
+}
+
+bool ses_property_is_set(ses_session *ses, const spfx_property *property) {
+  ses_item item = shown(ses);
+  if (!item.id.value || !property) return false;
+  return spfx_doc_get(ses->store, ses_at(ses, item.id), ses_property_key(ses, item, property)) != NULL;
+}
+
+// ---- Writing ----
+
+static bool is_floats(const spfx_property *p) {
+  switch (p->info->kind) {
+  case SPFX_KIND_VEC2:
+  case SPFX_KIND_VEC3:
+  case SPFX_KIND_COLOR:
+  case SPFX_KIND_RECT: return p->info->count <= 1;
+  default: return false;
+  }
+}
+
+static bool write_document(ses_session *ses, ses_item item, const spfx_property *p, const void *value) {
+  spfx_at at = ses_at(ses, item.id);
+  const char *key = key_of(ses, item, p);
+  if (p->info->count <= 1 && p->info->kind == SPFX_KIND_ENTITY) {
+    // Documents name an object, not an entity of this world.
+    spfx_entity entity;
+    memcpy(&entity, value, sizeof(entity));
+    if (!entity.id) return spfx_doc_set(ses->store, at, key, NULL);
+    ses_item target = ses_item_of(ses, entity);
+    if (!target.id.value) return false;
+    spfx_ref ref = {.object = {target.id}, .depth = 1};
+    return spfx_doc_set_ref(ses->store, at, key, &ref, spfx_entity_name(ses->edit, entity));
+  }
+  if (p->info->kind == SPFX_KIND_ASSET) return ses_write_assets(ses, at, key, p, value);
+  size_t length = spfx_property_format(p, value, NULL, 0);
+  char *text = ses_arena_alloc(ses->frame, length + 1);
+  spfx_property_format(p, value, text, length + 1);
+  return spfx_doc_set(ses->store, at, key, text);
+}
+
+// Ends a change in progress. Its step is committed, or everything goes back.
+static bool finish_live(ses_session *ses, bool keep) {
+  ses_live *live = &ses->live;
+  if (!live->on) return true;
+  live->on = false;
+  bool good = true;
+  if (!live->playing) {
+    if (keep)
+      good = ses_finish(ses);
+    else
+      spfx_doc_cancel(ses->store);
+  }
+  live->items.count = live->bytes.count = 0;
+  return good;
+}
+
+void ses_settle(ses_session *ses) {
+  finish_live(ses, true);
+  ses_held *held = &ses->held;
+  if (held->hold == SES_HOLD_MOVE) ses_finish_drag(ses);
+  held->hold = SES_HOLD_NONE;
+  held->grab = SES_GRAB_NONE;
+}
+
+static bool begin_live(ses_session *ses, const spfx_property *p, const ses_item *items, size_t count) {
+  ses_live *live = &ses->live;
+  live->playing = ses_running(ses);
+  if (!live->playing && !spfx_doc_begin(ses->store, ses_text(ses->frame, "Change %s", p->label)))
+    return false;
+  live->on = true;
+  live->type = p->type;
+  snprintf(live->key, sizeof(live->key), "%s", p->key);
+  live->items.count = live->bytes.count = 0;
+  size_t size = bytes_of(p);
+  for (size_t i = 0; i < count; i++) {
+    const void *value = spfx_property_get(ses_world(ses), items[i].entity, p);
+    if (!value) continue;
+    size_t offset = live->bytes.count;
+    SES_ROOM(ses->allocator, &live->bytes, offset + size);
+    memcpy(live->bytes.items + offset, value, size);
+    live->bytes.count += size;
+    SES_PUSH(ses->allocator, &live->items, (ses_start){items[i], offset});
+  }
+  return true;
+}
+
+// The value one of several things gets: of a vector or colour, only the parts the person changed.
+static const void *value_for(ses_session *ses, const spfx_property *p, size_t i, const void *value) {
+  const ses_live *live = &ses->live;
+  size_t last = live->items.count - 1;
+  if (i == last || !is_floats(p)) return value;
+  size_t size = p->info->size;
+  float *mine = ses_arena_alloc(ses->frame, size);
+  const float *wanted = value;
+  const unsigned char *first = live->bytes.items + live->items.items[last].offset;
+  memcpy(mine, live->bytes.items + live->items.items[i].offset, size);
+  for (size_t k = 0; k < size / sizeof(float); k++) {
+    float was;
+    memcpy(&was, first + k * sizeof(float), sizeof(was));
+    if (memcmp(&was, &wanted[k], sizeof(was)) != 0) mine[k] = wanted[k];
+  }
+  return mine;
+}
+
+// Whether everything is back at the value it had when the change began.
+static bool back_at_start(ses_session *ses, const spfx_property *p) {
+  const ses_live *live = &ses->live;
+  for (size_t i = 0; i < live->items.count; i++) {
+    spfx_entity entity = ses_entity(ses, live->items.items[i].item);
+    const void *now = entity.id ? spfx_property_get(ses->edit, entity, p) : NULL;
+    if (!now || memcmp(now, live->bytes.items + live->items.items[i].offset, bytes_of(p)) != 0) return false;
+  }
+  return true;
+}
+
+bool ses_property_set(ses_session *ses, const spfx_property *property, const void *value, ses_edit edit) {
+  ses_live *live = &ses->live;
+  if (!property || (!value && edit != SES_EDIT_CANCEL)) return false;
+  if (ses_playing(ses) && !ses_running(ses)) return false; // The game isn't there yet.
+  bool same = live->on && live->type == property->type && live->playing == ses_running(ses) &&
+              !strncmp(live->key, property->key, sizeof(live->key) - 1);
+  if (edit == SES_EDIT_CANCEL) {
+    if (!same) return false;
+    if (live->playing)
+      for (size_t i = 0; i < live->items.count; i++) {
+        spfx_entity entity = ses_entity(ses, live->items.items[i].item);
+        if (entity.id)
+          spfx_tune(ses->inspector, ses_world(ses), entity, property,
+                    live->bytes.items + live->items.items[i].offset);
+      }
+    return finish_live(ses, false);
+  }
+  // The value may lie in the very component that is about to change.
+  size_t size = bytes_of(property);
+  value = memcpy(ses_arena_alloc(ses->frame, size), value, size);
+  if (!same) {
+    ses_settle(ses);
+    size_t count;
+    ses_item *items = ses_chosen(ses, &count);
+    if (!count || !begin_live(ses, property, items, count)) return false;
+  }
+  bool good = live->items.count > 0;
+  for (size_t i = 0; good && i < live->items.count; i++) {
+    ses_item item = live->items.items[i].item;
+    const void *mine = value_for(ses, property, i, value);
+    if (live->playing) {
+      // The game may have removed it in the meantime; the others still change.
+      spfx_entity entity = ses_entity(ses, item);
+      if (entity.id) spfx_tune(ses->inspector, ses_world(ses), entity, property, mine);
+    } else {
+      good = item.id.value && write_document(ses, item, property, mine);
+    }
+  }
+  if (!good) {
+    finish_live(ses, false);
+    return false;
+  }
+  if (edit == SES_EDIT_LIVE) return true;
+  // A slider that was moved and put back is no step, so that undo never does nothing.
+  return finish_live(ses, !same || live->playing || !back_at_start(ses, property));
+}
+
+bool ses_property_reset(ses_session *ses, const spfx_property *property) {
+  if (!property || (ses_playing(ses) && !ses_running(ses))) return false;
+  if (ses_running(ses)) {
+    const spfx_type_info *type = spfx_registry_type(spfx_world_registry(ses_world(ses)), property->type);
+    if (!type) return false;
+    size_t size = bytes_of(property);
+    void *value = ses_arena_alloc(ses->frame, size); // Without defaults, everything is zero.
+    if (type->defaults) memcpy(value, (const char *)type->defaults + property->info->offset, size);
+    return ses_property_set(ses, property, value, SES_EDIT_DONE);
+  }
+  ses_settle(ses);
+  size_t count;
+  ses_item *items = ses_chosen(ses, &count);
+  if (!count || !spfx_doc_begin(ses->store, ses_text(ses->frame, "Reset %s", property->label))) return false;
+  for (size_t i = 0; i < count; i++)
+    if (spfx_property_get(ses->edit, items[i].entity, property))
+      spfx_doc_set(ses->store, ses_at(ses, items[i].id), key_of(ses, items[i], property), NULL);
+  return ses_finish(ses);
+}
+
+// ---- Components ----
+
+// True if every selected thing has it, so that there's nothing to add.
+static bool all_have(ses_session *ses, const ses_item *items, size_t count, const char *type) {
+  spfx_type id = spfx_type_named(ses->edit, type);
+  for (size_t i = 0; i < count; i++)
+    if (!id || !spfx_has(ses->edit, items[i].entity, id)) return false;
+  return true;
+}
+
+const char *ses_script_type(ses_session *ses, spfx_id script) {
+  char id[SPFX_ID_TEXT_SIZE];
+  spfx_id_format(script, id);
+  return ses_text(ses->frame, "script:%s", id);
+}
+
+static bool is_program(const char *type) {
+  return !strcmp(type, "script") || !strcmp(type, "sheet");
+}
+
+size_t ses_addable(ses_session *ses, ses_component *out, size_t max) {
+  size_t chosen, count = 0;
+  ses_item *items = ses_chosen(ses, &chosen);
+  if (!chosen || ses_playing(ses)) return 0;
+  for (spfx_type t = spfx_registry_next(ses->registry, 0); t; t = spfx_registry_next(ses->registry, t)) {
+    const spfx_type_info *info = spfx_registry_type(ses->registry, t);
+    // Tags hold no data, the base of all scripts is no component, and scripts are listed by file below.
+    if (t == SPFX_TYPE_TRANSFORM || t == SPFX_TYPE_SCRIPT || !info->size ||
+        ses_script_of(ses->registry, t, NULL))
+      continue;
+    if (all_have(ses, items, chosen, info->name)) continue;
+    const spfx_item_meta *meta = ses_meta_of(info->name);
+    if (count < max)
+      out[count] = (ses_component){info->name, meta && meta->label ? meta->label : info->name,
+                                   meta ? meta->doc : NULL};
+    count++;
+  }
+  size_t files = spfx_project_assets(ses->project, NULL, 0);
+  spfx_id *ids = ses_arena_alloc(ses->frame, files * sizeof(*ids));
+  files = spfx_project_assets(ses->project, ids, files);
+  for (size_t i = 0; i < files; i++) {
+    spfx_asset_info info;
+    if (!spfx_project_asset(ses->project, ids[i], &info) || info.missing || !is_program(info.type)) continue;
+    const char *type = ses_script_type(ses, ids[i]);
+    if (all_have(ses, items, chosen, type)) continue;
+    const char *slash = strrchr(info.path, '/');
+    if (count < max)
+      out[count] = (ses_component){type, ses_text(ses->frame, "%s", slash ? slash + 1 : info.path), NULL};
+    count++;
+  }
+  return count;
+}
+
+bool ses_add_component(ses_session *ses, const char *name) {
+  if (!name || !ses_can_edit(ses)) return false;
+  size_t count;
+  ses_item *items = ses_chosen(ses, &count);
+  if (!count) return false;
+  spfx_id script = {0};
+  spfx_asset_info info = {0};
+  const char *label = name;
+  if (!strncmp(name, "script:", 7)) {
+    script = spfx_id_parse(name + 7);
+    if (!spfx_project_asset(ses->project, script, &info) || info.missing || !is_program(info.type))
+      return false;
+    label = ses_file_stem(ses, info.path);
+  } else {
+    spfx_type type = spfx_registry_find(ses->registry, name);
+    if (!type || type == SPFX_TYPE_SCRIPT || type == SPFX_TYPE_TRANSFORM) return false;
+    const spfx_item_meta *meta = ses_meta_of(name);
+    if (meta && meta->label) label = meta->label;
+  }
+  if (!spfx_doc_begin(ses->store, ses_text(ses->frame, "Add %s", label))) return false;
+  size_t added = 0;
+  for (size_t i = 0; i < count; i++) {
+    spfx_at at = ses_at(ses, items[i].id);
+    if (script.value) {
+      if (slot_of(ses, at, script, NULL)) continue;
+      const char *slot = slot_of(ses, at, script, ses_file_stem(ses, info.path));
+      spfx_ref ref = {.asset = script};
+      spfx_doc_set_ref(ses->store, at, ses_text(ses->frame, "%s.source", slot), &ref, info.path);
+    } else {
+      if (spfx_doc_has_component(ses->store, at, name)) continue;
+      spfx_doc_add_component(ses->store, at, name);
+    }
+    added++;
+  }
+  return ses_finish(ses) && added > 0;
+}
+
+bool ses_remove_component(ses_session *ses, spfx_type type) {
+  if (!ses_can_edit(ses) || type == SPFX_TYPE_TRANSFORM) return false;
+  const spfx_type_info *info = spfx_registry_type(ses->registry, type);
+  size_t count;
+  ses_item *items = ses_chosen(ses, &count);
+  if (!info || !count) return false;
+  spfx_id script = {0}, *is_script = ses_script_of(ses->registry, type, &script) ? &script : NULL;
+  const spfx_item_meta *meta = ses_meta_of(info->name);
+  const char *label = meta && meta->label ? meta->label : info->name;
+  spfx_asset_info file;
+  if (is_script)
+    label = spfx_project_asset(ses->project, script, &file) ? ses_file_stem(ses, file.path) : "Script";
+  if (!spfx_doc_begin(ses->store, ses_text(ses->frame, "Remove %s", label))) return false;
+  size_t removed = 0;
+  for (size_t i = 0; i < count; i++) {
+    spfx_at at = ses_at(ses, items[i].id);
+    const char *component = is_script ? slot_of(ses, at, script, NULL) : info->name;
+    if (!component || !spfx_doc_has_component(ses->store, at, component)) continue;
+    spfx_doc_remove_component(ses->store, at, component);
+    removed++;
+  }
+  return ses_finish(ses) && removed > 0;
+}
+
+// ---- Values changed while playing ----
+
+spfx_inspector *ses_inspector(ses_session *ses) {
+  return ses->inspector;
+}
+
+bool ses_tune_keep(ses_session *ses, size_t index) {
+  ses_settle(ses);
+  return spfx_tune_keep(ses->inspector, index);
+}
+
+void ses_tune_discard(ses_session *ses, size_t index) {
+  ses_settle(ses);
+  spfx_tune_discard(ses->inspector, ses_running(ses) ? ses_world(ses) : NULL, index);
+}
+
+bool ses_property_tuned(ses_session *ses, const spfx_property *property, size_t *index) {
+  ses_item item = shown(ses);
+  if (!item.entity.id || !property) return false;
+  spfx_id stable = ses_stable(ses, item.id);
+  size_t count = spfx_tune_list(ses->inspector, NULL, 0);
+  spfx_tuned *list = ses_arena_alloc(ses->frame, count * sizeof(*list));
+  count = spfx_tune_list(ses->inspector, list, count);
+  for (size_t i = 0; i < count; i++) {
+    if (list[i].entity.value != stable.value || strcmp(list[i].property.key, property->key) != 0) continue;
+    // Things made by the game have no lasting ID; their names are all there is to tell them by.
+    if (!stable.value && strcmp(list[i].entity_name, spfx_entity_name(ses_world(ses), item.entity)) != 0)
+      continue;
+    if (index) *index = i;
+    return true;
+  }
+  return false;
+}

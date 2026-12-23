@@ -1,0 +1,18 @@
+schema = 1
+
+[enum.projection]
+values = [{ name = "perspective", label = "Perspective" }, { name = "orthographic", label = "Orthographic (2D)" }]
+
+[component.camera]
+id = 5
+label = "Camera"
+doc = "What the player sees. It looks along the entity's -Z."
+
+[component.camera.fields]
+projection = { type = "projection", doc = "Whether distant things look smaller.", says = "Its view is {}" }
+fov = { type = "f32", unit = "deg", default = 60, range = [1, 170], doc = "Vertical field of view (perspective).", says = "Sees {} from top to bottom" }
+height = { type = "f32", unit = "m", default = 10, range = [0.001, 100000], sheet = "{entity} view height", doc = "Visible height (orthographic).", says = "Shows {} from top to bottom" }
+near_plane = { type = "f32", unit = "m", default = 0.1, range = [0.001, 1000], says = "Starts to see at {}" }
+far_plane = { type = "f32", unit = "m", default = 1000, range = [0.01, 1000000], says = "Sees as far as {}" }
+priority = { type = "i32", sheet = "{entity} camera priority", doc = "The camera with the highest priority is used.", says = "Has priority {} among the cameras" }
+background = { type = "color", default = [0.1, 0.1, 0.12, 1], says = "Paints {} behind everything" }

@@ -1,0 +1,11 @@
+spfx = "asset 1"
+id = "7e6szaeavsnt"
+size = 302
+hash = "12fb3e991a8948a3f3c47d356d3b1bf2"
+filter = "nearest"
+grid = [16, 24]
+
+[animation.6m4k2p8r9t3w] # run
+name = "run"
+frames = [0, 1, 2, 3, 4, 5]
+fps = 12.0

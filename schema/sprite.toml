@@ -1,0 +1,47 @@
+schema = 1
+
+[enum.sprite_mode]
+doc = "Where a sprite lives."
+values = [
+  { name = "layer", label = "2D layer", doc = "Drawn by layer and order" },
+  { name = "world", label = "3D world", doc = "Shares depth and lights with meshes" },
+]
+
+[enum.sprite_filter]
+doc = "How pixels are sampled."
+values = [
+  { name = "auto", label = "Automatic" },
+  { name = "nearest", label = "Sharp pixels" },
+  { name = "linear", label = "Smooth" },
+]
+
+[enum.sprite_billboard]
+doc = "Whether a sprite in the 3D world turns to the camera."
+values = [
+  { name = "none", label = "Stays as it is" },
+  { name = "upright", label = "Turns, staying upright" },
+  { name = "facing", label = "Always faces the camera" },
+]
+
+[component.sprite]
+id = 2
+label = "Sprite"
+doc = "A flat picture, in a 2D layer or in the 3D world."
+
+# One line per field, in the order of the C struct.
+[component.sprite.fields]
+image = { type = "asset<image>", net = true, sheet = "{entity} image", doc = "The picture to draw.", says = "Looks like {}" }
+color = { type = "color", default = [1, 1, 1, 1], net = true, sheet = "{entity} color", doc = "Multiplied with the picture. White leaves it unchanged.", says = "Is tinted {}" }
+region = { type = "rect", unit = "px", doc = "Part of the picture to show; all zero: all of it.", says = "Shows the part {} of its picture" }
+size = { type = "vec2", unit = "m", doc = "Size in the world; zero: from the project's pixels per unit.", says = "Measures {}" }
+offset = { type = "vec2", unit = "m", doc = "Moves the picture away from the entity's position.", says = "Its picture is moved by {}" }
+frame = { type = "u32", net = true, sheet = "{entity} frame", doc = "Cell of a sliced sheet, counted from 0.", says = "Shows frame {} of its picture" }
+layer = { type = "i32", range = [-32768, 32767], sheet = "{entity} layer", doc = "Higher layers draw in front.", says = "Stands on layer {}" }
+order = { type = "i32", doc = "Order within a layer.", says = "Is number {} within its layer" }
+mode = { type = "sprite_mode", doc = "A 2D layer, or an object in the 3D world.", says = "Belongs to the {}" }
+filter = { type = "sprite_filter", doc = "How pixels are sampled.", says = "Look when scaled: {}" }
+billboard = { type = "sprite_billboard", doc = "3D world only: turning to the camera.", says = "When the camera moves: {}" }
+flip_x = { type = "bool", label = "Flip horizontally", net = true, sheet = "{entity} is mirrored", doc = "Mirror left to right.", says = "Is mirrored left to right: {}" }
+flip_y = { type = "bool", label = "Flip vertically", net = true, doc = "Mirror top to bottom.", says = "Is mirrored top to bottom: {}" }
+unlit = { type = "bool", doc = "Ignore lights and show the picture as drawn.", says = "Ignores lights: {}" }
+hidden = { type = "bool", net = true, sheet = "{entity} sprite is hidden", doc = "Keep the sprite but do not draw it.", says = "Is hidden: {}" }

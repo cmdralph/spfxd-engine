@@ -1,0 +1,328 @@
+// Reads the session once per build, sorted the way it is shown: the position, then what the person's scripts
+// offer, then the rest, with what was set by hand before what never was.
+#include "look/parts.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+
+// ---- Memory and text ----
+
+void *look_grow(void *old, size_t count, size_t size) {
+  void *out = size && count > SIZE_MAX / size ? NULL : realloc(old, count * size);
+  if (out || !count) return out;
+  fprintf(stderr, "The editor needs more memory than there is. Close other programs and start it again.\n");
+  abort();
+}
+
+void *look_keep(look *l, size_t size) {
+  size = (size + 15) & ~(size_t)15;
+  if (!l->text || l->text->size - l->text->used < size) {
+    size_t room = size > 65536 ? size : 65536;
+    look_block *block = look_grow(NULL, 1, sizeof(*block) + room);
+    *block = (look_block){.next = l->text, .size = room};
+    l->text = block;
+  }
+  void *out = l->text->bytes + l->text->used;
+  l->text->used += size;
+  return memset(out, 0, size);
+}
+
+const char *look_text(look *l, const char *format, ...) {
+  va_list args, again;
+  va_start(args, format);
+  va_copy(again, args);
+  int length = vsnprintf(NULL, 0, format, args);
+  va_end(args);
+  size_t need = (size_t)(length > 0 ? length : 0) + 1;
+  char *out = look_keep(l, need);
+  vsnprintf(out, need, format, again);
+  va_end(again);
+  return out;
+}
+
+void look_text_reset(look *l) { // Keeps the newest block, which is large enough for most frames.
+  while (l->text && l->text->next) {
+    look_block *next = l->text->next;
+    l->text->next = next->next;
+    free(next);
+  }
+  if (l->text) l->text->used = 0;
+}
+
+void look_text_free(look *l) {
+  look_text_reset(l);
+  free(l->text);
+  l->text = NULL;
+}
+
+uint64_t look_hash(const char *text) {
+  uint64_t h = 0xcbf29ce484222325u;
+  for (; *text; text++) h = (h ^ (unsigned char)*text) * 0x100000001b3u;
+  return h;
+}
+
+// ---- Words ----
+
+const char *look_kind_word(const look *l, ses_kind kind) {
+  (void)l;
+  static const char *const words[] = {
+      [SES_KIND_EMPTY] = "Empty thing", [SES_KIND_SPRITE] = "Picture",
+      [SES_KIND_MESH] = "Model",        [SES_KIND_LIGHT] = "Light",
+      [SES_KIND_CAMERA] = "Camera",     [SES_KIND_ENVIRONMENT] = "Surroundings",
+      [SES_KIND_GROUP] = "Group"};
+  return words[kind];
+}
+
+spfx_ui_icon look_kind_icon(ses_kind kind) {
+  static const spfx_ui_icon icons[] = {
+      [SES_KIND_EMPTY] = SPFX_UI_ICON_EMPTY,   [SES_KIND_SPRITE] = SPFX_UI_ICON_IMAGE,
+      [SES_KIND_MESH] = SPFX_UI_ICON_MESH,     [SES_KIND_LIGHT] = SPFX_UI_ICON_LIGHT,
+      [SES_KIND_CAMERA] = SPFX_UI_ICON_CAMERA, [SES_KIND_ENVIRONMENT] = SPFX_UI_ICON_ENVIRONMENT,
+      [SES_KIND_GROUP] = SPFX_UI_ICON_GROUP};
+  return icons[kind];
+}
+
+uint8_t look_title_icon(const look *l) {
+  return (uint8_t)(!l->chosen_count       ? SPFX_UI_ICON_SCENE
+                   : l->chosen_count == 1 ? look_kind_icon(l->chosen_row.kind)
+                                          : SPFX_UI_ICON_GROUP);
+}
+
+// As the controls show it: three decimals at most, and none that say nothing.
+static const char *short_number(look *l, double number) {
+  char text[352];
+  int length = snprintf(text, sizeof(text), "%.3f", number);
+  while (length > 0 && text[length - 1] == '0') length--;
+  if (length > 0 && text[length - 1] == '.') length--;
+  text[length] = 0;
+  return look_text(l, "%s", strcmp(text, "-0") ? text : "0");
+}
+
+ses_choice *look_choices(look *l, const spfx_property *p, size_t *count) {
+  size_t room = ses_choices(l->ses, p, NULL, 0);
+  ses_choice *out = look_keep(l, (room + 1) * sizeof(*out));
+  size_t got = ses_choices(l->ses, p, out, room);
+  *count = got < room ? got : room;
+  return out;
+}
+
+// Text knows files only by their ID.
+static const char *file_names(look *l, const spfx_property *p, const char *text) {
+  uint32_t slots = p->info->count > 1 ? p->info->count : 1;
+  spfx_id *ids = look_keep(l, slots * sizeof(*ids));
+  if (!spfx_property_parse(p, text, ids)) return "a file that is gone";
+  size_t count;
+  const ses_choice *files = look_choices(l, p, &count);
+  const char *out = "";
+  for (uint32_t i = 0; i < slots; i++) {
+    if (!ids[i].value) continue;
+    const char *name = "a file that is gone";
+    for (size_t k = 0; k < count; k++)
+      if (files[k].id.value == ids[i].value)
+        name = files[k].missing ? look_text(l, "Missing: %s", files[k].name) : files[k].name;
+    out = look_text(l, "%s%s%s", out, out[0] ? ", " : "", name);
+  }
+  return out[0] ? out : "nothing";
+}
+
+const char *look_readable(look *l, const spfx_property *p, const char *text) {
+  if (!text) return "";
+  if (p->info->kind == SPFX_KIND_ASSET) return file_names(l, p, text);
+  if (p->info->kind == SPFX_KIND_BOOL) return strcmp(text, "true") ? "off" : "on";
+  size_t length = strlen(text);
+  if (length >= 2 && (text[0] == '"' || text[0] == '[')) text++, length -= 2;
+  for (uint32_t i = 0; p->info->kind == SPFX_KIND_ENUM && i < p->info->value_count; i++) {
+    const char *name = p->info->values[i].name;
+    if (strlen(name) == length && !strncmp(name, text, length)) return p->choices[i];
+  }
+  if (p->info->kind == SPFX_KIND_STRING || p->info->kind == SPFX_KIND_COLOR)
+    return look_text(l, "%.*s", (int)length, text);
+  const char *out = "", *end = text + length;
+  while (text < end) { // One number, or several with commas between them.
+    char *after;
+    double number = strtod(text, &after);
+    if (after == text) return look_text(l, "%.*s", (int)(end - text), text);
+    out = look_text(l, "%s%s%s", out, out[0] ? ", " : "", short_number(l, number));
+    for (text = after; text < end && (*text == ',' || *text == ' ' || *text == ']');) text++;
+  }
+  return p->unit ? look_text(l, "%s %s", out, p->unit) : out;
+}
+
+const char *look_formatted(look *l, const spfx_property *p, const void *value) {
+  if (!value) return "";
+  size_t length = spfx_property_format(p, value, NULL, 0);
+  char *text = look_keep(l, length + 1);
+  spfx_property_format(p, value, text, length + 1);
+  return look_readable(l, p, text);
+}
+
+// ---- What stays visible ----
+
+static bool was_seen(const look *l, uint64_t id) {
+  for (size_t i = 0; i < l->seen_count; i++)
+    if (l->seen[i] == id) return true;
+  return false;
+}
+
+static void see(look *l, uint64_t id) {
+  if (was_seen(l, id)) return;
+  if (l->seen_count == l->seen_room) {
+    l->seen_room = l->seen_room ? l->seen_room * 2 : 64;
+    l->seen = look_grow(l->seen, l->seen_room, sizeof(*l->seen));
+  }
+  l->seen[l->seen_count++] = id;
+}
+
+static bool is_open(const look *l, spfx_type type) {
+  for (size_t i = 0; i < l->opened_count; i++)
+    if (l->opened[i] == type) return true;
+  return false;
+}
+
+void look_open_section(look *l, spfx_type type, bool open) {
+  for (size_t i = 0; i < l->opened_count; i++) {
+    if (l->opened[i] != type) continue;
+    if (!open) l->opened[i] = l->opened[--l->opened_count];
+    return;
+  }
+  if (!open) return;
+  if (l->opened_count == LOOK_COUNT(l->opened)) // The one opened first is the one to forget.
+    memmove(l->opened, l->opened + 1, --l->opened_count * sizeof(l->opened[0]));
+  l->opened[l->opened_count++] = type;
+}
+
+bool look_shown(const look *l, const look_section *s, const look_prop *p) {
+  return s->open || was_seen(l, p->id);
+}
+
+// ---- Properties ----
+
+static bool is_script(const spfx_property *p) {
+  return !strncmp(p->key, "script.", 7);
+}
+
+static bool is_position(const spfx_property *p) {
+  return !strcmp(p->key, "transform.position");
+}
+
+// The transform, then scripts, then everything else, each in its own order.
+static int rank(const spfx_property *p) {
+  if (!strncmp(p->key, "transform.", 10)) return 0;
+  return is_script(p) ? 1 : 2;
+}
+
+static look_section *section_for(look *l, const spfx_property *p, size_t at) {
+  if (l->section_count) {
+    look_section *last = &l->sections[l->section_count - 1];
+    if (last->type == p->type) return last;
+  }
+  if (l->section_count == l->section_room) {
+    l->section_room = l->section_room ? l->section_room * 2 : 16;
+    l->sections = look_grow(l->sections, l->section_room, sizeof(*l->sections));
+  }
+  look_section *s = &l->sections[l->section_count++];
+  *s = (look_section){.name = p->component,
+                      .type = p->type,
+                      .script = is_script(p),
+                      .first = at,
+                      .open = is_open(l, p->type)};
+  return s;
+}
+
+static void fill(look *l, look_prop *out, const spfx_property *p) {
+  *out = (look_prop){.p = *p, .id = look_hash(p->key)};
+  out->value = ses_property_get(l->ses, p, &out->mixed);
+  out->set = ses_property_is_set(l->ses, p);
+  out->tuned = ses_property_tuned(l->ses, p, &out->change);
+  if (out->tuned && out->change < l->tried_count)
+    out->before = l->tried[out->change].before;
+  else
+    out->tuned = false;
+  out->live = out->tuned && l->play != SES_EDITING;
+}
+
+static void read_properties(look *l) {
+  l->prop_count = l->section_count = 0;
+  size_t count = ses_properties(l->ses, NULL, 0);
+  if (!count) return;
+  spfx_property *all = look_grow(NULL, count, sizeof(*all));
+  size_t got = ses_properties(l->ses, all, count);
+  if (got < count) count = got;
+  if (count > l->prop_room) {
+    l->prop_room = count;
+    l->props = look_grow(l->props, count, sizeof(*l->props));
+  }
+  uint64_t shown_for = l->chosen.id.value ? l->chosen.id.value : l->chosen.entity.id;
+  if (l->seen_for != shown_for) l->seen_count = 0;
+  l->seen_for = shown_for;
+  for (int group = 0; group < 3; group++)
+    for (size_t i = 0; i < count; i++) {
+      if (rank(&all[i]) != group) continue;
+      look_prop *p = &l->props[l->prop_count];
+      fill(l, p, &all[i]);
+      look_section *s = section_for(l, &all[i], l->prop_count);
+      l->prop_count++;
+      s->count++;
+      // A script's own fields are what its author wants to be changed, so all of them show.
+      bool own = s->script && strcmp(p->p.info->name, "disabled") != 0;
+      if (own || p->set || p->tuned || is_position(&p->p)) see(l, p->id);
+      if (!was_seen(l, p->id)) s->folded++;
+    }
+  free(all);
+}
+
+// ---- All of it ----
+
+static void read_problems(look *l) {
+  size_t room = l->problem_count, count = ses_problems(l->ses, l->problems, room);
+  if (count > room) {
+    l->problems = look_grow(l->problems, count, sizeof(*l->problems));
+    ses_problems(l->ses, l->problems, count);
+  }
+  l->problem_count = count;
+  l->trouble_count = 0;
+  for (size_t i = 0; i < count; i++) l->trouble_count += l->problems[i].severity != SPFX_NOTE;
+}
+
+static void read_tried(look *l) {
+  const spfx_inspector *inspector = ses_inspector(l->ses);
+  size_t count = spfx_tune_list(inspector, NULL, 0);
+  l->tried_count = 0;
+  if (!count) return;
+  spfx_tuned *list = look_grow(NULL, count, sizeof(*list));
+  size_t got = spfx_tune_list(inspector, list, count);
+  if (got < count) count = got;
+  l->tried = look_keep(l, count * sizeof(*l->tried));
+  l->tried_count = count;
+  for (size_t i = 0; i < count; i++)
+    l->tried[i] =
+        (look_tried){.label = look_text(l, "%s", list[i].property.label),
+                     .thing = look_text(l, "%s", list[i].entity_name ? list[i].entity_name : ""),
+                     .before = look_readable(l, &list[i].property, list[i].before),
+                     .now = look_readable(l, &list[i].property, list[i].now),
+                     .cannot_keep = list[i].cannot_keep ? look_text(l, "%s", list[i].cannot_keep) : NULL};
+  free(list);
+}
+
+void look_read(look *l) {
+  l->play = ses_play_state(l->ses);
+  read_problems(l);
+  read_tried(l);
+  l->chosen_count = ses_selection(l->ses, NULL, 0);
+  l->chosen = (ses_item){0};
+  l->chosen_row = (ses_row){.name = ""};
+  if (l->chosen_count) {
+    ses_item *items = look_grow(NULL, l->chosen_count, sizeof(*items));
+    size_t got = ses_selection(l->ses, items, l->chosen_count);
+    l->chosen = items[(got < l->chosen_count ? got : l->chosen_count) - 1];
+    free(items);
+    ses_row_of(l->ses, l->chosen, &l->chosen_row);
+  }
+  const char *kind = look_kind_word(l, l->chosen_row.kind);
+  l->title = !l->chosen_count                              ? ses_scene_name(l->ses)
+             : l->chosen_count > 1                         ? look_text(l, "%zu things", l->chosen_count)
+             : l->chosen_row.name && l->chosen_row.name[0] ? l->chosen_row.name
+                                                           : kind;
+  read_properties(l);
+  look_outline_read(l);
+}
