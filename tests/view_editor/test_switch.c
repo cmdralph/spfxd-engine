@@ -204,6 +204,22 @@ static void pin_card(desk *d, bool pinned) {
   CHECK(d->look->card_pinned == pinned);
 }
 
+// Beside the pinned outline there is no room for both. Without it, the thing is back where the card stood.
+TEST(a_card_steps_aside_when_the_outline_beside_it_is_let_go) {
+  desk d;
+  if (!desk_open_sized(&d, "let-go", LOOK_CANVAS, 900, 600)) return;
+  desk_do(&d, LOOK_DO_LIST);
+  desk_select(&d, "Fox");
+  desk_do(&d, LOOK_DO_FRAME);
+  desk_frames(&d, 40);
+  CHECK(!touches_it(&d));
+  pin(&d, LOOK_DO_PIN_OUTLINE);
+  CHECK(d.look->outline_pinned);
+  pin(&d, LOOK_DO_PIN_OUTLINE);
+  CHECK(!d.look->outline_pinned && !touches_it(&d));
+  desk_close(&d);
+}
+
 TEST(a_card_that_is_let_go_after_a_switch_keeps_the_stretch) {
   desk d;
   if (!desk_open(&d, "let-go", LOOK_CANVAS, LOOK_DARK, 1)) return;

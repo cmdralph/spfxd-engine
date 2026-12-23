@@ -159,13 +159,13 @@ spfx_rect look_close_pixels(look *l) {
   return free;
 }
 
-// What was brought close may have come to lie under a card that stood in the middle.
+// What was brought close, or has moved with a panel at the side, may have come to lie under the card.
 static void make_way_once(look *l) {
   look_card *c = &l->card;
   spfx_rect thing, here = {c->at.x, c->at.y, l->card_size.x, l->card_size.y};
-  if (!c->came_close || l->clock < c->waits) return;
-  c->came_close = false;
-  if (!c->placed || c->moved || !chosen_rect(l, &thing) || !touches(here, thing, 0)) return;
+  if (!c->looks_again || l->clock < c->waits) return;
+  c->looks_again = false;
+  if (!c->placed || c->moved || !chosen_rect(l, &thing) || !touches(here, thing, CLEAR)) return;
   c->placed = false;
   c->slides = true;
 }

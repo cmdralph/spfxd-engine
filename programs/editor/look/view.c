@@ -88,7 +88,7 @@ static void show_in_other(look *l) {
   bool canvas = l->way == LOOK_CANVAS, known = own.width > 0 && own.width == l->scene.w;
   if (canvas) {
     card->waits = 0;
-    card->slides = card->came_close = false;
+    card->slides = card->looks_again = false;
     if (!known && !card->moved) card->placed = false; // It gets its place by the view that comes now.
   }
   if (known) {
@@ -131,6 +131,7 @@ static void fit_view(look *l) {
           l->home = was;
         }
         show_stretch(l);
+        l->card.looks_again = true;
       }
       l->fitted = view_now(l);
       spfx_ui_invalidate(l->ui, l->screen);

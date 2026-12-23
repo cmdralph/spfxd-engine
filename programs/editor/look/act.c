@@ -329,7 +329,7 @@ static void do_it(look *l, look_do what, size_t index) {
   case LOOK_DO_FRAME:
     ses_view_frame(ses, look_close_pixels(l), true, in_time(l));
     on_the_way(l);
-    l->card.came_close = true;
+    l->card.looks_again = true;
     look_came_close(l);
     break;
   case LOOK_DO_HOME: ses_view_frame_camera(ses, look_free_pixels(l), in_time(l)); break;
