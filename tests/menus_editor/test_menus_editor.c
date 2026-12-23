@@ -23,6 +23,7 @@ static const char *const scene_lines[] = {"Add something…",
                                           "Show what the game sees",
                                           "Grid",
                                           "Snap to steps",
+                                          "Size of a step",
                                           "3D view",
                                           "Zoom",
                                           "Another scene…",
@@ -246,5 +247,61 @@ TEST(the_order_says_where_a_thing_goes) {
   desk_frames(&d, 4);
   CHECK_STR(desk_parent(&d, "Well"), "Gate");
   CHECK(!desk_has(&d, "Menu"));
+  desk_close(&d);
+}
+
+static void steps_menu(desk *d) {
+  ses_select_none(d->ses);
+  desk_do(d, LOOK_DO_MENU);
+  CHECK(desk_press(d, "Menu/Size of a step"));
+  desk_frames(d, 3);
+}
+
+// A size switches steps on. One that was typed has a line of its own among the usual ones, so that the check
+// mark always stands somewhere.
+TEST(the_size_of_a_step_is_chosen_in_the_menu) {
+  static const char *const usual[] = {"0.1 m", "0.25 m", "0.5 m", "1 m", "2 m", "5 m"};
+  desk d;
+  if (!desk_open(&d, "steps", LOOK_CANVAS, LOOK_LIGHT, 1)) return;
+  CHECK_NEAR(ses_view_snap(d.ses), 0, 0);
+  steps_menu(&d);
+  float above = 0;
+  for (size_t i = 0; i < LOOK_COUNT(usual); i++) {
+    spfx_rect r;
+    if (!desk_find(&d, usual[i], &r)) test_fail(__FILE__, __LINE__, "%s isn't there", usual[i]);
+    CHECK(r.y > above);
+    above = r.y;
+  }
+  desk_picture(&d, "canvas-steps");
+  CHECK(desk_press(&d, "0.5 m"));
+  desk_frames(&d, 4);
+  CHECK_NEAR(ses_view_snap(d.ses), 0.5, 1e-6);
+  CHECK(!desk_has(&d, "Menu"));
+
+  ses_view_set_snap(d.ses, 0.3f); // As if it was typed.
+  spfx_ui_invalidate(d.look->ui, d.look->screen);
+  steps_menu(&d);
+  spfx_rect before, own, after;
+  CHECK(desk_find(&d, "0.25 m", &before) && desk_find(&d, "0.3 m", &own) && desk_find(&d, "0.5 m", &after));
+  CHECK(before.y < own.y && own.y < after.y);
+  CHECK(desk_press(&d, "0.3 m"));
+  desk_frames(&d, 4);
+  CHECK_NEAR(ses_view_snap(d.ses), 0.3, 1e-6);
+
+  ses_view_set_snap(d.ses, 12); // Larger than all of them: the last line.
+  spfx_ui_invalidate(d.look->ui, d.look->screen);
+  steps_menu(&d);
+  CHECK(desk_find(&d, "5 m", &before) && desk_find(&d, "12 m", &own) && before.y < own.y);
+  desk_close(&d);
+
+  if (!desk_open(&d, "steps_play", LOOK_BENCH, LOOK_LIGHT, 1)) return;
+  desk_play(&d);
+  CHECK(desk_press(&d, "view/more"));
+  desk_frames(&d, 4);
+  CHECK(desk_press(&d, "Menu/Size of a step"));
+  desk_frames(&d, 3);
+  CHECK(desk_press(&d, "0.5 m")); // The game is on, so it is dimmed.
+  desk_frames(&d, 4);
+  CHECK_NEAR(ses_view_snap(d.ses), 0, 0);
   desk_close(&d);
 }

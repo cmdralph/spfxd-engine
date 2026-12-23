@@ -385,6 +385,14 @@ static void looking(desk *d) {
   CHECK_NEAR(ses_view_snap(d->ses), 1, 1e-6);
   act(d, LOOK_DO_SNAP);
   CHECK_NEAR(ses_view_snap(d->ses), 0, 0);
+  did[LOOK_DO_SNAP_SIZE] = true; // Behind an arrow in the menu of the scene, and without a key.
+  ses_select_none(d->ses);
+  desk_do(d, LOOK_DO_MENU);
+  press_line(d, "Menu/Size of a step");
+  press_line(d, "0.25 m");
+  CHECK_NEAR(ses_view_snap(d->ses), 0.25, 1e-6);
+  desk_do(d, LOOK_DO_SNAP);
+  desk_select(d, "Fox");
   act(d, LOOK_DO_MODE);
   CHECK_INT(ses_view_get_mode(d->ses), SES_VIEW_3D);
   act(d, LOOK_DO_MODE);

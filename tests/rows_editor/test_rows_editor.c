@@ -253,3 +253,71 @@ TEST(a_long_name_ends_with_its_panel) {
   CHECK_STR(desk_chosen(&d), "A very long name for a fox that carries a lantern through");
   desk_close(&d);
 }
+
+// What was tried is said in full, also three long numbers. The two ways out begin where the values do, and
+// give way only to words that need the room.
+TEST(what_was_tried_is_said_in_full) {
+  desk d;
+  if (!desk_open(&d, "tried_long", LOOK_CANVAS, LOOK_LIGHT, 1)) return;
+  desk_choose_fox(&d);
+  desk_play(&d);
+  desk_type_number(&d, desk_jump(LOOK_CANVAS), "3.4");
+  const spfx_vec3 far_away = {-112.25f, 1.75f, -3.5f};
+  for (size_t i = 0; i < d.look->prop_count; i++)
+    if (!strcmp(d.look->props[i].p.key, "transform.position"))
+      CHECK(ses_property_set(d.ses, &d.look->props[i].p, &far_away, SES_EDIT_DONE));
+  desk_stop(&d);
+  desk_settle(&d);
+  spfx_rect value, words, keep, discard, card;
+  CHECK(desk_shows(&d, "Tried -112.25, 1.75, -3.5 m"));
+  CHECK(desk_find(&d, JUMP "/value", &value) && desk_find(&d, JUMP "/was/Keep", &keep));
+  CHECK_NEAR(keep.x, value.x, 1);
+  CHECK(desk_find(&d, "transform.position/was/before", &words));
+  CHECK(desk_find(&d, "transform.position/was/Keep", &keep));
+  CHECK(desk_find(&d, "transform.position/was/Discard", &discard) && desk_find(&d, "card", &card));
+  CHECK(words.w > 112 + 20);
+  CHECK(keep.x >= words.x + words.w);
+  CHECK(discard.x + discard.w <= card.x + card.w - 8);
+  ses_tune_discard(d.ses, SPFX_TUNED_ALL);
+  desk_close(&d);
+}
+
+static const look_prop *prop_of(desk *d, const char *key) {
+  for (size_t i = 0; i < d->look->prop_count; i++)
+    if (!strcmp(d->look->props[i].p.key, key)) return &d->look->props[i];
+  test_fail(__FILE__, __LINE__, "nothing chosen has %s", key);
+  return NULL;
+}
+
+// A sentence in a flat view doesn't say how deep a thing stands, so the value beside it doesn't, either.
+TEST(another_value_is_said_as_the_sentence_says_it) {
+  desk d;
+  if (!desk_open(&d, "as_said", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  desk_choose_fox(&d);
+  const look_prop *place = prop_of(&d, "transform.position"), *turn = prop_of(&d, "transform.rotation");
+  const look_prop *speed = prop_of(&d, "script.fox.speed");
+  if (!place || !turn || !speed) return;
+  CHECK_STR(look_as_said(d.look, place, "-12.25, 1.75, 0 m"), "-12.25, 1.75 m");
+  CHECK_STR(look_as_said(d.look, place, "1, 2, 3 m"), "1, 2, 3 m"); // It was moved in depth: that is said.
+  CHECK_STR(look_as_said(d.look, turn, "0, 0, 12.5 deg"), "12.5 deg");
+  CHECK_STR(look_as_said(d.look, turn, "5, 0, 12.5 deg"), "5, 0, 12.5 deg");
+  CHECK_STR(look_as_said(d.look, place, "—"), "—"); // Several that differ.
+  CHECK_STR(look_as_said(d.look, speed, "6 m/s"), "6 m/s");
+  ses_view_set_mode(d.ses, SES_VIEW_3D);
+  CHECK_STR(look_as_said(d.look, place, "-12.25, 1.75, 0 m"), "-12.25, 1.75, 0 m");
+  desk_close(&d);
+}
+
+TEST(a_value_on_a_page_is_no_wider_than_it_needs) {
+  desk d;
+  if (!desk_open_sized(&d, "widths", LOOK_PAGES, 1440, 1700)) return; // So that all of it is in view.
+  desk_choose_fox(&d);
+  CHECK(desk_press(&d, "all"));
+  desk_settle(&d);
+  spfx_rect value, label;
+  CHECK(desk_find(&d, "sprite.frame/value", &value) && desk_find(&d, "sprite.frame/label", &label));
+  CHECK_NEAR(value.w, 280, 0.5);
+  CHECK(value.x >= label.x + label.w);
+  desk_picture(&d, "pages-else");
+  desk_close(&d);
+}

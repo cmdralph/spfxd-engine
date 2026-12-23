@@ -76,10 +76,19 @@ void look_snap_switch(look *l) {
   ses_view_set_snap(l->ses, now > 0 ? 0 : l->snap_step);
 }
 
-static void snap_step(look *l) {
+float look_snap_size(const look *l) {
   float now = ses_view_snap(l->ses);
-  bool on = now > 0, editing = l->play == SES_EDITING;
-  double step = (double)(on ? now : l->snap_step);
+  return now > 0 ? now : l->snap_step;
+}
+
+void look_snap_by(look *l, float size) {
+  l->snap_step = size;
+  ses_view_set_snap(l->ses, size);
+}
+
+static void snap_step(look *l) {
+  bool on = ses_view_snap(l->ses) > 0, editing = l->play == SES_EDITING;
+  double step = (double)look_snap_size(l);
   number_begin(l, "step");
   uint32_t did = spfx_ui_number(
       l->ui, "Size of a step", &step,
@@ -93,8 +102,7 @@ static void snap_step(look *l) {
                              .unit = "m"});
   spfx_ui_end(l->ui);
   if (!on || !(did & (SPFX_UI_EDIT_CHANGED | SPFX_UI_EDIT_CANCELLED))) return;
-  l->snap_step = (float)step;
-  ses_view_set_snap(l->ses, l->snap_step);
+  look_snap_by(l, (float)step);
 }
 
 void look_snap(look *l, bool always) {

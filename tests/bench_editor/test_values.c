@@ -103,6 +103,65 @@ TEST(the_saved_column_goes_back_to_what_is_saved) {
   desk_close(&d);
 }
 
+static void try_numbers(desk *d, const char *key, spfx_vec3 value) {
+  spfx_property p;
+  if (!property(d, key, &p)) return;
+  double one = (double)value.x;
+  CHECK(ses_property_set(d->ses, &p, p.info->kind == SPFX_KIND_F64 ? (void *)&one : (void *)&value,
+                         SES_EDIT_DONE));
+}
+
+// Whether the second cell of a row is written like this. A button that had to cut its words would be as wide
+// as it may be, and never as wide as they are.
+static bool written(desk *d, const char *row, const char *form) {
+  char path[128];
+  snprintf(path, sizeof(path), "table/%s/other/forms/%s", row, form);
+  float width = rect(d, path).w;
+  snprintf(path, sizeof(path), "table/%s/other/back", row);
+  return fabsf(rect(d, path).w - width) < 0.1f;
+}
+
+TEST(a_number_is_never_cut_in_its_middle) {
+  desk d;
+  if (!desk_open_sized(&d, "narrow", LOOK_BENCH, 900, 700)) return;
+  desk_select(&d, "Fox");
+  desk_play(&d);
+  desk_do(&d, LOOK_DO_PAUSE);
+  try_numbers(&d, "script.fox.jump_height", (spfx_vec3){3.4f, 0, 0});
+  try_numbers(&d, "script.fox.gravity", (spfx_vec3){20, 0, 0});
+  try_numbers(&d, "transform.rotation", (spfx_vec3){0, 0, 12.5f});
+  try_numbers(&d, "transform.position", (spfx_vec3){-12.25f, 1.75f, 0});
+  redraw(&d);
+  CHECK(written(&d, "Jump height", "2.5 m")); // With its unit where there is room for it,
+  CHECK(written(&d, "Gravity", "28"));        // and without it before the number loses anything.
+  CHECK(written(&d, "Rotation", "0, 0, 0"));
+  desk_stop(&d);
+  redraw(&d);
+  CHECK(written(&d, "Jump height", "3.4 m"));
+  CHECK(written(&d, "Gravity", "20"));
+  CHECK(written(&d, "Rotation", "Z 12.5")); // What was tried, and not the two that are as they were.
+  // No room for both numbers: which ones they are. All of it is in what the button says.
+  spfx_rect back = rect(&d, "table/Position/other/back");
+  CHECK(back.w < 68 - 18 - 10);
+  CHECK(back.w < rect(&d, "table/Position/other/forms/X -12.25, Y 1.75").w);
+  desk_move(&d, back.x + back.w / 2, back.y + back.h / 2);
+  desk_frames(&d, 90);
+  CHECK(desk_shows(&d, "Forget the tried value: -12.25, 1.75, 0 m"));
+  desk_picture(&d, "bench-narrow-values");
+  desk_close(&d);
+
+  if (!desk_open(&d, "wide", LOOK_BENCH, LOOK_LIGHT, 1)) return;
+  desk_select(&d, "Fox");
+  desk_play(&d);
+  try_numbers(&d, "transform.rotation", (spfx_vec3){0, 0, 12.5f});
+  redraw(&d);
+  CHECK(written(&d, "Rotation", "0, 0, 0"));
+  desk_stop(&d);
+  redraw(&d);
+  CHECK(written(&d, "Rotation", "0, 0, 12.5"));
+  desk_close(&d);
+}
+
 static void write_file(desk *d, const char *path, const char *text) {
   char file[1000];
   snprintf(file, sizeof(file), "%s/%s", d->root, path);
