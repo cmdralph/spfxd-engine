@@ -114,6 +114,37 @@ TEST(what_was_said_about_one_place_goes_at_the_next) {
   desk_close(&d);
 }
 
+TEST(finding_shows_only_what_matches_and_enter_goes_to_the_first) {
+  desk d;
+  if (!desk_open(&d, "found", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  CHECK(!desk_has(&d, "find/Filter")); // At rest there is no field.
+  CHECK(desk_press(&d, "find a thing"));
+  desk_frames(&d, 10);
+  desk_type(&d, "coin"); // The keyboard is in it already.
+  desk_frames(&d, 4);
+  spfx_rect group, one;
+  if (entry(&d, "Coins", &group) && entry(&d, "Ledge coin", &one))
+    CHECK(desk_has(&d, "index/High coin") && !desk_has(&d, "index/Camera"));
+  desk_key(&d, 0, SPFX_UI_KEY_ENTER);
+  desk_frames(&d, 10);
+  CHECK_STR(desk_chosen(&d), "Coins");
+  CHECK(!desk_has(&d, "find/Filter"));
+  CHECK(desk_has(&d, "index/Well")); // The whole index again.
+  desk_do(&d, LOOK_DO_FIND);
+  desk_type(&d, "nobody");
+  desk_frames(&d, 4);
+  CHECK(desk_shows(&d, "Nothing is called that."));
+  CHECK(!desk_has(&d, "index/goes on"));
+  desk_key(&d, 0, SPFX_UI_KEY_ENTER); // Goes nowhere.
+  desk_frames(&d, 4);
+  CHECK_STR(desk_chosen(&d), "Coins");
+  CHECK(desk_has(&d, "find/Filter"));
+  for (int i = 0; i < 6; i++) desk_key(&d, 0, SPFX_UI_KEY_BACKSPACE);
+  desk_frames(&d, 4);
+  CHECK(desk_has(&d, "index/Well")); // Emptied, so it is whole.
+  desk_close(&d);
+}
+
 TEST(a_name_is_changed_in_its_place_in_the_column) {
   desk d;
   if (!desk_open(&d, "renamed", LOOK_PAGES, LOOK_LIGHT, 1)) return;
