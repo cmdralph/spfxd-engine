@@ -1,7 +1,9 @@
 // Which lists of unsaved edits (draft.c) belong to a project folder.
 //
 // They lie in the user folder as drafts/<project ID>-<number of the folder>.draft. A window that could not
-// write there puts its list beside it, with one more number behind these.
+// write there puts its list beside it, with one more number behind these. A folder that was moved to another
+// disk or unpacked from a copy has a new number, and one whose project.toml was mended may have a new ID. So
+// if nothing has this folder's name, the lists of folders that are gone are looked through.
 #include "project/project.h"
 
 #include <SDL3/SDL.h>
@@ -89,15 +91,44 @@ char *prj_draft_root(const spfx_project *project) {
   return root;
 }
 
+typedef enum whereabouts {
+  FOLDER_HERE,   // It is this one, whatever its number was.
+  FOLDER_THERE,  // It is still there, so its list is not ours.
+  FOLDER_GONE,   // No project with that ID is there any more.
+  FOLDER_UNKNOWN // That can't be told.
+} whereabouts;
+
+// The path comes from a file that anyone may have changed. Nothing is done with it but this.
+static whereabouts look_for(spfx_project *project, const char *root, spfx_id id) {
+  const tls_os *os = &project->os;
+  tls_os_info there, here;
+  if (!root || os->info(os->user, project->root, "", &here) != TLS_OS_OK) return FOLDER_UNKNOWN;
+  tls_os_status status = os->info(os->user, root, "", &there);
+  if (status == TLS_OS_NOT_FOUND || status == TLS_OS_WRONG_KIND) return FOLDER_GONE;
+  if (status != TLS_OS_OK) return FOLDER_UNKNOWN;
+  if (there.device == here.device && there.file == here.file) return FOLDER_HERE;
+  tls_os_data text;
+  status = os->read_file(os->user, root, PRJ_FILE, PRJ_MAX_TEXT, project->allocator, &text);
+  if (status == TLS_OS_NOT_FOUND) return FOLDER_GONE;
+  if (status != TLS_OS_OK) return FOLDER_UNKNOWN;
+  prj_identity found = prj_identify(project, PRJ_FILE, text.bytes, text.size);
+  tls_os_data_free(project->allocator, &text);
+  if (found.id.value == id.value) return FOLDER_THERE;
+  return found.damaged ? FOLDER_UNKNOWN : FOLDER_GONE;
+}
+
 // ---- Looking through the lists ----
 
 typedef struct candidate {
   const char *path;
   list_name name;
   int64_t modified_ns;
+  char *root;
+  bool items; // It holds changes, not only notes.
 } candidate;
 
 typedef struct search {
+  spfx_project *project;
   BAS_ARRAY(candidate) found;
 } search;
 
@@ -105,6 +136,59 @@ static bool no_folder(void *user, const char *path) {
   (void)user;
   (void)path;
   return false;
+}
+
+static void say_unknown(const spfx_project *project, const char *path, const char *root) {
+  char hint[PRJ_DRAFT_ROOT_MAX + 256];
+  SDL_snprintf(
+      hint, sizeof(hint),
+      "Open the project in the folder where they were made%s%s%s. If you don't need them, delete that "
+      "file.",
+      root ? ", \"" : "", root ? root : "", root ? "\"" : "");
+  bas_report(
+      project->diag,
+      (spfx_diag){.severity = SPFX_WARNING, .code = "project.kept-changes-elsewhere", .hint = hint},
+      "The file \"%s/%s\" holds unsaved changes that may belong to this project, but that can't be told "
+      "for sure, so they were left there.",
+      project->user_dir, path);
+}
+
+// Whether a document of the list is one of this project's.
+static bool shares_document(const spfx_project *project, const prj_draft *draft) {
+  for (int i = 0; i < draft->items.count; i++)
+    if (prj_file_of(project, draft->items.items[i].doc)) return true;
+  return false;
+}
+
+static void add(search *s, const tls_os_entry *entry, const list_name *name, prj_draft *draft) {
+  candidate found = {entry->path, *name, entry->info.modified_ns, draft->root, draft->items.count > 0};
+  draft->root = NULL;
+  BAS_PUSH(s->project->allocator, &s->found, found);
+}
+
+// Judges a list with the ID or the folder number of this project, but not with both.
+static void judge(search *s, const tls_os_entry *entry, const list_name *name) {
+  spfx_project *project = s->project;
+  spfx_allocator a = project->allocator;
+  tls_os_data data;
+  prj_draft draft = {0};
+  tls_os_status status =
+      project->os.read_file(project->os.user, project->user_dir, entry->path, PRJ_DRAFT_LIMIT, a, &data);
+  if (status == TLS_OS_NOT_FOUND) return;
+  bool good = status == TLS_OS_OK && prj_draft_decode(a, data.bytes, data.size, &draft) &&
+              draft.project.value == name->project.value;
+  tls_os_data_free(a, &data);
+  whereabouts place = good ? look_for(project, draft.root, name->project) : FOLDER_UNKNOWN;
+  // A new project may have got the number of an old folder. That one's list has none of its documents.
+  bool same_id = name->project.value == project->id.value;
+  bool related = same_id || shares_document(project, &draft);
+  // Every project without an ID of its own has this one, so it says nothing about who made the list.
+  bool nameless = same_id && name->project.value == spfx_id_derive_name((spfx_id){0}, PRJ_FILE).value;
+  if (related && (place == FOLDER_HERE || (place == FOLDER_GONE && !nameless)))
+    add(s, entry, name, &draft);
+  else if (place != FOLDER_THERE && (related || place == FOLDER_HERE))
+    say_unknown(project, entry->path, draft.root);
+  prj_draft_free(a, &draft);
 }
 
 static bool same_folder(const list_name *a, const list_name *b) {
@@ -126,6 +210,39 @@ static void add_name(prj_draft_names *out, spfx_allocator a, const char *path) {
   BAS_PUSH(a, out, named);
 }
 
+// Of the lists of other folders, takes those of the one that was worked on last, and says where the rest are.
+static void choose(const search *s, const list_name *mine, prj_draft_names *out) {
+  const spfx_project *project = s->project;
+  const candidate *newest = NULL;
+  for (int i = 0; i < s->found.count; i++)
+    if (!newest || s->found.items[i].modified_ns > newest->modified_ns) newest = &s->found.items[i];
+  bool said = same_folder(&newest->name, mine);
+  for (int i = 0; i < s->found.count; i++) {
+    const candidate *c = &s->found.items[i];
+    if (!same_folder(&c->name, &newest->name)) {
+      bas_report(project->diag,
+                 (spfx_diag){.severity = SPFX_WARNING,
+                             .code = "project.kept-changes-elsewhere",
+                             .hint =
+                                 "They come back when the project is opened with nothing else unsaved. If "
+                                 "you don't need them, delete that file."},
+                 "There are older unsaved changes to this project, made in \"%s\". They are in \"%s/%s\".",
+                 c->root, project->user_dir, c->path);
+      continue;
+    }
+    add_name(out, project->allocator, c->path);
+    if (said || !c->items) continue;
+    said = true;
+    bas_report(project->diag,
+               (spfx_diag){.severity = SPFX_WARNING,
+                           .code = "project.kept-changes",
+                           .hint = "Look them over, then save."},
+               "The unsaved changes made in \"%s\" are here now, because this folder took the place of that "
+               "one.",
+               c->root);
+  }
+}
+
 void prj_draft_find(spfx_project *project, prj_draft_names *out) {
   spfx_allocator a = project->allocator;
   char own[PRJ_USER_NAME];
@@ -139,12 +256,22 @@ void prj_draft_find(spfx_project *project, prj_draft_names *out) {
     add_name(out, a, own);
     return;
   }
-  search s = {0};
+  search s = {.project = project};
+  prj_draft none = {0};
   for (int i = 0; i < list.count; i++)
     if (read_name(list.items[i].path, &name) && same_folder(&name, &mine))
-      BAS_PUSH(a, &s.found, (candidate){list.items[i].path, name, list.items[i].info.modified_ns});
-  if (s.found.count) qsort(s.found.items, (size_t)s.found.count, sizeof(candidate), by_age);
-  for (int i = 0; i < s.found.count; i++) add_name(out, a, s.found.items[i].path);
+      add(&s, &list.items[i], &name, &none);
+  bool looked = s.found.count > 0;
+  for (int i = 0; i < list.count && !looked; i++)
+    if (read_name(list.items[i].path, &name) &&
+        (name.project.value == mine.project.value || name.number == mine.number))
+      judge(&s, &list.items[i], &name);
+  if (s.found.count) {
+    qsort(s.found.items, (size_t)s.found.count, sizeof(candidate), by_age);
+    choose(&s, &mine, out);
+  }
+  for (int i = 0; i < s.found.count; i++)
+    if (s.found.items[i].root) bas_free(a, s.found.items[i].root, strlen(s.found.items[i].root) + 1);
   BAS_ARRAY_FREE(a, &s.found);
   tls_os_list_free(&list);
 }

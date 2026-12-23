@@ -456,7 +456,9 @@ typedef struct prj_draft_named {
   tls_sha256 hash; // Of the list when it was read or written here.
 } prj_draft_named;
 typedef BAS_ARRAY(prj_draft_named) prj_draft_names;
-// The lists to put back into this project, the newest last. Free with BAS_ARRAY_FREE.
+// The lists to put back into this project, the newest last. If it has none, those of a folder it took the
+// place of; that is reported, and so are lists that may be its own but can't be told to be. Free with
+// BAS_ARRAY_FREE.
 void prj_draft_find(spfx_project *project, prj_draft_names *out);
 
 // Puts back what was kept at the last close and says what was said then. Called once.

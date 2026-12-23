@@ -376,6 +376,13 @@ out. The editor also prints it. If the user folder can't be written, an empty fi
 text, because whoever made the project could have written it, and the number keeps one from a download quiet. If
 neither folder can be written, only the printed words are left.
 
+The list is named by project ID and folder number, and since its second form (`SPFXDRF2`; the first is still read) it
+holds the folder's path. If a folder has no list of its own, because it was moved to another disk or unpacked again,
+`draft_find.c` looks for one with its project ID whose folder is gone, or is this one, or for one with its folder
+number and one of its documents, if the ID in `project.toml` changed. It takes the newest and names the others. A list
+whose folder still exists belongs to another copy and is left alone; one that can't be judged is named. The path is
+only used to ask whether that project is still there. A disk that isn't connected counts as gone.
+
 In the user folder, never in the project (a downloaded project must not be able to plant one), named by
 project ID and a hash of the root path. A journal whose root folder no longer exists is offered to a project
 with the same ID, naming the old path. One process holds it under an OS file lock. A second process runs

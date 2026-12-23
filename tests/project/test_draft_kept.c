@@ -235,7 +235,113 @@ TEST(an_edit_that_can_go_nowhere_does_not_hold_up_the_others) {
   fixture_end(&f);
 }
 
-// ---- Several things at once ----
+// ---- A project folder with another number ----
+
+TEST(edits_follow_a_project_that_was_copied_and_removed) {
+  fixture f;
+  fixture_new(&f, "kept-moved");
+  open_keeping(&f);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  char to[sizeof(f.root)];
+  snprintf(to, sizeof(to), "%s/elsewhere", f.base);
+  copy_folder(f.root, to);
+  remove_folder(&f, "game");
+  snprintf(f.root, sizeof(f.root), "%s", to);
+  open_keeping(&f);
+  CHECK(heard_words("/game"));
+  CHECK_INT(value_of(&f, "speed"), 7);
+  CHECK(dirty(&f));
+  fixture_close(&f);
+  CHECK_INT(drafts(&f), 1); // Under the new folder's name only.
+  open_keeping(&f);
+  CHECK_STR(f.said, "");
+  CHECK_INT(value_of(&f, "speed"), 7);
+  fixture_end(&f);
+}
+
+TEST(a_copy_leaves_the_edits_of_the_original_alone) {
+  fixture f, copy;
+  fixture_new(&f, "kept-copy");
+  open_keeping(&f);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  copy = f;
+  snprintf(copy.root, sizeof(copy.root), "%s/elsewhere", f.base);
+  copy_folder(f.root, copy.root);
+  open_keeping(&copy);
+  CHECK_STR(copy.said, "");
+  CHECK_INT(value_of(&copy, "speed"), 1);
+  set(&copy, "speed", 3);
+  fixture_close(&copy);
+  open_keeping(&f);
+  CHECK_INT(value_of(&f, "speed"), 7);
+  fixture_end(&f);
+}
+
+static void go_to(fixture *f, const char *name) {
+  snprintf(f->root, sizeof(f->root), "%s/%s", f->base, name);
+}
+
+TEST(of_several_lists_the_newest_is_taken_and_the_others_are_named) {
+  fixture f;
+  fixture_new(&f, "kept-several");
+  const char *const names[] = {"first", "second", "third"};
+  for (int i = 0; i < 3; i++) {
+    char to[sizeof(f.root)];
+    snprintf(to, sizeof(to), "%s/%s", f.base, names[i]);
+    copy_folder(f.root, to);
+  }
+  char original[sizeof(f.root)];
+  snprintf(original, sizeof(original), "%s", f.root);
+  for (int i = 0; i < 3; i++) {
+    go_to(&f, names[i]);
+    open_keeping(&f);
+    set(&f, "speed", 11 + i);
+    fixture_close(&f);
+    SDL_Delay(20); // File times are finer than this everywhere.
+  }
+  remove_folder(&f, "first");
+  remove_folder(&f, "second");
+  snprintf(f.root, sizeof(f.root), "%s", original);
+  open_keeping(&f); // The third is newer, but still there.
+  CHECK_INT(value_of(&f, "speed"), 12);
+  CHECK(heard_words("made in"));
+  CHECK(heard_words("/second"));
+  CHECK(said(&f, "project.kept-changes-elsewhere"));
+  CHECK(heard_words("/first\". They are in"));
+  CHECK(!heard_words("/third"));
+  CHECK(spfx_project_save(f.project));
+  fixture_close(&f);
+  CHECK_INT(drafts(&f), 2);
+  open_keeping(&f); // Nothing of its own is unsaved now, so the older one has its turn.
+  CHECK_INT(value_of(&f, "speed"), 11);
+  fixture_close(&f);
+  go_to(&f, "third");
+  open_keeping(&f);
+  CHECK_INT(value_of(&f, "speed"), 13);
+  fixture_end(&f);
+}
+
+TEST(edits_come_back_to_a_folder_that_was_put_in_the_same_place) {
+  fixture f;
+  fixture_new(&f, "kept-replaced");
+  open_keeping(&f);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  char game[sizeof(f.root)], copy[sizeof(f.root)];
+  snprintf(game, sizeof(game), "%s", f.root);
+  snprintf(copy, sizeof(copy), "%s/copy", f.base);
+  copy_folder(game, copy);
+  remove_folder(&f, "game");
+  CHECK(SDL_RenamePath(copy, game));
+  open_keeping(&f);
+  CHECK(said(&f, "project.kept-changes"));
+  CHECK_INT(value_of(&f, "speed"), 7);
+  fixture_close(&f);
+  CHECK_INT(drafts(&f), 1);
+  fixture_end(&f);
+}
 
 // The path of the only list in the user folder.
 static void find_list(const fixture *f, char out[PRJ_USER_NAME]) {
@@ -247,6 +353,143 @@ static void find_list(const fixture *f, char out[PRJ_USER_NAME]) {
   if (list.count) snprintf(out, PRJ_USER_NAME, "%s", list.items[0].path);
   tls_os_list_free(&list);
 }
+
+static void put_number(uint8_t **at, uint64_t value, int bytes) {
+  for (int i = 0; i < bytes; i++) *(*at)++ = (uint8_t)(value >> (8 * i));
+}
+
+// Rewrites the only list the way the first version wrote it.
+static void make_old(const fixture *f) {
+  char name[PRJ_USER_NAME];
+  tls_os os = tls_os_system();
+  spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
+  tls_os_data data;
+  prj_draft draft;
+  find_list(f, name);
+  CHECK_INT(os.read_file(os.user, f->user, name, 1 << 20, heap, &data), TLS_OS_OK);
+  CHECK(prj_draft_decode(heap, data.bytes, data.size, &draft));
+  tls_os_data_free(heap, &data);
+  uint8_t *old = calloc(1, 1 << 16), *at = old;
+  memcpy(at, "SPFXDRF1", 8);
+  at += 8;
+  put_number(&at, draft.project.value, 8);
+  put_number(&at, draft.focus.value, 8);
+  put_number(&at, (uint64_t)draft.items.count, 4);
+  for (int i = 0; i < draft.items.count; i++) {
+    const prj_draft_item *item = &draft.items.items[i];
+    put_number(&at, item->doc.value, 8);
+    put_number(&at, item->based, 1);
+    put_number(&at, strlen(item->type), 1);
+    put_number(&at, strlen(item->path), 2);
+    put_number(&at, item->base.size, 4);
+    put_number(&at, item->mine.size, 4);
+    at += snprintf((char *)at, 4096, "%s%s%s%s", item->type, item->path, item->base.bytes, item->mine.bytes);
+  }
+  tls_sha256 sum = tls_sha256_of(old, (size_t)(at - old));
+  memcpy(at, sum.bytes, sizeof(sum.bytes));
+  put_bytes(f->user, name, old, (size_t)(at - old) + sizeof(sum.bytes));
+  free(old);
+  prj_draft_free(heap, &draft);
+}
+
+TEST(a_list_of_the_first_version_is_read) {
+  fixture f, copy;
+  fixture_new(&f, "kept-old");
+  open_keeping(&f);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  make_old(&f);
+  copy = f;
+  go_to(&copy, "elsewhere");
+  copy_folder(f.root, copy.root);
+  open_keeping(&copy); // It doesn't say where it was made, so it is only named.
+  CHECK(said(&copy, "project.kept-changes-elsewhere"));
+  CHECK_INT(value_of(&copy, "speed"), 1);
+  fixture_close(&copy);
+  open_keeping(&f);
+  CHECK_STR(f.said, "");
+  CHECK_INT(value_of(&f, "speed"), 7);
+  fixture_close(&f);
+  open_keeping(&copy); // Now it does.
+  CHECK_STR(copy.said, "");
+  fixture_close(&copy);
+  fixture_end(&f);
+}
+
+TEST(a_list_says_where_the_folder_is_from_anywhere) {
+  fixture f;
+  fixture_new(&f, "kept-relative");
+  char *here = SDL_GetCurrentDirectory();
+  CHECK(here != NULL);
+  size_t length = here ? strlen(here) : 0;
+  if (here && !strncmp(f.root, here, length)) { // As the editor opens the folder it is started in.
+    char whole[sizeof(f.root)];
+    snprintf(whole, sizeof(whole), "%s", f.root);
+    memmove(f.root, whole + length, strlen(whole + length) + 1);
+  }
+  SDL_free(here);
+  open_keeping(&f);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  char name[PRJ_USER_NAME];
+  find_list(&f, name);
+  tls_os_data data;
+  prj_draft draft;
+  spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
+  CHECK_INT(f.os.read_file(f.os.user, f.user, name, 1 << 20, heap, &data), TLS_OS_OK);
+  CHECK(prj_draft_decode(heap, data.bytes, data.size, &draft));
+  tls_os_info given, found;
+  CHECK(draft.root && (draft.root[0] == '/' || draft.root[1] == ':'));
+  CHECK_INT(f.os.info(f.os.user, f.root, "", &given), TLS_OS_OK);
+  CHECK_INT(f.os.info(f.os.user, draft.root ? draft.root : "", "", &found), TLS_OS_OK);
+  CHECK_INT(found.file, given.file);
+  tls_os_data_free(heap, &data);
+  prj_draft_free(heap, &draft);
+  fixture_end(&f);
+}
+
+TEST(edits_survive_another_project_id) {
+  fixture f;
+  fixture_new(&f, "kept-other-id");
+  open_keeping(&f);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  put(&f, "project.toml", "spfx = \"project 1\"\nid = \"" TWO_ID "\"\nname = \"Test\"\n");
+  open_keeping(&f);
+  CHECK(said(&f, "project.kept-changes"));
+  CHECK_INT(value_of(&f, "speed"), 7);
+  fixture_close(&f);
+  CHECK_INT(drafts(&f), 1);
+  // Another project altogether, which only got the place and the number: the list stays and is named.
+  put(&f, "project.toml", "spfx = \"project 1\"\nid = \"3f5kznwj47ta\"\nname = \"Test\"\n");
+  drop(&f, ONE);
+  open_keeping(&f);
+  CHECK(said(&f, "project.kept-changes-elsewhere"));
+  CHECK(!spfx_store_dirty(spfx_project_store(f.project), id_of(SCENE_ID)));
+  fixture_close(&f);
+  CHECK_INT(drafts(&f), 1);
+  fixture_end(&f);
+}
+
+TEST(projects_without_an_id_do_not_get_each_others_edits) {
+  fixture f;
+  fixture_new(&f, "kept-nameless");
+  put(&f, "project.toml", "spfx = \"project 1\"\nname = \"Test\"\n");
+  char other[sizeof(f.root)];
+  snprintf(other, sizeof(other), "%s/other", f.base);
+  copy_folder(f.root, other);
+  open_keeping(&f);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  remove_folder(&f, "game");
+  go_to(&f, "other");
+  open_keeping(&f);
+  CHECK(said(&f, "project.kept-changes-elsewhere"));
+  CHECK_INT(value_of(&f, "speed"), 1);
+  fixture_end(&f);
+}
+
+// ---- Several things at once ----
 
 TEST(a_list_that_is_in_the_way_does_not_cost_the_newer_edits) {
   fixture f;
@@ -494,4 +737,38 @@ TEST(nothing_is_lost_wherever_a_close_is_cut_off) {
   k = 1;
   while (close_badly(k, false)) k++;
   CHECK(k > 4);
+}
+
+// The same for a project that was moved, from the open to the end of the close.
+static bool move_badly(int k, bool stop) {
+  fixture f;
+  fixture_new(&f, "kept-moved-badly");
+  open_keeping(&f);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  char to[sizeof(f.root)];
+  snprintf(to, sizeof(to), "%s/elsewhere", f.base);
+  copy_folder(f.root, to);
+  remove_folder(&f, "game");
+  go_to(&f, "elsewhere");
+  faulty_os faulty = {.inner = tls_os_system(), .fail_at = k, .stop = stop};
+  f.os = faulty_os_table(&faulty);
+  open_keeping(&f);
+  set(&f, "size", 5);
+  fixture_close(&f);
+  bool reached = faulty.calls >= k;
+  f.os = tls_os_system();
+  open_keeping(&f);
+  if (value_of(&f, "speed") != 7) test_fail(__FILE__, __LINE__, "the edit is lost at change %d", k);
+  if (!stop && value_of(&f, "size") != 5) test_fail(__FILE__, __LINE__, "the new edit is lost at %d", k);
+  fixture_end(&f);
+  return reached;
+}
+
+TEST(nothing_is_lost_wherever_taking_over_is_cut_off) {
+  for (int stop = 0; stop < 2; stop++) {
+    int k = 1;
+    while (move_badly(k, stop)) k++;
+    CHECK(k > 3);
+  }
 }
