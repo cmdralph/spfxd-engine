@@ -69,7 +69,7 @@ const char *const gen_engine_names[] = {
     "store_removed", "store_saved", "store_state", "store_type", "store_unlisten", "store_write", "str",
     "subscription", "tag", "teleport", "teleport_at", "texture", "texture_payload", "time",
     "transform_edit", "transform_edit_at", "transform_get", "tree_order", "tune", "tune_discard",
-    "tune_keep", "tune_list", "tune_panel", "tune_update", "tuned", "type", "type_info", "type_named",
+    "tune_keep", "tune_keep_several", "tune_list", "tune_panel", "tune_update", "tuned", "type", "type_info", "type_named",
     "ui", "ui_action", "ui_align", "ui_anchor", "ui_animate", "ui_begin", "ui_box", "ui_build_fn",
     "ui_button", "ui_checkbox", "ui_chord_text", "ui_color", "ui_combo", "ui_context_menu", "ui_create",
     "ui_cursor", "ui_density", "ui_desc", "ui_destroy", "ui_draw", "ui_draw_color", "ui_draw_fn",
