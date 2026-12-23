@@ -54,3 +54,5 @@ Mockups don't count.
 | 2026-12-23 | All three, finding a thing | After Enter the list still showed one row, and Escape let go of the thing | The list is whole again, with the thing among its neighbours |
 | 2026-12-23 | All three, a menu by keyboard | The arrow keys moved the thing behind the menu | They go through the menu |
 | 2026-12-23 | Canvas, a smaller window | A card put at the right lay outside of it | It is shown as far in as it has to be, and keeps its place for the large window |
+| 2026-12-23 | Workbench, round 1, playing | Saved repeated 25 equal values, so the one that differs had to be searched | It shows a value only where it differs |
+| 2026-12-23 | Workbench, round 1, strip | A problem stood among the lines of a play, as if that had made it | Problems first, then what was printed, play by play |
