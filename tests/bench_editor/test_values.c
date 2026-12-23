@@ -171,12 +171,14 @@ static void write_file(desk *d, const char *path, const char *text) {
 TEST(a_reference_that_the_game_changed_is_shown_by_name) {
   desk d;
   if (!desk_open(&d, "friend", LOOK_BENCH, LOOK_LIGHT, 1)) return;
-  // Two fields of a script: one points at something else as soon as it runs, one at something for the first
-  // time.
-  write_file(&d, "scripts/lamp.luau",
-             "-- spfx:id 3pm5q1nxw1rn\nlocal fields = spfx.fields({ friend = spfx.entity(), other = "
-             "spfx.entity() })\nlocal Lamp = { fields = fields }\nfunction Lamp.tick(self, dt)\n"
-             "    self.friend = self.entity\n    self.other = self.entity\nend\nreturn Lamp\n");
+  // Three fields of a script: one points at something else as soon as it runs, one at something for the first
+  // time, one at nothing any more.
+  write_file(
+      &d, "scripts/lamp.luau",
+      "-- spfx:id 3pm5q1nxw1rn\nlocal fields = spfx.fields({ friend = spfx.entity(), other = "
+      "spfx.entity(), lost = spfx.entity() })\nlocal Lamp = { fields = fields }\nfunction Lamp.tick(self, "
+      "dt)\n"
+      "    self.friend = self.entity\n    self.other = self.entity\n    self.lost = nil\nend\nreturn Lamp\n");
   char file[1000];
   snprintf(file, sizeof(file), "%s/scenes/dusk.scene.toml", d.root);
   char *scene = SDL_LoadFile(file, NULL), *sign = scene ? strstr(scene, "] # Signpost") : NULL;
@@ -185,10 +187,11 @@ TEST(a_reference_that_the_game_changed_is_shown_by_name) {
     char id[16], more[400];
     snprintf(id, sizeof(id), "%.12s", sign - 12);
     size_t length = strlen(scene);
-    snprintf(more, sizeof(more),
-             "\n[entity.1aa5r7t9w3x0]\nname = \"Lamp\"\nscript.lamp.source = \"@3pm5q1nxw1rn "
-             "scripts/lamp.luau\"\nscript.lamp.friend = \"#%s Signpost\"\n",
-             id);
+    snprintf(
+        more, sizeof(more),
+        "\n[entity.1aa5r7t9w3x0]\nname = \"Lamp\"\nscript.lamp.source = \"@3pm5q1nxw1rn "
+        "scripts/lamp.luau\"\nscript.lamp.friend = \"#%s Signpost\"\nscript.lamp.lost = \"#%s Signpost\"\n",
+        id, id);
     char *all = SDL_malloc(length + strlen(more) + 1);
     snprintf(all, length + strlen(more) + 1, "%s%s", scene, more);
     CHECK(SDL_SaveFile(file, all, strlen(all)));
@@ -202,6 +205,7 @@ TEST(a_reference_that_the_game_changed_is_shown_by_name) {
   desk_frames(&d, 10);
   CHECK(desk_has(&d, "table/Friend/other/saved"));
   CHECK(desk_has(&d, "table/Other/other/saved"));
+  CHECK(desk_has(&d, "table/Lost/other/saved"));
   CHECK(desk_shows(&d, "Signpost"));
   CHECK(desk_shows(&d, "nothing"));
   // The scene still says Signpost when the game has removed it.
@@ -209,6 +213,8 @@ TEST(a_reference_that_the_game_changed_is_shown_by_name) {
   spfx_despawn(ses_world(d.ses), desk_item(&d, "Signpost").entity);
   redraw(&d);
   CHECK(desk_shows(&d, "Signpost"));
+  CHECK(desk_has(&d, "table/Friend/other/saved"));
+  CHECK(desk_has(&d, "table/Lost/other/saved"));
   desk_close(&d);
 }
 

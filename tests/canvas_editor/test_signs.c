@@ -241,6 +241,9 @@ TEST(two_signs_never_hide_each_other) {
 TEST(problems_out_of_view_take_no_sign_away) {
   desk d;
   if (!desk_open_sized(&d, "sign-elsewhere", LOOK_CANVAS, 1440, 900)) return;
+  desk_select(&d, "Far coin");
+  for (int i = 0; i < 40; i++) CHECK(ses_duplicate_selection(d.ses));
+  redraw(&d);
   desk_select(&d, "High coin");
   desk_do(&d, LOOK_DO_FRAME);
   desk_frames(&d, 30);
@@ -261,7 +264,7 @@ TEST(problems_out_of_view_take_no_sign_away) {
                                     .object = d.look->nodes[i].row.item.id});
     out++;
   }
-  CHECK(out > LOOK_SIGNS);
+  CHECK(out > 64); // So many are looked at, and more than LOOK_SIGNS.
   wrong(&d, "High coin", "test.coin", "The coin is bent."); // The last one in the list.
   redraw(&d);
   CHECK(desk_has(&d, "The coin is bent."));

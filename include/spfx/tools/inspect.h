@@ -78,6 +78,7 @@ SPFX_API void spfx_tune_update(spfx_inspector *inspector, spfx_world *world);
 
 typedef struct spfx_tuned {
   spfx_id entity;          // The entity's lasting ID. Zero if it was made while playing.
+  spfx_entity made;        // That one then, in the world it was made in. Two of them may have the same name.
   const char *entity_name; // "Fox"
   const char
       *type_name; // Of its component, the same in every world. One script may have another key in each thing.

@@ -46,7 +46,7 @@ typedef enum look_shape {
 } look_shape;
 
 // Tells the session what a field did with its value.
-void look_tell(look *l, const look_prop *p, uint32_t phases, const void *value);
+void look_tell(look *l, const look_prop *p, uint32_t phases, const void *value, unsigned parts);
 // What is being typed can't be read any more: the value goes back to what it was, and the typing goes on.
 void look_untell(look *l, const look_prop *p);
 // The control for a property's value. Everything a person does with it reaches the session at once.

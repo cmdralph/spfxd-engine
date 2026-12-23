@@ -213,8 +213,11 @@ static void saved_value(look *l, const look_prop *p, columns c) {
   bool mixed = false;
   const void *saved = ses_property_saved(l->ses, &p->p, &mixed);
   if (!saved) return; // Made or added by the game.
-  // Before any words are made, which for a file means going through all of the project's.
-  if (!mixed && !p->mixed && p->value && ses_property_same(&p->p, saved, p->value)) return;
+  // Before any words are made, which for a file means going through all of the project's. What pointed at a
+  // thing that the game has removed is as empty here as what points at nothing.
+  if (!mixed && !p->mixed && p->value && p->p.info->kind != SPFX_KIND_ENTITY &&
+      ses_property_same(&p->p, saved, p->value))
+    return;
   const char *text = mixed ? LOOK_DIFFERENT : look_formatted_saved(l, &p->p, saved);
   const char *now = p->mixed ? LOOK_DIFFERENT : look_formatted(l, &p->p, p->value);
   if (!strcmp(text, now)) return; // As they are written: a difference nobody can see is none.

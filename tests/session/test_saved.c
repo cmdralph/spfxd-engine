@@ -193,13 +193,40 @@ TEST(tried_values_of_several_things_go_together) {
 }
 
 // A script's place in a thing has the name its file had when it got there, which may have changed since.
+static const char PLACES[] =
+    "\n[entity." FOX "]\nname = \"Fox\"\nscript.drift.source = \"@" WALKER " scripts/walker.luau\"\n"
+    "script.drift.speed = 3.0\n"
+    "\n[entity." ELM "]\nname = \"Walker\"\nscript.walker.source = \"@" WALKER " scripts/walker.luau\"\n"
+    "script.walker.speed = 4.0\n";
+
+TEST(a_saved_value_is_found_whatever_the_places_of_the_script_are_called) {
+  rig r;
+  rig_start_with(&r, "saved-slots", PLACES);
+  rig_ready(&r);
+  rig_play(&r);
+  select_only(&r, FOX);
+  play(&r);
+  spfx_property own, p;
+  CHECK(property_of(&r, "script.drift.speed", &own));
+  size_t count;
+  spfx_entity fox = ses_chosen(r.ses, &count)[0].entity;
+  double fast = 50, speed = 9;
+  memcpy((char *)spfx_edit(ses_world(r.ses), fox, own.type) + own.info->offset, &fast, sizeof(fast));
+  CHECK(ses_property_set(r.ses, &own, &speed, SES_EDIT_DONE));
+  CHECK(ses_property_tuned_state(r.ses, &own).saved_is_another);
+  select_also(&r, ELM); // Shown from now on, with a name that the fox's place doesn't have.
+  CHECK(property_of(&r, "script.walker.speed", &p));
+  CHECK_INT(ses_property_tuned(r.ses, &p, NULL, 0), 1);
+  CHECK(ses_property_tuned_state(r.ses, &p).saved_is_another);
+  ses_property_restore(r.ses, &p);
+  select_only(&r, FOX);
+  CHECK_NEAR(number(&own, ses_property_get(r.ses, &own, NULL)), 3, 0);
+  rig_end(&r);
+}
+
 TEST(one_script_in_two_things_is_one_value_whatever_its_places_are_called) {
   rig r;
-  rig_start_with(&r, "slots",
-                 "\n[entity." FOX "]\nname = \"Fox\"\nscript.drift.source = \"@" WALKER
-                 " scripts/walker.luau\"\nscript.drift.speed = 3.0\n"
-                 "\n[entity." ELM "]\nname = \"Walker\"\nscript.walker.source = \"@" WALKER
-                 " scripts/walker.luau\"\nscript.walker.speed = 4.0\n");
+  rig_start_with(&r, "slots", PLACES);
   rig_ready(&r);
   rig_play(&r);
   select_only(&r, FOX);
@@ -290,6 +317,30 @@ TEST(a_change_ends_when_the_game_removes_a_thing_it_is_for) {
   rig_end(&r);
 }
 
+// Whoever holds X doesn't hold Y.
+TEST(the_game_goes_on_changing_the_numbers_that_nobody_holds) {
+  rig r;
+  start(&r, "beside");
+  select_only(&r, ELM);
+  select_also(&r, TREES);
+  play(&r);
+  spfx_property p;
+  CHECK(property_of(&r, "transform.position", &p));
+  CHECK(ses_property_set_parts(r.ses, &p, &(spfx_vec3){5, 0, 0}, 1, SES_EDIT_LIVE));
+  size_t count;
+  ses_item *items = ses_chosen(r.ses, &count);
+  CHECK_INT(count, 2);
+  spfx_entity things[2] = {items[0].entity, items[1].entity};
+  for (int i = 0; i < 2; i++) spfx_transform_edit(ses_world(r.ses), things[i])->position.y = 7;
+  CHECK(ses_property_set_parts(r.ses, &p, &(spfx_vec3){6, 0, 0}, 1, SES_EDIT_DONE));
+  for (int i = 0; i < 2; i++) {
+    spfx_vec3 at = spfx_transform_get(ses_world(r.ses), things[i])->position;
+    CHECK_NEAR(at.x, 6, 0);
+    CHECK_NEAR(at.y, 7, 0);
+  }
+  rig_end(&r);
+}
+
 static spfx_vec3 scale_of(rig *r, const char *object) {
   spfx_property p;
   select_only(r, object);
@@ -347,6 +398,7 @@ TEST(a_saved_reference_keeps_its_name_when_the_game_removes_the_thing) {
   CHECK(!spfx_alive(ses_world(r.ses), fox));
   CHECK_STR(ses_property_saved_name(r.ses, &p, 0), "Fox");
   ses_play_stop(r.ses);
+  CHECK(property_of(&r, "script.guide.follows", &p)); // The one of the game went with it.
   CHECK_STR(ses_property_saved_name(r.ses, &p, 0), "Fox");
   CHECK(property_of(&r, "script.guide.count", &p));
   CHECK(!ses_property_saved_name(r.ses, &p, 0)); // No reference.

@@ -106,8 +106,13 @@ const void *ses_property_get(ses_session *ses, const spfx_property *property, bo
   return value;
 }
 
+static const char *type_name(const spfx_world *world, const spfx_property *p) {
+  const spfx_type_info *type = world ? spfx_registry_type(spfx_world_registry(world), p->type) : NULL;
+  return type ? type->name : "";
+}
+
 // The same property of a thing in the edited scene. The game has component types of its own, so it is found
-// by its key.
+// by names. A script's key is no help: it is named after what the file was called when the thing got it.
 static const spfx_property *edited(ses_session *ses, spfx_entity entity, const spfx_property *p) {
   if (ses->saved.made != ses->updates || ses->saved.entity.id != entity.id) {
     size_t count = spfx_inspect(ses->saved_inspector, ses->edit, entity, NULL, 0);
@@ -116,9 +121,10 @@ static const spfx_property *edited(ses_session *ses, spfx_entity entity, const s
     ses->saved.entity = entity;
     ses->saved.made = ses->updates;
   }
+  const char *type = type_name(ses_world(ses), p);
   for (size_t i = 0; i < ses->saved.count; i++) {
     const spfx_property *q = &ses->saved.items[i];
-    if (!strcmp(q->key, p->key))
+    if (!strcmp(q->info->name, p->info->name) && !strcmp(type_name(ses->edit, q), type))
       return q->info->kind == p->info->kind && q->info->size == p->info->size &&
                      q->info->count == p->info->count
                  ? q
@@ -269,21 +275,20 @@ static bool begin_live(ses_session *ses, const spfx_property *p, const ses_item 
   return true;
 }
 
-// The value one of several things gets: of a vector or colour, only the parts the person changed.
-static const void *value_for(ses_session *ses, const spfx_property *p, size_t i, const void *value) {
-  const ses_live *live = &ses->live;
-  size_t last = live->items.count - 1;
-  if (i == last || !is_floats(p)) return value;
+// The value one of several things gets: of a vector or colour, only the parts the person set.
+static const void *value_for(ses_session *ses, const spfx_property *p, size_t i, const void *value,
+                             unsigned parts) {
+  if (parts == SES_WHOLE || !is_floats(p)) return value;
   size_t size = p->info->size;
   float *mine = ses_arena_alloc(ses->frame, size);
   const float *wanted = value;
-  const unsigned char *first = live->bytes.items + live->items.items[last].offset;
-  memcpy(mine, live->bytes.items + live->items.items[i].offset, size);
-  for (size_t k = 0; k < size / sizeof(float); k++) {
-    float was;
-    memcpy(&was, first + k * sizeof(float), sizeof(was));
-    if (memcmp(&was, &wanted[k], sizeof(was)) != 0) mine[k] = wanted[k];
-  }
+  const ses_start *start = &ses->live.items.items[i];
+  // A running game goes on changing the others.
+  spfx_entity entity = ses->live.playing ? ses_entity(ses, start->item) : (spfx_entity){0};
+  const void *now = entity.id ? spfx_property_get(ses_world(ses), entity, p) : NULL;
+  memcpy(mine, now ? now : ses->live.bytes.items + start->offset, size);
+  for (size_t k = 0; k < size / sizeof(float); k++)
+    if (parts >> k & 1) mine[k] = wanted[k];
   return mine;
 }
 
@@ -298,9 +303,8 @@ static bool back_at_start(ses_session *ses, const spfx_property *p) {
   return true;
 }
 
-// `whole`: every thing gets all of the value, also the parts in which the last chosen one has it already.
-static bool set(ses_session *ses, const spfx_property *property, const void *value, ses_edit edit,
-                bool whole) {
+bool ses_property_set_parts(ses_session *ses, const spfx_property *property, const void *value,
+                            unsigned parts, ses_edit edit) {
   ses_live *live = &ses->live;
   if (!property || (!value && edit != SES_EDIT_CANCEL)) return false;
   if (ses_playing(ses) && !ses_running(ses)) return false; // The game isn't there yet.
@@ -331,7 +335,7 @@ static bool set(ses_session *ses, const spfx_property *property, const void *val
   bool good = live->items.count > 0;
   for (size_t i = 0; good && i < live->items.count; i++) {
     ses_item item = live->items.items[i].item;
-    const void *mine = whole ? value : value_for(ses, property, i, value);
+    const void *mine = value_for(ses, property, i, value, parts);
     if (live->playing) {
       // The game may have removed it in the meantime; the others still change.
       spfx_entity entity = ses_entity(ses, item);
@@ -350,7 +354,7 @@ static bool set(ses_session *ses, const spfx_property *property, const void *val
 }
 
 bool ses_property_set(ses_session *ses, const spfx_property *property, const void *value, ses_edit edit) {
-  return set(ses, property, value, edit, false);
+  return ses_property_set_parts(ses, property, value, SES_WHOLE, edit);
 }
 
 bool ses_property_reset(ses_session *ses, const spfx_property *property) {
@@ -361,7 +365,7 @@ bool ses_property_reset(ses_session *ses, const spfx_property *property) {
     size_t size = bytes_of(property);
     void *value = ses_arena_alloc(ses->frame, size); // Without defaults, everything is zero.
     if (type->defaults) memcpy(value, (const char *)type->defaults + property->info->offset, size);
-    return set(ses, property, value, SES_EDIT_DONE, true);
+    return ses_property_set(ses, property, value, SES_EDIT_DONE);
   }
   ses_settle(ses);
   size_t count;
@@ -512,8 +516,7 @@ void ses_tune_discard(ses_session *ses, size_t index) {
   spfx_tune_discard(ses->inspector, ses_running(ses) ? ses_world(ses) : NULL, index);
 }
 
-// Whether a tried value is this property, of whatever thing. A script's key is no help: it is named after
-// what the file was called when the thing got it.
+// Whether a tried value is this property, of whatever thing.
 static bool is_tuned(const spfx_tuned *tuned, const spfx_type_info *type, const spfx_property *p) {
   return !strcmp(tuned->property.info->name, p->info->name) && !strcmp(tuned->type_name, type->name);
 }
@@ -543,11 +546,10 @@ static tuned_items tuned_of(ses_session *ses, const spfx_property *property) {
     at[i] = SIZE_MAX;
     if (!items[i].entity.id) continue;
     spfx_id stable = ses_stable(ses, items[i].id);
-    // Things made by the game have no lasting ID; their names are all there is to tell them by.
-    const char *name = stable.value ? NULL : spfx_entity_name(ses_world(ses), items[i].entity);
     for (size_t k = 0; at[i] == SIZE_MAX && k < these; k++) {
       const spfx_tuned *t = &list[of_this[k]];
-      if (t->entity.value == stable.value && (!name || !strcmp(t->entity_name, name))) at[i] = of_this[k];
+      if (stable.value ? t->entity.value == stable.value : t->made.id == items[i].entity.id)
+        at[i] = of_this[k];
     }
   }
   return (tuned_items){items, at, count, list};

@@ -146,8 +146,9 @@ TEST(the_next_problem_is_right_when_several_go_at_once) {
   redraw(&d);
   CHECK_INT(d.look->trouble_count, 4);
   for (int i = 0; i < 5 && strcmp(desk_chosen(&d), "Lantern") != 0; i++) next(&d);
+  next(&d); // To its second one, so that one before it goes too.
   CHECK_STR(desk_chosen(&d), "Lantern");
-  CHECK(d.look->problem_at > 0);
+  CHECK_INT(d.look->problem_at, 2);
   CHECK(ses_delete_selection(d.ses));
   redraw(&d);
   CHECK_INT(d.look->trouble_count, 2);

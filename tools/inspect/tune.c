@@ -362,6 +362,7 @@ size_t spfx_tune_list(const spfx_inspector *inspector, spfx_tuned *out, size_t m
     const ins_change *change = inspector->changes.items[i];
     out[i] = (spfx_tuned){
         .entity = change->stable,
+        .made = change->stable.value ? (spfx_entity){0} : change->entity,
         .entity_name = change->entity_name,
         .type_name = change->type_name,
         .property = change->property,

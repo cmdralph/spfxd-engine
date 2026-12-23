@@ -190,10 +190,14 @@ typedef enum ses_edit {
   SES_EDIT_CANCEL // Back to the value from before the first LIVE.
 } ses_edit;
 
-// Changes every selected thing that has it. Of a vector or colour only the parts that differ from the value
-// shown are changed in the others. While playing it changes the game at once and is listed by
+// Changes every selected thing that has it. While playing it changes the game at once and is listed by
 // spfx_tune_list until kept or discarded.
 bool ses_property_set(ses_session *ses, const spfx_property *property, const void *value, ses_edit edit);
+// The same for some of the numbers of a vector, rectangle or colour, bit 0 being the first of them. Each
+// thing keeps the others as they were. Anything else is changed whole.
+#define SES_WHOLE (~0u)
+bool ses_property_set_parts(ses_session *ses, const spfx_property *property, const void *value,
+                            unsigned parts, ses_edit edit);
 bool ses_property_reset(ses_session *ses, const spfx_property *property);
 
 // Something that a property pointing at files can be set to.

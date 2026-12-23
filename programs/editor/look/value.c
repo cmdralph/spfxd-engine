@@ -11,20 +11,21 @@
 
 // ---- Telling the session ----
 
-void look_tell(look *l, const look_prop *p, uint32_t phases, const void *value) {
+void look_tell(look *l, const look_prop *p, uint32_t phases, const void *value, unsigned parts) {
   if (phases & SPFX_UI_EDIT_BEGAN) {
     l->held = p->id;
     l->held_with = look_chosen_key(l);
     l->holding = false;
   }
   if (phases & SPFX_UI_EDIT_CHANGED) {
-    ses_property_set(l->ses, &p->p, value, SES_EDIT_LIVE);
+    ses_property_set_parts(l->ses, &p->p, value, parts, SES_EDIT_LIVE);
     l->holding = true;
   }
   if (!(phases & (SPFX_UI_EDIT_COMMITTED | SPFX_UI_EDIT_CANCELLED))) return;
   // An edit that changed nothing leaves nothing behind, not even a value that now counts as set.
   if (l->holding)
-    ses_property_set(l->ses, &p->p, value, phases & SPFX_UI_EDIT_CANCELLED ? SES_EDIT_CANCEL : SES_EDIT_DONE);
+    ses_property_set_parts(l->ses, &p->p, value, parts,
+                           phases & SPFX_UI_EDIT_CANCELLED ? SES_EDIT_CANCEL : SES_EDIT_DONE);
   look_value_take(l);
 }
 
@@ -183,7 +184,7 @@ static void numbers(look *l, const look_prop *p, look_shape shape) {
                                .unit = parts > 1 ? NULL : p->p.unit});
     if (!phases) continue;
     put_number(info, value, part, number);
-    look_tell(l, p, phases, value);
+    look_tell(l, p, phases, value, 1u << part);
   }
 }
 
@@ -269,7 +270,7 @@ static void words(look *l, const look_prop *p, look_shape shape) {
       l->ui, p->p.label, text, size,
       &(spfx_ui_field_desc){
           .box = {.style = class_of(l, p, shape), .width = width, .flags = p->mixed ? SPFX_UI_MIXED : 0}});
-  if (phases) look_tell(l, p, phases, text);
+  if (phases) look_tell(l, p, phases, text, SES_WHOLE);
 }
 
 void look_plain_value(look *l, const char *text, const spfx_ui_box *box) {
