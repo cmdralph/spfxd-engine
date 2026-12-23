@@ -537,7 +537,7 @@ typedef struct lock_taker {
 static int SDLCALL take_and_remove(void *user) {
   lock_taker *t = user;
   tls_os os = tls_os_system();
-  for (int i = 0; i < 4000; i++) {
+  for (uint64_t end = SDL_GetTicks() + 1000; SDL_GetTicks() < end;) {
     tls_os_lock *lock;
     tls_os_status status = os.lock(os.user, t->root, "l", &lock);
     if (status == TLS_OS_BUSY) continue;
@@ -574,8 +574,8 @@ TEST(os_lock_can_be_had_while_another_holder_removes_it) {
   }
   tls_os os = tls_os_system();
   tls_os_lock *lock;
-  CHECK_INT(os.lock(os.user, root, "gone/l", &lock),
-            TLS_OS_NOT_FOUND); // A folder that is gone is said to be.
+  // A folder that is gone is said to be.
+  CHECK_INT(os.lock(os.user, root, "gone/l", &lock), TLS_OS_NOT_FOUND);
   os_test_remove(root);
 }
 
