@@ -19,6 +19,7 @@ static void heard(void *user, const spfx_doc_edit *edit, spfx_doc_origin origin)
   if (ses->app) spfx_app_redraw(ses->app);
   if (!edit) return;
   ses->unsaved_known = false;
+  ses_changed(ses, false, false);
   // The edited world hears of this after the session, and then says anew what is still wrong.
   ses_problems_forget(ses, edit);
   ses->unchecked |= edit->kind == SPFX_DOC_EDIT_INSERT || edit->kind == SPFX_DOC_EDIT_REMOVE ||
@@ -27,9 +28,13 @@ static void heard(void *user, const spfx_doc_edit *edit, spfx_doc_origin origin)
   if (edit->kind == SPFX_DOC_EDIT_INSERT || edit->kind == SPFX_DOC_EDIT_REMOVE) ses->names_known = false;
   if (edit->kind == SPFX_DOC_EDIT_INSERT && ses->gathering)
     SES_PUSH(ses->allocator, &ses->returned, edit->at.object);
-  if (edit->kind != SPFX_DOC_EDIT_SET || strncmp(edit->key, "transform.", 10) != 0) ses->outline++;
   const char *end = edit->kind == SPFX_DOC_EDIT_SET ? strrchr(edit->key, '.') : NULL;
-  ses->scripts_unasked |= edit->kind == SPFX_DOC_EDIT_INSERT || (end && !strcmp(end, ".source"));
+  bool source = end && !strcmp(end, ".source");
+  // A row shows a name, and which components a thing has, but none of their values. Every thing has a place.
+  if (edit->kind != SPFX_DOC_EDIT_SET || !strcmp(edit->key, "name") || source ||
+      (edit->had_component != edit->has_component && strncmp(edit->key, "transform.", 10) != 0))
+    ses_changed(ses, true, true);
+  ses->scripts_unasked |= edit->kind == SPFX_DOC_EDIT_INSERT || source;
 }
 
 static void project_diag(void *user, const spfx_diag *diag) {
@@ -75,7 +80,7 @@ ses_session *ses_open(const ses_desc *desc) {
                                                         .workers = -1,
                                                         .watch = true});
   if (ses->project) {
-    ses->root = ses_copy(a, desc->project);
+    ses->root = ses_dup(a, desc->project);
     ses->store = spfx_project_store(ses->project);
     ses->env = spfx_project_script_env(ses->project);
     ses->listener = spfx_store_listen(ses->store, heard, ses);
@@ -97,7 +102,7 @@ ses_session *ses_open(const ses_desc *desc) {
   if (!settings.value ||
       !spfx_doc_get_string(ses->store, (spfx_at){settings, {0}}, "name", name, sizeof(name)))
     snprintf(name, sizeof(name), "%s", ses_file_stem(ses, desc->project));
-  ses->name = ses_copy(a, name);
+  ses->name = ses_dup(a, name);
   ses_assets_update(ses);
   // Without a scene the project is still open, and the problems say what is wrong.
   ses_open_scene(ses, first_scene(ses, desc->scene));
@@ -135,6 +140,8 @@ void ses_close(ses_session *ses) {
   SES_FREE(a, &ses->live.bytes);
   SES_FREE(a, &ses->held.things);
   SES_FREE(a, &ses->held.before);
+  ses_clip_free(ses, &ses->clip);
+  ses_copy_free(a, ses->why);
   ses_copy_free(a, ses->name);
   ses_copy_free(a, ses->root);
   ses_arena_free(ses->frame);
@@ -148,7 +155,7 @@ static void take_scene_event(ses_session *ses, spfx_project_event_type type) {
   spfx_asset_info info;
   if (type == SPFX_PROJECT_MOVED && spfx_project_asset(ses->project, ses->scene, &info)) {
     ses_copy_free(ses->allocator, ses->scene_name);
-    ses->scene_name = ses_copy(ses->allocator, ses_file_stem(ses, info.path));
+    ses->scene_name = ses_dup(ses->allocator, ses_file_stem(ses, info.path));
   }
   // With unsaved changes the scene outlives its file, and saving brings the file back.
   if (type != SPFX_PROJECT_REMOVED || spfx_store_state(ses->store, ses->scene) != SPFX_DOC_NONE) return;
@@ -175,6 +182,7 @@ static void take_events(ses_session *ses) {
   }
   if (any) {
     ses->unsaved_known = false;
+    ses_changed(ses, true, true);
     ses_problems_refresh(ses);
     if (ses->app) spfx_app_redraw(ses->app); // What is shown of files may be different now.
   }
@@ -247,8 +255,13 @@ bool ses_save(ses_session *ses) {
   ses_settle(ses);
   ses->unsaved_known = false;
   if (!spfx_project_save(ses->project)) return false;
+  ses_changed(ses, false, false);
   ses_problems_forget_code(ses, "document.conflict"); // What is on disk now is what was chosen here.
   return true;
+}
+
+bool ses_file_unsaved(const ses_session *ses, spfx_id file) {
+  return spfx_store_dirty(ses->store, file);
 }
 
 // ---- Undo ----

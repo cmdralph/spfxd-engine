@@ -60,6 +60,11 @@ const char *ses_redo_label(const ses_session *ses);
 bool ses_undo(ses_session *ses);
 bool ses_redo(ses_session *ses);
 
+// Changes whenever anything the session says about the scene, its values, files or problems may have changed.
+uint64_t ses_version(const ses_session *ses);
+// Whether this one document has unsaved changes. Cheap enough to ask in every frame.
+bool ses_file_unsaved(const ses_session *ses, spfx_id file);
+
 // ---- Things in the scene ----
 
 // `id` is the object in the scene's document. While playing, things made by the game have only an `entity`.
@@ -94,7 +99,8 @@ ses_item ses_player(ses_session *ses);
 // The children of an item; a zero item is the scene itself.
 size_t ses_children(ses_session *ses, ses_item parent, ses_row *out, size_t max);
 bool ses_row_of(ses_session *ses, ses_item item, ses_row *out);
-// Changes whenever what ses_children says may have changed.
+// Changes only when something ses_children says changes: a name, a kind, the order or the parents, what is
+// switched on, what is scripted or how many problems a thing has. A value that is edited leaves it as it is.
 uint64_t ses_outline_version(const ses_session *ses);
 
 typedef enum ses_select { SES_SELECT_ONLY = 0, SES_SELECT_ADD, SES_SELECT_TOGGLE } ses_select;
@@ -125,8 +131,28 @@ bool ses_rename(ses_session *ses, ses_item item, const char *name);
 // parent scaled to nothing it can't, which is refused. `after` is the sibling above it: zero puts it last,
 // and an item with the id SPFX_DOC_FIRST puts it first.
 bool ses_move_item(ses_session *ses, ses_item item, ses_item parent, ses_item after);
+// The same for several in one step, all or none. They keep the order they have in the outline, whatever the
+// order in `items`, and what lies below another chosen thing goes with it. An `after` that is itself being
+// moved stands for the sibling before it. Moving things to where they are is no step.
+bool ses_move_items(ses_session *ses, const ses_item *items, size_t count, ses_item parent, ses_item after);
+// Whether it would work, without changing anything. If not, *why (may be NULL) says it in plain words that
+// stay until the next call of this or ses_move_items.
+bool ses_can_move_items(ses_session *ses, const ses_item *items, size_t count, ses_item parent,
+                        ses_item after, const char **why);
 bool ses_delete_selection(ses_session *ses);
 bool ses_duplicate_selection(ses_session *ses);
+
+// The copy is the session's own: it stays when the original goes, after undo and saving, and in another scene
+// of the project. False, with the last copy kept, if nothing is selected, and while playing.
+bool ses_copy(ses_session *ses);
+// Copies, then deletes, as one step.
+bool ses_cut(ses_session *ses);
+bool ses_can_paste(const ses_session *ses);
+// One step that selects what it adds. With `pixel` the common middle of the copy lands there; without, a
+// little beside the original, and every further time a little further. A thing goes below the parent it had,
+// if the scene has that one, else to the top. A reference within the copy points at the new things; one to
+// anything else stays if the scene has it and is cleared otherwise.
+bool ses_paste(ses_session *ses, const spfx_vec2 *pixel);
 
 // ---- Properties of the selection ----
 
@@ -185,6 +211,8 @@ typedef struct ses_component {
 size_t ses_addable(ses_session *ses, ses_component *out, size_t max);
 bool ses_add_component(ses_session *ses, const char *name);
 bool ses_remove_component(ses_session *ses, spfx_type type);
+// The script or sheet behind a component's type; zero for one of the engine's own and for an unknown type.
+spfx_id ses_component_file(ses_session *ses, spfx_type type);
 // Opens a script or sheet in the person's own editor, at a line (0: none). The environment variable
 // SPFX_EDITOR may name one, as in `code -g {file}:{line}`; otherwise it's what the system opens text files
 // with.
@@ -210,6 +238,9 @@ bool ses_play_start(ses_session *ses);
 void ses_play_stop(ses_session *ses);
 void ses_play_pause(ses_session *ses, bool paused);
 void ses_play_step(ses_session *ses);
+// Seconds of game time since this play began: it stands still while paused and a step adds one tick. 0 while
+// editing and while the game is still starting.
+double ses_play_time(const ses_session *ses);
 
 // ---- The viewport ----
 
@@ -245,6 +276,9 @@ typedef enum ses_view_mode { SES_VIEW_2D = 0, SES_VIEW_3D } ses_view_mode;
 void ses_view_set_rect(ses_session *ses, spfx_rect rect);
 // Queues the scene for drawing: the edited one through the editor's camera, or the running game.
 void ses_view_draw(ses_session *ses);
+// Where the scene's X, Y and Z point in the 3D view that is edited, each of length 1: x to the right on the
+// screen, y up on it, z towards the eye. False in 2D, while playing and without a scene.
+bool ses_view_compass(const ses_session *ses, spfx_vec3 out[3]);
 ses_view_mode ses_view_get_mode(const ses_session *ses);
 void ses_view_set_mode(ses_session *ses, ses_view_mode mode);
 // 1: one image pixel is one screen point.
@@ -283,8 +317,9 @@ typedef struct ses_pointer {
 // Pointer work inside the viewport: selecting, dragging, boxes, panning and orbiting. A drag is one step.
 // Shift adds to the selection and `command` toggles; during a drag, shift keeps to one axis and `command`
 // turns snapping around. The middle button and space pan; the right button pans in 2D and orbits in 3D, as
-// alt does. What covers the whole viewport counts as empty space unless it's selected: a click selects it, a
-// drag doesn't move it. While playing, things can be selected but not dragged, and the camera is the game's.
+// alt does. A button pressed and let go without moving neither pans nor orbits. What covers the whole
+// viewport counts as empty space unless it's selected: a click selects it, a drag doesn't move it. While
+// playing, things can be selected but not dragged, and the camera is the game's.
 void ses_view_press(ses_session *ses, const ses_pointer *pointer);
 ses_grab ses_view_move(ses_session *ses, const ses_pointer *pointer);
 void ses_view_release(ses_session *ses, const ses_pointer *pointer);
@@ -322,6 +357,13 @@ typedef struct ses_outline_shape {
 // In a 3D view, a model is outlined by the part of it that is in the view, and one out of sight has no
 // outline.
 size_t ses_view_shapes(ses_session *ses, ses_outline_shape *out, size_t max);
+
+// What ses_create with these arguments would add, as it would be outlined where it would stand, snapping
+// included. All corners of something without a size (a light, a camera, an empty thing, or a picture or model
+// that is still being read) are its place. It changes nothing, so it can be asked in every frame. False if
+// it can't be added. A thing that would be out of sight has no points.
+bool ses_new_shape(ses_session *ses, const char *name, ses_item parent, const spfx_vec2 *pixel,
+                   ses_outline_shape *out);
 
 typedef struct ses_thing_shape {
   ses_item item;

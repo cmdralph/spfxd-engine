@@ -60,27 +60,32 @@ static void sprite_body(ses_session *ses, const spfx_sprite *s, const spfx_mat4 
   out->half[1] = spfx_vec3_scale(y, half.y);
 }
 
+void ses_body_from(ses_session *ses, const spfx_sprite *sprite, spfx_id mesh, const spfx_mat4 *m,
+                   const ses_lens *lens, ses_body *out) {
+  *out = (ses_body){.centre = column(m, 3)};
+  if (sprite) {
+    sprite_body(ses, sprite, m, lens, out);
+    return;
+  }
+  const ses_size *size = mesh.value ? ses_size_of(ses, mesh) : NULL;
+  if (!size || size->kind != SES_SIZE_MESH) return;
+  spfx_vec3 middle = spfx_vec3_lerp(size->min, size->max, 0.5f);
+  spfx_vec3 half = spfx_vec3_scale(spfx_vec3_sub(size->max, size->min), 0.5f);
+  out->axes = 3;
+  out->centre = spfx_mat4_transform_point(m, middle);
+  out->half[0] = spfx_vec3_scale(column(m, 0), half.x);
+  out->half[1] = spfx_vec3_scale(column(m, 1), half.y);
+  out->half[2] = spfx_vec3_scale(column(m, 2), half.z);
+}
+
 bool ses_body_of(ses_session *ses, spfx_world *world, spfx_entity entity, const ses_lens *lens,
                  ses_body *out) {
   if (!spfx_active(world, entity)) return false;
   spfx_mat4 m = spfx_render_matrix(world, entity);
-  *out = (ses_body){.centre = column(&m, 3)};
   const spfx_sprite *sprite = spfx_sprite_get(world, entity);
-  if (sprite && !sprite->hidden) {
-    sprite_body(ses, sprite, &m, lens, out);
-    return true;
-  }
   const spfx_mesh *mesh = spfx_mesh_get(world, entity);
-  const ses_size *size = mesh && !mesh->hidden ? ses_size_of(ses, mesh->mesh.id) : NULL;
-  if (size && size->kind == SES_SIZE_MESH) {
-    spfx_vec3 middle = spfx_vec3_lerp(size->min, size->max, 0.5f);
-    spfx_vec3 half = spfx_vec3_scale(spfx_vec3_sub(size->max, size->min), 0.5f);
-    out->axes = 3;
-    out->centre = spfx_mat4_transform_point(&m, middle);
-    out->half[0] = spfx_vec3_scale(column(&m, 0), half.x);
-    out->half[1] = spfx_vec3_scale(column(&m, 1), half.y);
-    out->half[2] = spfx_vec3_scale(column(&m, 2), half.z);
-  }
+  if (sprite && sprite->hidden) sprite = NULL;
+  ses_body_from(ses, sprite, mesh && !mesh->hidden ? mesh->mesh.id : (spfx_id){0}, &m, lens, out);
   return true;
 }
 
