@@ -73,7 +73,9 @@ Common rules are in `../design.md`. This file says only what is different here.
   *everything* at once. *Show the grid*, let things *snap to steps*, or look at it *in depth*." (or, once that is so, "*Hide the grid*, let
   things *move freely*, or look at it *flat*."); **The other scenes**,
   as links, at most 12, only if there are any; the few keys worth knowing.
-* Several things: "3 things", as in the other two, with what they share: "What they do", "How they look".
+* Several things: "3 things", as in the other two, with what they share. The sentences stay as they are, because their
+  authors wrote them about one thing: "Jumps 2.5 m high." The headings make that true: "Where each of them is", "What
+  each of them does", "How each of them looks".
 * **Finding**: ⌘F, or "find a thing", opens a filter field on top of the index, 28 high, at most 320 wide and 8 below
   the bar's line, with the keyboard in it, and the list 8 below that without room above its first row. The scene keeps
   its size. Whoever types reads from the first match on. The

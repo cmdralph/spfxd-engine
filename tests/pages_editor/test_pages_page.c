@@ -88,14 +88,17 @@ TEST(a_link_makes_its_line_no_higher_and_two_scripts_are_both_named) {
   desk_close(&d);
 }
 
-TEST(of_several_things_it_speaks_of_them) {
+// The sentences come from the scripts, which say them of one thing: "Turns through 8 pictures a second."
+TEST(of_several_things_it_speaks_of_each_of_them) {
   desk d;
   if (!desk_open(&d, "them", LOOK_PAGES, LOOK_LIGHT, 1)) return;
   pages_choose_two(&d, "Ledge coin", "Path coin");
   says(&d, "2 things");
-  says(&d, "Where they are");
-  says(&d, "What they do");
-  says(&d, "How they look");
+  says(&d, "Where each of them is");
+  CHECK(desk_has(&d, "page/Stands") && !desk_has(&d, "page/Stand"));
+  says(&d, "What each of them does");
+  CHECK(desk_has(&d, "page/Turns"));
+  says(&d, "How each of them looks");
   says(&d, "What you can do with them");
   CHECK(!desk_shows(&d, "What is in it"));
   CHECK(!desk_shows(&d, "What you can do with it"));

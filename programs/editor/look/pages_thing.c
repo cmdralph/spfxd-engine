@@ -191,10 +191,11 @@ static size_t said_count(const look *l, const look_section *s) {
 
 static const char *heading_of(look *l, const look_section *s, size_t scripts) {
   bool several = l->chosen_count > 1;
-  if (is_place(l, s)) return several ? "Where they are" : "Where it is";
+  if (is_place(l, s)) return several ? "Where each of them is" : "Where it is";
   if (s->script && scripts > 1) return look_text(l, "What %s does", s->name);
-  if (s->script) return several ? "What they do" : "What it does";
-  if (starts(l, s, "sprite.") || starts(l, s, "mesh.")) return several ? "How they look" : "How it looks";
+  if (s->script) return several ? "What each of them does" : "What it does";
+  if (starts(l, s, "sprite.") || starts(l, s, "mesh."))
+    return several ? "How each of them looks" : "How it looks";
   return s->name;
 }
 

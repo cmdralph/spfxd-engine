@@ -250,19 +250,20 @@ static void sentence(look *l, const look_prop *p, const char *says) {
   spfx_ui_end(l->ui);
 }
 
-static const char *says_of(const look *l, const look_prop *p) {
+// Always about one thing, as a script's author writes it. Of several, the heading says "each of them".
+static const char *says_of(const look_prop *p) {
   static const struct {
-    const char *key, *one, *several;
-  } own[] = {{"transform.position", "Stands at {}", "Stand at {}"},
-             {"transform.rotation", "Is turned by {}", "Are turned by {}"},
-             {"transform.scale", "Is {} times its own size", "Are {} times their own size"}};
+    const char *key, *says;
+  } own[] = {{"transform.position", "Stands at {}"},
+             {"transform.rotation", "Is turned by {}"},
+             {"transform.scale", "Is {} times its own size"}};
   for (size_t i = 0; i < LOOK_COUNT(own); i++)
-    if (!strcmp(p->p.key, own[i].key)) return l->chosen_count > 1 ? own[i].several : own[i].one;
+    if (!strcmp(p->p.key, own[i].key)) return own[i].says;
   return p->p.says;
 }
 
 void look_prose_prop(look *l, const look_prop *p) {
-  const char *says = says_of(l, p);
+  const char *says = says_of(p);
   if (says) {
     sentence(l, p, says);
     return;
