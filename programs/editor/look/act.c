@@ -64,7 +64,7 @@ static float shared(float a, float a_size, float b, float b_size) {
 // Whether what is chosen can be seen already: half of it, or as much as fills an eighth of the free part. A
 // sky or the ground never fits, and moving to its middle would only lose what somebody was looking at. From
 // under the sheet a thing comes out altogether, if there is room for it.
-static bool seen_well(look *l) {
+bool look_sees_chosen(look *l) {
   spfx_rect r, free = look_free_pixels(l);
   if (!look_chosen_rect(l, &r)) return look_nowhere(l); // The light of those shows where the view is now.
   float k = look_pixels_per_point(l), w = fmaxf(r.w * k, 1), h = fmaxf(r.h * k, 1);
@@ -78,7 +78,7 @@ static void on_the_way(look *l) { // The card finds its place once the thing is 
 }
 
 void look_show_chosen(look *l) { // Without changing the zoom.
-  if (l->play != SES_EDITING || seen_well(l)) return;
+  if (l->play != SES_EDITING || look_sees_chosen(l)) return;
   ses_view_frame(l->ses, look_free_pixels(l), false, in_time(l));
   on_the_way(l);
 }

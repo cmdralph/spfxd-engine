@@ -196,6 +196,6 @@ void look_canvas(look *l) {
   canvas_pill(l);
   canvas_changes(l);
   canvas_trouble(l);
-  if (l->sheet_shows) look_show_chosen(l);
+  if (l->sheet_shows) look_show_above_sheet(l);
   l->sheet_shows = false;
 }

@@ -75,6 +75,7 @@ void look_destroy(look *l) {
 
 void look_set_way(look *l, look_way way) {
   if ((unsigned)way >= LOOK_WAYS || way == l->way) return;
+  if (!l->refit) l->saw_chosen = look_sees_chosen(l); // Else the scene has a place that nobody saw.
   l->way = way;
   look_rename_stop(l, false);
   l->placing = (look_placing){0};

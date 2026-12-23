@@ -214,7 +214,8 @@ Details that make them feel right:
 * **Outline**: names line up whether or not a row has children. Arrow keys select at once. A long name is cut at its end,
   with all of it in the tooltip.
 * **Choosing in a list shows the thing** in all three: while editing, if less than half of it can be seen, the view moves
-  to it in 200 ms, without zooming, into the part that nothing covers. What fills an eighth of that part, such as a sky,
+  to it in 200 ms, without zooming, into the part that nothing covers. With depth the camera also steps back if it would
+  stand in the thing. What fills an eighth of that part, such as a sky,
   counts as seen, and so do surroundings with nothing in them, which are everywhere. Adding to what is chosen moves
   nothing.
 * **A double click in a list brings the thing close**, as F does, in all three. It is about what the first click was on,

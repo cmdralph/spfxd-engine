@@ -216,3 +216,98 @@ TEST(a_zoom_that_glides_is_not_cut_short) {
   }
   desk_close(&d);
 }
+
+// F was the last thing that was about the view, so it still counts for an arrangement that wasn't there yet.
+TEST(what_f_brought_close_is_close_after_something_else_was_chosen) {
+  static const char *const between[] = {NULL, "Lantern"};
+  for (size_t i = 0; i < LOOK_COUNT(between); i++) {
+    desk d;
+    if (!open_at_fox(&d, "detour", 1440, 900)) return;
+    switch_to(&d, LOOK_BENCH);
+    seen before = seen_now(&d);
+    if (between[i])
+      desk_select(&d, between[i]);
+    else
+      ses_select_none(d.ses);
+    desk_frames(&d, 20);
+    check_same_view(&d, &before, "choosing it moved nothing");
+    switch_to(&d, LOOK_CANVAS);
+    desk_select(&d, "Fox");
+    switch_to(&d, LOOK_BENCH);
+    switch_to(&d, LOOK_PAGES);
+    spfx_rect there = chosen_at(&d);
+    desk_do(&d, LOOK_DO_FRAME);
+    desk_frames(&d, 30);
+    CHECK_NEAR(there.h, chosen_at(&d).h, 1);
+    CHECK_NEAR(there.y, chosen_at(&d).y, 1);
+    desk_close(&d);
+  }
+}
+
+// The window gets so narrow that the card becomes a sheet, which lifts the thing above it.
+TEST(what_f_brought_close_is_close_after_a_sheet_came) {
+  desk d;
+  if (!open_at_fox(&d, "sheet-came", 1440, 900)) return;
+  float before = chosen_at(&d).y;
+  desk_resize(&d, 800, 700);
+  desk_frames(&d, 60);
+  CHECK(d.look->sides.sheet);
+  CHECK(chosen_at(&d).y < before - 50);
+  switch_to(&d, LOOK_PAGES);
+  float there = chosen_at(&d).h;
+  desk_do(&d, LOOK_DO_FRAME);
+  desk_frames(&d, 30);
+  CHECK_NEAR(there, chosen_at(&d).h, 1);
+  desk_close(&d);
+}
+
+// The Workbench shows more of what lies below than Canvas did, and the window is lower when Canvas comes
+// back.
+TEST(what_was_chosen_elsewhere_is_in_view_in_a_window_of_another_size) {
+  static const int sizes[][2] = {{1440, 600}, {1300, 600}, {1440, 900}};
+  for (size_t i = 0; i < LOOK_COUNT(sizes); i++) {
+    desk d;
+    if (!desk_open_sized(&d, "lower", LOOK_CANVAS, 1440, 900)) return;
+    desk_select(&d, "High coin");
+    desk_right_drag(&d, 700, 200, 700, 380);
+    desk_frames(&d, 30);
+    switch_to(&d, LOOK_BENCH);
+    desk_resize(&d, sizes[i][0], sizes[i][1]);
+    desk_select(&d, "Signpost");
+    desk_frames(&d, 30);
+    CHECK_NEAR(in_scene(&d), 1, 1e-3);
+    switch_to(&d, LOOK_CANVAS);
+    if (in_scene(&d) < 0.5f)
+      test_fail(__FILE__, __LINE__, "%d x %d: only %.2f of it is in view", sizes[i][0], sizes[i][1],
+                (double)in_scene(&d));
+    desk_close(&d);
+  }
+}
+
+// With a handful of things the index of Pages is as high as its rows, so each thing more makes the scene
+// lower.
+TEST(another_thing_in_a_small_scene_changes_no_view) {
+  static const char *const gone[] = {"Sky",       "Hills",      "Night",     "Coins",     "Ground",
+                                     "Low ledge", "High ledge", "West edge", "East edge", "Arch",
+                                     "Gate",      "Old tree",   "Bent tree", "Lantern"};
+  desk d;
+  if (!desk_open_sized(&d, "small", LOOK_CANVAS, 1440, 900)) return;
+  for (size_t i = 0; i < LOOK_COUNT(gone); i++) {
+    desk_select(&d, gone[i]);
+    desk_do(&d, LOOK_DO_DELETE);
+    desk_frames(&d, 2);
+  }
+  desk_select(&d, "Fox");
+  desk_do(&d, LOOK_DO_FRAME);
+  desk_frames(&d, 30);
+  switch_to(&d, LOOK_PAGES);
+  seen before = seen_now(&d);
+  float high = d.look->scene.h;
+  switch_to(&d, LOOK_CANVAS);
+  desk_do(&d, LOOK_DO_DUPLICATE);
+  desk_frames(&d, 30);
+  switch_to(&d, LOOK_PAGES);
+  CHECK(d.look->scene.h < high);
+  CHECK_NEAR(seen_now(&d).zoom, before.zoom, 1e-3);
+  desk_close(&d);
+}

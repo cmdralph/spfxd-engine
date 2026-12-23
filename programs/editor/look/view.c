@@ -25,9 +25,22 @@ void look_came_close(look *l) {
   l->fitted = (look_view){0}; // Somebody wants to see this, even if it was there already.
 }
 
-// F brought what is chosen close, and nobody has moved the view or chosen something else since.
+// F brought something close, and nobody has moved the view since.
+static bool still_close(const look *l) {
+  return l->close.width > 0 && same_pose(&l->home, &l->close);
+}
+
+// And that is what is chosen.
 static bool is_close(const look *l) {
-  return l->close.width > 0 && same_pose(&l->home, &l->close) && look_chosen_key(l) == l->close.chosen;
+  return still_close(l) && look_chosen_key(l) == l->close.chosen;
+}
+
+// Only the panels or the window have another size, so what was close still is.
+static void same_home_as(look *l, const look_view *view) {
+  uint64_t thing = l->close.chosen;
+  if (still_close(l)) l->close = *view;
+  l->close.chosen = thing;
+  l->home = *view;
 }
 
 // How far something from `low` to `high` has to move so that it lies between 0 and `room`.
@@ -70,12 +83,34 @@ static void show_stretch(look *l) {
   ses_view_set_pose(l->ses, to);
 }
 
+// Nobody moves the view by that, so what F brought close still is.
+void look_show_above_sheet(look *l) {
+  const look_view before = view_now(l);
+  bool close = l->close.width > 0 && look_chosen_key(l) == l->close.chosen &&
+               (same_pose(&before, &l->close) || (still_close(l) && same_pose(&before, &l->fitted)));
+  look_show_chosen(l);
+  const look_view after = view_now(l);
+  if (close && !same_pose(&before, &after)) l->close = after;
+}
+
 // What is chosen comes out from under the sheet, or into view, without a way that anybody sees.
 static void show_chosen_at_once(look *l) {
   l->sheet_shows = l->sides.sheet && l->way == LOOK_CANVAS;
   look_show_chosen(l);
   l->sheet_shows = false;
   ses_view_set_pose(l->ses, ses_view_pose(l->ses));
+}
+
+// What was chosen since `before` comes into view, and what was in view in the other arrangement stays there.
+// If that takes a movement, it is the view from now on: else a panel at the side would bring back the one
+// without it. If not, what F brought close still is.
+static void show_chosen_since(look *l, const look_view *before) {
+  uint64_t chosen = look_chosen_key(l);
+  if (!chosen || (chosen == before->chosen && !l->saw_chosen)) return;
+  const look_view was = view_now(l);
+  show_chosen_at_once(l);
+  const look_view now = view_now(l);
+  if (!same_pose(&was, &now)) l->home = now;
 }
 
 // Every arrangement has its own view of what somebody last chose to see: a thing that F brought close is
@@ -85,23 +120,23 @@ static void show_in_other(look *l) {
   look_card *card = &l->card;
   const look_view own = l->views[l->way];
   uint64_t chosen = look_chosen_key(l);
-  bool canvas = l->way == LOOK_CANVAS;
-  bool known = own.width > 0 && own.width == l->scene.w && own.height == l->scene.h;
+  bool canvas = l->way == LOOK_CANVAS, wide = own.width > 0 && own.width == l->scene.w;
+  bool same_size = wide && own.height == l->scene.h;
   if (canvas) {
     // It gets its place by the view that comes now, unless it had found one for the same view.
-    if ((!known || card->looks_again) && !card->moved) card->placed = false;
+    if ((!same_size || card->looks_again) && !card->moved) card->placed = false;
     card->waits = 0;
     card->slides = card->looks_again = false;
   }
-  if (known) {
-    ses_view_set_pose(l->ses, own.pose);
-    if (own.chosen == chosen || !chosen) return;
-    show_chosen_at_once(l);
-    l->home = view_now(l); // Else a panel at the side would bring back the view without it.
-  } else if (is_close(l)) {
+  if (is_close(l) && !same_size) {
     ses_view_frame(l->ses, look_close_pixels(l), true, 0);
   } else {
-    show_stretch(l);
+    if (wide) // Another height alone leaves the stretch as it was.
+      ses_view_set_pose(l->ses, own.pose);
+    else
+      show_stretch(l);
+    if (same_size && (own.chosen == chosen || !chosen)) return;
+    show_chosen_since(l, wide ? &own : &l->home);
     spfx_rect r, s = l->scene;
     bool there =
         look_chosen_rect(l, &r) && r.x < s.x + s.w && s.x < r.x + r.w && r.y < s.y + s.h && s.y < r.y + r.h;
@@ -121,10 +156,10 @@ static void fit_view(look *l) {
     const look_view was = l->shown;
     if (was.width > 0) {
       bool moved = !same_pose(&was, &l->fitted);
-      if (moved || was.width != l->fitted.width) {
-        if (!moved && is_close(l)) l->close = was; // Only its panels or the window have another size.
+      if (moved)
         l->home = was;
-      }
+      else if (was.width != l->fitted.width)
+        same_home_as(l, &was);
       if (moved) { // By somebody.
         memset(l->views, 0, sizeof(l->views));
         l->views[was.way] = was;
@@ -133,10 +168,7 @@ static void fit_view(look *l) {
         show_in_other(l);
       } else {
         // The panel takes its room from what this arrangement showed, whatever it was in the one before.
-        if (l->home.way != l->way) {
-          if (is_close(l)) l->close = was;
-          l->home = was;
-        }
+        if (l->home.way != l->way) same_home_as(l, &was);
         show_stretch(l);
         if (was.width != l->scene.w)
           l->card.looks_again = true; // Not if it only went and came during a game.

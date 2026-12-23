@@ -65,10 +65,12 @@ Common rules are in `../design.md`. This file says only what is different here.
   would lie over the thing. Where less than 280 of the scene would be left, or what is chosen doesn't get narrow enough, as
   the ground in a small window, it takes the side of the card too.
 * **Another arrangement** shows a thing that F brought close as its own F would, and anything else as the same stretch
-  of the scene. Each keeps its view until somebody moves the view in one of them, so going back changes nothing.
-  Choosing something else brings that into view, choosing nothing leaves the view alone, and a scene that has another
-  size by now, as in a smaller window, gets its view anew. The first frame is right already, and only the card fades in. One that wasn't dragged gets its place by the new view,
-  and if no place is clear, it goes where it hides least. In a narrow window what is chosen stands above the sheet.
+  of the scene. What is chosen and was in view stays in view, also where a narrower scene would cut it off. Each keeps its
+  view until somebody moves the view in one of them, so going back changes nothing. Choosing something else brings that
+  into view, and choosing nothing leaves the view alone. A scene that has another width by now, as in a smaller window,
+  gets its view anew, and one of another height only if F brought the thing close. The first frame is right already, and
+  only the card fades in. One that wasn't dragged gets its place by the new view, and if no place is clear, it goes where
+  it hides least. In a narrow window what is chosen stands above the sheet.
 * **Add** opens above its button in the pill, the **scenes** above the scene's name, both as a pick list.
 * Several things selected: one card with what they share, beside their common outline.
 

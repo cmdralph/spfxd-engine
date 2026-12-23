@@ -146,3 +146,9 @@ Mockups don't count.
 | 2026-12-23 | Canvas, 800 × 700, the Fox brought close in Workbench or Pages | It was 176 points high, and 190 after another F | The view waits until the sheet has its height |
 | 2026-12-23 | All three, a change while a zoom still glides | The zoom stopped where it was | It ends where the wheel was turned to |
 | 2026-12-23 | Canvas, 900 × 600, F with the outline open, which was then pinned and let go | The Fox came back under the card | The card looks again for a clear place when a panel has moved its thing |
+| 2026-12-23 | All three, something else chosen and the Fox again after F, then an arrangement not seen yet | The Fox was larger than F shows it there | F counts until somebody moves the view, whatever was chosen in between |
+| 2026-12-23 | Workbench made lower, the Signpost chosen there, and back to Canvas | The Signpost was below the window | What was chosen elsewhere comes into view in a window of any size |
+| 2026-12-23 | Pages, a scene with a handful of things, one more added in Canvas | The view was further away | Another height alone changes no view |
+| 2026-12-23 | All three with depth, a chosen thing at the side, then a narrower scene | It was cut off | It stays in view |
+| 2026-12-23 | All three with depth, close to something, and the Well chosen in the list | The camera stood in the Well, or the Well beside the view | It steps back as far as F does, and goes by the middle of the thing |
+| 2026-12-23 | Canvas, F, and then a window so narrow that the card becomes a sheet | Pages showed the thing smaller than F does | The sheet lifts the thing, and F still counts |
