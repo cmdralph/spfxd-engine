@@ -1,6 +1,8 @@
 // Properties as a form: one line for each value, one section for each component.
 #include "look/parts.h"
 
+#define VALUE_MOST 280.0f // The widest a value gets on a page.
+
 void look_set_mark(look *l, size_t prop) {
   const look_prop *p = &l->props[prop];
   bool can = p->set && l->play == SES_EDITING;
@@ -74,7 +76,9 @@ void look_form_row(look *l, size_t prop) {
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,
                                       .gap = LOOK_TOKEN(SPACE_XS),
-                                      .width = SPFX_UI_GROW});
+                                      .width = {.kind = SPFX_UI_SIZE_GROW,
+                                                // A page is as wide as its sentences. No value needs that.
+                                                .max = l->way == LOOK_PAGES ? VALUE_MOST : 0}});
   look_value(l, p, LOOK_IN_FIELD);
   spfx_ui_end(l->ui);
   spfx_ui_end(l->ui);

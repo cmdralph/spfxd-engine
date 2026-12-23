@@ -281,3 +281,43 @@ TEST(what_was_tried_is_said_in_full) {
   ses_tune_discard(d.ses, SPFX_TUNED_ALL);
   desk_close(&d);
 }
+
+static const look_prop *prop_of(desk *d, const char *key) {
+  for (size_t i = 0; i < d->look->prop_count; i++)
+    if (!strcmp(d->look->props[i].p.key, key)) return &d->look->props[i];
+  test_fail(__FILE__, __LINE__, "nothing chosen has %s", key);
+  return NULL;
+}
+
+// A sentence in a flat view doesn't say how deep a thing stands, so the value beside it doesn't, either.
+TEST(another_value_is_said_as_the_sentence_says_it) {
+  desk d;
+  if (!desk_open(&d, "as_said", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  desk_choose_fox(&d);
+  const look_prop *place = prop_of(&d, "transform.position"), *turn = prop_of(&d, "transform.rotation");
+  const look_prop *speed = prop_of(&d, "script.fox.speed");
+  if (!place || !turn || !speed) return;
+  CHECK_STR(look_as_said(d.look, place, "-12.25, 1.75, 0 m"), "-12.25, 1.75 m");
+  CHECK_STR(look_as_said(d.look, place, "1, 2, 3 m"), "1, 2, 3 m"); // It was moved in depth: that is said.
+  CHECK_STR(look_as_said(d.look, turn, "0, 0, 12.5 deg"), "12.5 deg");
+  CHECK_STR(look_as_said(d.look, turn, "5, 0, 12.5 deg"), "5, 0, 12.5 deg");
+  CHECK_STR(look_as_said(d.look, place, "—"), "—"); // Several that differ.
+  CHECK_STR(look_as_said(d.look, speed, "6 m/s"), "6 m/s");
+  ses_view_set_mode(d.ses, SES_VIEW_3D);
+  CHECK_STR(look_as_said(d.look, place, "-12.25, 1.75, 0 m"), "-12.25, 1.75, 0 m");
+  desk_close(&d);
+}
+
+TEST(a_value_on_a_page_is_no_wider_than_it_needs) {
+  desk d;
+  if (!desk_open_sized(&d, "widths", LOOK_PAGES, 1440, 1700)) return; // So that all of it is in view.
+  desk_choose_fox(&d);
+  CHECK(desk_press(&d, "all"));
+  desk_settle(&d);
+  spfx_rect value, label;
+  CHECK(desk_find(&d, "sprite.frame/value", &value) && desk_find(&d, "sprite.frame/label", &label));
+  CHECK_NEAR(value.w, 280, 0.5);
+  CHECK(value.x >= label.x + label.w);
+  desk_picture(&d, "pages-else");
+  desk_close(&d);
+}

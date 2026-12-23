@@ -99,14 +99,41 @@ static spfx_ui_size number_width(look_shape shape, int parts) {
 // In a flat view a sentence leaves out what has no meaning there: how deep a thing stands, how thick it is,
 // and turning it out of the picture. As one bit for each part. What was changed there all the same is said.
 // Of several things that differ, the first one tells.
-static unsigned unsaid(const look *l, const look_prop *p, const unsigned char *value) {
-  if (p->p.info->kind != SPFX_KIND_VEC3 || ses_view_get_mode(l->ses) != SES_VIEW_2D) return 0;
-  double x = number_at(p->p.info, value, 0), y = number_at(p->p.info, value, 1),
-         z = number_at(p->p.info, value, 2);
+static unsigned unsaid_of(const look *l, const look_prop *p, double x, double y, double z) {
+  if (ses_view_get_mode(l->ses) != SES_VIEW_2D) return 0;
   if (!strcmp(p->p.key, "transform.position")) return z == 0 ? 4 : 0;
   if (!strcmp(p->p.key, "transform.scale")) return z == 1 ? 4 : 0;
   if (!strcmp(p->p.key, "transform.rotation")) return x == 0 && y == 0 ? 3 : 0;
   return 0;
+}
+
+static unsigned unsaid(const look *l, const look_prop *p, const unsigned char *value) {
+  if (p->p.info->kind != SPFX_KIND_VEC3) return 0;
+  return unsaid_of(l, p, number_at(p->p.info, value, 0), number_at(p->p.info, value, 1),
+                   number_at(p->p.info, value, 2));
+}
+
+const char *look_as_said(look *l, const look_prop *p, const char *text) {
+  if (p->p.info->kind != SPFX_KIND_VEC3 || !p->value) return text;
+  double number[3];
+  const char *part[3], *at = text;
+  int length[3];
+  for (int i = 0; i < 3; i++) {
+    char *end;
+    at += strspn(at, ", ");
+    number[i] = strtod(at, &end);
+    if (end == at) return text; // Words, as for values that differ.
+    part[i] = at;
+    length[i] = (int)(end - at);
+    at = end;
+  }
+  // Only what neither of them says, or one would have more numbers than the other.
+  unsigned out = unsaid(l, p, p->value) & unsaid_of(l, p, number[0], number[1], number[2]);
+  if (!out) return text;
+  const char *said = "";
+  for (int i = 0; i < 3; i++)
+    if (!(out >> i & 1)) said = look_text(l, "%s%s%.*s", said, said[0] ? ", " : "", length[i], part[i]);
+  return look_text(l, "%s%s", said, at); // With its unit.
 }
 
 static void comma(look *l) {

@@ -308,6 +308,7 @@ static void do_it(look *l, look_do what, size_t index) {
   case LOOK_DO_HOME: ses_view_frame_camera(ses, look_free_pixels(l), in_time(l)); break;
   case LOOK_DO_GRID: l->grid = !l->grid; break;
   case LOOK_DO_SNAP: look_snap_switch(l); break;
+  case LOOK_DO_SNAP_SIZE: look_snap_by(l, index ? (float)index / 100 : look_snap_size(l)); break;
   case LOOK_DO_MODE:
     ses_view_set_mode(ses, ses_view_get_mode(ses) == SES_VIEW_2D ? SES_VIEW_3D : SES_VIEW_2D);
     break;

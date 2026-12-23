@@ -79,9 +79,27 @@ static lines thing_lines(look *l) {
   return m;
 }
 
+// The usual sizes of a step, and among them the one that was typed if it is another one.
+static lines step_lines(look *l) {
+  static const int hundredths[] = {10, 25, 50, 100, 200, 500};
+  lines m = lines_for(l, LOOK_COUNT(hundredths) + 1);
+  float now = look_snap_size(l);
+  bool told = false;
+  for (size_t i = 0; i <= LOOK_COUNT(hundredths); i++) {
+    float size = i < LOOK_COUNT(hundredths) ? (float)hundredths[i] / 100 : INFINITY;
+    bool same = fabsf(size - now) < 0.0005f;
+    if (!told && !same && now < size)
+      add(&m, LOOK_DO_SNAP_SIZE, 0, look_text(l, "%.4g m", (double)now))->checked = true;
+    told = told || same || now < size;
+    if (i == LOOK_COUNT(hundredths)) break;
+    add(&m, LOOK_DO_SNAP_SIZE, (size_t)hundredths[i], look_text(l, "%.4g m", (double)size))->checked = same;
+  }
+  return m;
+}
+
 static lines scene_lines(look *l) {
   static const char *const names[LOOK_WAYS] = {"Canvas", "Workbench", "Pages"};
-  lines m = lines_for(l, 24), zoom = lines_for(l, 3), ways = lines_for(l, LOOK_WAYS);
+  lines m = lines_for(l, 24), steps = step_lines(l), zoom = lines_for(l, 3), ways = lines_for(l, LOOK_WAYS);
   line(&m, LOOK_DO_ADD);
   add(&m, LOOK_DO_PASTE, 1, NULL);
   line(&m, LOOK_DO_ALL);
@@ -94,6 +112,7 @@ static lines scene_lines(look *l) {
   line(&m, LOOK_DO_HOME);
   check(&m, LOOK_DO_GRID, l->grid);
   check(&m, LOOK_DO_SNAP, ses_view_snap(l->ses) > 0);
+  below(&m, look_action_of(LOOK_DO_SNAP_SIZE)->words, &steps);
   check(&m, LOOK_DO_MODE, ses_view_get_mode(l->ses) == SES_VIEW_3D);
   line(&zoom, LOOK_DO_CLOSER);
   line(&zoom, LOOK_DO_FURTHER);

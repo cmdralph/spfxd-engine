@@ -142,7 +142,8 @@ typedef enum look_do { // Everything a person can do here (actions.c, docs/desig
   LOOK_DO_HOME,
   LOOK_DO_GRID,
   LOOK_DO_SNAP,
-  LOOK_DO_MODE, // Between 2D and 3D.
+  LOOK_DO_SNAP_SIZE, // With it in hundredths, or 0 for the one there is.
+  LOOK_DO_MODE,      // Between 2D and 3D.
   LOOK_DO_CLOSER,
   LOOK_DO_FURTHER,
   LOOK_DO_FULL_SIZE,
@@ -641,6 +642,8 @@ const char *look_play_time(look *l);
 // The magnet and the size of its steps, behind it. Not `always`: in front of it, and only while it is on.
 void look_snap(look *l, bool always);
 void look_snap_switch(look *l);
+float look_snap_size(const look *l);    // Of a step, also while snapping is off.
+void look_snap_by(look *l, float size); // Switches it on with steps of this size.
 // For when nothing is selected: a link to the thing a person plays, or to adding something if there is
 // nothing.
 void look_start_with(look *l);
@@ -649,6 +652,9 @@ void look_start_with(look *l);
 void look_change(look *l, size_t index, bool name);
 // The other value of a tried one: what it was while the game runs, what was tried once it stopped.
 const char *look_other(look *l, const look_prop *p, const char **word);
+// `text` is another value of `p`, as look_other gives it. Leaves out the numbers that the sentence about `p`
+// leaves out, too, such as how deep a thing stands in a flat view.
+const char *look_as_said(look *l, const look_prop *p, const char *text);
 // What went wrong, where, and the way out.
 void look_problem(look *l, size_t index, bool where);
 

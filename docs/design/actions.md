@@ -64,6 +64,7 @@ first."** goes before every other reason, and the actions marked ▶ also work w
 | `home` | Show what the game sees | ⇧F | Shift+F | |
 | `grid` | Grid | G | G | |
 | `snap` | Snap to steps | ⇧G | Shift+G | |
+| `snap-size` | Size of a step | | | |
 | `mode` | 3D view | D | D | |
 | `closer` | Closer | ⌘+ | Ctrl++ | |
 | `further` | Further away | ⌘- | Ctrl+- | |
@@ -149,6 +150,7 @@ Show everything           F      "Bring Fox into view" if something is chosen
 Show what the game sees   ⇧F
 Grid                      G      with a check mark, like the next two
 Snap to steps             ⇧G
+Size of a step            ▸      0.1 m, 0.25 m, 0.5 m, 1 m, 2 m, 5 m, a check mark at the one it is; switches steps on
 3D view                   D
 Zoom                      ▸      Closer, Further away, Full size
 ────

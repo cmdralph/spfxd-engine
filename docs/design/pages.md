@@ -20,7 +20,8 @@ Common rules are in `../design.md`. This file says only what is different here.
   redo, the magnet with its step, zoom, "…" (the menu of the scene). While
   playing, everything right of the problems leaves, because nothing of it does anything then. In its place stand "Playing
   a copy 0:12" and how many values were tried. Under that the **index**:
-  everything in the scene in rows of 30, in as many columns as fit, children after their parent. It scrolls alone,
+  everything in the scene in rows of 30, in as many columns as fit, children after their parent. A scene with fewer
+  than 7 entries gets a lower one, but at least 90, so that finding keeps a row. It scrolls alone,
   between two hairlines, with 15 of room above the first row and below the last. As its height is a multiple of 30 and
   it comes to rest on one, the rows at both edges are cut in their middle where more follow, and never where nothing
   does. Nothing fades there: a pale row looks like one that is off. A chosen row comes up whole. Only an entry answers
@@ -39,7 +40,8 @@ Common rules are in `../design.md`. This file says only what is different here.
      while the pointer or the keyboard is in that part. A click on it goes back to the default, as everywhere.
   4. **How it looks**, the same way, only what was set by hand.
   5. **What is in it**: its parts as links, at most 24, then "and 12 more". Behind them "Add something".
-  6. "Everything else" opens the remaining values as aligned label and value.
+  6. "Everything else" opens the remaining values as aligned label and value, a value at most 280 wide. The names of
+     the components among them are as large as the labels, in full ink, 16 below the row above and 4 above their first.
   7. **What you can do with it**, below everything: one paragraph that says the actions as a person would, every verb a
      link (below).
 * **Headings** are 20 high, between the name and the text, with far more room above than below, so that the parts of a
@@ -65,7 +67,8 @@ Common rules are in `../design.md`. This file says only what is different here.
   as links, at most 12, only if there are any; the few keys worth knowing.
 * Several things: "3 things", as in the other two, with what they share: "What they do", "How they look".
 * **Finding**: ⌘F, or "find a thing", opens a filter field on top of the index, 28 high, at most 320 wide and 8 below
-  the bar's line, with the keyboard in it. The
+  the bar's line, with the keyboard in it, and the list 8 below that without room above its first row. The scene keeps
+  its size. Whoever types reads from the first match on. The
   index shows only what matches, without its parents and without indents. Enter goes to the page of the first match
   and shows the whole index. Escape or emptying it brings back the whole index. At rest there is no field, because one
   page leads to the next.
@@ -82,7 +85,8 @@ Common rules are in `../design.md`. This file says only what is different here.
 * While the game runs the page says so under the name: "The game is running. What you change is only tried."
 * A change is said behind the sentence it belongs to, where the eye already is: "Jumps 3.4 m high. It was 2.5 m. Keep
   Discard". After Stop the sentence is true again: "Jumps 2.5 m high. You tried 3.4 m." It is added when the value is
-  let go, so nothing moves under the hand. How many there are in all stands in the line under the scene.
+  let go, so nothing moves under the hand. It has the same numbers as the sentence: "Stands at -6, 0. You tried -12.25,
+  1.75 m", without the depth that neither of them has. How many there are in all stands in the line under the scene.
 
 ## Motion
 

@@ -21,7 +21,8 @@ Common rules are in `../design.md`. This file says only what is different here.
     changes behind it), + (adds), undo, redo.
   * Right half, from the left: the problems (sign and number, only if there are any), then at the right end the magnet,
     grid, zoom, "…" (the menu of the scene). The magnet's step is there only while it snaps, and stands in front of it,
-    so that a second click still hits the magnet.
+    so that a second click still hits the magnet. Where the bar is too narrow for it, "Size of a step" in the menu "…"
+    has the usual ones.
   * Playing: "Playing a copy 0:12" | Stop, Pause, Step | the problems. The time is that of the game, from an hour on
     `1:02:03`, in `TEXT_M` with digits of equal width. Paused it has tenths, `0:12.4`, because then it is stepped. It is
     muted and needs no label: it runs.

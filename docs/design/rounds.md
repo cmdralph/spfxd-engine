@@ -79,3 +79,6 @@ Mockups don't count.
 | 2026-12-23 | All three, a value set by hand | Only the pointer could take it back, at a dot of 6 points | A key on the value itself and a menu on its whole line |
 | 2026-12-23 | Workbench, 900 wide, tried values | "28…", "-12.…" and "0, 0,…": the unit's place taken by dots, a number cut in its middle, and the one part that was tried not in view | "28", "Z 12.5", and "X, Y" where two numbers don't fit |
 | 2026-12-23 | Canvas, a tried position | "Tried -12.25, 1.75,…" beside empty room | The words get it, and the two buttons move along in that row |
+| 2026-12-23 | Pages, round 3 | The find field pushed the scene up, and a line with a link was higher than its neighbours | The scene keeps its size, the list begins at the first match, every line of a paragraph has one height |
+| 2026-12-23 | Pages, round 4 | "Everything else" ran across the whole page, and "You tried" had a third number that the sentence before it didn't have | Values at most 280 wide; a sentence and what was tried say the same parts |
+| 2026-12-23 | Canvas and Pages, a narrow bar | The size of a step could be changed only where the bar has room for it | The usual sizes, and the typed one among them, in the menu "…" |
