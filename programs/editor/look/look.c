@@ -82,7 +82,9 @@ void look_set_way(look *l, look_way way) {
   l->menu = LOOK_NO_MENU;
   look_index_give_up(l);
   l->index_go = false;
-  if (way == LOOK_CANVAS && l->filter[0]) l->outline_open = true; // Its filter is only seen there.
+  // A filter is only seen in the outline of Canvas and the index of Pages, and a game runs without them.
+  if (l->play != SES_EDITING && way != LOOK_BENCH) l->filter[0] = 0;
+  if (way == LOOK_CANVAS && l->filter[0]) l->outline_open = true;
   l->low = 0;
   l->refit = true;
   l->stale_theme = true;

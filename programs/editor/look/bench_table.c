@@ -56,11 +56,10 @@ static void head(look *l, columns c, float width) {
   if (l->chosen_count)
     look_name(l, l->classes[LOOK_STRONG], false);
   else
-    spfx_ui_label(l->ui, l->title,
-                  &(spfx_ui_box){.id = "name",
-                                 .style = l->classes[LOOK_STRONG],
-                                 .width = SPFX_UI_GROW,
-                                 .tip = strlen(l->title) > 24 ? l->title : NULL});
+    spfx_ui_label(
+        l->ui, l->title,
+        &(spfx_ui_box){
+            .id = "name", .style = l->classes[LOOK_STRONG], .width = SPFX_UI_GROW, .tip = l->title});
   if (!sign) look_off_word(l);
   spfx_ui_end(l->ui);
   if (l->tried_count) {

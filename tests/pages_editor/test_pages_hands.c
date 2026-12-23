@@ -185,7 +185,8 @@ TEST(f2_renames_the_chosen_thing_that_a_filter_hides) {
     desk_do(&d, LOOK_DO_FIND);
     desk_type(&d, "coin");
     desk_frames(&d, 4);
-    key(&d, 0, SPFX_UI_KEY_TAB); // Out of the field, into the list.
+    for (int i = 0; i < 4 && !d.look->listed; i++) key(&d, 0, SPFX_UI_KEY_TAB); // Out of the field.
+    CHECK(d.look->listed);
     size_t things = desk_things(&d);
     key(&d, 0, SPFX_UI_KEY_F2);
     desk_frames(&d, 10);
@@ -194,8 +195,7 @@ TEST(f2_renames_the_chosen_thing_that_a_filter_hides) {
     desk_type(&d, "Spring");
     key(&d, 0, SPFX_UI_KEY_ENTER);
     if (strcmp(desk_chosen(&d), "Spring")) test_fail(__FILE__, __LINE__, "way %d didn't rename", way);
-    // In Pages the keyboard was in the index, and is there again although the name stood elsewhere.
-    if (way == LOOK_PAGES) CHECK(d.look->listed);
+    CHECK(d.look->listed); // The keyboard is back in the list, although the name may have stood elsewhere.
     desk_close(&d);
   }
 }
@@ -278,6 +278,55 @@ TEST(playing_in_canvas_leaves_no_filter_behind_a_closed_outline) {
   desk_frames(&d, 10);
   CHECK_STR(d.look->filter, "fox");
   CHECK(desk_has(&d, "Outline"));
+  desk_close(&d);
+}
+
+// While a game runs, neither Canvas nor Pages has the field, and Canvas has no way to close its outline.
+TEST(a_filter_of_the_workbench_opens_nothing_over_a_running_game) {
+  desk d;
+  if (!desk_open(&d, "filtered-play", LOOK_BENCH, LOOK_LIGHT, 1)) return;
+  desk_do(&d, LOOK_DO_FIND);
+  desk_type(&d, "coin");
+  desk_frames(&d, 4);
+  desk_play(&d);
+  CHECK_STR(d.look->filter, "coin"); // Its list stays as it was.
+  look_set_way(d.look, LOOK_CANVAS);
+  desk_frames(&d, 10);
+  CHECK(!desk_has(&d, "Outline"));
+  look_set_way(d.look, LOOK_PAGES);
+  desk_frames(&d, 10);
+  CHECK(!desk_has(&d, "find/Filter") && whole_index(&d));
+  desk_stop(&d);
+  desk_close(&d);
+}
+
+static void right_click(desk *d, const char *name) {
+  spfx_rect r;
+  if (!pages_entry(d, name, &r)) return;
+  desk_right_click(d, r.x + r.w / 2, r.y + r.h / 2);
+  desk_frames(d, 5);
+  CHECK(desk_has(d, "Menu"));
+  key(d, 0, SPFX_UI_KEY_ESCAPE);
+  CHECK(!desk_has(d, "Menu"));
+}
+
+TEST(after_a_menu_in_the_index_the_keyboard_goes_on_from_its_entry) {
+  desk d;
+  if (!desk_open(&d, "after-menu", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  pages_click(&d, "Camera", 0);
+  key(&d, 0, SPFX_UI_KEY_DOWN);
+  CHECK_STR(keyboard_on(&d), "Sky");
+  pages_click(&d, "Camera", 0);
+  right_click(&d, "Hills");
+  CHECK_STR(desk_chosen(&d), "Hills");
+  key(&d, 0, SPFX_UI_KEY_DOWN);
+  CHECK_STR(keyboard_on(&d), "Night");
+  // Also where it was chosen already, and the arrows had walked away.
+  pages_click(&d, "Hills", 0);
+  for (int i = 0; i < 5; i++) key(&d, 0, SPFX_UI_KEY_DOWN);
+  right_click(&d, "Hills");
+  key(&d, 0, SPFX_UI_KEY_DOWN);
+  CHECK_STR(keyboard_on(&d), "Night");
   desk_close(&d);
 }
 
@@ -426,6 +475,21 @@ TEST(a_cut_name_has_all_of_it_in_its_tooltip_however_short_it_is) {
   hover(&d, "index/Well/names/name");
   CHECK(!desk_has(&d, "tip"));
   desk_close(&d);
+}
+
+// The name of a thing at the head says how to change it, also where it is a long one.
+TEST(a_long_name_says_that_it_can_be_changed) {
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    static const char *const head[] = {"card/head/name", "Properties/head/title/name", "page/name"};
+    desk d;
+    if (!desk_open(&d, "long-name", (look_way)way, LOOK_LIGHT, 1)) return;
+    CHECK(ses_rename(d.ses, desk_item(&d, "Well"), "Old mill with a broken wheel"));
+    desk_select(&d, "Well");
+    desk_frames(&d, 20);
+    hover(&d, head[way]);
+    CHECK(desk_has(&d, "tip"));
+    desk_close(&d);
+  }
 }
 
 TEST(a_cut_name_in_a_tree_has_a_tooltip_too) {

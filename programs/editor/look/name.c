@@ -103,13 +103,14 @@ static spfx_ui_signal name(look *l, uint16_t style, bool leads_page) {
     return (spfx_ui_signal){0};
   }
   if (!look_can(l, LOOK_DO_RENAME, NULL)) {
-    box.tip = strlen(l->title) > 24 ? l->title : NULL;
+    box.tip = l->title; // Shows while it is cut.
     spfx_ui_label(l->ui, l->title, &box);
     return (spfx_ui_signal){0};
   }
   edge *around = look_keep(l, sizeof(*around));
   box.text = l->title;
-  box.tip = strlen(l->title) > 24 ? l->title : look_tip(l, LOOK_DO_RENAME, "Rename");
+  box.tip = look_tip(l, LOOK_DO_RENAME, "Rename");
+  if (strlen(l->title) > 24) box.tip = look_text(l, "%s\n%s", l->title, box.tip); // It may be cut.
   box.cursor = SPFX_UI_CURSOR_TEXT;
   box.flags |= SPFX_UI_CLICKABLE;
   box.draw = draw_edge;

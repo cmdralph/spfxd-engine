@@ -312,12 +312,15 @@ static bool index_entry(look *l, size_t entry, uint64_t lit, float width, bool *
   if (s.focused) l->index_on = id;
   if (s.focused && !l->index_go && !carried) l->index_cursor = node->id;
   if (s.activated && !s.dragging) choose(l, entry, s.mods); // Letting go of what was dragged is no click.
-  if (s.context && !chosen) {                               // A menu is about what is chosen.
-    ses_select_item(l->ses, row->item, SES_SELECT_ONLY);
-    keep_in_place(l, node);
-    l->index_cursor = node->id;
-    l->index_chose = true;
-    spfx_ui_invalidate(l->ui, l->screen);
+  if (s.context) {
+    if (!chosen) { // A menu is about what is chosen.
+      ses_select_item(l->ses, row->item, SES_SELECT_ONLY);
+      keep_in_place(l, node);
+      l->index_chose = true;
+      spfx_ui_invalidate(l->ui, l->screen);
+    }
+    l->index_cursor = node->id; // Once the menu is gone, the keyboard goes on from here.
+    l->index_go = true;
   }
   if (l->index_go && l->index_cursor == node->id && !look_renames(l, node->id)) {
     spfx_ui_focus(l->ui, id);
