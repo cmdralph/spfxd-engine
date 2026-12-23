@@ -155,9 +155,6 @@ bool ses_body_of(ses_session *ses, spfx_world *world, spfx_entity entity, const 
 // The body it has when it is on, whether it is or not. The entity is alive.
 void ses_body_as_on(ses_session *ses, spfx_world *world, spfx_entity entity, const ses_lens *lens,
                     ses_body *out);
-// The body it has when it is on, whether it is or not. The entity is alive.
-void ses_body_as_on(ses_session *ses, spfx_world *world, spfx_entity entity, const ses_lens *lens,
-                    ses_body *out);
 // The same of what stands at `m` and shows this sprite (may be NULL) or else this model (may be zero).
 void ses_body_from(ses_session *ses, const spfx_sprite *sprite, spfx_id mesh, const spfx_mat4 *m,
                    const ses_lens *lens, ses_body *out);

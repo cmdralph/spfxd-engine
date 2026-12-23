@@ -145,6 +145,35 @@ TEST(what_is_switched_off_itself_has_a_mark) {
   rig_end(&r);
 }
 
+TEST(the_mark_stands_in_the_middle_of_the_outline) {
+  rig r;
+  rig_start_with(&r, "off-middle",
+                 "\n[entity." FOX "]\nname = \"Fox\"\nsprite.image = \"@" STONE " art/stone.png\"\n"
+                 "\n[entity." ELM "]\nname = \"Glow\"\nparent = \"" FOX "\"\n"
+                 "transform.position = [3.0, 1.0, 0.0]\nsprite.image = \"@" STONE " art/stone.png\"\n");
+  CHECK(set_one(&r, FOX, false));
+  ses_marker mark = {0};
+  CHECK(mark_of_thing(&r, FOX, &mark));
+  ses_outline_shape shape = shape_of(&r, FOX);
+  CHECK_BOUNDS(shape, 384, 284, 32, 32); // Its own picture; what hangs on it reaches to the right.
+  CHECK_NEAR(mark.pixel.x, 400, 0.5);
+  CHECK_NEAR(mark.pixel.y, 300, 0.5);
+  ses_select_none(r.ses);
+  click(&r, 400, 300);
+  CHECK_STR(only_selected(&r), "Fox");
+  // Seen at a slant, the middle of an outline is not where the middle of the thing falls.
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  look_from(&r, SPFX_VEC3(4, -3, 5), -30, 35);
+  CHECK(mark_of_thing(&r, FOX, &mark));
+  shape = shape_of(&r, FOX);
+  CHECK_NEAR(mark.pixel.x, shape.bounds.x + shape.bounds.w / 2, 0.5);
+  CHECK_NEAR(mark.pixel.y, shape.bounds.y + shape.bounds.h / 2, 0.5);
+  ses_select_none(r.ses);
+  click(&r, mark.pixel.x, mark.pixel.y);
+  CHECK_STR(only_selected(&r), "Fox");
+  rig_end(&r);
+}
+
 TEST(a_mark_is_the_only_way_to_hit_what_is_off) {
   rig r;
   rig_start_with(&r, "off-pick",

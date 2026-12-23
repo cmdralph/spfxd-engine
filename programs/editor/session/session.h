@@ -396,7 +396,8 @@ typedef struct ses_marker {
 // Where to draw the icons of lights, cameras, empty things and lost models, which show nothing themselves. A
 // click on one selects it. Groups have none, nor have the surroundings, which are everywhere. While the game
 // runs there are none. A sprite, model or group that is switched off itself has one too, in the middle of
-// where it would be seen, and is selected only through that. What is off only through a parent has none.
+// the outline ses_view_shapes gives for it, and is selected only through that. What is off only through a
+// parent has none.
 size_t ses_view_markers(ses_session *ses, ses_marker *out, size_t max);
 // The selection rectangle being drawn. False: none.
 bool ses_view_box(const ses_session *ses, spfx_rect *out);

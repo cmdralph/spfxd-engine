@@ -106,7 +106,8 @@ static bool body_under(ses_session *ses, spfx_world *world, spfx_entity entity, 
 }
 
 // The mark of something switched off. Only what is off itself has one, whatever it is, so that it can still
-// be chosen in the view; a sprite, a model or a group has it in the middle of where it would be seen.
+// be chosen in the view. A sprite, a model or a group has it in the middle of the outline it gets when
+// selected, or, with no outline in sight, in the middle of everything below it.
 static bool marked_off(ses_session *ses, spfx_world *world, spfx_entity entity, ses_kind kind,
                        ses_body *out) {
   if (kind == SES_KIND_ENVIRONMENT || !ses_off_itself(ses, world, entity)) return false;
@@ -117,6 +118,19 @@ static bool marked_off(ses_session *ses, spfx_world *world, spfx_entity entity, 
   ses_box box = {0};
   ses_bounds(ses, entity, &lens, &box);
   if (box.any) *out = (ses_body){.centre = spfx_vec3_lerp(box.min, box.max, 0.5f), .layer = box.layers};
+  ses_outline_shape shape;
+  if (!ses_shape(ses, entity, &lens, &shape)) return true;
+  // A mark is a place in the world: the one that falls on that pixel, as far away as the thing.
+  ses_lens layers = ses_lens_of_layers(&lens);
+  const ses_lens *through = out->layer ? &layers : &lens;
+  const spfx_rect b = shape.bounds;
+  spfx_vec3 origin, direction;
+  ses_lens_ray(through, (spfx_vec2){b.x + b.w / 2, b.y + b.h / 2}, &origin, &direction);
+  float along = spfx_vec3_dot(direction, through->forward);
+  if (fabsf(along) < 1e-6f) return true;
+  float t = spfx_vec3_dot(spfx_vec3_sub(out->centre, origin), through->forward) / along;
+  if (!through->flat && t <= 0) t = 1; // Behind the eye: any distance in front falls on the same pixel.
+  out->centre = spfx_vec3_add(origin, spfx_vec3_scale(direction, t));
   return true;
 }
 
