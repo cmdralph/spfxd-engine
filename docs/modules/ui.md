@@ -332,6 +332,9 @@ visibly, so source cannot lie about its order. Gutter marks show errors and brea
 * A context menu opens at the pointer only for a secondary click (`spfx_ui_signal.at_pointer`). For the Menu key
   and the pad it hangs below the focused box, and for `SPFX_UI_ACT_MENU` (a "..." button, a screen reader) below
   the box it was asked of; a box larger than the view counts as the part that shows.
+* Menus and popups that hang from a box in these ways, or through `spfx_ui_popup_open` without a pointer, keep
+  `SPFX_UI_N_SPACE_S` from it, above it as well as below. The lists of selects, submenus and the menu bar's
+  menus touch what they hang from, and what opens at the pointer starts at the pointer.
 * An item's `tip` shows beside the menu, also when the item is disabled, so a menu can say why something can't be
   done now. Arrows reach such an item without being able to choose it; a disabled item without a tip is passed
   by. A disabled menu-bar title with a tip is walked over in the same way. Type-ahead skips disabled items.

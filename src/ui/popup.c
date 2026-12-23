@@ -27,7 +27,7 @@ void spfx_ui_popup_open(spfx_ui *ui, const char *name) {
     return;
   }
   const ui_node *last = ui_node_by_id(s, ui->last);
-  ui_popup_show(ui, id, UI_PLACE_BELOW, ui->last, last ? last->rect : (spfx_rect){0});
+  ui_popup_show(ui, id, UI_PLACE_APART, ui->last, last ? last->rect : (spfx_rect){0});
 }
 
 // The layer's padding, on top of the safe area, is what everything floating keeps from the window's edges.

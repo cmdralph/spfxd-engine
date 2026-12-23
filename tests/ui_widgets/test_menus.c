@@ -92,10 +92,25 @@ static bool item_is(ui_fixture *f, const char *name, const char *flags) {
 
 // ---- Where a context menu opens ----
 
+// A menu that hangs from a box keeps a small space from it; lists and submenus touch theirs.
+static float space(const ui_fixture *f) {
+  return spfx_ui_points(f->ui, SPFX_UI_N_SPACE_S);
+}
+
 static void check_below(ui_fixture *f, const char *box) {
   spfx_rect r = ui_rect_at(f, box), menu = ui_rect_at(f, "Menu");
   CHECK_NEAR(menu.x, r.x, 1);
-  CHECK_NEAR(menu.y, r.y + r.h, 1);
+  CHECK(space(f) > 2);
+  CHECK_NEAR(menu.y, r.y + r.h + space(f), 0.6);
+}
+
+// The one popup that is open.
+static spfx_rect popup_rect(ui_fixture *f) {
+  const ui_surface *s = ui_inner(f);
+  CHECK_INT(s->popup_count, 1);
+  const ui_node *n = s->popup_count ? ui_node_by_id(s, s->popups[0].id) : NULL;
+  CHECK(n);
+  return n ? n->rect : (spfx_rect){0};
 }
 
 static void away(ui_fixture *f) {
@@ -186,6 +201,32 @@ TEST(a_menu_of_a_box_larger_than_the_view_opens_inside_the_window) {
     CHECK(menu.y >= 0 && menu.y + menu.h <= 300 && menu.h > 100);
     escape(&f);
   }
+  ui_fixture_close(&f);
+}
+
+static void build_low(spfx_ui *ui, void *user) {
+  int *choice = user;
+  static const char *const names[] = {"One", "Two"};
+  spfx_ui_begin(ui, UI_BOX(.width = SPFX_UI_GROW, .height = SPFX_UI_GROW));
+  spfx_ui_combo(ui, "Choice", choice, names, 2, NULL);
+  spfx_ui_leaf(ui, UI_BOX(.height = SPFX_UI_GROW, .id = "room"));
+  spfx_ui_button(ui, "Low", NULL);
+  spfx_ui_context_menu(ui, spfx_ui_last_id(ui), inside, 2);
+  spfx_ui_end(ui);
+}
+
+TEST(a_menu_hung_above_its_box_keeps_the_same_space_and_a_list_touches_its_box) {
+  int choice = 0;
+  ui_fixture f;
+  ui_fixture_open(&f, 300, 300, build_low, &choice);
+  settle(&f);
+  CHECK(act(&f, "Low", SPFX_UI_ACT_MENU, NULL));
+  spfx_rect low = ui_rect_at(&f, "Low"), menu = ui_rect_at(&f, "Menu");
+  CHECK_NEAR(menu.y + menu.h, low.y - space(&f), 0.6);
+  escape(&f);
+  spfx_rect combo = ui_rect_at(&f, "Choice");
+  click(&f, "Choice");
+  CHECK_NEAR(popup_rect(&f).y, combo.y + combo.h, 0.6);
   ui_fixture_close(&f);
 }
 
@@ -340,6 +381,9 @@ TEST(the_menu_bar_shows_tips_and_walks_past_a_disabled_title_that_has_one) {
   away(&f);
 
   click(&f, "Menu bar/File");
+  spfx_rect title = ui_rect_at(&f, "Menu bar/File");
+  // The bar's menus touch it, as lists and submenus do.
+  CHECK_NEAR(popup_rect(&f).y, title.y + title.h, 0.6);
   wait_ms(&f, 1000);
   LACKS(&f, "What is done with files"); // Its menu is open below it.
   key(&f, SPFX_UI_KEY_RIGHT);

@@ -73,7 +73,8 @@ enum {
 
 typedef enum ui_place { // Where a popup goes. The layout flips and clamps it to stay inside the surface.
   UI_PLACE_CENTER = 0,
-  UI_PLACE_BELOW,  // Under its anchor, else above.
+  UI_PLACE_BELOW,  // Under its anchor, else above: lists and the menu bar's menus, which touch it.
+  UI_PLACE_APART,  // As BELOW with a little space between: menus and popups that hang from a box.
   UI_PLACE_BESIDE, // Right of its anchor, else left: submenus.
   UI_PLACE_POINT   // Top left at the anchor's corner, else on the other sides of it.
 } ui_place;
