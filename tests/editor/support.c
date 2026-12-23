@@ -540,3 +540,21 @@ void desk_check_picture(desk *d, const char *what) {
   snprintf(name, sizeof(name), "%s-%s", desk_way_names[look_get_way(d->look)], what);
   CHECK(desk_picture(d, name) > 500);
 }
+
+void try_jump(desk *d, float height) {
+  desk_key(d, SPFX_UI_MOD_PRIMARY, 'r');
+  desk_until(d, SES_PLAYING);
+  spfx_property p = {0};
+  size_t count = ses_properties(d->ses, NULL, 0);
+  spfx_property *all = look_grow(NULL, count, sizeof(*all));
+  ses_properties(d->ses, all, count);
+  for (size_t i = 0; i < count; i++)
+    if (!strcmp(all[i].key, JUMP)) p = all[i];
+  double value = (double)height;
+  float small = height;
+  ses_property_set(d->ses, &p, p.info->kind == SPFX_KIND_F64 ? (void *)&value : (void *)&small,
+                   SES_EDIT_DONE);
+  free(all);
+  desk_key(d, SPFX_UI_MOD_PRIMARY, 'r');
+  desk_until(d, SES_EDITING);
+}

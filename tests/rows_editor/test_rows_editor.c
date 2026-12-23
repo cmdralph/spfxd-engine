@@ -1,0 +1,137 @@
+// The lists of things: what is chosen in them, and that it stays in view.
+#include "editor/support.h"
+
+#include "session/internal.h"
+
+// Several things show what they share, and one step changes all of them. Also with high contrast, as a person
+// can choose it in their system while the editor runs.
+TEST(several_things_are_changed_together) {
+  desk d;
+  if (!desk_open(&d, "several", LOOK_CANVAS, LOOK_LIGHT, 1)) return;
+  static const char *const path[] = {"coin-canvas", "coin-bench", "coin-pages"};
+  static const char *const coins[] = {"Ledge coin", "High coin", "Path coin"};
+  for (int contrast = 0; contrast < 2; contrast++) {
+    app_prefs_take(d.app, &(app_prefs){.high_contrast = contrast});
+    for (int way = 0; way < LOOK_WAYS; way++) {
+      look_set_way(d.look, (look_way)way);
+      desk_select(&d, coins[0]);
+      for (int i = 1; i < 3; i++) ses_select_item(d.ses, desk_item(&d, coins[i]), SES_SELECT_ADD);
+      spfx_ui_invalidate(d.look->ui, d.look->screen);
+      desk_settle(&d);
+      CHECK(desk_shows(&d, "3 things"));
+      CHECK(d.look->prefs.high_contrast == contrast);
+      char name[40];
+      snprintf(name, sizeof(name), "%s%s", path[way], contrast ? "-contrast" : "");
+      desk_picture(&d, name);
+
+      const spfx_vec3 large = {2, 2, 1};
+      for (size_t i = 0; i < d.look->prop_count; i++)
+        if (!strcmp(d.look->props[i].p.key, "transform.scale")) {
+          CHECK(ses_property_set(d.ses, &d.look->props[i].p, &large, SES_EDIT_DONE));
+          break;
+        }
+      spfx_vec3 scale[3] = {0};
+      for (int i = 0; i < 3; i++) {
+        desk_select(&d, coins[i]);
+        for (size_t p = 0; p < d.look->prop_count; p++)
+          if (!strcmp(d.look->props[p].p.key, "transform.scale"))
+            memcpy(&scale[i], d.look->props[p].value, sizeof(scale[i]));
+        CHECK_NEAR(scale[i].x, 2, 1e-6);
+      }
+      desk_key(&d, SPFX_UI_MOD_PRIMARY, 'z');
+      CHECK(!ses_unsaved(d.ses)); // It was one step.
+    }
+  }
+  desk_close(&d);
+}
+
+// What is chosen in the scene is in view in the list of things, wherever its row was before.
+TEST(the_chosen_row_is_in_view) {
+  desk d;
+  if (!desk_open(&d, "in-view", LOOK_BENCH, LOOK_DARK, 1)) return;
+  static const char *const names[] = {"Fox", "Camera", "Far coin", "Sky"};
+  for (int way = LOOK_BENCH; way < LOOK_WAYS; way++) {
+    look_set_way(d.look, (look_way)way);
+    for (size_t i = 0; i < LOOK_COUNT(names); i++) {
+      desk_select(&d, names[i]);
+      char path[80];
+      snprintf(path, sizeof(path), way == LOOK_BENCH ? "Outline/%s" : "index/%s", names[i]);
+      spfx_rect row, list;
+      bool there = desk_find(&d, path, &row) && desk_find(&d, way == LOOK_BENCH ? "Outline" : "index", &list);
+      if (!there) test_fail(__FILE__, __LINE__, "%s has no row in view", names[i]);
+      if (!there) continue;
+      if (row.y < list.y - 1 || row.y + row.h > list.y + list.h + 1)
+        test_fail(__FILE__, __LINE__, "%s is out of view: %.0f to %.0f", names[i], (double)row.y,
+                  (double)(row.y + row.h));
+    }
+  }
+  desk_picture(&d, "index-reveals");
+  desk_close(&d);
+}
+
+// Whether the row is wholly in the list of Pages and clear of the fade at its end.
+static void check_row_shown(desk *d, const char *name, const char *when) {
+  char path[160];
+  snprintf(path, sizeof(path), "index/%s", name);
+  spfx_rect row = {0}, list = {0};
+  bool there = desk_find(d, path, &row) && desk_find(d, "index", &list);
+  float end = list.y + list.h - (desk_has(d, "index/goes on") ? 46 : 8);
+  if (!there || row.y < list.y - 1 || row.y + row.h > end + 1)
+    test_fail(__FILE__, __LINE__, "%s %s: %s at %.0f to %.0f in a list from %.0f to %.0f", name, when,
+              there ? "stands" : "has no row,", (double)row.y, (double)(row.y + row.h), (double)list.y,
+              (double)end);
+}
+
+// A coin that is picked up makes the list of Pages shorter, and Stop makes it longer again. Both move the
+// rest to other rows.
+TEST(the_chosen_row_stays_in_view_when_others_come_and_go) {
+  desk d;
+  if (!desk_open(&d, "in-view", LOOK_PAGES, LOOK_DARK, 1)) return;
+  desk_choose_fox(&d);
+  check_row_shown(&d, "Fox", "at first");
+  desk_play(&d);
+  desk_type_number(&d, desk_jump(LOOK_PAGES), "3.4");
+  spfx_ui_focus(d.look->ui, (spfx_ui_id){0});
+  size_t before = d.look->node_count;
+  desk_run_and_jump(&d);
+  CHECK(d.look->node_count < before);
+  check_row_shown(&d, "Fox", "with a coin less");
+  desk_stop(&d);
+  desk_frames(&d, 12);
+  check_row_shown(&d, "Fox", "after Stop");
+
+  // Who looks at something else meanwhile keeps that in view. The ledge is far down with a coin less, too.
+  desk_select(&d, "High ledge");
+  check_row_shown(&d, "High ledge", "when chosen");
+  spfx_rect list;
+  CHECK(desk_find(&d, "index", &list));
+  desk_play(&d);
+  spfx_ui_focus(d.look->ui, (spfx_ui_id){0});
+  desk_move(&d, list.x + 40, list.y + 40);
+  desk_wheel(&d, 0, 20);
+  desk_frames(&d, 12);
+  check_row_shown(&d, "Camera", "after scrolling there");
+  before = d.look->node_count;
+  desk_run_and_jump(&d);
+  CHECK(d.look->node_count < before);
+  check_row_shown(&d, "Camera", "with a coin less");
+  desk_close(&d);
+}
+
+// In Pages the list fades out at its lower edge. A chosen row there would look switched off.
+TEST(the_chosen_row_is_clear_of_the_fade) {
+  static const int sizes[][2] = {{1440, 900}, {900, 700}};
+  for (size_t s = 0; s < LOOK_COUNT(sizes); s++) {
+    desk d;
+    if (!desk_open_sized(&d, "fade", LOOK_PAGES, sizes[s][0], sizes[s][1])) return;
+    for (size_t i = 1; i < d.look->node_count; i++) {
+      ses_item item = d.look->nodes[i].row.item;
+      if (!strncmp(d.look->nodes[i].row.name, "Grass", 5)) continue; // On the page of the ground.
+      ses_select_item(d.ses, item, SES_SELECT_ONLY);
+      spfx_ui_invalidate(d.look->ui, d.look->screen);
+      desk_frames(&d, 6);
+      check_row_shown(&d, d.look->nodes[i].row.name, "when chosen");
+    }
+    desk_close(&d);
+  }
+}

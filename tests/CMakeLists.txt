@@ -30,13 +30,13 @@ foreach(folder IN LISTS folders)
   if(name STREQUAL "session_files") # What concerns files and problems, with the same project and hands.
     target_sources(test_${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/session/support.c")
   endif()
-  if(name MATCHES "^((slice|scene|pictures)_)?editor$") # The same for its screen.
+  if(name MATCHES "^([a-z]+_)?editor$") # The same for its screen.
     spfx_sources(session "${PROJECT_SOURCE_DIR}/programs/editor/session")
     spfx_sources(look "${PROJECT_SOURCE_DIR}/programs/editor/look")
     target_sources(test_${name} PRIVATE ${session} ${look})
     target_include_directories(test_${name} PRIVATE "${PROJECT_SOURCE_DIR}/programs/editor")
   endif()
-  if(name MATCHES "^(slice|scene|pictures)_editor$") # Use the editor with the same hands and eyes as its own test.
+  if(name MATCHES "^[a-z]+_editor$") # Use the editor with the same hands and eyes as its own test.
     target_sources(test_${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/editor/support.c")
   endif()
   file(GLOB shaders CONFIGURE_DEPENDS "${folder}/*.slang")

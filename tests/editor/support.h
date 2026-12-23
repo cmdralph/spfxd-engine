@@ -83,5 +83,7 @@ void desk_stop(desk *d);
 void desk_run_and_jump(desk *d); // To the right, long enough to land again.
 // Saves what is on the screen as <arrangement>-<what> and fails the test if hardly anything is on it.
 void desk_check_picture(desk *d, const char *what);
+// Tries another jump height while the game runs, then stops it.
+void try_jump(desk *d, float height);
 
 #endif
