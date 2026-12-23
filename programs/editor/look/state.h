@@ -450,7 +450,8 @@ struct look {
   bool sheet_shows;               // What was chosen comes into view above it.
   bool sheet_open;                // In the last build.
   float sheet_high;
-  uint64_t sheet_for;
+  uint64_t sheet_for;  // For what the view has moved, if it had to,
+  bool sheet_for_open; // and whether the sheet was open then.
   look_card card;
   uint64_t card_for;
   look_cut cut;

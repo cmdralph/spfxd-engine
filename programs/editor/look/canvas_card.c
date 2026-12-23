@@ -464,9 +464,12 @@ static void sheet(look *l, uint64_t now) {
     spfx_ui_invalidate(l->ui, l->screen); // The pill stands on it.
     return;
   }
-  // What was chosen may lie where the sheet is now. Once, and not under a hand that still holds it.
-  if (l->scene_held || l->sheet_for == now) return;
+  // What was chosen may lie where the sheet is now. Once, not under a hand that still holds it, and once more
+  // when the sheet opens, if only its header was there before. The view of a game is the game's.
+  if (l->scene_held || l->play != SES_EDITING || (l->sheet_for == now && (l->sheet_for_open || !open)))
+    return;
   l->sheet_for = now;
+  l->sheet_for_open = open;
   l->sheet_shows = true; // Once the pill stands on it.
 }
 
