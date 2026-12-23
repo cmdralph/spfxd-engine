@@ -51,10 +51,10 @@ whole scene is made for.
 * It ends where the level ends, but never lets the fox further than 4 m from its middle, or the fox would run out of a
   window that is hardly wider than high. The invisible walls stand 10.5 m left and 26.5 m right of the origin, so that a
   view 32 m wide (32:9) still shows neither end of the ground.
-* In the editor one can look further than the game's camera does. Sky and hills reach as far there as the ground, from
-  24 m left of the origin to 38 m right of it: whatever is chosen in the level stands before both of them.
+* In the editor one can look further than the game's camera does. The ground lies from 22 m left of the origin to 38 m
+  right of it, and sky and hills reach 2 m further at the left: whatever is chosen in the level stands before both.
 
 `make.py` draws all of it again, `ground`, `sky` and `hills` in the size they had before they were carried on: `ground`
 went on downwards, `sky` upwards, and `hills` by a quarter at each end, so that no window shows where the level ends.
-`carry_on.py` then took `sky` and `hills` on to both ends of the ground, without touching what was there. The colours to
+`carry_on.py` then took `sky` and `hills` on, at least to both ends of the ground, without touching what was there. The colours to
 look for come from a stand-in for the engine.

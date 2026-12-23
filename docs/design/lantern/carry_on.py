@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Carries the sky and the hills of Lantern Hollow on sideways: python3 carry_on.py <folder of the project>
 
-Both end where the ground ends, 24 m left of the origin and 38 m right of it. What was there before stays as it is,
-pixel by pixel, because the game's camera shows that part. Needs nothing but Python. It has been run: a picture that
-is wide enough already is left alone.
+Both reach from 24 m left of the origin to 38 m right of it. The ground ends there at the right and 2 m earlier at the
+left. What was there before stays as it is, pixel by pixel, because the game's camera shows that part. Needs nothing
+but Python. It has been run: a picture that is wide enough already is left alone.
 """
 import pathlib
 import random

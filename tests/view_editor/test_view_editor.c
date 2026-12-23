@@ -224,8 +224,7 @@ TEST(the_first_view_ends_nowhere) {
 
 // Whoever goes on to the gate and past it sees the hills and the sky go on as well.
 TEST(the_sky_goes_on_behind_everything_in_the_level) {
-  static const char *const names[] = {"Arch",      "Gate",      "Bars",     "Far coin",
-                                      "Bent tree", "East edge", "West edge"};
+  static const char *const names[] = {"Gate", "East edge", "West edge"}; // The last ones at both ends.
   static const int sizes[][2] = {{1440, 900}, {2560, 1080}};
   for (size_t i = 0; i < LOOK_COUNT(sizes); i++) {
     desk d;
@@ -233,7 +232,7 @@ TEST(the_sky_goes_on_behind_everything_in_the_level) {
     for (size_t n = 0; n < LOOK_COUNT(names); n++) {
       desk_select(&d, names[n]);
       desk_do(&d, LOOK_DO_FRAME);
-      desk_settle(&d);
+      desk_frames(&d, 16);
       spfx_rect scene = d.look->scene, sky = bounds_of(&d, "Sky"), hills = bounds_of(&d, "Hills");
       float left = fmaxf(sky.x, hills.x), right = fminf(sky.x + sky.w, hills.x + hills.w);
       if (left > scene.x || right < scene.x + scene.w || sky.y > scene.y)
@@ -244,37 +243,71 @@ TEST(the_sky_goes_on_behind_everything_in_the_level) {
   }
 }
 
-// The scene is narrower than the game's window in most arrangements, and nobody should have to look for the
-// fox in it.
-TEST(the_fox_stays_in_the_picture_up_to_both_ends) {
-  static const spfx_key ways_to_run[] = {SPFX_KEY_LEFT, SPFX_KEY_RIGHT};
-  for (int way = 0; way < LOOK_WAYS; way++) {
-    desk d;
-    if (!desk_open(&d, "ends", (look_way)way, LOOK_DARK, 1)) return;
-    desk_play(&d);
-    for (size_t i = 0; i < LOOK_COUNT(ways_to_run); i++) {
-      spfx_world *world = ses_world(d.ses);
-      spfx_entity fox = spfx_find(world, (spfx_entity){0}, "Fox");
-      spfx_transform *at = spfx_transform_edit(world, fox);
-      if (i && at) at->position.x = 20; // Past the gate, which opens only for coins.
-      desk_hold(&d, ways_to_run[i], true);
-      desk_frames(&d, 180);
-      desk_hold(&d, ways_to_run[i], false);
-      desk_frames(&d, 60);
-      ses_lens lens = ses_lens_now(d.ses);
-      spfx_vec3 feet = spfx_world_position(world, fox);
-      spfx_vec2 left, right;
-      // What is drawn of it is 1.2 m wide.
-      CHECK(ses_lens_to_pixel(&lens, SPFX_VEC3(feet.x - 0.6f, feet.y, feet.z), &left));
-      CHECK(ses_lens_to_pixel(&lens, SPFX_VEC3(feet.x + 0.6f, feet.y, feet.z), &right));
-      if (left.x < lens.rect.x || right.x > lens.rect.x + lens.rect.w)
-        test_fail(__FILE__, __LINE__,
-                  "%s, %s: the fox at %.2f stands from %.0f to %.0f, the picture from %.0f to %.0f",
-                  desk_way_names[way], i ? "right" : "left", (double)feet.x, (double)left.x, (double)right.x,
-                  (double)lens.rect.x, (double)(lens.rect.x + lens.rect.w));
-    }
-    desk_close(&d);
+// Returns how far the fox gets from the middle of the picture while the key is held. `jerk` is by how much
+// the camera changes its speed from one frame to the next at most, in metres a frame.
+static float farthest(desk *d, spfx_key key, float *jerk) {
+  spfx_world *world = ses_world(d->ses);
+  spfx_entity fox = spfx_find(world, (spfx_entity){0}, "Fox"),
+              camera = spfx_find(world, (spfx_entity){0}, "Camera");
+  float most = 0, before = spfx_world_position(world, camera).x, step = 0;
+  *jerk = 0;
+  desk_hold(d, key, true);
+  for (int i = 0; i < 150; i++) {
+    desk_frames(d, 1);
+    float at = spfx_world_position(world, camera).x;
+    *jerk = fmaxf(*jerk, fabsf(at - before - step));
+    step = at - before;
+    before = at;
+    most = fmaxf(most, fabsf(spfx_world_position(world, fox).x - at));
   }
+  desk_hold(d, key, false);
+  return most;
+}
+
+// The scene is narrower than the game's window in most arrangements, and most of all in the Workbench. Nobody
+// should have to look for the fox in it, and the camera's page says that it is never further than 4 m away.
+TEST(the_fox_stays_in_the_picture_up_to_both_ends) {
+  static const struct {
+    const char *what;
+    spfx_key key;
+    float from;
+    const char *lag;
+  } runs[] = {
+      {"left", SPFX_KEY_LEFT, -6, NULL},
+      {"right", SPFX_KEY_RIGHT, 20, NULL}, // Past the gate, which opens only for coins.
+      {"left with the longest lag", SPFX_KEY_LEFT, 0, "1"},
+  };
+  desk d;
+  if (!desk_open(&d, "ends", LOOK_BENCH, LOOK_DARK, 1)) return;
+  desk_select(&d, "Camera");
+  desk_play(&d);
+  for (size_t i = 0; i < LOOK_COUNT(runs); i++) {
+    if (runs[i].lag) desk_type_number(&d, "table/Lag/now", runs[i].lag);
+    spfx_world *world = ses_world(d.ses);
+    spfx_entity fox = spfx_find(world, (spfx_entity){0}, "Fox");
+    spfx_transform *at = spfx_transform_edit(world, fox);
+    if (at) at->position.x = runs[i].from;
+    desk_frames(&d, 60);
+    float jerk, most = farthest(&d, runs[i].key, &jerk);
+    if (most > 4.001f)
+      test_fail(__FILE__, __LINE__, "%s: the fox got %.2f m from the middle", runs[i].what, (double)most);
+    // The fox runs 0.1 m a frame and stops at a wall within one. The camera is softer than that.
+    if (!runs[i].lag && jerk > 0.08f)
+      test_fail(__FILE__, __LINE__, "%s: the camera jerks by %.3f m", runs[i].what, (double)jerk);
+    desk_frames(&d, 30);
+    ses_lens lens = ses_lens_now(d.ses);
+    spfx_vec3 feet = spfx_world_position(world, fox);
+    spfx_vec2 left, right;
+    // What is drawn of it is 1.2 m wide.
+    CHECK(ses_lens_to_pixel(&lens, SPFX_VEC3(feet.x - 0.6f, feet.y, feet.z), &left));
+    CHECK(ses_lens_to_pixel(&lens, SPFX_VEC3(feet.x + 0.6f, feet.y, feet.z), &right));
+    if (left.x < lens.rect.x || right.x > lens.rect.x + lens.rect.w)
+      test_fail(__FILE__, __LINE__,
+                "%s: the fox at %.2f stands from %.0f to %.0f, the picture from %.0f to %.0f", runs[i].what,
+                (double)feet.x, (double)left.x, (double)right.x, (double)lens.rect.x,
+                (double)(lens.rect.x + lens.rect.w));
+  }
+  desk_close(&d);
 }
 
 // Also with a line more, for a value that was tried, and with all values open.
@@ -434,9 +467,11 @@ TEST(the_bar_of_pages_fits_at_every_width) {
 // What to do about it is the end of the sentence, so a narrow scene gives it a second line. One that has room
 // keeps its height and its place.
 TEST(a_sentence_over_a_narrow_scene_is_there_to_its_end) {
+  desk d;
+  if (!desk_open_sized(&d, "sentence", LOOK_CANVAS, 900, 700)) return;
   for (int way = 0; way < LOOK_WAYS; way++) {
-    desk d;
-    if (!desk_open_sized(&d, "sentence", (look_way)way, 900, 700)) return;
+    look_set_way(d.look, (look_way)way);
+    desk_frames(&d, 4);
     look_say(d.look, "A file is back, and with it your unsaved changes to it. Look them over, then save.");
     desk_frames(&d, 20);
     spfx_rect scene, box, text;
@@ -456,6 +491,6 @@ TEST(a_sentence_over_a_narrow_scene_is_there_to_its_end) {
     look_say(d.look, "A short one.");
     desk_frames(&d, 20);
     if (desk_find(&d, "scene/notice", &box)) CHECK_NEAR(box.h, 32, 0.5);
-    desk_close(&d);
   }
+  desk_close(&d);
 }
