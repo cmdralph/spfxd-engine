@@ -60,7 +60,7 @@ first."** goes before every other reason, and the actions marked ▶ also work w
 
 | Id | Words | macOS | Elsewhere | Not now |
 |---|---|---|---|---|
-| `frame` | Bring Fox into view, Show everything | F | F | The scene is empty. |
+| `frame` | Bring Fox into view, Show everything | F | F | The scene is empty. / The surroundings are everywhere. |
 | `home` | Show what the game sees | ⇧F | Shift+F | |
 | `grid` | Grid | G | G | |
 | `snap` | Snap to steps | ⇧G | Shift+G | |

@@ -107,6 +107,13 @@ TEST(what_can_be_seen_already_moves_nothing) {
         check_stays(&d, (look_way)way, names[i]);
     choose_in_list(&d, (look_way)way, "Bent tree"); // Far from where the light has its place.
     check_stays(&d, (look_way)way, "Night");
+    float zoom = ses_view_zoom(d.ses);
+    spfx_vec2 before = desk_place(&d, 0, 0);
+    desk_do(&d, LOOK_DO_FRAME); // Nor is there anything to bring close, by F or by a double click.
+    arrive(&d);
+    CHECK_NEAR(ses_view_zoom(d.ses), zoom, 1e-6);
+    CHECK_NEAR(desk_place(&d, 0, 0).x, before.x, 0.5);
+    desk_check_says(&d, "The surroundings are everywhere.");
   }
   desk_close(&d);
 }

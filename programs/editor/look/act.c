@@ -70,7 +70,7 @@ static bool is_nowhere(look *l) {
     const look_node *n = look_node_of(l, look_node_id(items[i]));
     if (!n || n->row.kind != SES_KIND_ENVIRONMENT) return false;
   }
-  return true;
+  return count > 0;
 }
 
 // Whether what is chosen can be seen already: half of it, or as much as fills an eighth of the free part. A
@@ -339,6 +339,10 @@ static void do_it(look *l, look_do what, size_t index) {
   case LOOK_DO_RESET: reset(l, index); break;
 
   case LOOK_DO_FRAME:
+    if (is_nowhere(l)) {
+      look_say(l, "The surroundings are everywhere.");
+      break;
+    }
     ses_view_frame(ses, look_close_pixels(l), true, in_time(l));
     on_the_way(l);
     l->card.came_close = true;
