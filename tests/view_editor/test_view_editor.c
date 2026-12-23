@@ -168,8 +168,8 @@ TEST(the_first_view_ends_nowhere) {
 
 // Also with a line more, for a value that was tried, and with all values open.
 TEST(the_card_never_touches_what_it_is_about) {
-  static const int sizes[][2] = {{1440, 900}, {1280, 720}, {1600, 1000}, {900, 700}};
-  static const char *const names[] = {"Fox", "Signpost", "High coin", "Well"};
+  static const int sizes[][2] = {{1440, 900}, {1280, 720}, {1600, 1000}, {900, 700}, {2560, 1440}};
+  static const char *const names[] = {"Fox", "Signpost", "High coin", "Well", "High ledge", "Low ledge"};
   for (size_t i = 0; i < LOOK_COUNT(sizes); i++) {
     desk d;
     if (!desk_open_sized(&d, "clear", LOOK_CANVAS, sizes[i][0], sizes[i][1])) return;

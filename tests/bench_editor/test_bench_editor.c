@@ -417,6 +417,39 @@ TEST(a_narrow_window_loses_the_step_and_then_the_word) {
   }
 }
 
+// The narrowest panel, with everything in its head that can be there at once.
+TEST(the_name_keeps_its_room_whatever_stands_beside_it) {
+  static const int widths[] = {900, 1280, 1440};
+  for (size_t i = 0; i < LOOK_COUNT(widths); i++) {
+    desk d;
+    if (!desk_open_sized(&d, "head-full", LOOK_BENCH, widths[i], 700)) return;
+    desk_select(&d, "Fox");
+    CHECK(ses_rename(d.ses, desk_item(&d, "Fox"), "A very long name for a fox with a lantern"));
+    redraw(&d);
+    desk_play(&d);
+    desk_type_number(&d, desk_jump(LOOK_BENCH), "3");
+    desk_type_number(&d, SPEED, "7");
+    desk_type_number(&d, "table/Gravity/now/Gravity", "20");
+    desk_stop(&d);
+    CHECK_INT(d.look->tried_count, 3);
+    desk_do(&d, LOOK_DO_SWITCH);
+    desk_frames(&d, 5);
+    spfx_rect head = rect(&d, "Properties/head"), more = rect(&d, "Properties/head/more");
+    spfx_rect name = rect(&d, "Properties/head/title/name");
+    if (name.w < 64 - 0.5f)
+      test_fail(__FILE__, __LINE__, "%d wide: the name has %.0f points", widths[i], (double)name.w);
+    CHECK(name.x + name.w <= rect(&d, "Properties/head/Discard all").x);
+    CHECK(more.x + more.w <= head.x + head.w);
+    CHECK(desk_has(&d, "Properties/head/off")); // Said by a sign, for want of room for the word.
+    CHECK(!desk_has(&d, "Properties/head/title/off"));
+    if (!i) desk_picture(&d, "bench-head-900");
+    CHECK(desk_press(&d, "Properties/head/Discard all"));
+    desk_frames(&d, 5);
+    CHECK(desk_has(&d, "Properties/head/title/off")); // There is room again.
+    desk_close(&d);
+  }
+}
+
 // The name of a file that is gone is what to look for, so it has the empty column too.
 TEST(the_name_of_a_missing_file_runs_into_the_empty_column) {
   desk d;

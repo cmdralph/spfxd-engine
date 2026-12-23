@@ -6,6 +6,7 @@
 #define KEEP_W     22.0f  // The check mark beside a saved value,
 #define KEEP_SLIM  18.0f  // and in a narrow panel, where every point goes to the value.
 #define NAME_LEAST 64.0f  // What the thing's name keeps in the head, whatever else stands there.
+#define FULL       400.0f // Narrower than this, the head has no room for a name, "Off" and what was tried.
 #define SLIM       300.0f // Narrower than this, a share of the width no longer holds the labels:
 #define SLIM_LABEL 96.0f  // they get what they need,
 #define SLIM_OTHER 68.0f  // and the second column what a short value and its check mark take.
@@ -30,7 +31,7 @@ static const char *cannot_keep_any(const look *l) {
   return l->tried_count ? l->tried[0].cannot_keep : NULL;
 }
 
-static void head(look *l, columns c) {
+static void head(look *l, columns c, float width) {
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "head",
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,
@@ -38,10 +39,14 @@ static void head(look *l, columns c) {
                                       .pad_x = LOOK_TOKEN(SPACE_M),
                                       .width = SPFX_UI_GROW,
                                       .height = LOOK_TOKEN(BAR_H)});
-  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "kind",
-                                     .icon = look_title_icon(l),
-                                     .style = SPFX_UI_STYLE_MUTED,
-                                     .role = SPFX_UI_ROLE_HIDDEN});
+  // Beside "Keep" and "Discard" there is no room for "Off" and the name. That it is off matters more than its
+  // kind, which the outline shows, too.
+  bool full = l->tried_count && width < FULL, sign = full && look_off_sign(l);
+  if (!sign)
+    spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "kind",
+                                       .icon = look_title_icon(l),
+                                       .style = SPFX_UI_STYLE_MUTED,
+                                       .role = SPFX_UI_ROLE_HIDDEN});
   // The name in a box of its own, so that the buttons behind it never take all of its room.
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "title",
                                       .layout = SPFX_UI_ROW,
@@ -56,7 +61,7 @@ static void head(look *l, columns c) {
                                  .style = l->classes[LOOK_STRONG],
                                  .width = SPFX_UI_GROW,
                                  .tip = strlen(l->title) > 24 ? l->title : NULL});
-  look_off_word(l);
+  if (!sign) look_off_word(l);
   spfx_ui_end(l->ui);
   if (l->tried_count) {
     bool one = l->tried_count == 1;
@@ -250,7 +255,7 @@ void look_bench_table(look *l, float width) {
                                       .style = l->classes[LOOK_SIDE],
                                       .width = SPFX_UI_PT(width),
                                       .height = SPFX_UI_GROW});
-  head(l, c);
+  head(l, c, width);
   spfx_ui_begin(l->ui,
                 &(spfx_ui_box){
                     .id = "table", .flags = SPFX_UI_SCROLL_Y, .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
