@@ -48,15 +48,12 @@ void ses_view_show_axes(ses_session *ses, bool on) {
   ses->view.axes = on;
 }
 
-// The one of the selected things that the handles stand at: the last that has a place. Surroundings have
-// none unless something is in them.
+// The one of the selected things that the handles stand at: the last that has a place.
 static ses_item handled(const ses_session *ses) {
   size_t count;
   ses_item *items = ses_chosen(ses, &count);
   while (count--)
-    if (ses_kind_of(ses, items[count].entity) != SES_KIND_ENVIRONMENT ||
-        spfx_first_child(ses->edit, items[count].entity).id)
-      return items[count];
+    if (!ses_nowhere(ses, items[count])) return items[count];
   return (ses_item){0};
 }
 

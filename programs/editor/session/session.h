@@ -121,6 +121,9 @@ ses_item ses_player(ses_session *ses);
 // The children of an item; a zero item is the scene itself.
 size_t ses_children(ses_session *ses, ses_item parent, ses_row *out, size_t max);
 bool ses_row_of(ses_session *ses, ses_item item, ses_row *out);
+// Whether this is surroundings with nothing in them. They are everywhere, so that a place, also the one that
+// they have in the file, means nothing for them.
+bool ses_nowhere(const ses_session *ses, ses_item item);
 // Changes only when something ses_children says changes: a name, a kind, the order or the parents, what is
 // switched on, what is scripted or how many problems a thing has. A value that is edited leaves it as it is.
 uint64_t ses_outline_version(const ses_session *ses);

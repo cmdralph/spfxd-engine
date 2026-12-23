@@ -238,14 +238,20 @@ void ses_camera_update(ses_session *ses, float dt) {
 
 // ---- Bringing things into view ----
 
-// The world box around the given things, or around everything there is to see.
+bool ses_nowhere(const ses_session *ses, ses_item item) {
+  spfx_entity entity = ses_entity(ses, item);
+  return entity.id && ses_kind_of(ses, entity) == SES_KIND_ENVIRONMENT &&
+         !spfx_first_child(ses_world(ses), entity).id;
+}
+
+// The world box around those of the given things that have a place, or around everything there is to see.
 static ses_box box_of(ses_session *ses, const ses_item *items, size_t count) {
   ses_lens lens = ses_lens_edit(ses);
   ses_box box = {0};
   if (!count) ses_bounds(ses, (spfx_entity){0}, &lens, &box);
   for (size_t i = 0; i < count; i++) {
     spfx_entity entity = spfx_find_stable(ses->edit, ses_stable(ses, items[i].id));
-    if (entity.id) ses_bounds(ses, entity, &lens, &box);
+    if (entity.id && !ses_nowhere(ses, items[i])) ses_bounds(ses, entity, &lens, &box);
   }
   return box;
 }

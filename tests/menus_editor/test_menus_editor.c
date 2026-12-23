@@ -88,6 +88,30 @@ TEST(the_menu_of_a_thing_opens_everywhere) {
   }
 }
 
+// What can't be done is there and says why, in every list (docs/design/actions.md, section 1).
+TEST(the_surroundings_can_t_be_brought_into_view_from_their_menu) {
+  static const char *const rows[] = {"outline/Outline/Night", "Outline/Night", "index/Night"};
+  desk d;
+  if (!desk_open(&d, "nowhere", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  desk_do(&d, LOOK_DO_LIST);
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    look_set_way(d.look, (look_way)way);
+    desk_select(&d, "Fox"); // The menu isn't about what was chosen before.
+    spfx_rect row, line;
+    if (!desk_find(&d, rows[way], &row)) continue;
+    desk_right_click(&d, row.x + row.w / 2, row.y + row.h / 2);
+    desk_frames(&d, 3);
+    if (!desk_find(&d, "Menu/Bring Night into view", &line)) continue;
+    const char *why = NULL;
+    CHECK(!look_can(d.look, LOOK_DO_FRAME, &why));
+    if (why) CHECK_STR(why, "The surroundings are everywhere.");
+    desk_click(&d, line.x + line.w / 2, line.y + line.h / 2);
+    CHECK(desk_has(&d, "Menu/Bring Night into view")); // It doesn't answer, so the menu stays.
+    close(&d);
+  }
+  desk_close(&d);
+}
+
 TEST(the_menu_of_the_scene_opens_everywhere) {
   static const char *const mores[] = {"pill/after/more", "top/more", "controls/more"};
   for (int way = 0; way < LOOK_WAYS; way++) {

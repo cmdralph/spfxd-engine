@@ -164,6 +164,43 @@ TEST(a_double_click_or_enter_in_the_list_brings_it_close) {
   desk_close(&d);
 }
 
+// The place that the light has in the file would pull the view away from the tree.
+TEST(the_surroundings_change_nothing_about_what_is_brought_close_with_them) {
+  desk d;
+  if (!desk_open(&d, "with-night", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    go_to(&d, (look_way)way);
+    desk_select(&d, "Bent tree");
+    desk_do(&d, LOOK_DO_FRAME);
+    arrive(&d);
+    float zoom = ses_view_zoom(d.ses);
+    ses_select_item(d.ses, desk_item(&d, "Night"), SES_SELECT_ADD);
+    desk_do(&d, LOOK_DO_FRAME);
+    arrive(&d);
+    CHECK_INT(ses_selection(d.ses, NULL, 0), 2);
+    if (fabsf(ses_view_zoom(d.ses) - zoom) > 1e-3f)
+      test_fail(__FILE__, __LINE__, "%s: %g with the tree alone, %g with the light", desk_way_names[way],
+                (double)zoom, (double)ses_view_zoom(d.ses));
+  }
+  desk_close(&d);
+}
+
+// The press that chooses the surroundings asks for F as well. The answer is about them, not about the fox
+// that was chosen until then.
+TEST(enter_on_the_surroundings_says_that_they_are_everywhere) {
+  desk d;
+  if (!desk_open(&d, "enter", LOOK_BENCH, LOOK_DARK, 1)) return;
+  choose_in_list(&d, LOOK_BENCH, "Night"); // The keyboard is on its row now, and stays there.
+  desk_select(&d, "Fox");
+  float zoom = ses_view_zoom(d.ses);
+  desk_key(&d, 0, SPFX_UI_KEY_ENTER);
+  arrive(&d);
+  CHECK_STR(desk_chosen(&d), "Night");
+  CHECK_NEAR(ses_view_zoom(d.ses), zoom, 1e-4);
+  desk_check_says(&d, "The surroundings are everywhere.");
+  desk_close(&d);
+}
+
 // Several things chosen with the command key are being gathered, which is not somewhere to go.
 TEST(adding_to_what_is_chosen_moves_nothing) {
   desk d;
@@ -222,5 +259,28 @@ TEST(the_surroundings_do_not_begin_with_a_place) {
   desk_do(&d, LOOK_DO_FRAME);
   arrive(&d);
   CHECK(ses_view_zoom(d.ses) > zoom * 1.5f);
+  desk_close(&d);
+}
+
+// Also where nobody has changed it: new surroundings have the light that every scene has.
+TEST(new_surroundings_show_their_light) {
+  desk d;
+  if (!desk_open(&d, "new-light", LOOK_CANVAS, LOOK_LIGHT, 1)) return;
+  CHECK(ses_create(d.ses, "empty", (ses_item){0}, NULL));
+  desk_frames(&d, 4);
+  CHECK(ses_rename(d.ses, d.look->chosen, "Dawn"));
+  CHECK(ses_add_component(d.ses, "environment"));
+  CHECK(ses_save(d.ses));
+  if (!desk_open_again(&d)) return; // What was opened by adding it is closed again.
+  static const char *const about[] = {"card", NULL, "page"};
+  for (int way = 0; way < LOOK_WAYS; way += 2) {
+    look_set_way(d.look, (look_way)way);
+    desk_select(&d, "Dawn");
+    char light[64], place[64];
+    snprintf(light, sizeof(light), "%s/environment.ambient", about[way]);
+    snprintf(place, sizeof(place), "%s/transform.position", about[way]);
+    CHECK(desk_has(&d, light));
+    CHECK(!desk_has(&d, place));
+  }
   desk_close(&d);
 }
