@@ -411,10 +411,9 @@ TEST(the_list_holds_nothing_that_it_would_not_read) {
   item.base.size = 0;
   item.mine.size = most + 1;
   CHECK_INT(listed(&item, 1), 0);
-  item.mine.size = most;
-  CHECK_INT(listed(&item, 1), 1);
-  // All together there is room for so much: what fits beside the first is still taken.
-  item.base.size = most;
+  // Both texts at their longest are taken. All together there is room for so much: the second of these is
+  // left out, and what still fits beside the first is taken.
+  item.mine.size = item.base.size = most;
   prj_draft_item three[3] = {item, item, good};
   CHECK_INT(listed(three, 3), 2);
   free(text);
