@@ -126,6 +126,8 @@ the model's `child_count` and `child` are called once per visible node per rebui
 the tree asks `selected` and reports `select(nodes, mode)`. Range selection passes the whole range. `reveal`
 follows `parent`, opens, and scrolls. Typing finds by name prefix among visible rows and resets after 1 s.
 Never change the model inside the row loop; the tree does not tolerate a hierarchy that moves under it.
+With the model's `no_find`, typing looks for no row and a plain letter stays a shortcut; the other keys stay
+the tree's.
 
 **Dragging rows** is on when the model has `can_move` and `move`; without them a press selects and nothing
 drags. The tree never changes the hierarchy: it asks whether a place will do and, at most once per drop,

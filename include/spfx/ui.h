@@ -106,7 +106,6 @@ enum {                           // spfx_ui_box.flags
   // The box stays at the top of the scrolling box around it (SPFX_UI_SCROLL_Y) for as long as its parent box
   // is in view, and is pushed out by the parent's end: a section's heading. It draws over what scrolls and
   // takes the pointer there, so give it a style with a fill, or what passes under it shows through. Moving
-  // the
   // focus to a box below it scrolls that box clear of it. Without a scrolling box around it, nothing happens.
   SPFX_UI_STICKY = 1u << 17
 };
