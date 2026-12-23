@@ -1,7 +1,7 @@
 // The pill, and what stands above it: tried values that the card doesn't show, and a problem of no thing.
 #include "look/canvas.h"
 
-#define HALF       256.0f // Both halves are as wide, so that Play stands in the middle.
+#define HALF       268.0f // Both halves are as wide, so that Play stands in the middle.
 #define HALF_TIGHT 152.0f
 #define HALF_PLAY  156.0f // Behind Stop there are two more buttons,
 #define PLAY_MORE  60.0f  // which the other half makes up for.

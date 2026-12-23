@@ -93,8 +93,9 @@ static spfx_ui_size number_width(look_shape shape, int parts) {
 
 // In a flat view a sentence leaves out what has no meaning there: how deep a thing stands, how thick it is,
 // and turning it out of the picture. As one bit for each part. What was changed there all the same is said.
+// Of several things that differ, the first one tells.
 static unsigned unsaid(const look *l, const look_prop *p, const unsigned char *value) {
-  if (p->mixed || p->p.info->kind != SPFX_KIND_VEC3 || ses_view_get_mode(l->ses) != SES_VIEW_2D) return 0;
+  if (p->p.info->kind != SPFX_KIND_VEC3 || ses_view_get_mode(l->ses) != SES_VIEW_2D) return 0;
   double x = number_at(p->p.info, value, 0), y = number_at(p->p.info, value, 1),
          z = number_at(p->p.info, value, 2);
   if (!strcmp(p->p.key, "transform.position")) return z == 0 ? 4 : 0;

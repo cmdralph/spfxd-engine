@@ -76,11 +76,9 @@ void look_snap_switch(look *l) {
   ses_view_set_snap(l->ses, now > 0 ? 0 : l->snap_step);
 }
 
-void look_snap(look *l, bool always) {
+static void snap_step(look *l) {
   float now = ses_view_snap(l->ses);
   bool on = now > 0, editing = l->play == SES_EDITING;
-  look_icon_button(l, SPFX_UI_ICON_SNAP, "Snap to steps", LOOK_DO_SNAP, on);
-  if (!on && !always) return;
   double step = (double)(on ? now : l->snap_step);
   number_begin(l, "step");
   uint32_t did = spfx_ui_number(
@@ -97,6 +95,14 @@ void look_snap(look *l, bool always) {
   if (!on || !(did & (SPFX_UI_EDIT_CHANGED | SPFX_UI_EDIT_CANCELLED))) return;
   l->snap_step = (float)step;
   ses_view_set_snap(l->ses, l->snap_step);
+}
+
+void look_snap(look *l, bool always) {
+  bool on = ses_view_snap(l->ses) > 0;
+  // One that comes and goes stands in front, so that the button stays under the hand that pressed it.
+  if (on && !always) snap_step(l);
+  look_icon_button(l, SPFX_UI_ICON_SNAP, "Snap to steps", LOOK_DO_SNAP, on);
+  if (always) snap_step(l);
 }
 
 void look_zoom(look *l) {
@@ -154,21 +160,38 @@ void look_start_with(look *l) {
   look_ask(l, LOOK_DO_CHOOSE, 0);
 }
 
-static void draw_goes_on(spfx_ui_draw *draw, spfx_rect r, void *user) {
-  (void)user;
+static void draw_fade(spfx_ui_draw *draw, spfx_rect r, bool up) {
   spfx_color full = spfx_ui_draw_color(draw, SPFX_UI_C_SURFACE_1), none = full;
   none.a = 0;
-  spfx_ui_draw_gradient(draw, r, none, full, true);
+  spfx_ui_draw_gradient(draw, r, up ? full : none, up ? none : full, true);
+}
+
+static void draw_goes_on(spfx_ui_draw *draw, spfx_rect r, void *user) {
+  (void)user;
+  draw_fade(draw, r, false);
+}
+
+static void draw_goes_back(spfx_ui_draw *draw, spfx_rect r, void *user) {
+  (void)user;
+  draw_fade(draw, r, true);
+}
+
+static void fade(look *l, bool up) {
+  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = up ? "goes back" : "goes on",
+                                     .role = SPFX_UI_ROLE_HIDDEN,
+                                     .flags = SPFX_UI_PASSTHROUGH,
+                                     .anchor = up ? SPFX_UI_TOP : SPFX_UI_BOTTOM,
+                                     .width = SPFX_UI_GROW,
+                                     .height = SPFX_UI_PT(40),
+                                     .draw = up ? draw_goes_back : draw_goes_on});
 }
 
 void look_goes_on(look *l) {
-  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "goes on",
-                                     .role = SPFX_UI_ROLE_HIDDEN,
-                                     .flags = SPFX_UI_PASSTHROUGH,
-                                     .anchor = SPFX_UI_BOTTOM,
-                                     .width = SPFX_UI_GROW,
-                                     .height = SPFX_UI_PT(40),
-                                     .draw = draw_goes_on});
+  fade(l, false);
+}
+
+void look_goes_back(look *l) {
+  fade(l, true);
 }
 
 // ---- A value that is only tried ----

@@ -3,6 +3,7 @@
 #include "look/parts.h"
 
 #define INK(name) ((spfx_ui_ink){.token = SPFX_UI_C_##name})
+#define HEADING   20.0f // Between the name and the sentences of a page.
 
 static void set(look *l, look_class which, const char *name, spfx_ui_style style) {
   l->classes[which] = spfx_ui_style_set(l->ui, name, &style);
@@ -102,6 +103,9 @@ static void set_classes(look *l) {
   name.text_size = SPFX_UI_TOKEN(TEXT_XL);
   name.weight = 600;
   set(l, LOOK_NAME, "look-name", name);
+  spfx_ui_style heading = text; // By its size: the bundled font has one weight.
+  heading.text_size = SPFX_UI_PT(HEADING);
+  set(l, LOOK_HEADING, "look-heading", heading);
   spfx_ui_style strong = text;
   strong.weight = 600;
   set(l, LOOK_STRONG, "look-strong", strong);

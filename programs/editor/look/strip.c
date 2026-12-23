@@ -25,22 +25,6 @@ typedef struct lines {
   const line *line;
 } lines;
 
-// ---- What has been looked at ----
-
-static bool seen(const look *l, uint64_t key) {
-  if (key == l->seen_problem) return true;
-  for (size_t i = 0; i < l->bench_seen_count; i++)
-    if (l->bench_seen[i] == key) return true;
-  return false;
-}
-
-static void see(look *l, uint64_t key) {
-  if (seen(l, key)) return;
-  if (l->bench_seen_count == LOOK_COUNT(l->bench_seen)) // The one seen first is the one to forget.
-    memmove(l->bench_seen, l->bench_seen + 1, --l->bench_seen_count * sizeof(l->bench_seen[0]));
-  l->bench_seen[l->bench_seen_count++] = key;
-}
-
 // The newest that is no printed line, or NULL.
 static const ses_problem *latest(const look *l) {
   for (size_t i = l->problem_count; i-- > 0;)
@@ -291,7 +275,7 @@ static void head(look *l) {
                                       .width = SPFX_UI_GROW,
                                       .height = SPFX_UI_PT(HEAD_H)});
   spfx_ui_id row = spfx_ui_last_id(l->ui);
-  bool unseen = newest && !l->strip_open && !seen(l, newest->key);
+  bool unseen = !l->strip_open && look_unseen(l);
   // The sign keeps its colour while the list is open, so that opening doesn't take it away.
   bool alarmed = unseen || (l->strip_open && l->trouble_count);
   spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "sign",
@@ -323,7 +307,7 @@ static void head(look *l) {
   spfx_ui_end(l->ui);
   if (!spfx_ui_get_signal(l->ui, row).activated) return;
   l->strip_open = !l->strip_open;
-  if (newest) see(l, newest->key);
+  look_saw_all(l);
   spfx_ui_invalidate(l->ui, l->screen);
 }
 
@@ -333,9 +317,7 @@ void look_strip(look *l, float height) {
                  .id = "strip", .label = "Problems", .style = l->classes[LOOK_SIDE], .width = SPFX_UI_GROW});
   head(l);
   if (l->strip_open) {
-    // What the list shows has been in front of a person.
-    for (size_t i = 0; i < l->problem_count; i++)
-      if (l->problems[i].severity != SPFX_NOTE) see(l, l->problems[i].key);
+    look_saw_all(l); // What the list shows has been in front of a person.
     spfx_ui_separator(l->ui);
     list(l, height - HEAD_H - spfx_ui_points(l->ui, SPFX_UI_N_BORDER_W));
   }

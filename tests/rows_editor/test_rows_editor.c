@@ -149,10 +149,15 @@ TEST(a_sentence_leaves_out_what_a_flat_view_has_not) {
   CHECK(!desk_has(&d, z));
   desk_check_picture(&d, "said");
 
+  ses_select_item(d.ses, desk_item(&d, "Signpost"), SES_SELECT_ADD); // It isn't said of two things either.
+  spfx_ui_invalidate(d.look->ui, d.look->screen);
+  desk_frames(&d, 10);
+  CHECK(desk_has(&d, y) && !desk_has(&d, z));
   desk_select(&d, "Hills"); // They stand far behind.
   CHECK(desk_has(&d, z));
   desk_select(&d, "Fox");
   ses_view_set_mode(d.ses, SES_VIEW_3D);
+  spfx_ui_invalidate(d.look->ui, d.look->screen); // As the key or the button for it would.
   desk_frames(&d, 10);
   CHECK(desk_has(&d, z));
   ses_view_set_mode(d.ses, SES_VIEW_2D);
