@@ -45,10 +45,10 @@ Common rules are in `../design.md`. This file says only what is different here.
     equal width, `12.4 s`, in the column of the signs (48 wide); at the right end the place as a link, "player.luau, line
     12". The same line again counts up, "× 12", instead of filling the list. Long lines are cut, with all of it in the
     tooltip.
-  * When a play starts, a line across the list says "Played at 14:02" in `TEXT_S`; what was printed before stays above
-    it until the next one, then goes.
-  * Its head says "2 problems, 14 printed lines", with "Clear" at the right for the printed ones. The list stays at its
-    newest line unless it was scrolled away.
+  * Under everything that a play printed, a line across the list says "Played at 14:02" in `TEXT_S`, because the newest
+    is on top. What the play before printed comes below that line and goes with the next play.
+  * Its head says "2 problems, 14 printed lines", with "Clear" at the right for the printed ones. The list stays at the
+    top, with its newest line, unless it was scrolled away.
 * The name of a missing file runs on into the second column while that is empty, because it is what to look for.
 * **Nothing selected**: a scene has no values of its own today, so the table shows none and has no column titles. The
   header has the scene's name with "…", and under it stand, from the top: "37 things" in one muted line, "Choose
