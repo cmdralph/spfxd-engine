@@ -90,6 +90,8 @@ Common rules are in `../design.md`. This file says only what is different here.
   Discard". After Stop the sentence is true again: "Jumps 2.5 m high. You tried 3.4 m." It is added when the value is
   let go, so nothing moves under the hand. It has the same numbers as the sentence: "Stands at -6, 0. You tried -12.25,
   1.75 m", without the depth that neither of them has. How many there are in all stands in the line under the scene.
+* With several things chosen a sentence never has the dash: "They were different before." while the game runs, and "You
+  tried other values." after Stop, both followed by "Keep Discard".
 
 ## Motion
 

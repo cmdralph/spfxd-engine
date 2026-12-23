@@ -85,8 +85,23 @@ first."** goes before every other reason, and the actions marked ▶ also work w
 | `fix` | what the fix does | | | |
 | `keep` ▶ | Keep | | | the reason the session gives |
 | `discard` ▶ | Discard | | | |
+| `restore` ▶ | Go back to the saved value | | | |
 | `keep-all` ▶ | Keep all | | | Nothing was tried. |
 | `discard-all` ▶ | Discard all | | | Nothing was tried. |
+
+Two ways back from a tried value, with the same meaning in all three arrangements:
+
+* **Discard** goes back to what the value was right before the change, which is what "Was 3.4 m" beside it says. "Discard
+  all" does that for each of them. After Stop it forgets the tried value. Where a button doesn't say so already, its
+  tooltip is "Back to 3.4 m".
+* **Go back to the saved value** goes to what the scene has. It is offered only where that is something else, which is
+  when the game itself had changed the value before the person did: the Fox ran from -6 to 3.4 and was then moved. It
+  stands in the menu of the value, and in the Workbench the click on the Saved column does it too. It has no key, since
+  Keep and Discard have none, and no button in Canvas and Pages, where it would say almost the same as Discard and be
+  needed rarely.
+* With several things chosen, one value is said only if it is true for every one of them, and "—" otherwise. A thing
+  whose value wasn't changed counts with the one it has. The words are then "Keep the tried values", "Back to what each
+  of them had" and "Go back to the saved values", and each thing gets its own.
 
 Rules for keys:
 
@@ -164,7 +179,18 @@ Keep the card at the side        A check mark while they are to stay there, also
 ```
 
 **The menu of a value**, on a secondary click anywhere in its line, and with the Menu key while the keyboard is in it. It
-has one line, "Reset Jump height" with its key, dimmed while the value has its default.
+is the same in all three arrangements:
+
+```
+Reset Jump height            ⌘U  Dimmed while the value has its default.
+────                             The rest only while the value is a tried one.
+Keep                             Dimmed with the reason where it can't be kept.
+Discard
+Go back to the saved value       Only where Discard leads somewhere else.
+```
+
+Almost always nothing is tried, and three dimmed lines would then hide the one that can be used. So these come and go,
+below the line that is always there.
 
 **The menu of a component**, from "…" at the end of its name's row: "Open player.luau" for a script or a sheet, and
 "Remove Sprite". The place of a thing has no such menu.
@@ -172,7 +198,8 @@ has one line, "Reset Jump height" with its key, dimmed while the value has its d
 Details:
 
 * Every line stays where it is. What can't be done now is dimmed, can still be reached with the arrow keys, and says why
-  in its tooltip. Only "Open …" is left out, because a thing without a script has nothing to open.
+  in its tooltip. Only "Open …" is left out, because a thing without a script has nothing to open, and what
+  is about a tried value while there is none.
 * A right button that is pressed and moved pans or turns the view. The menu opens when it is let go within 4 points of
   where it was pressed. In lists it opens on the press.
 * On macOS, Ctrl and a click is a secondary click, from the press to the release. A running game gets it as it is.

@@ -85,7 +85,8 @@ one line of a menu and one small pin.
 ## Playing and problems
 
 * While the game runs the card stays where it is and shows running values.
-* A changed value says so under its own field: "Tried 3.4 m, Discard, Keep". Changes the open card doesn't show gather
+* A changed value says so under its own field: "Was 2.5 m, Keep, Discard", and after Stop "Tried 3.4 m, Keep, Discard".
+  With several things chosen that don't agree it is "Was —" and "Tried —". Changes the open card doesn't show gather
   in **one bar** of 440 above the pill, one line each. From three on it folds to "3 values tried", Discard all, Keep all,
   and opens on click. Then it has every one of them, also those the card shows, so that "Keep all" means the number
   beside it.
@@ -95,6 +96,12 @@ one line of a menu and one small pin.
   Its tooltip is the sentence, "And 2 more." behind it. A click chooses the thing, whose card has the problem with its
   ways out on top. Tab passes by the signs, because nobody can foresee where it would stop: F8 is the way there by
   keyboard.
+* **Two signs in one place**: a thing that shows nothing itself has the corner of what is in it, as Lantern has Flame's.
+  Where a sign would lie on another with more than half of itself (both corners less than 12 apart, across and down),
+  it goes 4 below it, and further down until it is free. Where the view ends below, it goes up from its corner instead.
+  Below, because it stays at the edge of its thing and a number beside a sign needs no room there. The order is that of
+  the outline, so the parent is on top and no sign changes its place when another problem comes. Signs that overlap by
+  less stay where they are: each can still be seen and clicked, and they don't jump while the view zooms.
 * A sign keeps 4 points from the view's edges as long as its thing is in view, and lies over marks and outlines, under
   every panel. More than 20 in view are only counted in the pill, or the scene would disappear behind them.
 * Problems are counted in the pill. The number and F8 go to the next one: a thing is chosen and brought into view. What

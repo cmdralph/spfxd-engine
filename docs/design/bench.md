@@ -33,7 +33,12 @@ Common rules are in `../design.md`. This file says only what is different here.
     don't move when play starts. **Saved shows a value only where it differs**, or the one that does would have to be
     searched among thirty that don't. What the game itself changed has its saved value muted. What the person changed
     gets the changed wash; a click on the saved value goes back to it, and a click on the check mark beside it keeps
-    the new one.
+    the new one. Its tooltip is "Go back to the saved value: -6, 0, 0 m". Where the game had changed the value first,
+    that isn't what it was right before the change. The way back to that is "Discard" in the menu of the value, and in
+    the header (`actions.md`).
+  * What the game made has nothing saved. Its cell has what the value was before the change, and a click is "Discard".
+  * With several things chosen that don't agree the cell has "—", and so has Tried after Stop. The tooltips are then "Go
+    back to the saved values", "Forget the tried values" and "Keep the tried values", never one of the numbers.
   * The title over the values is "Value" while editing: there is nothing to tell apart, and what isn't saved yet isn't
     "Saved". With tried values left it is "Saved", beside "Tried".
   * **Section names stay in view** (`SPFX_UI_STICKY`): the band with the name lies at the top of the table for as long as
