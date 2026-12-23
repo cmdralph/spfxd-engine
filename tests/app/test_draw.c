@@ -263,6 +263,28 @@ static void note_drawn(play *p) {
   drawn_unseen = p->app->pictures;
 }
 
+// A scene that is read for the first 40 times it is asked for.
+typedef struct slow {
+  const spfx_asset_source *behind;
+  int asked;
+} slow;
+
+static spfx_load_state slow_get(void *user, spfx_id asset, const void **blob, size_t *size) {
+  slow *s = user;
+  if (asset.value == SAMPLE_SCENE && s->asked++ < 40) return SPFX_LOAD_PENDING;
+  return s->behind->get(s->behind->user, asset, blob, size);
+}
+
+static spfx_id slow_find(void *user, const char *path) {
+  const slow *s = user;
+  return s->behind->find(s->behind->user, path);
+}
+
+static bool slow_changed(void *user, spfx_id *asset) {
+  const slow *s = user;
+  return s->behind->changed(s->behind->user, asset);
+}
+
 TEST(capture_draws_nothing_that_nobody_sees) {
   graphics_test g = {0};
   if (!graphics_next(&g)) return;
@@ -273,13 +295,17 @@ TEST(capture_draws_nothing_that_nobody_sees) {
   play p;
   spfx_app_desc desc = play_prepare(&p);
   desc.headless = false;
+  slow scene = {.behind = desc.assets};
+  spfx_asset_source source = {&scene, slow_get, slow_find, slow_changed};
+  desc.assets = &source;
   p.hooks.tick = note_drawn;
   char *argv[] = {(char *)(uintptr_t)"game", (char *)(uintptr_t)"--scene=scenes/sample.scene", capture,
                   (char *)(uintptr_t)"--ticks=30"};
   CHECK_INT(spfx_run(4, argv, &desc), 0);
   p.app = NULL;
   CHECK_INT(p.ticks, 30);
-  CHECK(p.frames >= 30);      // The program itself notices nothing.
+  CHECK(p.frames >= 30); // The program itself notices nothing.
+  CHECK(scene.asked > 40);
   CHECK_INT(drawn_unseen, 0); // Nor while the scene was loading.
   play_close(&p);
 }
