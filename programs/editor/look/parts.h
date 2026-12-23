@@ -34,6 +34,7 @@ typedef enum look_class {
   LOOK_TROUBLE,     // The same behind a problem.
   LOOK_BAND,        // Behind the name of a group of rows in a table.
   LOOK_NAME,        // The selected thing's name, where it leads a page.
+  LOOK_HEADING,     // Over a part of a page.
   LOOK_STRONG,      // A name among other text.
   LOOK_SMALL,       // Muted and small: counts, places, times.
   LOOK_ALARM,       // Text of a problem.
@@ -228,8 +229,9 @@ typedef enum look_drag { LOOK_DRAG_NONE = 0, LOOK_DRAG_READY, LOOK_DRAG_ON } loo
 typedef struct look_card { // A floating panel's place, in points of the room the pinned ones leave.
   bool placed, moved;      // `moved`: by hand, so it stays.
   spfx_vec2 at;
-  float rest; // Its height without the values, which scroll.
-  float most; // How high it may become without covering what it is about. 0: as high as the window allows.
+  float rest;   // Its height without the values, which scroll.
+  float values; // The height of all of them.
+  float most;   // How high it may become without covering what it is about. 0: as high as the window allows.
   look_drag drag;
   spfx_vec2 from;   // Its corner in the window when the drag began,
   spfx_vec2 before; // and what is right again if that is given up.
@@ -238,6 +240,14 @@ typedef struct look_card { // A floating panel's place, in points of the room th
   float least;  // How far to the left it may stand, in the last build.
   bool slides;  // On its way to another place, because the outline needs this one.
 } look_card;
+
+// Where a list of values may end while more of them follow: in the middle of a row, so that it doesn't look
+// complete, nor cut off by accident.
+typedef struct look_cut {
+  float top;  // Of the first section, in points.
+  float most; // The room for the rows.
+  float at;   // The last middle of a row in it, below `top`. 0: none is.
+} look_cut;
 
 typedef struct look_sides {  // Canvas: how the window is divided, in points.
   float wide, high;          // The window.
@@ -407,12 +417,11 @@ struct look {
   uint64_t sheet_for;
   look_card card;
   uint64_t card_for;
+  look_cut cut;
   spfx_ui_id card_box;
   spfx_vec2 card_size;
   int problem_open; // One more than the index; 0: none.
   // The strip of the Workbench.
-  uint64_t bench_seen[64]; // Problems that have been in front of a person there.
-  size_t bench_seen_count;
   int strip_follows; // The problem_open that its list was last scrolled to.
   bool strip_clear;  // "Clear" was pressed; done once the strip is built.
   // The top bar of the Workbench, as measured in the build before: the widths of Play's group, and of both
@@ -594,6 +603,7 @@ void look_space(look *l); // Takes up what is left.
 void look_gap(look *l, float points);
 // At the lower edge of a STACK over a list that goes on below: its end fades into the surface.
 void look_goes_on(look *l);
+void look_goes_back(look *l); // The same at its upper edge, for a list that is scrolled.
 // `name` NULL: what the action is called now.
 bool look_icon_button(look *l, spfx_ui_icon icon, const char *name, look_do what, bool on);
 // Play or Stop, Pause and Step. With `all`, the last two are there while editing as well, disabled.
@@ -606,7 +616,7 @@ void look_divider(look *l, const char *name, spfx_ui_align panel, float *kept, f
                   float max);
 // How long the game has run: "0:12", from an hour on "1:02:03", and "0:12.4" while it is paused.
 const char *look_play_time(look *l);
-// The magnet and the size of its steps. `always`: also while it is off, disabled.
+// The magnet and the size of its steps, behind it. Not `always`: in front of it, and only while it is on.
 void look_snap(look *l, bool always);
 void look_snap_switch(look *l);
 // For when nothing is selected: a link to the thing a person plays, or to adding something if there is

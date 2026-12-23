@@ -189,7 +189,14 @@ bool look_form_shows_tried(const look *l, bool few, size_t change) {
   return false;
 }
 
+static void find_cut(look *l) {
+  spfx_rect row = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui));
+  float middle = row.y + spfx_ui_points(l->ui, SPFX_UI_N_ROW_H) / 2 - l->cut.top;
+  if (row.h > 0 && middle <= l->cut.most) l->cut.at = fmaxf(l->cut.at, middle);
+}
+
 void look_form(look *l, bool few, look_form_part part) {
+  bool first = true;
   for (size_t i = 0; i < l->section_count; i++) {
     const look_section *s = &l->sections[i];
     bool main = is_main(l, s);
@@ -200,12 +207,18 @@ void look_form(look *l, bool few, look_form_part part) {
                                         .role = SPFX_UI_ROLE_GROUP,
                                         .gap = SPFX_UI_PT(2),
                                         .width = SPFX_UI_GROW});
+    if (first && part != LOOK_FORM_REST)
+      l->cut = (look_cut){.top = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui)).y, .most = l->cut.most};
+    first = false;
     if (few && !main)
       closed_name(l, s);
     else if (!is_place(l, s)) // A position is a position.
       look_section_name(l, s);
     for (size_t p = s->first; p < s->first + s->count; p++)
-      if (shows(l, s, p, few)) look_form_row(l, p);
+      if (shows(l, s, p, few)) {
+        look_form_row(l, p);
+        find_cut(l);
+      }
     spfx_ui_end(l->ui);
     look_part_seen(l, s->type);
   }
