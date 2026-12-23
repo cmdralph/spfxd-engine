@@ -366,6 +366,14 @@ TEST(the_columns_follow_the_window_until_a_person_drags_them) {
   desk_select(&d, "Fox");
   CHECK_NEAR(rect(&d, "table/Speed/label").w, 96 - 14, 0.5); // The labels get what they need there.
   CHECK_NEAR(rect(&d, "table/Speed/other").w, 68, 0.5);
+  desk_play(&d);
+  desk_type_number(&d, desk_jump(LOOK_BENCH), "3.4");
+  desk_frames(&d, 4);
+  // A short value and its check mark fit: a button that had to cut its words would be as wide as it may be.
+  spfx_rect back = rect(&d, "table/Jump height/other/back"), keep = rect(&d, "table/Jump height/other/keep");
+  CHECK(back.w < 68 - 18 - 10);
+  CHECK(back.x + back.w <= keep.x);
+  CHECK(keep.x + keep.w <= (float)d.width - 9);
   edge = rect(&d, "Width of the properties");
   desk_drag(&d, edge.x, 300, 20, 300); // The scene keeps 320.
   desk_frames(&d, 4);

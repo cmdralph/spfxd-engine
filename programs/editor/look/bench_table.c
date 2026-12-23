@@ -3,7 +3,8 @@
 #include "look/parts.h"
 
 #define BAR_ROOM   10.0f  // For the scroll bar, which would cover the check marks.
-#define KEEP_W     22.0f  // The check mark beside a saved value.
+#define KEEP_W     22.0f  // The check mark beside a saved value,
+#define KEEP_SLIM  18.0f  // and in a narrow panel, where every point goes to the value.
 #define NAME_LEAST 64.0f  // What the thing's name keeps in the head, whatever else stands there.
 #define SLIM       300.0f // Narrower than this, a share of the width no longer holds the labels:
 #define SLIM_LABEL 96.0f  // they get what they need,
@@ -11,11 +12,13 @@
 
 typedef struct columns {
   float label, other;
+  spfx_ui_size pad; // Beside the words of the second column.
+  float keep;       // The width of the check mark's button.
 } columns;
 
 static columns columns_of(float width) {
-  if (width < SLIM) return (columns){SLIM_LABEL, SLIM_OTHER};
-  return (columns){floorf(width * 0.32f), floorf(width * 0.27f)};
+  if (width < SLIM) return (columns){SLIM_LABEL, SLIM_OTHER, LOOK_TOKEN(SPACE_XS), KEEP_SLIM};
+  return (columns){floorf(width * 0.32f), floorf(width * 0.27f), LOOK_TOKEN(SPACE_S), KEEP_W};
 }
 
 // ---- Head ----
@@ -84,14 +87,13 @@ static void head(look *l, columns c) {
                        : "Value",
       &(spfx_ui_box){
           .id = "now", .style = l->classes[LOOK_SMALL], .pad_x = LOOK_TOKEN(SPACE_S), .width = SPFX_UI_GROW});
-  spfx_ui_label(l->ui,
-                playing          ? "Saved"
-                : l->tried_count ? "Tried"
-                                 : "",
-                &(spfx_ui_box){.id = "other",
-                               .style = l->classes[LOOK_SMALL],
-                               .pad_x = LOOK_TOKEN(SPACE_S),
-                               .width = SPFX_UI_PT(c.other)});
+  spfx_ui_label(
+      l->ui,
+      playing          ? "Saved"
+      : l->tried_count ? "Tried"
+                       : "",
+      &(spfx_ui_box){
+          .id = "other", .style = l->classes[LOOK_SMALL], .pad_x = c.pad, .width = SPFX_UI_PT(c.other)});
   spfx_ui_end(l->ui);
   spfx_ui_separator(l->ui);
 }
@@ -101,7 +103,7 @@ static void head(look *l, columns c) {
 // The saved value of a row that nothing was tried on, while the game runs, where it differs from what is
 // there now: an empty cell means "the same". Only the game has changed it then, so it is muted, and there is
 // nothing to keep or to take back.
-static void saved_value(look *l, const look_prop *p) {
+static void saved_value(look *l, const look_prop *p, columns c) {
   bool mixed = false;
   const void *saved = ses_property_saved(l->ses, &p->p, &mixed);
   if (!saved) return; // Made or added by the game.
@@ -111,7 +113,7 @@ static void saved_value(look *l, const look_prop *p) {
   spfx_ui_label(l->ui, text,
                 &(spfx_ui_box){.id = "saved",
                                .style = SPFX_UI_STYLE_MUTED,
-                               .pad_x = LOOK_TOKEN(SPACE_S),
+                               .pad_x = c.pad,
                                .width = SPFX_UI_GROW,
                                .flags = SPFX_UI_TABULAR,
                                .tip = text});
@@ -119,7 +121,7 @@ static void saved_value(look *l, const look_prop *p) {
 
 // The tried one, or the saved one while the game runs: a click goes back to it, and the check mark beside it
 // keeps what is new.
-static void tried_value(look *l, const look_prop *p, float width) {
+static void tried_value(look *l, const look_prop *p, columns col) {
   const look_tried *c = &l->tried[p->change];
   const char *word, *other = look_other(l, p, &word);
   if (spfx_ui_button(
@@ -131,9 +133,9 @@ static void tried_value(look *l, const look_prop *p, float width) {
                                           p->live ? "Go back to the saved value" : "Forget the tried value",
                                           other),
                          .style = l->classes[p->live ? LOOK_CELL : LOOK_CELL_CHANGED],
-                         .pad_x = LOOK_TOKEN(SPACE_S),
+                         .pad_x = col.pad,
                          // No wider than its words, which a button has in its middle.
-                         .width = {.kind = SPFX_UI_SIZE_FIT, .max = width - KEEP_W - BAR_ROOM}}))
+                         .width = {.kind = SPFX_UI_SIZE_FIT, .max = col.other - col.keep - BAR_ROOM}}))
     look_ask(l, LOOK_DO_DISCARD, p->change);
   look_space(l);
   if (spfx_ui_button(l->ui, NULL,
@@ -143,23 +145,23 @@ static void tried_value(look *l, const look_prop *p, float width) {
                                     .icon = SPFX_UI_ICON_CHECK,
                                     .style = SPFX_UI_STYLE_QUIET,
                                     .pad_x = SPFX_UI_PT(2),
-                                    .width = SPFX_UI_PT(KEEP_W),
+                                    .width = SPFX_UI_PT(col.keep),
                                     .text_align = SPFX_UI_CENTER,
                                     .flags = c->cannot_keep ? SPFX_UI_DISABLED : 0}))
     look_ask(l, LOOK_DO_KEEP, p->change);
   look_gap(l, BAR_ROOM);
 }
 
-static void other_cell(look *l, const look_prop *p, float width) {
+static void other_cell(look *l, const look_prop *p, columns c) {
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "other",
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,
-                                      .width = SPFX_UI_PT(width),
+                                      .width = SPFX_UI_PT(c.other),
                                       .height = SPFX_UI_GROW});
   if (p->tuned)
-    tried_value(l, p, width);
+    tried_value(l, p, c);
   else if (l->play != SES_EDITING)
-    saved_value(l, p);
+    saved_value(l, p, c);
   spfx_ui_end(l->ui);
 }
 
@@ -186,7 +188,7 @@ static void table_row(look *l, size_t prop, columns c) {
   spfx_ui_end(l->ui);
   // While nothing stands there, the name of a file that is gone may use the empty column: it is what to look
   // for.
-  if (p->tuned || l->play != SES_EDITING || !look_file_gone(l, p)) other_cell(l, p, c.other);
+  if (p->tuned || l->play != SES_EDITING || !look_file_gone(l, p)) other_cell(l, p, c);
   spfx_ui_end(l->ui);
   spfx_ui_separator(l->ui);
 }
