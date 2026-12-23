@@ -76,6 +76,42 @@ bool spfx_doc_get_ref(const spfx_store *store, spfx_at at, const char *key, spfx
   return found;
 }
 
+static bool blank(char c) {
+  return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+size_t spfx_doc_comment(const spfx_store *store, spfx_at at, char *out, size_t size) {
+  if (size) out[0] = 0;
+  const doc_object *object = object_at(store, at);
+  if (!object) return 0;
+  size_t length = 0, wrote = 0;
+  const char *c = object->above.ptr, *end = c + object->above.len;
+  while (c < end) {
+    const char *newline = memchr(c, '\n', (size_t)(end - c)), *line = c, *line_end = newline ? newline : end;
+    c = newline ? newline + 1 : end;
+    while (line < line_end && blank(*line)) line++;
+    while (line_end > line && blank(line_end[-1])) line_end--;
+    if (line == line_end) { // What stands above an empty line is about something else.
+      length = wrote = 0;
+      continue;
+    }
+    line++; // The "#".
+    if (line < line_end && *line == ' ') line++;
+    size_t count = (size_t)(line_end - line), more = length ? count + 1 : count;
+    if (size && wrote == length && wrote + 1 < size) {
+      if (length) out[wrote++] = '\n';
+      size_t fits = BAS_MIN(count, size - 1 - wrote);
+      while (fits < count && fits && ((unsigned char)line[fits] & 0xC0) == 0x80)
+        fits--; // Not inside a letter.
+      memcpy(out + wrote, line, fits);
+      wrote += fits;
+    }
+    length += more;
+  }
+  if (size) out[wrote] = 0;
+  return length;
+}
+
 const char *spfx_doc_kind(const spfx_store *store, spfx_at at) {
   const doc_object *object = object_at(store, at);
   return object ? object->kind.ptr : NULL;

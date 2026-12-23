@@ -440,6 +440,8 @@ picked. Order within `each` is storage order: repeatable, but not meaningful.
 `[variable.ID]`: `name`, `value`, `show` (inspector, default true). The type comes from the value (number,
 bool, text, `[x,y,z]`) or `type` (`color`, `entity`, `sound`...). Without `parent` it is one per entity, saved,
 and a field like any script's. With `parent` = a row it is local to one run of that row.
+Comment lines right above the header do what comments above a script's field do: the one with `{}` in it is how
+the value reads as a sentence, and the others explain it.
 
 A function is a row with `on = "function"`; `params = ["amount: number", "who: entity"]`. `call` refers to the
 row by id (so renaming is safe), passes `args`, and may name the result with `as`. A function that waits
