@@ -15,6 +15,7 @@
 #define UI_PROGRESS_H    6.0f
 #define UI_TRACK_H       4.0f // A slider's.
 #define UI_ACCENT_LINE   2.0f // Under the active tab, a number's range, a dragged splitter.
+#define UI_SIGN_GAP      1.0f // Between a number and a unit that stands close to it, as in 70% and 45°.
 #define UI_CARET_W       1.5f
 #define UI_CARET_START   1.0f // How much further out it stands before the first letter.
 #define UI_SPLIT_GRAB    3.5f // Reach on each side of a splitter's point of layout.
@@ -71,6 +72,8 @@ void ui_draw_track(spfx_ui_draw *draw, spfx_rect track, float filled, spfx_color
 bool ui_starts_with(const char *text, spfx_str start);
 // A child that is only drawn: screen readers and dumps have the widget's own name instead.
 void ui_part(spfx_ui *ui, spfx_ui_box box);
+// The same for words, in the text size of the control they belong to.
+void ui_part_text(spfx_ui *ui, const ui_node *whole, spfx_ui_box box);
 
 // ---- number.c ----
 

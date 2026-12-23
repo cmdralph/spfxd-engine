@@ -198,7 +198,7 @@ static void item_parts(spfx_ui *ui, ui_node *n, const spfx_ui_menu_item *item, b
   if (checks)
     ui_part(ui, (spfx_ui_box){.width = SPFX_UI_TOKEN(MARK),
                               .icon = item->checked ? SPFX_UI_ICON_CHECK : SPFX_UI_ICON_NONE});
-  ui_part(ui, (spfx_ui_box){.text = item->label});
+  ui_part_text(ui, n, (spfx_ui_box){.text = item->label});
   char chord[64];
   size_t length = item->key ? spfx_ui_chord_text(ui, item->mods, item->key, chord, sizeof(chord)) : 0;
   if (length || has_items(item))
@@ -207,7 +207,7 @@ static void item_parts(spfx_ui *ui, ui_node *n, const spfx_ui_menu_item *item, b
                                         .min = spfx_ui_points(ui, SPFX_UI_N_SPACE_XL)}});
   if (length) {
     n->decl.value = bas_arena_strdup(ui->arena, bas_str(chord));
-    ui_part(ui, (spfx_ui_box){.text = chord, .style = SPFX_UI_STYLE_MUTED});
+    ui_part_text(ui, n, (spfx_ui_box){.text = chord, .style = SPFX_UI_STYLE_MUTED});
   }
   if (has_items(item))
     ui_part(ui, (spfx_ui_box){.icon = SPFX_UI_ICON_CHEVRON_RIGHT, .style = SPFX_UI_STYLE_MUTED});
