@@ -7,6 +7,7 @@
 // A text in a sentence is as wide as what it says, between these.
 #define WORDS_LEAST 40.0f  // Or an empty one couldn't be clicked.
 #define WORDS_MOST  280.0f // The widest a value gets on a page (rows.c).
+#define IN_WORD     6.0f   // Beside the text in the field of a sentence (theme.c).
 
 // ---- Telling the session ----
 
@@ -278,13 +279,15 @@ void look_plain_value(look *l, const char *text, const spfx_ui_box *box) {
   spfx_ui_label(l->ui, text, &b);
 }
 
-// A value that can't be changed here. In a sentence it is a part of it, in its size and as wide as it is.
-static void only_shown(look *l, const char *text, look_shape shape) {
+// A value that can't be changed here. In a sentence it is one of the words, as far from them as they are from
+// each other. Beside a label it begins where what stands in the fields above and below it does.
+static void only_shown(look *l, const look_prop *p, const char *text, look_shape shape) {
   if (shape != LOOK_IN_SENTENCE) {
     look_plain_value(l, text, NULL);
     return;
   }
-  look_plain_value(l, text, &(spfx_ui_box){.text_size = look_prose_size(l)});
+  spfx_ui_size beside = p->p.says ? SPFX_UI_PT(0) : SPFX_UI_PT(IN_WORD);
+  look_plain_value(l, text, &(spfx_ui_box){.text_size = look_prose_size(l), .pad_x = beside});
 }
 
 void look_value(look *l, const look_prop *p, look_shape shape) {
@@ -292,7 +295,7 @@ void look_value(look *l, const look_prop *p, look_shape shape) {
   if (p->p.info->count > 1) { // Lists can't be changed here yet, so they don't look as if they could.
     const char *text = look_formatted(l, &p->p, p->value);
     bool empty = !text[strspn(text, "\", ")] || !strcmp(text, "nothing"); // Only quotes: all are empty.
-    only_shown(l, empty ? "None" : text, shape);
+    only_shown(l, p, empty ? "None" : text, shape);
     return;
   }
   switch (p->p.info->kind) {
@@ -301,7 +304,7 @@ void look_value(look *l, const look_prop *p, look_shape shape) {
   case SPFX_KIND_COLOR: look_color(l, p, shape); break;
   case SPFX_KIND_ASSET: file_of(l, p, shape); break;
   case SPFX_KIND_STRING: words(l, p, shape); break;
-  case SPFX_KIND_ENTITY: only_shown(l, look_formatted(l, &p->p, p->value), shape); break;
+  case SPFX_KIND_ENTITY: only_shown(l, p, look_formatted(l, &p->p, p->value), shape); break;
   case SPFX_KIND_NONE: break;
   default: numbers(l, p, shape); break;
   }

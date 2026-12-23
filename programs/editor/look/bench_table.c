@@ -279,6 +279,13 @@ static void other_cell(look *l, size_t prop, columns c) {
   spfx_ui_end(l->ui);
 }
 
+// The room beside the words of a cell. A box to tick and a colour stand in none, and begin where the words
+// above and below them do; the label gets that room, which the longest one needs in a narrow panel.
+static float no_cell(const look *l, const look_prop *p) {
+  bool bare = p->p.info->kind == SPFX_KIND_BOOL || p->p.info->kind == SPFX_KIND_COLOR;
+  return bare && p->p.info->count == 1 ? spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S) : 0;
+}
+
 static void table_row(look *l, size_t prop, columns c) {
   const look_prop *p = &l->props[prop];
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = p->p.key,
@@ -293,7 +300,7 @@ static void table_row(look *l, size_t prop, columns c) {
   look_set_mark(l, prop);
   spfx_ui_label(l->ui, p->p.label,
                 &(spfx_ui_box){.id = "label",
-                               .width = SPFX_UI_PT(c.label - LOOK_MARK_W),
+                               .width = SPFX_UI_PT(c.label - LOOK_MARK_W + no_cell(l, p)),
                                .style = p->set ? 0 : SPFX_UI_STYLE_MUTED,
                                .tip = p->p.doc});
   // The table stays where it is scrolled to when something else is chosen, but its fields are other ones:

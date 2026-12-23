@@ -58,6 +58,10 @@ Common rules are in `../design.md`. This file says only what is different here.
 * A sentence comes from the field's `says` pattern, which has neither unit nor full stop: the value brings its unit.
   Without a pattern the line is "Label [value]", with values on one edge. A page may mix both and must still look
   deliberate.
+* A text in a sentence is as wide as what it says, from 40, so that an empty one can be clicked, to 280, the most that
+  any value gets. A longer one is cut at its end; the sentence goes on around it.
+* What can't be changed here, such as a thing that is referred to or a list, is one of the words: muted, without a fill,
+  and as far from its neighbours as any word. Beside a label it begins where the text in the fields does.
 * What belongs together goes to the next line together: a value with its comma, its full stop or its unit, also where
   the unit is a word of the sentence ("0.9 m away"), and the links behind a sentence ("Keep Discard", "Rename to color
   Show Signpost"). Only links that are longer than a line part from each other.
@@ -84,7 +88,12 @@ Common rules are in `../design.md`. This file says only what is different here.
 * The page keeps its place and its order. On top of it, only when there is something to say, stands
   a problem as a paragraph: what, where, what to do, and the thing's name as a link that goes there. On the page of
   the thing that has it, it stands on the ground of problems. On the page of the scene it is about something else, so
-  it is a sign, the sentence and its links, without a ground.
+  it is a sign, the sentence and its links, without a ground. The sign stands beside the first line, the problems 8
+  apart, at most five of them, then "and 3 more".
+* **"Next problem"** goes to the page of the thing. What is about a file has no page but the scene's, so there it is said
+  in full, as on the page of a thing: on the ground of problems, with what to do and "Open fox.luau, line 12". The
+  others stay lines. If it isn't among the first five it stands in place of the fifth. The page scrolls to it, and to
+  the problem at the top of a thing's page that was scrolled down, once: otherwise nothing seems to happen.
 * While the game runs the page says so under the name: "The game is running. What you change is only tried."
 * A change is said behind the sentence it belongs to, where the eye already is: "Jumps 3.4 m high. It was 2.5 m. Keep
   Discard". After Stop the sentence is true again: "Jumps 2.5 m high. You tried 3.4 m." It is added when the value is
@@ -106,13 +115,20 @@ of 1.5; names in weight 600. No shadows except on menus.
 
 ## Sizes
 
-* 1280 × 720: scene 700 wide, text 480, three columns in the index.
+* 1280 × 720: scene 716 wide, text 483, three columns in the index.
+* **The scene keeps 600**, whatever the page wants, because the line under it needs that for tried values and both ways
+  out of them, once all that may leave it has. (It is 40 times the size of its text, so it grows with larger text.) At
+  1000 the page has 399 instead of its 440, and at 1280 it can be dragged to 679 at most. What a person dragged is kept
+  for a wider window.
+* **What leaves the line under the scene** when it gets narrow: while playing "Playing a copy", because "Stop" beside it
+  says so too; while editing the step and the zoom, then undo and redo, then the magnet, all of which are in "…". Last,
+  in both, the word behind the number of problems. The time of the game, the number of tried values and both ways out
+  never leave.
 * From 1590 the page stops growing (620 of text and 2 × 40) and the scene takes the rest. At 2560 × 1440 the index has
   eight columns and keeps its height: that is room for 56 things, and the rest belongs to the scene.
 * The index is as high as its rows need, at most 240 at 1440 × 900 and above, 210 at 1280 × 720 and 120 at 900 × 700.
 * Under 1000, also at 900 × 700, the page goes under the scene, with the index between them. Its first line is then 24
-  below the index, and the page of the scene has no empty line where a thing would say what it lies in. The bar then
-  leaves out the step and the zoom first, then undo and redo, then the magnet; all are in "…".
+  below the index, and the page of the scene has no empty line where a thing would say what it lies in.
 
 ## What it pays with
 

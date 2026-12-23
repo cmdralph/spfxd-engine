@@ -4,6 +4,7 @@
 #define MOST_LIVELY 6
 #define MOST_SCENES 12
 #define MOST_WRONG  5
+#define LINE_H      21.0f // Of the words beside a sign (pages_prose.c).
 
 // A part of the page that is one paragraph. Does what its pressed link is for; a link that chooses takes
 // `chooses`.
@@ -53,12 +54,30 @@ static void how(look *l) {
   show(l, "how", NULL, &p, player);
 }
 
+// The one that "Next problem" went to is said in full, as on the page of a thing: what is about a file has no
+// other page. Without it, going on from one line to the next would change nothing.
+static void gone_to(look *l, size_t index) {
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "trouble",
+                                      .key = l->problems[index].key,
+                                      .style = l->classes[LOOK_TROUBLE],
+                                      .width = SPFX_UI_GROW,
+                                      .pad_x = LOOK_TOKEN(SPACE_M),
+                                      .pad_y = LOOK_TOKEN(SPACE_M)});
+  if (l->strip_reveal) spfx_ui_reveal(l->ui, spfx_ui_last_id(l->ui));
+  look_problem(l, index, true);
+  spfx_ui_end(l->ui);
+  look_saw(l, l->problems[index].key);
+}
+
 // One line for each problem: the sign, what is wrong, and what can be done about it as links. The page of the
 // thing says the rest.
 static void one_wrong(look *l, size_t index) {
   const ses_problem *p = &l->problems[index];
+  if (p->key == l->problem_open && !look_node_of(l, look_node_id(p->item))) {
+    gone_to(l, index);
+    return;
+  }
   const char *what = p->count > 1 ? look_text(l, "%s (× %d)", p->what, p->count) : p->what;
-  float line = spfx_ui_points(l->ui, SPFX_UI_N_CONTROL_H);
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "trouble",
                                       .key = p->key, // Its ids are those of the card, which says more.
                                       .label = what,
@@ -70,7 +89,7 @@ static void one_wrong(look *l, size_t index) {
                                      .icon = SPFX_UI_ICON_PROBLEM,
                                      .style = l->classes[LOOK_ALARM],
                                      .role = SPFX_UI_ROLE_HIDDEN,
-                                     .height = SPFX_UI_PT(line)});
+                                     .height = SPFX_UI_PT(LINE_H)});
   look_prose_begin(l, "what", what);
   look_prose(l, what);
   bool goes = p->where && p->where[0] && p->goes;

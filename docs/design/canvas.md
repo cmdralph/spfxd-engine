@@ -90,13 +90,16 @@ one line of a menu and one small pin.
   in **one bar** of 440 above the pill, one line each. From three on it folds to "3 values tried", Discard all, Keep all,
   and opens on click. Then it has every one of them, also those the card shows, so that "Keep all" means the number
   beside it.
-* A problem with a thing shows **at the thing**: a sign of 18 on a disc of 24 in the colour of problems, on the upper
-  right corner of the thing's bounds, half outside them. It is there while editing and while paused, not while the
+* A problem with a thing shows **at the thing**: a sign of 18 on a disc of 24 in the colour of problems, at the
+  upper right of the thing: its middle on the oval that fills the thing's bounds, halfway between top and right. Pictures
+  are most often empty at their corners (a glow, a tree, a fox), and a sign there hangs in the air and seems to belong to
+  what is behind it. A thing under 48 or so has it at the corner of its bounds, or the sign would cover it: across and
+  down it keeps 24 from the middle, if the thing is that large. It is there while editing and while paused, not while the
   game runs or something waits for its place. Several problems of one thing are one sign with the number beside it.
   Its tooltip is the sentence, "And 2 more." behind it. A click chooses the thing, whose card has the problem with its
   ways out on top. Tab passes by the signs, because nobody can foresee where it would stop: F8 is the way there by
   keyboard.
-* **Two signs in one place**: a thing that shows nothing itself has the corner of what is in it, as Lantern has Flame's.
+* **Two signs in one place**: a thing that shows nothing itself has the place of what is in it, as Lantern has Flame's.
   Where a sign would lie on another with more than half of itself (both corners less than 12 apart, across and down),
   it goes 4 below it, and further down until it is free. Where the view ends below, it goes up from its corner instead.
   Below, because it stays at the edge of its thing and a number beside a sign needs no room there. The order is that of

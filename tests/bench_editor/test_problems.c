@@ -1,5 +1,6 @@
 // Going through the problems, and where the strip leads.
 #include "helpers.h"
+#include "ui/internal.h"
 
 #include <SDL3/SDL.h>
 
@@ -217,6 +218,39 @@ TEST(the_only_problem_is_brought_back_into_view_each_time) {
   desk_close(&d);
 }
 
+// Beside the words of a line in the open strip, where only its ground is.
+static spfx_rect beside(desk *d, const char *line) {
+  spfx_rect words = rect(d, line);
+  return (spfx_rect){words.x + words.w + 40, words.y, 100, words.h};
+}
+
+static void choose_the_fox(desk *d) {
+  desk_select(d, "Fox");
+}
+
+// Two lines that were in view all the time look as before while one goes from the first to the second, unless
+// it is said which of them it is about.
+TEST(the_line_that_was_gone_to_stands_out) {
+  desk d;
+  if (!desk_open(&d, "stands-out", LOOK_BENCH, LOOK_LIGHT, 1)) return;
+  char sign[300];
+  snprintf(sign, sizeof(sign), "lines/%s", d.look->problems[0].what);
+  lost(&d, "Problem B.");
+  lost(&d, "Problem C.");
+  redraw(&d);
+  CHECK(desk_press(&d, "strip/latest"));
+  desk_frames(&d, 4);
+  spfx_rect first = beside(&d, sign), b = beside(&d, "lines/Problem B."), c = beside(&d, "lines/Problem C.");
+  spfx_rect todo = {first.x + 400, first.y + 22, 100, first.h}; // Its second row, behind the button there.
+  CHECK(desk_changed_by(&d, first, next) > 0.9f);
+  CHECK_STR(desk_chosen(&d), "Signpost");
+  CHECK(desk_changed_by(&d, todo, choose_the_fox) > 0.9f); // Both rows, for as long as the thing is chosen.
+  CHECK(desk_changed_by(&d, b, next) > 0.9f);
+  CHECK(desk_changed_by(&d, b, next) > 0.9f); // On to the next one.
+  CHECK(desk_changed_by(&d, c, next) > 0.9f); // And around to the first.
+  desk_close(&d);
+}
+
 TEST(unfolding_the_tried_values_leaves_the_strip_closed) {
   desk d;
   if (!desk_open(&d, "unfold", LOOK_CANVAS, LOOK_LIGHT, 1)) return;
@@ -259,6 +293,16 @@ TEST(a_note_that_nobody_printed_is_a_sentence_with_its_hint) {
   desk_frames(&d, 4);
   CHECK(desk_shows(&d, "1 problem")); // The signpost's, and no printed line.
   CHECK(desk_shows(&d, "Saving moves its settings file too."));
+  // A triangle, in whatever colour, would say that something is wrong. The signpost's is above it.
+  spfx_ui_id first = spfx_ui_find(d.look->ui, d.look->screen, "lines/sign");
+  const ui_node *sign = ui_find_node(d.look->ui, first.id, NULL);
+  CHECK(sign && sign->decl.box.icon == SPFX_UI_ICON_PROBLEM);
+  desk_select(&d, "Signpost");
+  CHECK(ses_delete_selection(d.ses));
+  redraw(&d);
+  first = spfx_ui_find(d.look->ui, d.look->screen, "lines/sign");
+  sign = ui_find_node(d.look->ui, first.id, NULL);
+  CHECK(sign && sign->decl.box.icon == SPFX_UI_ICON_INFO);
   CHECK(desk_press(&d, "latest/clear"));
   desk_frames(&d, 4);
   CHECK(!desk_shows(&d, "Saving moves its settings file too."));

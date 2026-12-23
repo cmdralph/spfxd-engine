@@ -115,9 +115,10 @@ static void sign_column(look *l, spfx_ui_icon icon, uint16_t style) {
 // ---- The rows ----
 
 static void said(look *l, spfx_ui_id row, const ses_problem *p, size_t index) {
-  sign_column(l, SPFX_UI_ICON_PROBLEM,
-              p->severity == SPFX_NOTE ? SPFX_UI_STYLE_MUTED : l->classes[LOOK_ALARM]);
-  words_of(l, row, "what", p->what, p->severity == SPFX_NOTE ? SPFX_UI_STYLE_MUTED : 0);
+  bool note = p->severity == SPFX_NOTE;
+  sign_column(l, note ? SPFX_UI_ICON_INFO : SPFX_UI_ICON_PROBLEM,
+              note ? SPFX_UI_STYLE_MUTED : l->classes[LOOK_ALARM]);
+  words_of(l, row, "what", p->what, note ? SPFX_UI_STYLE_MUTED : 0);
   count(l, p);
   rest_of(l, row);
   place(l, p, index);
@@ -153,6 +154,36 @@ static void played(look *l) {
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "across", .width = SPFX_UI_GROW});
   spfx_ui_separator(l->ui);
   spfx_ui_end(l->ui);
+}
+
+// ---- The one that "Next problem" went to ----
+
+// The ground of its rows, for the drawing.
+typedef struct ground {
+  float beside;     // From the row's content to the row's own edges.
+  bool top, bottom; // Whether it is the first of the problem's rows, and the last.
+  bool edges;       // High contrast: a fill alone must not be all that tells it apart.
+} ground;
+
+static void draw_ground(spfx_ui_draw *draw, spfx_rect r, void *user) {
+  const ground *g = user;
+  spfx_color line = spfx_ui_draw_color(draw, SPFX_UI_C_DANGER);
+  float x0 = r.x - g->beside, x1 = r.x + r.w + g->beside, y1 = r.y + r.h;
+  spfx_ui_draw_rect(draw, (spfx_rect){x0, r.y, x1 - x0, r.h}, spfx_ui_draw_color(draw, SPFX_UI_C_DANGER_WASH),
+                    0, 0, line);
+  if (!g->edges) return;
+  spfx_ui_draw_rect(draw, (spfx_rect){x0, r.y, 1, r.h}, line, 0, 0, line);
+  spfx_ui_draw_rect(draw, (spfx_rect){x1 - 1, r.y, 1, r.h}, line, 0, 0, line);
+  if (g->top) spfx_ui_draw_rect(draw, (spfx_rect){x0, r.y, x1 - x0, 1}, line, 0, 0, line);
+  if (g->bottom) spfx_ui_draw_rect(draw, (spfx_rect){x0, y1 - 1, x1 - x0, 1}, line, 0, 0, line);
+}
+
+// Without it, going on from one line in view to the next would change nothing on the screen. What is wrong
+// with a thing is in question only as long as that is chosen.
+static bool gone_to(const look *l, const line *all, size_t count, size_t at) {
+  if (at >= count || !l->problem_open || (all[at].part != SAID && all[at].part != REMEDY)) return false;
+  const ses_problem *p = &l->problems[all[at].problem];
+  return p->key == l->problem_open && (!look_node_of(l, look_node_id(p->item)) || look_about_chosen(l, p));
 }
 
 // ---- The list ----
@@ -236,6 +267,22 @@ static void list(look *l, float height) {
     spfx_ui_signal signal = spfx_ui_get_signal(l->ui, box);
     line at = all[row];
     const ses_problem *p = at.part == PLAYED ? NULL : &l->problems[at.problem];
+    ground *g = NULL;
+    if (gone_to(l, all, count, (size_t)row)) {
+      g = look_keep(l, sizeof(*g));
+      *g = (ground){.beside = spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S),
+                    .top = at.part == SAID,
+                    .bottom = !gone_to(l, all, count, (size_t)row + 1),
+                    .edges = l->prefs.high_contrast};
+    }
+    spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "row",
+                                        .layout = SPFX_UI_ROW,
+                                        .align = SPFX_UI_CENTER,
+                                        .gap = LOOK_TOKEN(SPACE_XS),
+                                        .width = SPFX_UI_GROW,
+                                        .height = SPFX_UI_GROW,
+                                        .draw = g ? draw_ground : NULL,
+                                        .draw_user = g});
     // By the keyboard Tab passes the buttons in the rows by, so a row does what its button does: the one
     // with the fix fixes, any other goes to the place.
     if (p && signal.activated && signal.focus_ring) {
@@ -249,6 +296,7 @@ static void list(look *l, float height) {
     case PLAYED: played(l); break;
     }
     look_gap(l, BAR_ROOM);
+    spfx_ui_end(l->ui);
   }
   spfx_ui_list_end(l->ui);
   follow(l, id, all, count);
