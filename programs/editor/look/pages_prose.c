@@ -8,6 +8,7 @@
 // the others.
 #define LINE_H     21.0f
 #define WORD_GAP   5.0f
+#define EDGE_GAP   2.0f  // Between the edge of a value and a comma.
 #define LINKS_GAP  12.0f // Before links behind a sentence, and between them.
 #define SHORT_WORD 5     // Bytes: "m/s²" takes them all.
 
@@ -42,27 +43,29 @@ void look_prose_begin(look *l, const char *id, const char *label) {
                                       .flags = SPFX_UI_WRAP});
 }
 
-static void word(look *l, const char *from, size_t length, uint16_t style, bool glued) {
+// `high` is how high the line has to be, 0: as high as the word.
+static void word(look *l, const char *from, size_t length, uint16_t style, bool glued, float high) {
   spfx_ui_label(l->ui, look_text(l, "%.*s", (int)length, from),
                 &(spfx_ui_box){.id = "word",
                                .role = SPFX_UI_ROLE_HIDDEN,
                                .style = style,
+                               .height = high > 0 ? SPFX_UI_PT(high) : (spfx_ui_size){0},
                                .text_size = look_prose_size(l),
                                .flags = glued ? SPFX_UI_GLUE : 0});
 }
 
 void look_prose_word(look *l, const char *from, size_t length, bool glued) {
-  word(l, from, length, 0, glued);
+  word(l, from, length, 0, glued, 0);
 }
 
-static void words_to(look *l, const char *from, const char *to, uint16_t style) {
+static void words_to(look *l, const char *from, const char *to, uint16_t style, float high) {
   // Punctuation that goes on from a value or a link stays with it. Further on, a quote or a bracket begins a
   // word like any other.
   for (bool first = true; from < to; first = false) {
     while (from < to && *from == ' ') from++;
     const char *end = from;
     while (end < to && *end != ' ') end++;
-    if (end > from) word(l, from, (size_t)(end - from), style, first && strchr(".,:;!?", *from));
+    if (end > from) word(l, from, (size_t)(end - from), style, first && strchr(".,:;!?", *from), high);
     from = end;
   }
 }
@@ -86,7 +89,7 @@ void look_prose_links_begin(look *l) {
 }
 
 void look_prose(look *l, const char *text) {
-  words_to(l, text, text + strlen(text), 0);
+  words_to(l, text, text + strlen(text), 0, 0);
 }
 
 bool look_prose_link(look *l, const char *id, uint64_t key, const char *text, const char *tip) {
@@ -183,39 +186,50 @@ look_do look_para_show(look *l, const char *id, const look_para *p) {
     if (piece->what) {
       if (para_link(l, piece)) pressed = piece->what;
     } else if (piece->glued) {
-      word(l, text, strlen(text), 0, true);
+      word(l, text, strlen(text), 0, true, 0);
     } else {
-      words_to(l, text, text + strlen(text), piece->muted ? SPFX_UI_STYLE_MUTED : 0);
+      words_to(l, text, text + strlen(text), piece->muted ? SPFX_UI_STYLE_MUTED : 0, 0);
     }
   }
   spfx_ui_end(l->ui);
   return pressed;
 }
 
+// Words of a sentence with a value in it. They are as high as the value, so that every line of the page's
+// sentences is, also one that has only words.
+static void says_words(look *l, const char *from, const char *to) {
+  words_to(l, from, to, 0, LOOK_SAYS_H);
+}
+
+void look_prose_clear(look *l) {
+  if (l->prefs.high_contrast) room_behind(l, EDGE_GAP);
+}
+
 // What a tried value was, and both ways out, behind the sentence it belongs to: the eye is there already.
 static void tried(look *l, const look_prop *p) {
   if (!p->tuned || l->held == p->id) return;
   size_t prop = (size_t)(p - l->props);
-  if (p->differ) {
-    look_prose(l, p->live ? "They were different before." : "You tried other values.");
-  } else {
-    look_prose(l, p->live ? "It was" : "You tried");
+  const char *text = p->differ ? p->live ? "They were different before." : "You tried other values."
+                     : p->live ? "It was"
+                               : "You tried";
+  says_words(l, text, text + strlen(text));
+  if (!p->differ)
     spfx_ui_label(l->ui, look_text(l, "%s.", look_as_said(l, p, p->other)),
                   &(spfx_ui_box){.id = "other",
                                  .style = p->live ? 0 : SPFX_UI_STYLE_CHANGED,
+                                 .height = SPFX_UI_PT(LOOK_SAYS_H),
                                  .text_size = look_prose_size(l)});
-  }
   look_prose_links_begin(l);
   if (spfx_ui_button(l->ui, "Keep",
                      &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK,
-                                    .height = SPFX_UI_PT(LINE_H),
+                                    .height = SPFX_UI_PT(LOOK_SAYS_H),
                                     .text_size = look_prose_size(l),
                                     .tip = look_keep_tip(l, p),
                                     .flags = p->cannot_keep ? SPFX_UI_DISABLED : 0}))
     look_ask_row(l, LOOK_DO_KEEP, prop);
   if (spfx_ui_button(l->ui, "Discard",
                      &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK,
-                                    .height = SPFX_UI_PT(LINE_H),
+                                    .height = SPFX_UI_PT(LOOK_SAYS_H),
                                     .text_size = look_prose_size(l),
                                     .tip = look_discard_tip(l, p, true)}))
     look_ask_row(l, LOOK_DO_DISCARD, prop);
@@ -225,14 +239,15 @@ static void tried(look *l, const look_prop *p) {
 // What a sentence goes on with behind its value. A short word there is most often the unit, and stays with
 // its number.
 static void behind_value(look *l, const char *text) {
+  if (text[0] != ' ') look_prose_clear(l);
   const char *end = text[0] == ' ' ? text + 1 + strcspn(text + 1, " ") : text;
   size_t length = (size_t)(end - text);
   if (length > 1 && length <= SHORT_WORD + 1) {
     room_behind(l, WORD_GAP);
-    word(l, text + 1, length - 1, 0, true);
+    word(l, text + 1, length - 1, 0, true, LOOK_SAYS_H);
     text = end;
   }
-  look_prose(l, text);
+  says_words(l, text, text + strlen(text));
 }
 
 // `says` holds {} where the value goes.
@@ -241,11 +256,11 @@ static void sentence(look *l, const look_prop *p, const char *says) {
   if (!hole) hole = says + strlen(says);
   look_prose_begin(l, p->p.key, p->p.label);
   look_value_ways(l, p); // It takes the line that has just begun.
-  words_to(l, says, hole, 0);
+  says_words(l, says, hole);
   look_value(l, p, LOOK_IN_SENTENCE);
-  if (*hole) behind_value(l, hole + 2);
+  behind_value(l, *hole ? hole + 2 : hole);
   // A box to tick ends no sentence.
-  if (p->p.info->kind != SPFX_KIND_BOOL || (*hole && hole[2])) look_prose_word(l, ".", 1, true);
+  if (p->p.info->kind != SPFX_KIND_BOOL || (*hole && hole[2])) word(l, ".", 1, 0, true, LOOK_SAYS_H);
   tried(l, p);
   spfx_ui_end(l->ui);
 }
@@ -273,6 +288,7 @@ void look_prose_prop(look *l, const look_prop *p) {
   spfx_ui_label(l->ui, p->p.label,
                 &(spfx_ui_box){.id = "label",
                                .width = LOOK_TOKEN(LABEL_W),
+                               .height = SPFX_UI_PT(LOOK_SAYS_H),
                                .style = SPFX_UI_STYLE_MUTED,
                                .text_size = look_prose_size(l),
                                .tip = p->p.doc});

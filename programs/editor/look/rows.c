@@ -209,6 +209,7 @@ void look_form(look *l, bool few, look_form_part part) {
     const look_section *s = &l->sections[i];
     bool main = is_main(l, s);
     if (part && main != (part == LOOK_FORM_MAIN)) continue;
+    if (few && is_place(l, s) && s->folded == s->count) continue; // It means nothing here.
     spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "section",
                                         .key = s->type,
                                         .label = s->name,
@@ -220,7 +221,7 @@ void look_form(look *l, bool few, look_form_part part) {
     first = false;
     if (few && !main)
       closed_name(l, s);
-    else if (!is_place(l, s)) // A position is a position.
+    else if (!is_place(l, s) || i) // On top a position is a position. Below other values it needs a name.
       look_section_name(l, s);
     for (size_t p = s->first; p < s->first + s->count; p++)
       if (shows(l, s, p, few)) {

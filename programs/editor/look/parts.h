@@ -279,6 +279,9 @@ spfx_rect look_scene_pixels(const look *l);
 spfx_rect look_free_pixels(const look *l); // Without what the open outline and the panels below cover.
 // The same without the side that the card takes. For what is chosen, when it is shown as large as it gets.
 spfx_rect look_close_pixels(const look *l);
+// Whether only surroundings are chosen, with nothing in them. They are everywhere, so that a place, also the
+// one that they have in the file, means nothing for them.
+bool look_nowhere(look *l);
 // The part of the scene the selected things cover, in points. False: nothing is selected or it isn't in view.
 bool look_chosen_rect(look *l, spfx_rect *out);
 // The same for what the work is about: the selected things, or else what a person plays.
@@ -321,6 +324,9 @@ size_t look_index_entries(look *l);
 
 // The size of the page's text.
 float look_prose_size(look *l);
+// A line of a sentence with a value in it, and of the value: all of them are as high as this. The text's own
+// line of 21 has whole points above and below it, or some lines would be rounded to one more than others.
+#define LOOK_SAYS_H 25.0f
 void look_prose_above(look *l); // Before a heading: the room above it.
 void look_prose_heading(look *l, const char *text);
 // Begins a part of the page; spfx_ui_end closes it.
@@ -329,6 +335,9 @@ void look_prose_part(look *l, const char *id, uint64_t key);
 void look_prose_begin(look *l, const char *id, const char *label);
 // One word of it. `glued` stays with what came before, as a comma does.
 void look_prose_word(look *l, const char *from, size_t length, bool glued);
+// Before a comma or a full stop right behind a value: with high contrast that has an edge, which they would
+// touch.
+void look_prose_clear(look *l);
 void look_prose(look *l, const char *text); // Word by word.
 // A word that is a link. True when it was pressed.
 bool look_prose_link(look *l, const char *id, uint64_t key, const char *text, const char *tip);

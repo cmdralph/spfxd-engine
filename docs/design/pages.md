@@ -35,7 +35,8 @@ Common rules are in `../design.md`. This file says only what is different here.
      beside the name: "It is off, so the game doesn't have it. *Switch it on*."
      If what it lies in is: "It is off because Coins is off, so the game doesn't have it. *Switch Coins on*."
   2. **Where it is**: "Stands at [2.8], [1.0]." Without letters, and in a flat view without what is 0 in depth
-     for all of them. While it is being changed it stays, also at 0.
+     for all of them. While it is being changed it stays, also at 0. Surroundings with nothing in them are everywhere, so
+     their page begins with their light, and their place is under "Everything else", last and with its name.
   3. **What it does**: the script's fields as sentences. "Runs at [6 m/s]." "Jumps [2.5 m] high." With two scripts
      "What gate does" and "What solid does". What was set by hand has its dot in the page's margin, 14 before the text,
      while the pointer or the keyboard is in that part. A click on it goes back to the default, as everywhere.
@@ -56,6 +57,11 @@ Common rules are in `../design.md`. This file says only what is different here.
   true: a thing at the top of its list "can go *down*". Of
   several things: "They can be *duplicated*, …". The links do the same as the menu, and their tooltip has the key.
   While playing the paragraph is "Stop the game to change more than these values. *Stop*".
+* **Every line of these sentences is 25 high**, with a value in it or not, so there are two distances and no more: 30
+  from line to line where a sentence goes on, 37 where the next one begins. In a window of 900 × 700 eight sentences of
+  the fox's script stand there whole.
+* With high contrast a value has an edge. A comma or a full stop behind it stands 2 away from that, or it would look like
+  a part of it.
 * A sentence comes from the field's `says` pattern, which has neither unit nor full stop: the value brings its unit.
   Without a pattern the line is "Label [value]", with values on one edge. A page may mix both and must still look
   deliberate.
@@ -116,7 +122,7 @@ show what was chosen out of view. A link answers by its line getting stronger, n
 
 Ink on a warm white, or warm white on green-black. Surfaces #FDFCF9 and #EFECE4, text #1F1C18, links and focus #1B6246,
 the filled button in ink. Dark: #1A1C1B and #282B29, text #ECE8DF, links and focus #8FD3AE. Text is `TEXT_L` with lines
-of 1.5; names in weight 600. No shadows except on menus.
+of 1.5, further apart where values stand in it; names in weight 600. No shadows except on menus.
 
 ## Sizes
 

@@ -220,6 +220,18 @@ bool look_shown(const look *l, const look_section *s, const look_prop *p) {
 
 // ---- Properties ----
 
+bool look_nowhere(look *l) {
+  size_t count = ses_selection(l->ses, NULL, 0);
+  ses_item *items = look_keep(l, (count + 1) * sizeof(*items));
+  ses_selection(l->ses, items, count);
+  for (size_t i = 0; i < count; i++) {
+    ses_row row;
+    if (!ses_row_of(l->ses, items[i], &row) || row.kind != SES_KIND_ENVIRONMENT || row.has_children)
+      return false;
+  }
+  return count > 0;
+}
+
 static bool is_script(const spfx_property *p) {
   return !strncmp(p->key, "script.", 7);
 }
@@ -228,9 +240,14 @@ static bool is_position(const spfx_property *p) {
   return !strcmp(p->key, "transform.position");
 }
 
-// The transform, then scripts, then everything else, each in its own order.
-static int rank(const spfx_property *p) {
-  if (!strncmp(p->key, "transform.", 10)) return 0;
+static bool is_transform(const spfx_property *p) {
+  return !strncmp(p->key, "transform.", 10);
+}
+
+// The transform, then scripts, then everything else, each in its own order. Where a place means nothing, the
+// transform comes last.
+static int rank(const spfx_property *p, bool nowhere) {
+  if (is_transform(p)) return nowhere ? 3 : 0;
   return is_script(p) ? 1 : 2;
 }
 
@@ -293,9 +310,10 @@ static void read_properties(look *l) {
   uint64_t shown_for = l->chosen.id.value ? l->chosen.id.value : l->chosen.entity.id;
   if (l->seen_for != shown_for) l->seen_count = 0;
   l->seen_for = shown_for;
-  for (int group = 0; group < 3; group++)
+  bool nowhere = look_nowhere(l);
+  for (int group = 0; group < 4; group++)
     for (size_t i = 0; i < count; i++) {
-      if (rank(&all[i]) != group) continue;
+      if (rank(&all[i], nowhere) != group) continue;
       look_prop *p = &l->props[l->prop_count];
       fill(l, p, &all[i]);
       look_section *s = section_for(l, &all[i], l->prop_count);
@@ -303,7 +321,8 @@ static void read_properties(look *l) {
       s->count++;
       // A script's own fields are what its author wants to be changed, so all of them show.
       bool own = s->script && strcmp(p->p.info->name, "disabled") != 0;
-      if (own || p->set || p->tuned || is_position(&p->p)) see(l, p->id);
+      bool told = p->set || is_position(&p->p);
+      if (own || p->tuned || (told && !(nowhere && is_transform(&p->p)))) see(l, p->id);
       if (!was_seen(l, p->id)) s->folded++;
     }
   free(all);
