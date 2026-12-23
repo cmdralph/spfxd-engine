@@ -2,7 +2,6 @@
 // what can be done with it (docs/design/pages.md).
 #include "look/parts.h"
 
-#define NAME_H      42.0f // The name's own height, so that nothing moves when it becomes a field.
 #define MOST_AROUND 6     // Things around it that are named.
 #define MOST_PARTS  24    // Parts that are named before "and 12 more".
 #define OPEN_H      28.0f // The row of a heading.
@@ -145,14 +144,14 @@ void look_pages_head(look *l, bool narrow) {
                                .align = SPFX_UI_START, // A long name has the "..." beside its first line.
                                .gap = LOOK_TOKEN(SPACE_S),
                                .width = SPFX_UI_GROW,
-                               .height = {.kind = SPFX_UI_SIZE_FIT, .min = NAME_H}});
+                               .height = {.kind = SPFX_UI_SIZE_FIT, .min = LOOK_NAME_H}});
   look_name(l, l->classes[LOOK_NAME], true);
   if (l->chosen_count > 1) look_off_word(l); // Of one thing the sentence below says it.
   if (l->chosen_count) {                     // The name fills the line, so this stands at the column's end.
     spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "more",
                                         .layout = SPFX_UI_ROW,
                                         .align = SPFX_UI_CENTER,
-                                        .height = SPFX_UI_PT(NAME_H)});
+                                        .height = SPFX_UI_PT(LOOK_NAME_H)});
     look_thing_more(l);
     spfx_ui_end(l->ui);
   }
@@ -191,11 +190,10 @@ static size_t said_count(const look *l, const look_section *s) {
 
 static const char *heading_of(look *l, const look_section *s, size_t scripts) {
   bool several = l->chosen_count > 1;
-  if (is_place(l, s)) return several ? "Where each of them is" : "Where it is";
+  if (is_place(l, s)) return several ? "Where each is" : "Where it is";
   if (s->script && scripts > 1) return look_text(l, "What %s does", s->name);
-  if (s->script) return several ? "What each of them does" : "What it does";
-  if (starts(l, s, "sprite.") || starts(l, s, "mesh."))
-    return several ? "How each of them looks" : "How it looks";
+  if (s->script) return several ? "What each does" : "What it does";
+  if (starts(l, s, "sprite.") || starts(l, s, "mesh.")) return several ? "How each looks" : "How it looks";
   return s->name;
 }
 

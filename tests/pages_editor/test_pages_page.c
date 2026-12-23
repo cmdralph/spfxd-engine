@@ -94,11 +94,11 @@ TEST(of_several_things_it_speaks_of_each_of_them) {
   if (!desk_open(&d, "them", LOOK_PAGES, LOOK_LIGHT, 1)) return;
   pages_choose_two(&d, "Ledge coin", "Path coin");
   says(&d, "2 things");
-  says(&d, "Where each of them is");
+  says(&d, "Where each is");
   CHECK(desk_has(&d, "page/Stands") && !desk_has(&d, "page/Stand"));
-  says(&d, "What each of them does");
+  says(&d, "What each does");
   CHECK(desk_has(&d, "page/Turns"));
-  says(&d, "How each of them looks");
+  says(&d, "How each looks");
   says(&d, "What you can do with them");
   CHECK(!desk_shows(&d, "What is in it"));
   CHECK(!desk_shows(&d, "What you can do with it"));

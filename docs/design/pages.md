@@ -30,7 +30,7 @@ Common rules are in `../design.md`. This file says only what is different here.
 * **Right**, one page about one thing, read from top to bottom:
   0. Where it lies, as links in `TEXT_S`: "dusk › Coins". The first one leads to the page of the scene, so that there is
      always a way back.
-  1. Its name in `TEXT_XL` (a click renames it) with "…" at the end of the column, beside the first line of a long one,
+  1. Its name in `TEXT_XL` (a click renames it, in a field as large as the name and as wide as the line) with "…" at the end of the column, beside the first line of a long one,
      and what it is in a line: "A sprite with the script player." If it is off, the line goes on, and no button stands
      beside the name: "It is off, so the game doesn't have it. *Switch it on*."
      If what it lies in is: "It is off because Coins is off, so the game doesn't have it. *Switch Coins on*."
@@ -74,8 +74,8 @@ Common rules are in `../design.md`. This file says only what is different here.
   things *move freely*, or look at it *flat*."); **The other scenes**,
   as links, at most 12, only if there are any; the few keys worth knowing.
 * Several things: "3 things", as in the other two, with what they share. The sentences stay as they are, because their
-  authors wrote them about one thing: "Jumps 2.5 m high." The headings make that true: "Where each of them is", "What
-  each of them does", "How each of them looks".
+  authors wrote them about one thing: "Jumps 2.5 m high." The headings make that true: "Where each is", "What each
+  does", "How each looks".
 * **Finding**: ⌘F, or "find a thing", opens a filter field on top of the index, 28 high, at most 320 wide and 8 below
   the bar's line, with the keyboard in it, and the list 8 below that without room above its first row. The scene keeps
   its size. Whoever types reads from the first match on. The

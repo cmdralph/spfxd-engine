@@ -5,6 +5,7 @@
 #include <stdio.h>
 
 #define FIELD_MOST 320.0f
+#define PAGE_MOST  620.0f // As wide as the text of a page ever is.
 
 // ---- Changing it ----
 
@@ -53,7 +54,7 @@ void look_rename_take(look *l) {
 void look_name_field(look *l, const spfx_ui_box *box) {
   spfx_ui_box b = *box;
   b.id = "rename";
-  b.width.max = FIELD_MOST;
+  if (!(b.width.max > 0)) b.width.max = FIELD_MOST;
   uint32_t did = spfx_ui_field(l->ui, "Name", l->renaming.name, sizeof(l->renaming.name),
                                &(spfx_ui_field_desc){.box = b,
                                                      .placeholder = look_kind_word(l, l->chosen_row.kind),
@@ -99,7 +100,14 @@ static spfx_ui_signal name(look *l, uint16_t style, bool leads_page) {
     box.flags = SPFX_UI_WRAP;
   }
   if (l->renaming.node && !l->renaming.in_list && l->renaming.node == look_node_id(l->chosen)) {
-    look_name_field(l, &(spfx_ui_box){.width = SPFX_UI_GROW});
+    // On a page the name is typed as large as it is read, over all of its line.
+    spfx_ui_box field = {.width = SPFX_UI_GROW};
+    if (leads_page) {
+      field.width.max = PAGE_MOST;
+      field.height = SPFX_UI_PT(LOOK_NAME_H);
+      field.text_size = spfx_ui_points(l->ui, SPFX_UI_N_TEXT_XL);
+    }
+    look_name_field(l, &field);
     return (spfx_ui_signal){0};
   }
   if (!look_can(l, LOOK_DO_RENAME, NULL)) {
@@ -128,7 +136,7 @@ static spfx_ui_signal name(look *l, uint16_t style, bool leads_page) {
 spfx_ui_signal look_name(look *l, uint16_t style, bool leads_page) {
   spfx_ui_signal s = name(l, style, leads_page);
   bool field = l->renaming.node && !l->renaming.in_list;
-  if (leads_page != field) return s; // The field has a widest, and on a page the name fills the line.
+  if (leads_page || field) return s; // On a page both fill the line, and elsewhere the field does.
   look_space(l);
   // No room is left behind a name that is cut. Its tooltip has all of it then, with the next build.
   spfx_rect rest = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui));

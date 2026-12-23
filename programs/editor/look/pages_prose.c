@@ -250,7 +250,7 @@ static void sentence(look *l, const look_prop *p, const char *says) {
   spfx_ui_end(l->ui);
 }
 
-// Always about one thing, as a script's author writes it. Of several, the heading says "each of them".
+// Always about one thing, as a script's author writes it. Of several, the heading says "each".
 static const char *says_of(const look_prop *p) {
   static const struct {
     const char *key, *says;
