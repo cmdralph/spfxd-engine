@@ -29,44 +29,44 @@ ses_lens lens_to_be(desk *d) {
   return lens;
 }
 
-static bool box_and_lens(desk *d, ses_box *box, ses_lens *lens) {
+// The picture or model that is chosen, turned as it is, or the only one in a group. Else the upright box
+// around everything in it, which is wider than what one sees.
+static bool body_and_lens(desk *d, ses_body *body, ses_lens *lens) {
   *lens = lens_to_be(d);
-  *box = (ses_box){0};
   ses_item item;
   if (ses_selection(d->ses, &item, 1) != 1 || ses_nowhere(d->ses, item)) return false;
-  ses_bounds(d->ses, item.entity, lens, box);
-  if (box->layers) *lens = ses_lens_of_layers(lens);
-  return box->any;
-}
-
-// Of the picture or model itself, turned as it is. The box around a group, or around the Fox with the light
-// it carries, is wider than what one sees.
-static bool corners_and_lens(desk *d, spfx_vec3 corner[8], ses_lens *lens) {
-  ses_box box;
-  if (!box_and_lens(d, &box, lens)) return false;
-  const ses_lens edit = lens_to_be(d);
-  ses_item item;
-  ses_body body = {0};
-  ses_selection(d->ses, &item, 1);
-  ses_body_as_on(d->ses, d->ses->edit, item.entity, &edit, &body);
-  for (int i = 0; i < 8; i++) {
-    corner[i] = (spfx_vec3){i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y,
-                            i & 4 ? box.max.z : box.min.z};
-    if (!body.axes) continue;
-    corner[i] = body.centre;
-    for (int k = 0; k < body.axes; k++)
-      corner[i] = spfx_vec3_add(corner[i], spfx_vec3_scale(body.half[k], i >> k & 1 ? 1 : -1));
+  spfx_world *world = d->ses->edit;
+  ses_body_as_on(d->ses, world, item.entity, lens, body);
+  int parts = 0;
+  for (spfx_entity c = spfx_first_child(world, item.entity); !body->axes && c.id;
+       c = spfx_next_sibling(world, c)) {
+    ses_body part;
+    ses_body_as_on(d->ses, world, c, lens, &part);
+    if ((part.axes || spfx_first_child(world, c).id) && ++parts == 1) *body = part;
   }
+  if (!body->axes || parts > 1) {
+    ses_box box = {0};
+    ses_bounds(d->ses, item.entity, lens, &box);
+    if (!box.any) return false;
+    spfx_vec3 half = spfx_vec3_scale(spfx_vec3_sub(box.max, box.min), 0.5f);
+    *body = (ses_body){.centre = spfx_vec3_lerp(box.min, box.max, 0.5f), .axes = 3, .layer = box.layers};
+    for (int k = 0; k < 3; k++)
+      body->half[k] = (spfx_vec3){k == 0 ? half.x : 0, k == 1 ? half.y : 0, k == 2 ? half.z : 0};
+  }
+  if (body->layer) *lens = ses_lens_of_layers(lens);
   return true;
 }
 
 static bool corners_in_points(desk *d, spfx_vec2 at[8]) {
   ses_lens lens;
-  spfx_vec3 corner[8];
-  if (!corners_and_lens(d, corner, &lens)) return false;
+  ses_body body;
+  if (!body_and_lens(d, &body, &lens)) return false;
   float k = look_pixels_per_point(d->look);
   for (int i = 0; i < 8; i++) {
-    if (!ses_lens_to_pixel(&lens, corner[i], &at[i])) return false;
+    spfx_vec3 corner = body.centre;
+    for (int axis = 0; axis < body.axes; axis++)
+      corner = spfx_vec3_add(corner, spfx_vec3_scale(body.half[axis], i >> axis & 1 ? 1 : -1));
+    if (!ses_lens_to_pixel(&lens, corner, &at[i])) return false;
     at[i] = (spfx_vec2){at[i].x / k, at[i].y / k};
   }
   return true;
@@ -111,23 +111,26 @@ static float covered(const spfx_vec2 at[8], spfx_rect r) {
   return r.w * r.h * (float)hits / (ACROSS * ACROSS);
 }
 
-static bool meets(spfx_vec3 from, spfx_vec3 way, const ses_box *box) {
-  const float at[3] = {from.x, from.y, from.z}, to[3] = {way.x, way.y, way.z};
-  const float low[3] = {box->min.x, box->min.y, box->min.z}, high[3] = {box->max.x, box->max.y, box->max.z};
+static bool meets(spfx_vec3 from, spfx_vec3 way, const ses_body *body) {
   float first = 0, last = INFINITY;
-  for (int i = 0; i < 3; i++) {
-    float a = (low[i] - at[i]) / to[i], b = (high[i] - at[i]) / to[i];
+  spfx_vec3 off = spfx_vec3_sub(from, body->centre);
+  for (int k = 0; k < 3; k++) {
+    spfx_vec3 h = body->half[k];
+    if (k == 2 && body->axes == 2) // A picture is hardly thicker than nothing.
+      h = spfx_vec3_scale(spfx_vec3_normalize(spfx_vec3_cross(body->half[0], body->half[1])), 1e-4f);
+    float size = spfx_vec3_dot(h, h), at = spfx_vec3_dot(off, h) / size, to = spfx_vec3_dot(way, h) / size;
+    float a = (-1 - at) / to, b = (1 - at) / to;
     first = fmaxf(first, fminf(a, b));
     last = fminf(last, fmaxf(a, b));
   }
   return first <= last;
 }
 
-// How much of a part of the scene the box fills. Also right where the box reaches behind the camera.
+// How much of a part of the scene it fills. Also right where it reaches behind the camera.
 static float filled(desk *d, spfx_rect part) {
   ses_lens lens;
-  ses_box box;
-  if (!box_and_lens(d, &box, &lens)) return 0;
+  ses_body body;
+  if (!body_and_lens(d, &body, &lens) || body.axes < 2) return 0;
   enum { ACROSS = 24 };
   int hits = 0;
   float k = look_pixels_per_point(d->look);
@@ -135,7 +138,7 @@ static float filled(desk *d, spfx_rect part) {
     spfx_vec3 from, way;
     float x = ((float)(i % ACROSS) + 0.5f) / ACROSS, y = ((float)(i / ACROSS) + 0.5f) / ACROSS;
     ses_lens_ray(&lens, SPFX_VEC2((part.x + part.w * x) * k, (part.y + part.h * y) * k), &from, &way);
-    hits += meets(from, way, &box);
+    hits += meets(from, way, &body);
   }
   return (float)hits / (ACROSS * ACROSS);
 }
