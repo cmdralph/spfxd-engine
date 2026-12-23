@@ -44,7 +44,9 @@ bool ses_open_scene(ses_session *ses, spfx_id scene) {
   if (!ses_can_edit(ses)) return false;
   if (scene.value == ses->scene.value && ses->edit) return true;
   spfx_asset_info info;
-  if (!spfx_project_asset(ses->project, scene, &info) || info.missing || strcmp(info.type, "scene")) {
+  // With unsaved changes a scene outlives its file.
+  if (!spfx_project_asset(ses->project, scene, &info) ||
+      (info.missing && spfx_store_state(ses->store, scene) != SPFX_DOC_OK) || strcmp(info.type, "scene")) {
     ses_say(ses, SPFX_ERROR, "editor.no-scene", "Choose another scene among the project's files.",
             "There is no scene to open here.");
     return false;

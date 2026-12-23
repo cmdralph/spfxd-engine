@@ -38,6 +38,8 @@ static int refuse(const char *arg) {
 int main(int argc, char **argv) {
   look_desc look = {.way = LOOK_CANVAS};
   const char *project = ".";
+  bool capture =
+      false; // A picture depends on what is in the project alone, so that it is the same everywhere.
   for (int i = 1; i < argc; i++) {
     const char *arg = argv[i];
     if (!strncmp(arg, "--look=", 7)) {
@@ -46,11 +48,13 @@ int main(int argc, char **argv) {
       look.shade = LOOK_LIGHT;
     } else if (!strcmp(arg, "--dark")) {
       look.shade = LOOK_DARK;
+    } else if (!strncmp(arg, "--capture=", 10)) {
+      capture = true;
     } else if (arg[0] != '-') {
       project = arg;
     }
   }
-  editor e = {.session = ses_open(&(ses_desc){.project = project})};
+  editor e = {.session = ses_open(&(ses_desc){.project = project, .forget_unsaved = capture})};
   if (!e.session) return 1; // It has said why.
   look.session = e.session;
   e.look = look_create(&look);

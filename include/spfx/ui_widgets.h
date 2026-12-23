@@ -191,7 +191,8 @@ SPFX_API spfx_ui_tree_result spfx_ui_tree_end(spfx_ui *ui);
 // Escape, pad cancel or a press outside. To cover the whole surface, as a pause screen may, use an ordinary
 // box.
 
-// Opens the popup `name` beside the last box, or at the pointer when a pointer opened it.
+// Opens the popup `name` below the last box, SPFX_UI_N_SPACE_S apart from it (above it when there is no
+// room), or at the pointer when a pointer opened it.
 SPFX_API void spfx_ui_popup_open(spfx_ui *ui, const char *name);
 // True while it is open: build its content, then call spfx_ui_popup_end.
 SPFX_API bool spfx_ui_popup_begin(spfx_ui *ui, const char *name, const spfx_ui_box *box);
@@ -217,7 +218,8 @@ typedef struct spfx_ui_menu_item {
 
 // Gives the box `target` a context menu. A secondary click opens it at the pointer; the Menu key and the
 // pad's menu button open it below the box that has the focus, and spfx_ui_perform with SPFX_UI_ACT_MENU
-// below `target`, or below the part of them that is in view. Returns the chosen command once, else 0.
+// below `target`, or below the part of them that is in view. A menu that hangs from a box keeps
+// SPFX_UI_N_SPACE_S from it, above it as well. Returns the chosen command once, else 0.
 SPFX_API uint32_t spfx_ui_context_menu(spfx_ui *ui, spfx_ui_id target, const spfx_ui_menu_item *items,
                                        int count);
 // A menu bar across the current box. Returns the chosen command once, else 0.
