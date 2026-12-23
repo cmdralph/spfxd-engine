@@ -113,6 +113,17 @@ static int popup_around(const ui_surface *s, const ui_node *n) {
   return -1;
 }
 
+// Which click of a quick series a press is, for the box it lands on. The platform counts everything within
+// half a second and 32 points, so it also counts a click on the row above. Only that is a first click again:
+// on the same box a shaky hand may land anywhere, and a list may move under a pointer that rests.
+static uint8_t count_clicks(ui_surface *s, const spfx_ui_event *e, uint64_t on) {
+  uint8_t clicks = e->clicks ? e->clicks : 1;
+  bool there = hypotf(s->pointer.x - s->press_at.x, s->pointer.y - s->press_at.y) <= UI_SLOP_CLICK;
+  if (s->touch || clicks <= s->press_earlier) s->press_earlier = 0; // The platform began again.
+  if (!s->touch && !there && on != s->press_on) s->press_earlier = clicks - 1;
+  return clicks - s->press_earlier;
+}
+
 static bool route_press(spfx_ui *ui, ui_surface *s, const ui_event *ev) {
   const spfx_ui_event *e = &ev->e;
   point(s, e);
@@ -146,9 +157,11 @@ static bool route_press(spfx_ui *ui, ui_surface *s, const ui_event *ev) {
     ui_bar_press(ui, s, hit.node, hit.bar - 1);
     return false;
   }
+  uint64_t on = target ? target->id : 0;
+  s->press_clicks = count_clicks(s, e, on);
+  s->press_on = on;
   s->press_at = s->pointer;
   s->press_mods = e->mods;
-  s->press_clicks = e->clicks ? e->clicks : 1;
   s->drag = (spfx_vec2){0};
   s->dragging = false;
   s->pan_node = s->touch ? hit.node->id : 0;

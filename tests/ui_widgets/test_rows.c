@@ -441,6 +441,8 @@ TEST(enter_and_a_double_click_activate) {
   press(&f, SPFX_UI_KEY_ENTER, 0);
   settle(&f);
   CHECK_INT(w.activated, 2);
+  click_with(&f, "Cherry", 0, 1);
+  CHECK_INT(w.activated, 2);
   click_with(&f, "Cherry", 0, 2);
   CHECK_INT(w.activated, 3);
   close_world(&f, &w);
