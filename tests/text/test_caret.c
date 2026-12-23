@@ -218,6 +218,24 @@ TEST(arrows_cross_spaces_and_newlines_between_lines) {
   fixture_close(&f);
 }
 
+// The last line holds only the mark for what was cut. No caret stands there, so the way ends before it.
+TEST(arrows_end_before_a_line_that_only_says_that_text_was_cut) {
+  fixture f = {0};
+  fixture_open(&f, false);
+  txt_layout_desc d = {.text = SPFX_STR(G1 "\n" H1 H2 H3),
+                       .px = 20,
+                       .flags = TXT_WRAP | TXT_ELLIPSIS,
+                       .max_width = 13,
+                       .max_lines = 3};
+  const txt_layout *l = txt_layout_get(f.txt, &d);
+  CHECK_INT(txt_layout_size(l).lines, 3);
+  CHECK_MOVES(l, 0, TXT_RIGHT, {{3, 0}, {6, 0}, {4, 0}, {4, 0}});
+  CHECK_MOVES(l, 4, TXT_LEFT, {{6, 0}, {3, 0}, {0, 0}, {0, 0}});
+  CHECK_MOVES(l, 0, TXT_WORD_RIGHT, {{3, 0}, {4, 0}, {4, 0}});
+  CHECK_MOVES(l, 4, TXT_DOWN, {{4, 0}});
+  fixture_close(&f);
+}
+
 // Changing lines goes to the edge the arrow comes in at, whichever way the words there run.
 TEST(arrows_enter_the_next_line_at_the_edge_they_point_from) {
   fixture f = {0};

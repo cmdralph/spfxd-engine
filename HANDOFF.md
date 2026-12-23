@@ -69,5 +69,5 @@ at 900 x 700 a long page has to be scrolled.
 ## Commands
 
 `CLAUDE.md` lists them. The sanitizers aren't part of `./dev check`: run `./dev asan` and `./dev tsan` before a pass
-ends. Long programs run in parts there, too (`parts_<name>` in `tests/CMakeLists.txt`). If one still reaches the minute
-under `tsan`, look at what else the Mac is doing first, then give it another part.
+ends. Long programs run in parts (`parts_<name>` in `tests/CMakeLists.txt`). If one still reaches the minute under
+`tsan`, look at what else the Mac is doing first, then give it another part.
