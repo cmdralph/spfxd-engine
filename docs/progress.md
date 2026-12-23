@@ -2,7 +2,12 @@
 
 Updated with every commit that finishes something. Newest facts replace older ones.
 
-## Now: Phase 1, prototype
+## Now: finishing the scene screen in all three arrangements
+
+Phase 1, the prototype, is approved and on `main` since 23 December 2026. Before Phase 2 the scene screen is finished
+in Canvas, Workbench and Pages (`decisions/0004-three-arrangements-of-one-editor.md`), on the branch `editor-screens`.
+
+## What there is
 
 Every test program passes on macOS, and on GitHub's Linux and Windows machines with software graphics drivers. On
 Windows they also pass with the address sanitizer. No real graphics card but Apple's has been tried yet.
