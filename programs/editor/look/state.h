@@ -450,7 +450,7 @@ struct look {
   uint64_t problem_open; // The key of the one that "Next problem" went to last; 0: none.
   size_t problem_at;     // Where it stands in the list, or the one after it once it is solved.
   // The strip of the Workbench.
-  bool strip_reveal; // Its list scrolls to problem_open.
+  bool strip_reveal; // Where the problems are listed, problem_open comes into view.
   bool strip_clear;  // "Clear" was pressed; done once the strip is built.
   // The top bar of the Workbench, as measured in the build before: the widths of Play's group, and of both
   // ends with all that may stand there.

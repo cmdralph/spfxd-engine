@@ -176,6 +176,7 @@ TEST(the_closed_strip_says_what_is_wrong_with_what_was_gone_to) {
   CHECK(desk_shows(&d, "Problem C."));
   next(&d); // Problem B, then C, then the sign's again.
   CHECK(d.look->strip_open);
+  CHECK_STR(desk_chosen(&d), ""); // Nothing in the scene is wrong with this one.
   CHECK(desk_press(&d, "strip/latest"));
   next(&d);
   next(&d);

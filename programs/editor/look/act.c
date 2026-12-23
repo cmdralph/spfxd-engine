@@ -103,10 +103,9 @@ static void next_problem(look *l) {
   if (thing) {
     ses_select_item(l->ses, thing->row.item, SES_SELECT_ONLY);
     look_show_chosen(l);
-  } else if (l->way == LOOK_BENCH) {
-    l->strip_open = true; // It is about a file. Opening that is for whoever has read what is wrong.
-  } else {
-    ses_select_none(l->ses);
+  } else {                   // It is about a file. Opening that is for whoever has read what is wrong.
+    ses_select_none(l->ses); // What was chosen has nothing to do with it.
+    l->strip_open |= l->way == LOOK_BENCH;
     l->trouble_open = l->way == LOOK_CANVAS;
   }
 }
