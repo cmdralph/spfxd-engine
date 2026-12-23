@@ -250,8 +250,10 @@ static void end_typing(number_call *c, bool leaving) {
       d->invalid = true;
     return;
   }
-  if (touched(d)) apply(c, v);
-  finish(c, true);
+  // What typing began with stands there again, so nothing was typed. Where values differ that is nothing.
+  bool typed = touched(d);
+  if (typed) apply(c, v);
+  finish(c, typed);
 }
 
 // In a row the keys go back to the row. Else someone who clicked in wants the next key to reach the game or

@@ -232,6 +232,25 @@ TEST(what_is_shown_as_different_can_be_set_to_the_value_it_is_given) {
   ui_fixture_close(&f);
 }
 
+// A digit goes to all of them while it is typed, so erasing it has to take it back from all of them.
+TEST(what_is_typed_over_different_values_and_erased_changes_none) {
+  static const uint32_t ends[] = {SPFX_UI_KEY_ENTER, SPFX_UI_KEY_TAB};
+  for (size_t i = 0; i < sizeof(ends) / sizeof(ends[0]); i++) {
+    panel a = {.value = 4, .level = 5, .mixed = true, .desc = {.min = 0, .max = 6, .step = 1}};
+    ui_fixture f;
+    open_panel(&f, &a);
+    CHECK(act(&f, "Speed", SPFX_UI_ACT_FOCUS, NULL));
+    write_text(&f, "5");
+    CHECK_NEAR(a.value, 5, 0); // Or this shows nothing.
+    press(&f, SPFX_UI_KEY_BACKSPACE, 0);
+    press(&f, ends[i], 0);
+    settle(&f);
+    CHECK_NEAR(a.value, 4, 0);
+    CHECK(strchr(a.number.text, 'X') != NULL && strchr(a.number.text, 'K') == NULL);
+    ui_fixture_close(&f);
+  }
+}
+
 TEST(a_number_in_a_sentence_is_as_wide_as_its_text) {
   panel a = {.value = 1, .desc = {.box = {.width = {.min = 20}}}};
   ui_fixture f;
