@@ -23,6 +23,12 @@ spfx_world *ses_world(const ses_session *ses) {
   return ses_running(ses) ? spfx_app_world(ses->app) : ses->edit;
 }
 
+const spfx_world *ses_game_world(const ses_session *ses) {
+  bool placed = ses->game.state == SES_STARTING && !ses->game.wanted &&
+                spfx_current_scene(ses->app).value == ses->scene.value;
+  return placed || ses_running(ses) ? spfx_app_world(ses->app) : NULL;
+}
+
 bool ses_can_edit(ses_session *ses) {
   if (ses_playing(ses)) return false;
   ses_settle(ses);

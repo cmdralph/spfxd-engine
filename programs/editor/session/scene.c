@@ -128,7 +128,10 @@ spfx_entity ses_entity(const ses_session *ses, ses_item item) {
 }
 
 ses_item ses_item_of(ses_session *ses, spfx_entity entity) {
-  const spfx_world *world = ses_world(ses);
+  return ses_item_in(ses, ses_world(ses), entity);
+}
+
+ses_item ses_item_in(ses_session *ses, const spfx_world *world, spfx_entity entity) {
   if (!world || !entity.id || !spfx_alive(world, entity)) return (ses_item){0};
   return (ses_item){object_of(ses, spfx_stable_id(world, entity)), entity};
 }

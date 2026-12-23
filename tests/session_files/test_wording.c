@@ -32,6 +32,7 @@ TEST(a_problem_names_the_thing_the_field_and_the_file) {
       {"light.energy = \"bright\"", "The Energy of Gate must be a number.", NULL},
       {"light.energy = -4.0", "The Energy of Gate must be between 0.001 and 100.", NULL},
       {"mesh.draw_distance = \"far\"", "The Draw distance of Gate must be a number.", NULL},
+      {"sprite.colour = \"#ff0000\"", "Gate has a value the engine doesn't know: \"sprite.colour\".", NULL},
   };
   for (size_t i = 0; i < sizeof(said) / sizeof(said[0]); i++) {
     char scene[512];

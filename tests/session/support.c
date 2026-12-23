@@ -164,8 +164,15 @@ void rig_ready(rig *r) {
   CHECK(!r->ses->waiting);
 }
 
+static void on_frame(spfx_app *app, void *user, float dt) {
+  (void)app;
+  ses_update(((rig *)user)->ses, dt);
+}
+
 void rig_play(rig *r) {
-  r->app = spfx_app_create(&(spfx_app_desc){.assets = ses_assets(r->ses),
+  r->app = spfx_app_create(&(spfx_app_desc){.user = r,
+                                            .frame = on_frame,
+                                            .assets = ses_assets(r->ses),
                                             .scene = "",
                                             .diag = ses_diag(r->ses),
                                             .manual_views = true,
@@ -177,8 +184,10 @@ void rig_play(rig *r) {
 
 void rig_frames(rig *r, int count) {
   for (int i = 0; i < count; i++) {
-    ses_update(r->ses, 1.0f / 60);
-    if (r->app) spfx_app_update(r->app, 1.0 / 60);
+    if (r->app) // The session is updated in the frame, after the ticks, as in the editor.
+      spfx_app_update(r->app, 1.0 / 60);
+    else
+      ses_update(r->ses, 1.0f / 60);
   }
 }
 

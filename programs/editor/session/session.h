@@ -434,7 +434,9 @@ typedef struct ses_problem {
   const char *what;       // A sentence or two that make sense alone, naming the thing and the field.
   const char *where;      // "guard.luau, line 12", "Level 1, Door"
   const char *hint;       // What to do. NULL: nothing known.
-  const char *fix;        // What ses_fix_problem would do: "Use gate_creak.wav". NULL: it can't.
+  const char *fix;        // What ses_fix_problem would do: "Use gate_creak.wav". NULL: it can't. Only for
+                          // the open scene, where undo takes it back.
+  bool goes;              // ses_go_to_problem leads somewhere.
   int count;              // How often it happened.
   ses_item item;          // Zero: none.
   spfx_id file;
@@ -448,8 +450,9 @@ size_t ses_problems(const ses_session *ses, ses_problem *out, size_t max);
 bool ses_fix_problem(ses_session *ses, size_t index);
 // Takes away what scripts printed, of every play. False if there was nothing.
 bool ses_clear_printed(ses_session *ses);
-// Selects the thing it is about and opens a script at its line in the person's own editor. A sheet is shown
-// by `look`, at the row given by `line`. False if there is nowhere to go.
+// Selects the thing it is about, in another scene after opening that one, and opens a script at its line in
+// the person's own editor. A sheet is shown by `look`, at the row given by `line`. False if there is nowhere
+// to go.
 bool ses_go_to_problem(ses_session *ses, size_t index);
 
 // ---- Commands ----
