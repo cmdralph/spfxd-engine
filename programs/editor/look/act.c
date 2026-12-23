@@ -121,6 +121,10 @@ static void revert(look *l) {
     look_say(l, "The saved version couldn't be read. The problems say why.");
 }
 
+static bool floats(const look *l) { // The outline, instead of standing at the side.
+  return l->way == LOOK_CANVAS && l->sides.left <= 0;
+}
+
 static void play(look *l) {
   if (l->play != SES_EDITING) {
     ses_play_stop(l->ses);
@@ -131,6 +135,8 @@ static void play(look *l) {
   if (!ses_play_start(l->ses)) return;
   l->notice.until = 0;
   spfx_ui_focus(l->ui, (spfx_ui_id){0}); // The game has the keyboard at once.
+  // A filter that goes out of sight goes altogether: nothing would say why things are missing.
+  if (l->way == LOOK_PAGES || floats(l)) l->filter[0] = 0;
   l->outline_open = l->finding = false;
 }
 
@@ -174,10 +180,6 @@ static void nudge(look *l, size_t index) {
 
 static void set_zoom(look *l, float zoom) {
   ses_view_set_zoom(l->ses, fminf(fmaxf(zoom, ZOOM_LEAST), ZOOM_MOST));
-}
-
-static bool floats(const look *l) { // The outline, instead of standing at the side.
-  return l->way == LOOK_CANVAS && l->sides.left <= 0;
 }
 
 static void to_list(look *l) {

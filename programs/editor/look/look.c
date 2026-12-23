@@ -80,6 +80,9 @@ void look_set_way(look *l, look_way way) {
   l->placing = (look_placing){0};
   l->list = LOOK_NO_LIST;
   l->menu = LOOK_NO_MENU;
+  look_index_give_up(l);
+  l->index_go = false;
+  if (way == LOOK_CANVAS && l->filter[0]) l->outline_open = true; // Its filter is only seen there.
   l->low = 0;
   l->refit = true;
   l->stale_theme = true;
@@ -113,7 +116,10 @@ static void greet(look *l) {
 static void build(spfx_ui *ui, void *user) {
   look *l = user;
   (void)ui;
+  l->builds++;
+  l->index_again = false;
   look_read(l);
+  if (l->way == LOOK_PAGES && l->filter[0]) l->finding = true; // A filtered index always shows why.
   look_place_check(l);
   if (l->held && l->held_with != look_chosen_key(l)) look_value_take(l); // Its field went with the others.
   // Something else was chosen while a name was typed: that name counts, as after a click anywhere else.
@@ -304,7 +310,8 @@ void look_frame(look *l, float dt) {
   }
   if (said) spfx_app_redraw(l->app); // Nothing else would wake the editor when its time is over.
   bool busy = ses_busy(l->ses), news = heard_news(l);
-  if (busy || moved || news || before != ses_play_state(l->ses)) {
+  // Asked for here and not in the build, where it would mean another build in this same frame.
+  if (busy || moved || news || l->index_again || before != ses_play_state(l->ses)) {
     spfx_ui_invalidate(l->ui, l->screen);
     spfx_app_redraw(l->app);
   }

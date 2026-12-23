@@ -146,20 +146,33 @@ static void drop(look *l) {
   spfx_app_redraw(l->app);
 }
 
+void look_index_give_up(look *l) {
+  if (l->drag.told) l->notice.until = 0; // It was about where it was held.
+  memset(&l->drag, 0, sizeof(l->drag));
+}
+
 void look_index_drag(look *l) {
   if (!l->drag.id.id) return;
   spfx_ui_signal s = spfx_ui_get_signal(l->ui, l->drag.id);
-  spfx_ui_invalidate(l->ui, l->screen); // It goes on for as long as the button is down.
-  if (!s.held) {                        // Let go.
-    if (!l->drag.given_up && l->drag.offered) drop(l);
-    memset(&l->drag, 0, sizeof(l->drag));
+  // The toolkit still says "dragging" in the build in which the button goes up. It doesn't once the press was
+  // taken back without that: the window lost the keyboard, or the entry's box went.
+  if (!s.dragging) {
+    look_index_give_up(l);
     return;
   }
-  spfx_rect box = spfx_ui_rect_of(l->ui, l->drag.id);
-  l->drag.pointer = (spfx_vec2){box.x + s.pointer.x, box.y + s.pointer.y};
-  l->drag.over = 0;
-  l->drag.offered = false;
-  if (!l->drag.given_up) over_list(l, l->drag.pointer);
+  if (!l->drag.given_up) {
+    spfx_rect box = spfx_ui_rect_of(l->ui, l->drag.id);
+    l->drag.pointer = (spfx_vec2){box.x + s.pointer.x, box.y + s.pointer.y};
+    l->drag.over = 0;
+    l->drag.offered = false;
+    over_list(l, l->drag.pointer); // Also as it is let go: it may just have got there.
+  }
+  if (s.held) {
+    l->index_again |= !l->drag.given_up; // It goes on for as long as the button is down.
+    return;
+  }
+  if (!l->drag.given_up && l->drag.offered) drop(l);
+  memset(&l->drag, 0, sizeof(l->drag));
 }
 
 static void draw_mark(spfx_ui_draw *draw, spfx_rect r, void *user) {
