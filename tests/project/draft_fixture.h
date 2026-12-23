@@ -200,7 +200,8 @@ static inline void find_list(const fixture *f, char out[PRJ_USER_NAME]) {
 typedef struct odd_os {
   tls_os inner;
   const char *disks[2];   // Folders at the top of two disks, which both have the number 2.
-  uint64_t number;        // Added to that.
+  uint64_t number;        // Added to that,
+  uint64_t numbers[2];    // and this for each of them.
   uint64_t computer;      // Which one it is. Each gives a disk another number of its own.
   bool one_disk;          // The two are one folder, which can be reached by either path.
   const char *blind;      // A folder that can't be looked at,
@@ -234,7 +235,7 @@ static inline tls_os_status odd_os_info(void *user, const char *root, const char
   tls_os_status status = o->inner.info(o->inner.user, root, path, out);
   for (int i = 0; i < 2; i++) {
     if (status != TLS_OS_OK || *path || !odd_os_means(o->disks[i], root)) continue;
-    out->file = 2 + o->number;
+    out->file = 2 + o->number + o->numbers[i];
     out->device = 1000 + (o->one_disk ? 0 : (uint64_t)i) + 10 * o->computer;
   }
   return status;

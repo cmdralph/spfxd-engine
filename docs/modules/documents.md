@@ -380,8 +380,10 @@ with a message.
 * A window without the claim says so once and doesn't show the other's unsaved edits. It is a warning, so that every
   arrangement of the editor shows it, and the editor takes it back when the window gets the claim
   (`spfx_project_keeps_unsaved`). What is unsaved there goes to `.spfx/backup` if it can't have the claim at its close
-  either, or, if it can't be copied, into a list *apart*, which the next claim reads after the main one. A window whose
-  folder has left its place writes apart too. If another disk is at that place it gets no claim any more, because it
+  either, or, if it can't be copied, into a list *apart*, which the next claim reads after the main one.
+* A window whose folder has left its place can copy nothing into it, so all it has goes into a list apart, and nothing
+  is said, because nothing is lost. It gets no claim before the folder is back, because nothing could be put back, except
+  at its close, when all goes into a list anyway. If another disk is at that place it gets none then either, because it
   can't tell whose the lists are that were written there since.
 
 **Each list says everything.** It is a new file with a turn one higher in its name than any list with this folder
@@ -418,7 +420,9 @@ two disks usually have the same folder number, so the path that stands in the li
 
 | Folder number and ID | What is at that path | The list |
 |---|---|---|
-| both this folder's | this folder; nothing, on this disk; or a folder with another number on this disk | is this folder's, which may have been renamed |
+| both this folder's | this folder; or nothing, on this disk | is this folder's, which may have been renamed |
+| both this folder's | a folder with another number on this disk, whose `project.toml` has this project's ID | is borrowed: that folder may be the project, replaced by a copy, and this one another copy that got the free number |
+| both this folder's | any other folder with another number on this disk | is this folder's, which was renamed before that one took its place |
 | both this folder's | nothing, and the disk above isn't this one; or a folder with another number on another disk | is borrowed: the disk may have another name now, or be away |
 | both this folder's | on another disk, a folder with the same number | goes by the `project.toml` there, see below |
 | only the number is this folder's | this folder | is this folder's, whose ID has changed |
@@ -438,10 +442,21 @@ never counts and is never removed, but its turn and what it names still do. If i
 open, a message says that edits of another project lie there. If a list can't be told and both fit, there is no claim
 yet. If only one fits, a message names the file, and it stays.
 
-Of this folder's own lists that nothing names, the newest is put back, and what lies apart after it. Without one, that
-is done with the borrowed folder that has the newest list with edits, with a message that names it. All others are the
-older versions, which are copied with a message. A borrowed list is never changed or removed, because its folder may
+Of this folder's own lists that nothing names, the one with the highest turn is put back, of two with one turn the newer
+one, and what lies apart after it. Borrowed edits are put back, with a message that names their folder, if this folder
+has none of its own that come first. Of several folders it is the one that has the newest list with edits. All others are
+the older versions, which are copied with a message. A borrowed list is never changed or removed, because its folder may
 come back; this folder then keeps a list that names it, even one without edits.
+
+| This folder's own lists that nothing names | Borrowed edits |
+|---|---|
+| a main one with edits | are only copied |
+| a main one without edits or a damaged one | are put back |
+| only one apart, newer than they are | are only copied |
+| only one apart, older than they are | are put back, and after them what lies apart |
+
+What is said of a borrowed list, or of the folder that had dealt with one, is said once an item of the list was put back
+or copied. If the file says the same already, there is nothing to say.
 
 **What a name means** depends on whose list it stands in:
 
@@ -450,30 +465,40 @@ come back; this folder then keeps a list that names it, even one without edits.
 | one written for this folder | is dealt with | is dealt with |
 | one of another folder that was at this path before | is only copied, with a message | is dealt with |
 | one of the same folder as the named list | (the first row) | is dealt with |
-| one of any other folder that is away | is put back as if nothing named it | is only copied, with a message |
+| one of any other folder that is away | is put back, with a message that names that folder | is only copied, with a message |
 | one of a folder that is there | is put back as if nothing named it | as if nothing named it |
 
 In the fourth row there is one more case: if that folder's edits are put back here, this folder's own list that they
 were made on top of is only copied, with a message.
 
 The second row is for a folder that replaced another one and got back the number of the first, as is usual on Linux. The
-fourth is for a project that was on a stick for a while: what was dealt with there never comes back over what was saved
-there, but as the stick may as well have held a copy, it isn't passed over without a word.
+fourth is for a project that was on a stick for a while, or on a disk that had another name. The stick may as well have
+held a copy, so nothing is passed over without a word: edits of other folders with which it had dealt are copied. This
+folder's own come back even if they were saved over or taken back there, and the message says that they had been dealt
+with.
+
+When a list of this folder goes, the next one takes over all the names in it, also of lists that aren't looked at under
+the project's present ID. So they still count if the project gets its earlier ID again.
 
 Limits:
 
-* On a file system that numbers its folders anew at each mount, one small list stays for each mount.
+* On a file system that numbers its folders anew at each mount, one small list stays for each mount. If the disk gets
+  another number each time, so does an empty lock file for each crash under another number.
+* A renamed folder whose old place a copy of the project took borrows its own edits, so a message names the old folder,
+  and that list stays.
+* Borrowed edits that wait for their file come back without the message that names their folder.
 * A list with only one of ID and number that can't be read or judged is named in a message at every open and left alone.
 * A list with this folder's number, but another ID and none of this project's documents, is taken for another
   project's, because the top folders of all disks have the same number. If it holds edits and
   was written at this path, every open says so until the file is deleted. Otherwise it is passed over without a word.
 * Two copies of a project on two disks that are mounted at one path in turn, with the same folder number, can't be told
   apart. Each takes the other's lists for its own.
-* If a save is refused in a window without the claim, what is unsaved in it is nowhere else until it closes, so a crash
-  right then loses it.
+* If a save is refused in a window without the claim, or the list can't be written then, what is unsaved in it is nowhere
+  else until it closes, so a crash right then loses it.
 * A folder that gets another number and another ID at once is not known again.
-* All projects without an ID have the same one here. So such a project borrows only lists with its folder's number, and
-  names the others in a message.
+* All projects without an ID have the same one here. So such a project borrows only lists with its folder's number and
+  those that were written at this same path, and names the others in a message. Another project without an ID that takes
+  its place therefore gets the first one's edits, with a message.
 * If a folder at the same path gets back the number of one that was there earlier, edits of that one which were dealt
   with in between are copied and named in a message once more, also if they had been taken back.
 * A list names at most 1,024 others. More are dealt with again.

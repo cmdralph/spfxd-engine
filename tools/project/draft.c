@@ -92,15 +92,22 @@ static bool is_saved(const spfx_project *project, const prj_draft_item *item) {
 
 #define REPLACED "were replaced by newer ones"
 
+// What became of an item, or the best that became of several.
+typedef enum fate {
+  FATE_NOTHING = 0, // It is saved or unsaved here anyway, or it waits.
+  FATE_COPIED,
+  FATE_BACK
+} fate;
+
 // Copies an item that is the older version of its document, or lets it wait for the next try.
-static void set_older(spfx_project *project, prj_draft_item *item, const char *why) {
+static fate set_older(spfx_project *project, prj_draft_item *item, const char *why) {
   item->told &= item->older;
   item->older = true;
-  if (is_unsaved_too(project, item) || is_saved(project, item) ||
-      prj_set_item_aside(project, item, why, item->told ? NULL : PRJ_THEY_STAY))
-    return;
+  if (is_unsaved_too(project, item) || is_saved(project, item)) return FATE_NOTHING;
+  if (prj_set_item_aside(project, item, why, item->told ? NULL : PRJ_THEY_STAY)) return FATE_COPIED;
   item->told = true;
   prj_draft_hold(project, item);
+  return FATE_NOTHING;
 }
 
 void prj_draft_settle(spfx_project *project, bool quiet) {
@@ -147,15 +154,26 @@ static uint64_t look_at_waiting(const spfx_project *project, const prj_draft_ite
   return seen;
 }
 
-// Puts an item back into a project that has been open for a while.
-static void bring_back(spfx_project *project, prj_draft_item *item) {
+// Puts an item back, or else copies it or lets it wait.
+static fate put_back(spfx_project *project, prj_draft_item *item) {
+  const prj_draft_state *state = prj_draft_state_of(project);
+  spfx_id doc = item->doc;
+  int held = state->held.count;
+  if (prj_draft_put_back(project, item)) // The file may say the same by now.
+    return spfx_store_dirty(project->store, doc) ? FATE_BACK : FATE_NOTHING;
+  return state->held.count > held ? FATE_NOTHING : FATE_COPIED;
+}
+
+// The same in a project that has been open for a while.
+static fate bring_back(spfx_project *project, prj_draft_item *item) {
   if (prj_draft_unread(project, item)) { // Asked first, so that nothing is said each time.
     prj_draft_state_of(project)->waiting_unread = true;
     prj_draft_hold(project, item);
-    return;
+    return FATE_NOTHING;
   }
   spfx_id doc = item->doc;
-  if (!prj_draft_put_back(project, item)) return;
+  fate became = put_back(project, item);
+  if (became != FATE_BACK) return became;
   prj_event(project, SPFX_PROJECT_RELOADED, doc);
   const char *path = spfx_store_path(project->store, doc);
   bas_report(project->diag,
@@ -165,6 +183,7 @@ static void bring_back(spfx_project *project, prj_draft_item *item) {
                          .path = path,
                          .asset = doc},
              "Your unsaved changes to %s are back.", path ? path : "a document");
+  return FATE_BACK;
 }
 
 static void note_waiting(const spfx_project *project, prj_draft_state *state) {
@@ -223,36 +242,67 @@ static void pass_on_notes(spfx_project *project, const prj_draft *draft) {
 }
 
 // Deals with an item from a list. `seen` has the documents that a list before it had something to say of.
-static void take_item(spfx_project *project, prj_draft_state *state, const char *older, prj_draft_item *item,
-                      bas_map *seen) {
-  if (older) {
-    set_older(project, item, older);
-    return;
-  }
-  if (item->older || bas_map_get(seen, item->doc.value, NULL) || is_newer_here(project, item)) {
-    set_older(project, item, REPLACED);
-    return;
-  }
+static fate take_item(spfx_project *project, const prj_draft_state *state, const char *older,
+                      prj_draft_item *item, bas_map *seen) {
+  if (older) return set_older(project, item, older);
+  if (item->older || bas_map_get(seen, item->doc.value, NULL) || is_newer_here(project, item))
+    return set_older(project, item, REPLACED);
   bas_map_set(seen, item->doc.value, 1);
-  if (state->closing)
-    prj_draft_hold(project, item);
-  else if (state->opened)
-    bring_back(project, item);
-  else
-    prj_draft_put_back(project, item);
+  if (!state->closing) return state->opened ? bring_back(project, item) : put_back(project, item);
+  prj_draft_hold(project, item); // The next open puts it back, and passes on what is said of it now.
+  return FATE_BACK;
+}
+
+// Says that edits came from another folder, or that one had dealt with them.
+static void say_where(const spfx_project *project, const prj_draft *draft, fate best) {
+  if (draft->lent && best == FATE_BACK)
+    bas_report(
+        project->diag,
+        (spfx_diag){.severity = SPFX_WARNING,
+                    .code = "project.kept-changes",
+                    .hint = "That happens if the folder was moved or replaced, or can't be found. Look them "
+                            "over, then save. That folder keeps them too, if it comes back."},
+        "The unsaved changes made in \"%s\" were put back here.", draft->root);
+  else if (draft->lent && best == FATE_COPIED)
+    bas_report(project->diag,
+               (spfx_diag){.severity = SPFX_WARNING,
+                           .code = "project.kept-changes-elsewhere",
+                           .hint = "They are not put back, but copied to " PRJ_BACKUP_FOLDER "."},
+               "There are other unsaved changes to this project too, made in \"%s\".", draft->root);
+  else if (draft->dealt_in && best == FATE_BACK)
+    bas_report(project->diag,
+               (spfx_diag){.severity = SPFX_WARNING,
+                           .code = "project.kept-changes",
+                           .hint = "Whether they were saved or taken back there isn't known here. Look them "
+                                   "over, then save them or take them back."},
+               "The unsaved changes made here were put back, although they had been dealt with in \"%s\".",
+               draft->dealt_in);
+}
+
+// Whether two lists would have the same said of them.
+static bool same_words(const prj_draft *a, const prj_draft *b) {
+  const char *x = a->lent ? a->root : a->dealt_in, *y = b->lent ? b->root : b->dealt_in;
+  return a->lent == b->lent && x && y && !strcmp(x, y);
 }
 
 static void take_over(spfx_project *project, prj_draft_state *state, prj_drafts *lists) {
   bas_map seen;
+  const prj_draft *said = NULL; // Of what was put back last.
   bas_map_init(&seen, project->allocator);
   for (int i = 0; i < lists->count; i++) {
     prj_draft *draft = &lists->items[i];
     pass_on_notes(project, draft);
     if (!project->focus.value) project->focus = draft->focus;
-    for (int k = 0; k < draft->items.count; k++)
-      take_item(project, state, draft->older, &draft->items.items[k], &seen);
-    prj_draft_free(project->allocator, draft);
+    fate best = FATE_NOTHING;
+    for (int k = 0; k < draft->items.count; k++) {
+      fate became = take_item(project, state, draft->older, &draft->items.items[k], &seen);
+      best = BAS_MAX(best, became);
+    }
+    if (best == FATE_BACK && said && same_words(said, draft)) continue;
+    say_where(project, draft, best);
+    if (best == FATE_BACK) said = draft;
   }
+  for (int i = 0; i < lists->count; i++) prj_draft_free(project->allocator, &lists->items[i]);
   BAS_ARRAY_FREE(project->allocator, lists);
   bas_map_free(&seen);
   note_waiting(project, state);
@@ -316,7 +366,8 @@ static tls_os_status take_lock(const spfx_project *project, prj_draft_state *sta
   return status == TLS_OS_OK ? os->lock(os->user, project->user_dir, state->lock_name, &state->lock) : status;
 }
 
-// The file goes with the lock, so that they don't pile up.
+// The file goes with the lock. After a crash it stays, empty, until a window has the claim under the same
+// name.
 static void drop_lock(const spfx_project *project, prj_draft_state *state) {
   const tls_os *os = &project->os;
   if (!state->lock) return;
@@ -326,7 +377,8 @@ static void drop_lock(const spfx_project *project, prj_draft_state *state) {
 }
 
 // Whether the disk at the project's path has another number than when it was opened. It may be the same one,
-// mounted anew, or another. So whose the lists are that were written there since can't be told.
+// mounted anew, or another. So whose the lists are that were written there since can't be told, and what is
+// unsaved goes into a list apart.
 static bool is_on_another_disk(const spfx_project *project) {
   tls_os_info info;
   return project->os.info(project->os.user, project->root, "", &info) == TLS_OS_OK &&
@@ -340,11 +392,8 @@ bool prj_draft_claim(spfx_project *project) {
   state->elsewhere = false;
   if (!project->user_dir) return false; // Which was said when it was looked for.
   state->tried_ns = clock_of(project);
-  if (state->opened && is_on_another_disk(project)) {
-    state->unclaimed =
-        "were not kept for the next start, because the project's disk was changed while it was open";
-    return false;
-  }
+  // While its folder is away nothing can be put back. At the close that doesn't matter: all goes into a list.
+  if (state->opened && (state->closing ? is_on_another_disk(project) : !prj_in_place(project))) return false;
   tls_os_status status = take_lock(project, state);
   if (status != TLS_OS_OK) {
     state->elsewhere = status == TLS_OS_BUSY;

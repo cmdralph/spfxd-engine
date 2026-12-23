@@ -9,9 +9,10 @@ way to lose a change in that, because two lists can't tell which of them is newe
 is nothing to merge.
 
 **Where it doesn't hold.** Two computers that share a user folder, and windows between which the project's ID or its
-disk's number changed, each have a lock of their own. So every list names those that were dealt with, and of two that
-nothing names the newer one counts, while the other is copied with a message. One lock for both computers was tried. It
-also locked out a copy on another disk that has nothing to do with this one.
+disk's number changed, each have a lock of their own. So every list names those that were dealt with. Of two that
+nothing names the one with the higher turn counts, and of two with one turn the newer one. The other is copied with a
+message. One lock for both computers was tried. It also locked out a copy on another disk that has nothing to do with
+this one.
 
 **Cost.** Unsaved work in a second window isn't put back by itself at the next start: it is a copy that a person has to
 look for. Saving there avoids that, and the message says so.

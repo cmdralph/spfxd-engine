@@ -361,5 +361,6 @@ void prj_draft_free(spfx_allocator a, prj_draft *draft) {
   prj_draft_notes_free(a, draft);
   BAS_ARRAY_FREE(a, &draft->taken);
   if (draft->root) bas_free(a, draft->root, strlen(draft->root) + 1);
+  if (draft->dealt_in) bas_free(a, draft->dealt_in, strlen(draft->dealt_in) + 1);
   *draft = (prj_draft){0};
 }

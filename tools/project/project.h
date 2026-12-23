@@ -442,6 +442,7 @@ typedef struct prj_draft {
   // Not in the bytes.
   const char *older; // Why all its items are only to be copied, as in prj_set_aside. NULL if they aren't.
   bool lent;         // It is another folder's.
+  char *dealt_in; // Another folder that had dealt with it and is away. Its edits are put back all the same.
 } prj_draft;
 
 // Told of each item that the list can't hold, with why: it ends a sentence that begins "Your unsaved changes

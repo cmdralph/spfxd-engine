@@ -224,3 +224,105 @@ TEST(a_list_apart_that_cannot_be_removed_does_not_undo_newer_edits) {
   CHECK_INT(drafts(&f), 0);
   fixture_end(&f);
 }
+
+// ---- A folder that is away for a moment ----
+
+// The first window closes just then, so its edits are in a list apart. The second waits with the claim until
+// it can put them back.
+TEST(a_window_takes_over_only_while_its_folder_is_there) {
+  for (int way = 0; way < 4; way++) {
+    bool loaded = way & 1, one_disk = way & 2;
+    fixture f, second;
+    odd_os os;
+    two_places(&f, &os, "windows-away");
+    if (one_disk) os.disks[0] = NULL; // Then what is above the folder is on its disk.
+    open_keeping(&f);
+    second = f;
+    open_keeping(&second);
+    if (loaded) CHECK_INT(value_of(&second, "speed"), 1);
+    set(&f, "speed", 7);
+    second.said[0] = draft_heard[0] = 0;
+    rename_in(&f, "a", "off");
+    fixture_close(&f);
+    for (int i = 0; i < 2; i++) {
+      os.clock_ns += 2000000000;
+      spfx_project_update(second.project);
+      CHECK_STR(second.said, "");
+      CHECK(!spfx_project_keeps_unsaved(second.project));
+    }
+    rename_in(&f, "off", "a");
+    os.clock_ns += 2000000000;
+    look_again(&second);
+    CHECK(spfx_project_keeps_unsaved(second.project));
+    CHECK_INT(value_of(&second, "speed"), 7);
+    CHECK(dirty(&second));
+    CHECK_STR(second.said, " project.kept-changes-back ");
+    fixture_end(&second);
+  }
+}
+
+// At its close it takes over all the same, because everything goes into its list anyway.
+TEST(the_last_window_that_closes_while_the_folder_is_away_leaves_one_list) {
+  fixture f, second;
+  odd_os os;
+  two_places(&f, &os, "windows-last-away");
+  os.disks[0] = NULL; // Then what is above the folder is on its disk.
+  open_keeping(&f);
+  second = f;
+  open_keeping(&second);
+  set(&f, "speed", 7);
+  set_in(&second, TWO_ID, "speed", 5);
+  rename_in(&f, "a", "off");
+  fixture_close(&f);
+  fixture_close(&second);
+  CHECK_INT(drafts(&f), 1);
+  rename_in(&f, "off", "a");
+  CHECK(open_shows(&f, 7));
+  CHECK_INT(value_in(&f, TWO_ID, "speed"), 5);
+  CHECK_STR(f.said, "");
+  fixture_end(&f);
+}
+
+// It can't copy anything into the folder then, so all goes into a list, and nothing is lost that one would
+// have to speak of.
+TEST(a_second_window_that_closes_while_the_folder_is_away_keeps_its_edits) {
+  fixture f, second;
+  odd_os os;
+  two_places(&f, &os, "windows-second-away");
+  open_keeping(&f);
+  second = f;
+  open_keeping(&second);
+  set_in(&second, TWO_ID, "speed", 5);
+  second.said[0] = 0;
+  rename_in(&f, "a", "off");
+  fixture_close(&second);
+  CHECK_STR(second.said, "");
+  rename_in(&f, "off", "a");
+  fixture_close(&f);
+  open_keeping(&f);
+  CHECK_INT(value_in(&f, TWO_ID, "speed"), 5);
+  CHECK(dirty_in(&f, TWO_ID));
+  CHECK_STR(f.said, "");
+  fixture_end(&f);
+}
+
+// Then it is lost, and the next open says so.
+TEST(a_second_window_that_can_keep_nothing_says_so) {
+  fixture f, second;
+  odd_os os;
+  two_places(&f, &os, "windows-second-nowhere");
+  open_keeping(&f);
+  second = f;
+  open_keeping(&second);
+  set_in(&second, TWO_ID, "speed", 5);
+  second.said[0] = draft_heard[0] = 0;
+  rename_in(&f, "a", "off");
+  os.held = "drafts/";
+  os.held_firmly = true;
+  fixture_close(&second);
+  CHECK(said(&second, "project.kept-changes-aside"));
+  CHECK(heard_words("can't be written to your user folder"));
+  os.held = NULL;
+  rename_in(&f, "off", "a");
+  fixture_end(&f);
+}

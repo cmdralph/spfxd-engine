@@ -308,17 +308,14 @@ static int listed(prj_draft_item *items, int count) {
 }
 
 TEST(the_list_holds_nothing_that_it_would_not_read) {
-  size_t most = PRJ_MAX_TEXT;
-  uint8_t *text = calloc(most + 1, 1);
-  CHECK(text != NULL);
   char type[64], path[TLS_PATH_MAX + 2];
-  const prj_draft_item good = {.doc = {2}, .type = type, .path = path, .mine = {text, 3}};
+  uint8_t text[] = "abc";
+  prj_draft_item item = {.doc = {2}, .type = type, .path = path, .mine = {text, 3}};
   memset(type, 't', sizeof(type));
   type[31] = 0;
   memset(path, 'p', sizeof(path));
   for (int i = 100; i < TLS_PATH_MAX; i += 100) path[i] = '/';
   path[TLS_PATH_MAX] = 0;
-  prj_draft_item item = good;
   CHECK_INT(listed(&item, 1), 1); // At the longest.
   path[TLS_PATH_MAX] = 'p';
   path[TLS_PATH_MAX + 1] = 0;
@@ -335,7 +332,15 @@ TEST(the_list_holds_nothing_that_it_would_not_read) {
   snprintf(path, sizeof(path), "b");
   item.doc.value = 0;
   CHECK_INT(listed(&item, 1), 0);
-  item = good;
+}
+
+TEST(the_list_holds_texts_only_up_to_the_longest) {
+  size_t most = PRJ_MAX_TEXT;
+  uint8_t *text = calloc(most + 1, 1);
+  CHECK(text != NULL);
+  char type[] = "scene", path[] = "b";
+  const prj_draft_item good = {.doc = {2}, .type = type, .path = path, .mine = {text, 3}};
+  prj_draft_item item = good;
   item.base = (tls_os_data){text, most + 1};
   CHECK_INT(listed(&item, 1), 1); // Never saved, so there is no base to write.
   item.based = true;

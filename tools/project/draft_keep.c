@@ -230,7 +230,7 @@ static void keep(keeping *k, bool closing) {
   gather_unsaved(k);
   if (claimed)
     prj_draft_settle(project, k->quiet);
-  else
+  else if (prj_in_place(project)) // Else there is nowhere to copy them to, and a list apart keeps them.
     copy_unsaved(k, state->unclaimed, PRJ_THEY_STAY);
   for (int i = 0; i < state->held.count; i++)
     BAS_PUSH(project->allocator, &k->draft.items, state->held.items[i]);

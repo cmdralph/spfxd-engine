@@ -319,9 +319,8 @@ static void settle(model *m, int w, bool written) {
   }
 }
 
-// A window that knows the folder or its disk by another number, on the other computer or from before that
-// changed, has a claim of its own. If it takes in the lists now, it can't know what others replaced but
-// haven't written down.
+// A window that knows the folder or its disk by another number has a claim of its own. If it takes in the
+// lists now, it can't know what others replaced but haven't written down.
 static void share(model *m, int w) {
   for (int i = 0; i < m->next; i++) {
     value *v = &m->values[i];
@@ -389,10 +388,11 @@ static bool is_of_this(const model *m, int w, const seen_list *list) {
           find_place(list->draft.root, &mount, &name) && m->mounted[mount]);
 }
 
-// Whether a list holds a value that a window may still put back though it was taken back somewhere. That is
-// so if no list says that it was dealt with, and the window says whose it is. One of this folder may also be
-// named by another folder, since that may have been a copy. Anything else must not return, whatever is said.
-static bool may_come(const model *m, int w, int slot, int number, bool lent) {
+// Whether a list holds a value that a window may still put back though it was taken back somewhere: if no
+// list says that it was dealt with, and it is said whose it is or who had dealt with it. One of this folder
+// may also be named by another one, since that may have been a copy. Anything else must not return, whatever
+// is said.
+static bool may_come(const model *m, int w, int slot, int number, bool said) {
   for (int i = 0; i < m->lists.count; i++) {
     const seen_list *list = &m->lists.items[i];
     bool ours = is_of_this(m, w, list), named = false, settled = false;
@@ -403,7 +403,7 @@ static bool may_come(const model *m, int w, int slot, int number, bool lent) {
       named = true;
       settled |= !ours || is_of_this(m, w, by);
     }
-    if (!settled && (named || lent)) return true;
+    if (!settled && (named || said)) return true;
   }
   return false;
 }
@@ -413,10 +413,10 @@ static bool may_come(const model *m, int w, int slot, int number, bool lent) {
 static void look(model *m, int w, bool opened) {
   read_disk(m);
   share(m, w);
-  bool lent = strstr(m->heard, "are here now, because that folder is gone");
+  bool lent = strstr(m->heard, "were put back here."), dealt = strstr(m->heard, "had been dealt with in");
   for (int slot = 0; slot < SLOTS; slot++) {
     int now = value_at(m, w, slot), before = opened ? m->disk[slot] : m->shown[w][slot];
-    bool silent = now != m->disk[slot] && !lent && !strstr(m->heard, paths[slot / KEYS]);
+    bool silent = now != m->disk[slot] && !lent && !dealt && !strstr(m->heard, paths[slot / KEYS]);
     m->shown[w][slot] = now;
     if (now == before) continue;
     note(m, "(%d->%d%s)", before, now, now != m->disk[slot] ? "*" : "");
@@ -424,8 +424,8 @@ static void look(model *m, int w, bool opened) {
     bool again = m->values[before].typed_over && before == m->disk[slot];
     if (silent && !again && m->values[now].turn < m->values[before].turn)
       fail(m, "window %d shows %d in slot %d, and nothing was said of %d", w, now, slot, before);
-    if (now != m->disk[slot] && !m->values[now].wanted && !m->values[now].may_return &&
-        !may_come(m, w, slot, now, lent))
+    bool returns = now != m->disk[slot] && !m->values[now].wanted && !m->values[now].may_return;
+    if (returns && (silent || !may_come(m, w, slot, now, lent || dealt)))
       fail(m, "window %d shows %d in slot %d, which was taken back", w, now, slot);
     m->values[now].may_return = true; // The person was told, and may well save it.
   }
@@ -456,11 +456,10 @@ static void free_lists(model *m) {
 // somewhere else.
 static void check_lists(model *m, int w) {
   spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
-  const char *user = m->window[0].user;
   model old = {.lists = {m->lists.items, m->lists.count, m->lists.capacity}};
   tls_os_list found;
   memset(&m->lists, 0, sizeof(m->lists));
-  if (m->inner.list(NULL, user, "drafts", NULL, heap, &found) == TLS_OS_OK)
+  if (m->inner.list(NULL, m->window[0].user, "drafts", NULL, heap, &found) == TLS_OS_OK)
     for (int i = 0; i < found.count; i++) {
       const char *path = found.items[i].path;
       if (!is_list(path)) continue;
@@ -468,7 +467,7 @@ static void check_lists(model *m, int w) {
       for (int k = 0; k < old.lists.count; k++)
         if (old.lists.items[k].number == list.number) list.folder = old.lists.items[k].folder;
       tls_os_data data;
-      CHECK_INT(m->inner.read_file(NULL, user, path, PRJ_DRAFT_LIMIT, heap, &data), TLS_OS_OK);
+      CHECK_INT(m->inner.read_file(NULL, m->window[0].user, path, PRJ_DRAFT_LIMIT, heap, &data), TLS_OS_OK);
       CHECK(prj_draft_decode(heap, data.bytes, data.size, &list.draft));
       tls_os_data_free(heap, &data);
       BAS_PUSH(heap, &m->lists, list);
@@ -547,10 +546,6 @@ static void save(model *m, int w) {
   look(m, w, false);
 }
 
-static void write_file(model *m, const char *path, const char *text) {
-  put_bytes(m->files, path, text, strlen(text));
-}
-
 static void change_outside(model *m, int scene) {
   char text[256];
   int first = scene * KEYS, slot = first + pick(m, KEYS);
@@ -560,7 +555,7 @@ static void change_outside(model *m, int scene) {
   choose(m, m->disk[slot]);
   note(m, " outside%d=%d", slot, m->disk[slot]);
   snprintf(text, sizeof(text), "%sspeed = %d\nsize = %d\n", heads[scene], m->disk[first], m->disk[first + 1]);
-  write_file(m, paths[scene], text);
+  put_bytes(m->files, paths[scene], text, strlen(text));
 }
 
 static void update(model *m, int w) {
@@ -654,7 +649,7 @@ static void change_id(model *m) {
   note(m, " <id %d>", m->other_id);
   snprintf(text, sizeof(text), "spfx = \"project 1\"\nid = \"%s\"\nname = \"Test\"\n",
            m->other_id ? "1fv4dk79q9g9" : PROJECT_ID);
-  write_file(m, PRJ_FILE, text);
+  put_bytes(m->files, PRJ_FILE, text, strlen(text));
 }
 
 // What happens in a run.
@@ -694,8 +689,7 @@ static void step(model *m, const theme *t) {
   if (crashes) crash(m, w);
   read_disk(m);
   check_lists(m, w);
-  // What was written before the save may still say that this is unsaved. It ends once a window sees that the
-  // file says the same, but another program may change that first.
+  // What was written before the save may say that this is unsaved, until a window sees that the file has it.
   for (int slot = 0; slot < SLOTS && crashes; slot++)
     for (int i = 0; i < m->lists.count; i++)
       if (!m->lists.items[i].dealt_with && holds(&m->lists.items[i].draft, slot, m->disk[slot]))
@@ -728,9 +722,9 @@ static void check_all(model *m, const theme *t) {
     if (dirty_in(&m->window[0], ids[s])) fail(m, "scene %d is unsaved after the last save", s);
   if (*m->heard) fail(m, "something is said again");
   close_window(m, 0);
-  bool lent = t->travels || m->changes_id; // Lists of other folders stay.
   check_lists(m, 0);
-  if (!lent && m->lists.count) fail(m, "%d lists are left", m->lists.count);
+  if (!t->travels && !m->changes_id && m->lists.count) // Else those of other folders stay.
+    fail(m, "%d lists are left", m->lists.count);
 }
 
 static bool run(uint64_t seed) {
@@ -750,7 +744,7 @@ static bool run(uint64_t seed) {
     char text[256];
     snprintf(text, sizeof(text), "%sspeed = %d\nsize = %d\n", heads[s], m->disk[s * KEYS],
              m->disk[s * KEYS + 1]);
-    write_file(m, paths[s], text);
+    put_bytes(m->files, paths[s], text, strlen(text));
   }
   for (int i = 0; i < MOUNTS; i++) // So that the system can tell what their full paths are.
     for (int k = 0; k < 2; k++) {
@@ -778,11 +772,28 @@ static bool run(uint64_t seed) {
   return good;
 }
 
-// SPFX_TEST_SEEDS plays more of them, from SPFX_TEST_FROM on, and SPFX_TEST_SEED only one.
-TEST(random_windows_never_lose_a_value) {
-  const char *more = getenv("SPFX_TEST_SEEDS"), *one = getenv("SPFX_TEST_SEED"),
-             *from = getenv("SPFX_TEST_FROM");
-  int first = one ? atoi(one) : from ? atoi(from) : 0, runs = more ? atoi(more) : RUNS;
-  for (int i = first; i < first + runs || one; i++)
-    if (!run((uint64_t)i) || one) break;
+// Three tests, because they take the longest and the parts of the program (test_main.c) run side by side:
+// their names follow each other, so each is in another part. If SPFX_TEST_SEEDS, SPFX_TEST_FROM or
+// SPFX_TEST_SEED says how many to play, from which on or which one, the first does that and the others
+// nothing.
+static void play(int third) {
+  const char *many = getenv("SPFX_TEST_SEEDS"), *from = getenv("SPFX_TEST_FROM"),
+             *one = getenv("SPFX_TEST_SEED");
+  bool chosen = many || from || one;
+  int first = one ? atoi(one) : from ? atoi(from) : chosen ? 0 : third * (RUNS / 3);
+  int runs = one ? 1 : many ? atoi(many) : chosen ? RUNS : RUNS / 3;
+  for (int i = first; i < first + runs && (!chosen || !third); i++)
+    if (!run((uint64_t)i)) break;
+}
+
+TEST(random_windows_never_lose_a_value_1) {
+  play(0);
+}
+
+TEST(random_windows_never_lose_a_value_2) {
+  play(1);
+}
+
+TEST(random_windows_never_lose_a_value_3) {
+  play(2);
 }

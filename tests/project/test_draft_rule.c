@@ -76,6 +76,7 @@ TEST(older_edits_that_were_saved_are_no_news) {
   CHECK(open_shows(&f, 7));
   CHECK(!backed_up(&f, "speed = 9"));
   CHECK(!said(&f, "project.kept-changes-aside"));
+  CHECK(!heard_words("There are other unsaved changes"));
   fixture_end(&f);
 }
 

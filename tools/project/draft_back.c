@@ -96,6 +96,8 @@ static bool take_in(spfx_project *project, prj_file *file, const prj_draft_item 
   file->hash = tls_sha256_of(item->base.bytes, item->base.size);
   prj_take taken = prj_take_in(project, file, disk->bytes, disk->size);
   if (taken == PRJ_TAKE_DAMAGED || taken == PRJ_TAKE_LATER) return false;
+  // The file had the edits already, for example from a save that a crash cut off.
+  if (!spfx_store_dirty(project->store, item->doc)) return true;
   bas_report(project->diag,
              (spfx_diag){.severity = SPFX_WARNING,
                          .code = "project.kept-changes",
