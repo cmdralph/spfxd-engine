@@ -13,6 +13,34 @@ static spfx_id open_scene(fixture *f, const char *text) {
   return fixture_load(f, "a.scene.toml", text);
 }
 
+TEST(the_comment_above_an_object_is_read_without_its_marks) {
+  fixture f;
+  spfx_id doc =
+      open_scene(&f, HEAD "\n# About everything.\n\n  #Two trees,\t\r\n#\n#  a bird\xC3\xA9 \n"
+                          "[entity." A "] # Not this.\nname = \"A\"\n" E(B) "# Nor this.\nname = \"B\"\n");
+  spfx_at first = AT(doc, A), second = AT(doc, B);
+  static const char wanted[] = "Two trees,\n\n a bird\xC3\xA9";
+  const size_t length = sizeof(wanted) - 1;
+  char out[64];
+  CHECK_INT(spfx_doc_comment(f.store, first, out, sizeof(out)), length);
+  CHECK_STR(out, wanted);
+  // Whatever room there is, it ends in a zero byte and never inside a letter.
+  for (size_t size = 1; size <= length + 1; size++) {
+    memset(out, 'x', sizeof(out));
+    CHECK_INT(spfx_doc_comment(f.store, first, out, size), length);
+    size_t cut = size - 1 - (size == length);
+    CHECK_INT(strlen(out), cut);
+    CHECK(!memcmp(out, wanted, cut));
+    CHECK(out[size] == 'x');
+  }
+  CHECK_INT(spfx_doc_comment(f.store, first, NULL, 0), length);
+  CHECK_INT(spfx_doc_comment(f.store, second, out, sizeof(out)), 0);
+  CHECK_STR(out, "");
+  CHECK_INT(spfx_doc_comment(f.store, AT(doc, C), out, sizeof(out)), 0);
+  CHECK_INT(spfx_doc_comment(f.store, (spfx_at){doc}, out, sizeof(out)), 0);
+  fixture_stop(&f);
+}
+
 TEST(edit_set_replaces_only_the_value) {
   fixture f;
   spfx_id doc = open_scene(&f, HEAD E(A) "# Far.\nlight.range   =  6.0   # metres\nother = 1\n");
