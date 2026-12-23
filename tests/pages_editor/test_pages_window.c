@@ -132,6 +132,8 @@ TEST(finding_takes_its_field_from_the_list_and_rests_on_whole_rows) {
   if (!desk_open(&d, "find-rows", LOOK_PAGES, LOOK_LIGHT, 1)) return;
   spfx_rect scene, after, field, list, one;
   CHECK(desk_find(&d, "scene", &scene));
+  desk_select(&d, "Far coin"); // At the end of the list, which is scrolled there.
+  desk_frames(&d, 30);
   desk_do(&d, LOOK_DO_FIND);
   desk_type(&d, "a"); // More than fit.
   desk_frames(&d, 20);

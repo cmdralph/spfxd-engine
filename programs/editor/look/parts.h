@@ -453,6 +453,7 @@ struct look {
   bool index_go;         // It gets the keyboard with this build.
   float index_scroll;    // How far the index is scrolled,
   double index_still;    // and since when, by look.clock, it hasn't moved.
+  char index_typed[64];  // What it was last filtered by.
   struct {               // Where the columns of the index were laid out, for what is dragged over them.
     spfx_ui_id box, list;
     spfx_vec2 origin; // Of the first column's first row, also while that is scrolled away.

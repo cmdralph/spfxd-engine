@@ -3,6 +3,7 @@
 #include "look/parts.h"
 
 #include <ctype.h>
+#include <stdio.h>
 
 #define COLUMN_W 210.0f // Of a column, at least.
 #define STEP     20.0f  // For each level.
@@ -276,6 +277,17 @@ static void settle(look *l) {
   spfx_ui_invalidate(l->ui, l->screen);
 }
 
+// Another thing is looked for: the matches are read from the first, wherever the list was before.
+static void from_the_first(look *l, spfx_ui_id list) {
+  if (!strcmp(l->index_typed, l->filter)) return;
+  snprintf(l->index_typed, sizeof(l->index_typed), "%s", l->filter);
+  if (!l->filter[0]) return; // The whole list shows what is chosen again, which follow() sees to.
+  spfx_ui_list_reveal(l->ui, list, 0);
+  l->index_shows = look_node_id(l->chosen);
+  l->index_seen = false;
+  spfx_ui_invalidate(l->ui, l->screen);
+}
+
 static void follow(look *l, const spfx_ui_id *ids, int64_t rows) {
   spfx_ui_id list = l->index_at.list;
   spfx_rect box = spfx_ui_rect_of(l->ui, list);
@@ -390,7 +402,8 @@ void look_index(look *l, float width, float height) {
   arrive(l, spfx_ui_get_signal(l->ui, l->index_at.list)); // Where Tab and the shortcut for the list lead.
   settle(l);
   follow(l, ids, (int64_t)rows);
-  if (l->index_go && count) { // The row the keyboard goes to may not be built yet.
+  from_the_first(l, l->index_at.list); // After follow(), whose wish this overrules.
+  if (l->index_go && count) {          // The row the keyboard goes to may not be built yet.
     spfx_ui_list_reveal(l->ui, l->index_at.list, (int64_t)(cursor_at(l) % rows));
     spfx_ui_invalidate(l->ui, l->screen);
   }
