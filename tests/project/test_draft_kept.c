@@ -117,6 +117,33 @@ TEST(edited_settings_outlive_their_own_file) {
   fixture_end(&f);
 }
 
+// Its settings are left at the old place, so the next save moves them.
+TEST(kept_settings_do_not_keep_a_renamed_file_from_being_saved) {
+  fixture f;
+  fixture_new(&f, "kept-settings-moved");
+  put(&f, "art/note.txt", "Drawn by hand.\n");
+  open_keeping(&f);
+  set_note(&f, "speed", 3);
+  set_note(&f, "weight", 1);
+  CHECK(spfx_project_save(f.project));
+  set_note(&f, "speed", 4);
+  fixture_close(&f);
+  char settings[1024];
+  snprintf(settings, sizeof(settings), "%s", text_of(&f, "art/note.txt.meta.toml"));
+  char *weight = strstr(settings, "weight = 1");
+  CHECK(weight != NULL);
+  if (weight) weight[9] = '2';
+  put(&f, "art/note.txt.meta.toml", settings);
+  move(&f, "art/note.txt", "text/letter.txt");
+  open_keeping(&f);
+  set(&f, "speed", 9);
+  CHECK(spfx_project_save(f.project));
+  CHECK_STR(text_of(&f, ONE), HEAD "speed = 9\n");
+  CHECK(strstr(text_of(&f, "text/letter.txt.meta.toml"), "weight = 2") != NULL);
+  CHECK(strstr(text_of(&f, "text/letter.txt.meta.toml"), "speed = 4") != NULL);
+  fixture_end(&f);
+}
+
 TEST(edits_of_an_empty_script_come_back) {
   fixture f;
   fixture_new(&f, "kept-script");
