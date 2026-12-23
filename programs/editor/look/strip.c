@@ -65,9 +65,9 @@ static const char *head_words(look *l) {
 
 // Words on one line, cut where the row ends, with all of them in the tooltip then. What tells that they are
 // cut is the room behind them, which is gone, so the row remembers it from the build before.
-static void words_of(look *l, spfx_ui_id row, const char *text, uint16_t style) {
+static void words_of(look *l, spfx_ui_id row, const char *id, const char *text, uint16_t style) {
   const bool *cut = spfx_ui_state(l->ui, row, sizeof(*cut));
-  spfx_ui_label(l->ui, text, &(spfx_ui_box){.id = "what", .style = style, .tip = cut && *cut ? text : NULL});
+  spfx_ui_label(l->ui, text, &(spfx_ui_box){.id = id, .style = style, .tip = cut && *cut ? text : NULL});
 }
 
 // The room behind them, up to what stands at the row's right end.
@@ -81,14 +81,21 @@ static void rest_of(look *l, spfx_ui_id row) {
 // The place as a link, at the right end. Plain words if there is nowhere to go.
 static void place(look *l, const ses_problem *p, size_t index) {
   if (!p->where || !p->where[0]) return;
-  bool goes = p->file.value || look_node_of(l, look_node_id(p->item));
+  const look_node *thing = look_node_of(l, look_node_id(p->item));
+  bool goes = thing || p->file.value;
   // In a box of its own, because a row takes what happens to its own boxes as meant for itself.
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "place", .layout = SPFX_UI_ROW, .align = SPFX_UI_CENTER});
   float small = spfx_ui_points(l->ui, SPFX_UI_N_TEXT_S);
   if (!goes)
     spfx_ui_label(l->ui, p->where, &(spfx_ui_box){.id = "where", .style = l->classes[LOOK_SMALL]});
-  else if (spfx_ui_button(l->ui, p->where,
-                          &(spfx_ui_box){.id = "go", .style = SPFX_UI_STYLE_LINK, .text_size = small}))
+  else if (spfx_ui_button(
+               l->ui, p->where,
+               &(spfx_ui_box){
+                   .id = "go",
+                   // Said as where any problem's way leads: "Show Signpost", "Open fox.luau".
+                   .label = look_text(l, thing ? "Show %s" : "Open %s", thing ? thing->row.name : p->where),
+                   .style = SPFX_UI_STYLE_LINK,
+                   .text_size = small}))
     look_ask(l, LOOK_DO_GO, index);
   spfx_ui_end(l->ui);
 }
@@ -114,7 +121,7 @@ static void sign_column(look *l, spfx_ui_icon icon, uint16_t style) {
 
 static void said(look *l, spfx_ui_id row, const ses_problem *p, size_t index) {
   sign_column(l, SPFX_UI_ICON_PROBLEM, l->classes[LOOK_ALARM]);
-  words_of(l, row, p->what, 0);
+  words_of(l, row, "what", p->what, 0);
   count(l, p);
   rest_of(l, row);
   place(l, p, index);
@@ -122,7 +129,7 @@ static void said(look *l, spfx_ui_id row, const ses_problem *p, size_t index) {
 
 static void remedy(look *l, spfx_ui_id row, const ses_problem *p, size_t index) {
   look_gap(l, SIGN_W);
-  if (p->hint) words_of(l, row, p->hint, SPFX_UI_STYLE_MUTED);
+  if (p->hint) words_of(l, row, "hint", p->hint, SPFX_UI_STYLE_MUTED);
   if (p->fix && l->play == SES_EDITING) {
     spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "ways", .layout = SPFX_UI_ROW, .align = SPFX_UI_CENTER});
     if (spfx_ui_button(l->ui, p->fix, &(spfx_ui_box){.id = "fix"})) look_ask(l, LOOK_DO_FIX, index);
@@ -137,7 +144,7 @@ static void printed(look *l, spfx_ui_id row, const ses_problem *p, size_t index)
                                .style = l->classes[LOOK_SMALL],
                                .width = SPFX_UI_PT(SIGN_W),
                                .flags = SPFX_UI_TABULAR});
-  words_of(l, row, p->what, SPFX_UI_STYLE_MUTED);
+  words_of(l, row, "what", p->what, SPFX_UI_STYLE_MUTED);
   count(l, p);
   rest_of(l, row);
   place(l, p, index);
@@ -169,18 +176,20 @@ static void add(line *out, size_t *count, size_t problem, part what) {
 // before printed. The newest comes first in both.
 static size_t lay_out(look *l, line *out) {
   size_t count = 0;
+  for (size_t i = l->problem_count; i-- > 0;) {
+    const ses_problem *p = &l->problems[i];
+    if (p->severity == SPFX_NOTE) continue;
+    add(out, &count, i, SAID);
+    if (p->hint || (p->fix && l->play == SES_EDITING)) add(out, &count, i, REMEDY);
+  }
+  // Then what was printed, play by play. The line that says when the last one began stands under its lines.
+  bool printed_any = l->problem_count > l->trouble_count;
   for (int earlier = 0; earlier < 2; earlier++) {
     for (size_t i = l->problem_count; i-- > 0;) {
       const ses_problem *p = &l->problems[i];
-      if (p->earlier != (earlier != 0)) continue;
-      if (p->severity == SPFX_NOTE) {
-        add(out, &count, i, PRINTED);
-        continue;
-      }
-      add(out, &count, i, SAID);
-      if (p->hint || (p->fix && l->play == SES_EDITING)) add(out, &count, i, REMEDY);
+      if (p->severity == SPFX_NOTE && p->earlier == (earlier != 0)) add(out, &count, i, PRINTED);
     }
-    if (!earlier && ses_played_at(l->ses) >= 0) add(out, &count, 0, PLAYED);
+    if (!earlier && printed_any && ses_played_at(l->ses) >= 0) add(out, &count, 0, PLAYED);
   }
   return count;
 }
@@ -272,7 +281,7 @@ static void head(look *l) {
                                        .icon = newest ? SPFX_UI_ICON_PROBLEM : SPFX_UI_ICON_CHECK,
                                        .style = unseen ? l->classes[LOOK_ALARM] : SPFX_UI_STYLE_MUTED,
                                        .role = SPFX_UI_ROLE_HIDDEN});
-    words_of(l, row, newest ? newest->what : "No problems",
+    words_of(l, row, "what", newest ? newest->what : "No problems",
              unseen ? l->classes[LOOK_ALARM] : SPFX_UI_STYLE_MUTED);
     rest_of(l, row);
     if (newest && newest->fix && l->play == SES_EDITING &&
@@ -287,6 +296,8 @@ static void head(look *l) {
                               .icon = l->strip_open ? SPFX_UI_ICON_CHEVRON_DOWN : SPFX_UI_ICON_CHEVRON_RIGHT,
                               .style = SPFX_UI_STYLE_MUTED,
                               .role = SPFX_UI_ROLE_HIDDEN});
+  // So that the chevron ends where the places of the rows end, which leave room for the scroll bar.
+  look_gap(l, BAR_ROOM - spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S));
   spfx_ui_end(l->ui);
   if (!spfx_ui_get_signal(l->ui, row).activated) return;
   l->strip_open = !l->strip_open;

@@ -48,34 +48,27 @@ static panels widths_for(const look *l, float window) {
 }
 
 // A divider that keeps what a person drags it to, and forgets it on a double click.
-static void divider(look *l, const char *name, spfx_ui_align panel, float now, float *kept, float least,
+static void divider(look *l, const char *name, spfx_ui_align panel, float *kept, float now, float least,
                     float most) {
-  float size = now;
-  spfx_ui_splitter(l->ui, name, panel, &size, least, fmaxf(most, least));
-  bool twice = spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui)).double_clicked;
-  if (!twice && size == now) return;
-  *kept = twice ? 0 : size;
-  spfx_ui_invalidate(l->ui, l->screen); // What was built before the divider is as wide as it was.
+  float before = *kept;
+  look_divider(l, name, panel, kept, now, least, fmaxf(most, least));
+  if (*kept != before) spfx_ui_invalidate(l->ui, l->screen); // What was built before it has the old size.
 }
 
 // ---- Top ----
 
-// "0:12", "1:02:03" from an hour on, and with tenths while it is paused.
-static const char *play_time(look *l) {
-  long long tenths = (long long)floor(ses_play_time(l->ses) * 10 + 1e-6), seconds = tenths / 10;
-  long long hours = seconds / 3600, minutes = seconds / 60 % 60;
-  const char *out = hours ? look_text(l, "%lld:%02lld:%02lld", hours, minutes, seconds % 60)
-                          : look_text(l, "%lld:%02lld", minutes, seconds % 60);
-  return l->play == SES_PAUSED ? look_text(l, "%s.%lld", out, tenths % 10) : out;
-}
-
+// "Unsaved", or "Playing a copy 0:12": the words and the time in boxes of their own, so that the words are
+// found as in the other arrangements. The gap between them is as wide as a space.
 static void state_word(look *l) {
-  const char *word = l->play != SES_EDITING ? look_text(l, "Playing a copy %s", play_time(l))
-                     : ses_unsaved(l->ses)  ? "Unsaved"
-                                            : NULL;
-  if (!word) return;
-  spfx_ui_label(l->ui, word,
-                &(spfx_ui_box){.id = "state", .style = l->classes[LOOK_SMALL], .flags = SPFX_UI_TABULAR});
+  bool playing = l->play != SES_EDITING;
+  if (!playing && !ses_unsaved(l->ses)) return;
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "state", .layout = SPFX_UI_ROW, .gap = LOOK_TOKEN(SPACE_XS)});
+  spfx_ui_label(l->ui, playing ? "Playing a copy" : "Unsaved",
+                &(spfx_ui_box){.id = "word", .style = l->classes[LOOK_SMALL]});
+  if (playing)
+    spfx_ui_label(l->ui, look_play_time(l),
+                  &(spfx_ui_box){.id = "time", .style = l->classes[LOOK_SMALL], .flags = SPFX_UI_TABULAR});
+  spfx_ui_end(l->ui);
 }
 
 // Which of the two things that may leave the top bar still fit beside Play, which stays in the middle. It is
@@ -132,12 +125,14 @@ static void top(look *l, float window) {
                                       .gap = SPFX_UI_PT(gap),
                                       .anchor = SPFX_UI_RIGHT});
   look_history(l);
-  look_gap(l, fmaxf(8 - 2 * gap, 0)); // With the gaps on both sides, 8.
+  float apart = fmaxf(8 - 2 * gap, 0); // With the gaps on both sides, 8 between two groups.
+  look_gap(l, apart);
   look_icon_button(l, SPFX_UI_ICON_GRID, NULL, LOOK_DO_GRID, l->grid);
   if (step)
     look_snap(l, true);
   else
     look_icon_button(l, SPFX_UI_ICON_SNAP, "Snap to steps", LOOK_DO_SNAP, ses_view_snap(l->ses) > 0);
+  look_gap(l, apart);
   bool deep = ses_view_get_mode(l->ses) == SES_VIEW_3D;
   if (spfx_ui_button(
           l->ui, deep ? "3D" : "2D",
@@ -147,6 +142,7 @@ static void top(look *l, float window) {
                          .flags = look_can(l, LOOK_DO_MODE, NULL) ? 0 : SPFX_UI_DISABLED}))
     look_ask(l, LOOK_DO_MODE, 0);
   look_zoom(l);
+  look_gap(l, apart);
   look_scene_more(l);
   spfx_ui_end(l->ui);
   spfx_ui_id view = spfx_ui_last_id(l->ui);
@@ -205,27 +201,20 @@ void look_bench(look *l) {
       &(spfx_ui_box){.id = "body", .layout = SPFX_UI_ROW, .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
   outline(l, wide.outline);
   float dividers = 2 * spfx_ui_points(l->ui, SPFX_UI_N_BORDER_W);
-  divider(l, "Width of the outline", SPFX_UI_START, wide.outline, &l->side[LOOK_BENCH][0], OUTLINE_LEAST,
+  divider(l, "Width of the outline", SPFX_UI_START, &l->side[LOOK_BENCH][0], wide.outline, OUTLINE_LEAST,
           fminf(OUTLINE_MOST, window - wide.properties - SCENE_LEAST - dividers));
   look_scene(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
-  divider(l, "Width of the properties", SPFX_UI_END, wide.properties, &l->side[LOOK_BENCH][1],
+  divider(l, "Width of the properties", SPFX_UI_END, &l->side[LOOK_BENCH][1], wide.properties,
           PROPERTIES_LEAST, fminf(PROPERTIES_MOST, window - wide.outline - SCENE_LEAST - dividers));
   look_bench_table(l, wide.properties);
   spfx_ui_end(l->ui);
 
   float most = fmaxf(floorf(height / 2), STRIP_LEAST);
-  float open = between(l->strip, STRIP_LEAST, most);
-  if (l->strip_open) {
-    float size = open;
-    spfx_ui_splitter(l->ui, "Height of the problems", SPFX_UI_END, &size, STRIP_LEAST, most);
-    bool twice = spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui)).double_clicked;
-    if (twice || size != open) {
-      l->strip = twice ? STRIP_AS_IT_IS : size;
-      spfx_ui_invalidate(l->ui, l->screen);
-    }
-  } else {
+  float open = between(l->strip > 0 ? l->strip : STRIP_AS_IT_IS, STRIP_LEAST, most);
+  if (l->strip_open)
+    divider(l, "Height of the problems", SPFX_UI_END, &l->strip, open, STRIP_LEAST, most);
+  else
     spfx_ui_separator(l->ui);
-  }
   look_strip(l, open);
   spfx_ui_end(l->ui);
 }

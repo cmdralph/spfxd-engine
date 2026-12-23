@@ -4,7 +4,6 @@
 
 #define BAR_ROOM   10.0f // For the scroll bar, which would cover the check marks.
 #define KEEP_W     22.0f // The check mark beside a saved value.
-#define MARK_W     14.0f // The mark of a value that was set by hand, before its label.
 #define NAME_LEAST 64.0f // What the thing's name keeps in the head, whatever else stands there.
 
 typedef struct columns {
@@ -46,12 +45,13 @@ static void head(look *l, columns c) {
   look_off_word(l);
   spfx_ui_end(l->ui);
   if (l->tried_count) {
-    if (spfx_ui_button(l->ui, "Discard all", &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET}))
+    bool one = l->tried_count == 1;
+    if (spfx_ui_button(l->ui, one ? "Discard" : "Discard all",
+                       &(spfx_ui_box){.id = "Discard all", .style = SPFX_UI_STYLE_QUIET}))
       look_ask(l, LOOK_DO_DISCARD_ALL, 0);
-    const char *tip = l->tried_count == 1
-                          ? "Keep the tried value"
+    const char *tip = one ? "Keep the tried value"
                           : look_text(l, "Keep all %zu tried values, of every thing", l->tried_count);
-    if (spfx_ui_button(l->ui, look_text(l, "Keep %zu", l->tried_count),
+    if (spfx_ui_button(l->ui, one ? "Keep" : look_text(l, "Keep %zu", l->tried_count),
                        &(spfx_ui_box){.id = "keep all", .tip = tip}))
       look_ask(l, LOOK_DO_KEEP_ALL, 0);
   }
@@ -74,7 +74,10 @@ static void head(look *l, columns c) {
   spfx_ui_leaf(l->ui,
                &(spfx_ui_box){.id = "label", .width = SPFX_UI_PT(c.label), .role = SPFX_UI_ROLE_HIDDEN});
   spfx_ui_label(
-      l->ui, playing ? "Now" : "Saved",
+      l->ui,
+      playing          ? "Now"
+      : l->tried_count ? "Saved"
+                       : "Value",
       &(spfx_ui_box){
           .id = "now", .style = l->classes[LOOK_SMALL], .pad_x = LOOK_TOKEN(SPACE_S), .width = SPFX_UI_GROW});
   spfx_ui_label(l->ui,
@@ -91,13 +94,16 @@ static void head(look *l, columns c) {
 
 // ---- Rows ----
 
-// The saved value of a row that nothing was tried on, while the game runs. It is muted also where the game
-// itself has changed the value, because there is nothing to keep or to take back then.
+// The saved value of a row that nothing was tried on, while the game runs, where it differs from what is
+// there now: an empty cell means "the same". Only the game has changed it then, so it is muted, and there is
+// nothing to keep or to take back.
 static void saved_value(look *l, const look_prop *p) {
   bool mixed = false;
   const void *saved = ses_property_saved(l->ses, &p->p, &mixed);
   if (!saved) return; // Made or added by the game.
   const char *text = mixed ? "—" : look_formatted(l, &p->p, saved);
+  const char *now = p->mixed ? "—" : look_formatted(l, &p->p, p->value);
+  if (!strcmp(text, now)) return; // As they are written: a difference nobody can see is none.
   spfx_ui_label(l->ui, text,
                 &(spfx_ui_box){.id = "saved",
                                .style = SPFX_UI_STYLE_MUTED,
@@ -112,14 +118,18 @@ static void saved_value(look *l, const look_prop *p) {
 static void tried_value(look *l, const look_prop *p, float width) {
   const look_tried *c = &l->tried[p->change];
   const char *word, *other = look_other(l, p, &word);
-  if (spfx_ui_button(l->ui, other,
-                     &(spfx_ui_box){.id = "back",
-                                    .label = look_text(l, "Go back to %s", c->before),
-                                    .tip = p->live ? "Go back to the saved value" : "Forget the tried value",
-                                    .style = l->classes[p->live ? LOOK_CELL : LOOK_CELL_CHANGED],
-                                    .pad_x = LOOK_TOKEN(SPACE_S),
-                                    // No wider than its words, which a button has in its middle.
-                                    .width = {.kind = SPFX_UI_SIZE_FIT, .max = width - KEEP_W - BAR_ROOM}}))
+  if (spfx_ui_button(
+          l->ui, other,
+          &(spfx_ui_box){.id = "back",
+                         .label = look_text(l, "Go back to %s", c->before),
+                         // With the value, which may be cut here.
+                         .tip = look_text(l, "%s: %s",
+                                          p->live ? "Go back to the saved value" : "Forget the tried value",
+                                          other),
+                         .style = l->classes[p->live ? LOOK_CELL : LOOK_CELL_CHANGED],
+                         .pad_x = LOOK_TOKEN(SPACE_S),
+                         // No wider than its words, which a button has in its middle.
+                         .width = {.kind = SPFX_UI_SIZE_FIT, .max = width - KEEP_W - BAR_ROOM}}))
     look_ask(l, LOOK_DO_DISCARD, p->change);
   look_space(l);
   if (spfx_ui_button(l->ui, NULL,
@@ -162,7 +172,7 @@ static void table_row(look *l, size_t prop, columns c) {
   look_set_mark(l, prop);
   spfx_ui_label(l->ui, p->p.label,
                 &(spfx_ui_box){.id = "label",
-                               .width = SPFX_UI_PT(c.label - MARK_W),
+                               .width = SPFX_UI_PT(c.label - LOOK_MARK_W),
                                .style = p->set ? 0 : SPFX_UI_STYLE_MUTED,
                                .tip = p->p.doc});
   spfx_ui_begin(
@@ -202,7 +212,7 @@ static void nothing_chosen(look *l) {
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "nothing",
                                       .width = SPFX_UI_GROW,
                                       .gap = LOOK_TOKEN(SPACE_S),
-                                      .pad_x = SPFX_UI_PT(MARK_W),
+                                      .pad_x = SPFX_UI_PT(LOOK_MARK_W),
                                       .pad_y = LOOK_TOKEN(SPACE_M)});
   size_t things = l->node_count - 1;
   if (things) {
@@ -230,15 +240,8 @@ void look_bench_table(look *l, float width) {
                     .id = "table", .flags = SPFX_UI_SCROLL_Y, .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
   if (!l->chosen_count) nothing_chosen(l);
   for (size_t i = 0; i < l->section_count; i++) section(l, &l->sections[i], c);
-  if (l->chosen_count) { // Also while playing, disabled, so that the table ends where it ended.
-    spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "more parts",
-                                        .layout = SPFX_UI_ROW,
-                                        .align = SPFX_UI_CENTER,
-                                        .width = SPFX_UI_GROW,
-                                        .height = LOOK_TOKEN(ROW_H)});
-    look_add_part(l, SPFX_UI_STYLE_QUIET);
-    spfx_ui_end(l->ui);
-  }
+  // The components of a running game are its own.
+  if (l->chosen_count && l->play == SES_EDITING) look_add_part(l, SPFX_UI_STYLE_QUIET);
   spfx_ui_end(l->ui);
   spfx_ui_end(l->ui);
 }
