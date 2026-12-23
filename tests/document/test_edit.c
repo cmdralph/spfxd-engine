@@ -561,3 +561,26 @@ TEST(edit_listeners_hear_every_edit_and_make_none) {
   CHECK_TEXT(&f, doc, HEAD E(A));
   fixture_stop(&f);
 }
+
+TEST(edit_a_copied_value_keeps_its_fault) {
+  fixture f;
+  spfx_id doc = open_scene(&f, HEAD E(A) "light.range = -3.0\n" E(B) "light.range = 7.0\n");
+  int reports = f.reports;
+  CHECK(!spfx_doc_set(f.store, AT(doc, B), "light.range", "-3.0"));
+  CHECK(f.reports > reports);
+  CHECK(spfx_doc_copy_value(f.store, AT(doc, B), "light.range",
+                            spfx_doc_get(f.store, AT(doc, A), "light.range")));
+  CHECK_TEXT(&f, doc, HEAD E(A) "light.range = -3.0\n" E(B) "light.range = -3.0\n");
+  float range = 0;
+  CHECK(!spfx_doc_get_float(f.store, AT(doc, B), "light.range", &range)); // Like the original, it isn't used.
+  CHECK(spfx_doc_undo(f.store, doc));
+  CHECK_TEXT(&f, doc, HEAD E(A) "light.range = -3.0\n" E(B) "light.range = 7.0\n");
+  CHECK(spfx_doc_redo(f.store, doc));
+  CHECK_TEXT(&f, doc, HEAD E(A) "light.range = -3.0\n" E(B) "light.range = -3.0\n");
+  // Good values are written as always, and what is no value at all is still refused.
+  CHECK(spfx_doc_copy_value(f.store, AT(doc, B), "light.range", "7"));
+  CHECK_TEXT(&f, doc, HEAD E(A) "light.range = -3.0\n" E(B) "light.range = 7.0\n");
+  CHECK(!spfx_doc_copy_value(f.store, AT(doc, B), "light.range", "7 metres"));
+  CHECK(!spfx_doc_copy_value(f.store, AT(doc, B), "parent", "\"" A "\""));
+  fixture_stop(&f);
+}

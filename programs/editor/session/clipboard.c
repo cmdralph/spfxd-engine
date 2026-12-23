@@ -164,7 +164,7 @@ static bool put_down(ses_session *ses, const ses_clip *clip, const spfx_id *pare
       if (object->parent == SIZE_MAX && !strcmp(field->key, "name")) continue;
       const char *value = redirect(ses, field->value, m);
       if (value)
-        good = spfx_doc_set(ses->store, to, field->key, value);
+        good = spfx_doc_copy_value(ses->store, to, field->key, value);
       else
         SES_PUSH(ses->allocator, &left, (emptied){to.object, field->key});
     }
