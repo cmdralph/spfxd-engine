@@ -414,7 +414,13 @@ typedef struct prj_draft {
   BAS_ARRAY(prj_draft_item) items;
 } prj_draft;
 
-void prj_draft_encode(spfx_allocator a, const prj_draft *draft, tls_os_data *out);
+// Told of each item that the list can't hold, with why: it ends a sentence that begins "Your unsaved changes
+// to X".
+typedef void (*prj_draft_left)(void *user, const prj_draft_item *item, const char *why);
+// Writes the list of every item it can hold and leaves out the others, so that what is written always reads
+// back.
+void prj_draft_encode(spfx_allocator a, const prj_draft *draft, tls_os_data *out, prj_draft_left left,
+                      void *user);
 // False if the bytes are not exactly one whole list with usable paths. Fuzzed.
 bool prj_draft_decode(spfx_allocator a, const void *data, size_t size, prj_draft *out);
 void prj_draft_free(spfx_allocator a, prj_draft *draft);
@@ -422,6 +428,13 @@ void prj_draft_free(spfx_allocator a, prj_draft *draft);
 // can't go where it belongs is copied into the backup folder, with a diagnostic.
 void prj_draft_restore(spfx_project *project);
 void prj_draft_keep(spfx_project *project);
+
+// ---- What a program remembers (settings.c) ----
+
+// spfx_settings_read and spfx_settings_write with the system to use.
+size_t prj_settings_read_on(const tls_os *os, const char *program, char *out, size_t capacity,
+                            spfx_diag_sink diag);
+bool prj_settings_write_on(const tls_os *os, const char *program, const char *text, spfx_diag_sink diag);
 
 #define PRJ_USER_NAME 64
 // The path of this project's own file in a folder of the user folder. False if there is no user folder.

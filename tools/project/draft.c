@@ -44,35 +44,64 @@ static tls_os_data copy_of(spfx_allocator a, const void *text, size_t size) {
   return (tls_os_data){bytes, size};
 }
 
-void prj_draft_encode(spfx_allocator a, const prj_draft *draft, tls_os_data *out) {
-  size_t size = HEAD + sizeof(tls_sha256);
-  for (int i = 0; i < draft->items.count; i++) {
+// NULL, or why the list can't hold the item beside `others` bytes. What it lets through, decoding takes.
+static const char *fault_of(const prj_draft_item *item, size_t others) {
+  size_t type = strlen(item->type), path = strlen(item->path), base = item->based ? item->base.size : 0;
+  char normal[TLS_PATH_MAX + 1];
+  if (!item->doc.value || !type || type > MOST_TYPE)
+    return "can't be kept, because what kind of document it is can't be told";
+  if (tls_path_normalise(bas_str(item->path), normal) || strcmp(normal, item->path) != 0)
+    return "can't be kept, because its path can't be used";
+  if (base > PRJ_MAX_TEXT || item->mine.size > PRJ_MAX_TEXT) return "are too large to keep for next time";
+  if (ITEM_HEAD + type + path + base + item->mine.size > LIMIT - HEAD - sizeof(tls_sha256) - others)
+    return "can't be kept, because there is too much beside them that is unsaved";
+  return NULL;
+}
+
+static void put_item(uint8_t **at, const prj_draft_item *item) {
+  size_t type = strlen(item->type), path = strlen(item->path), base = item->based ? item->base.size : 0;
+  put(at, item->doc.value, 8);
+  put(at, (uint64_t)((item->based ? BASED : 0) | (item->conflicted ? CONFLICTED : 0)), 1);
+  put(at, type, 1);
+  put(at, path, 2);
+  put(at, base, 4);
+  put(at, item->mine.size, 4);
+  put_text(at, item->type, type);
+  put_text(at, item->path, path);
+  put_text(at, item->base.bytes, base);
+  put_text(at, item->mine.bytes, item->mine.size);
+}
+
+void prj_draft_encode(spfx_allocator a, const prj_draft *draft, tls_os_data *out, prj_draft_left left,
+                      void *user) {
+  int all = draft->items.count;
+  bool *held = BAS_NEW_ARRAY(a, bool, (size_t)all + 1);
+  size_t others = 0, count = 0;
+  for (int i = 0; i < all; i++) {
     const prj_draft_item *item = &draft->items.items[i];
-    size += ITEM_HEAD + strlen(item->type) + strlen(item->path) + item->base.size + item->mine.size;
+    const char *why = fault_of(item, others);
+    held[i] = !why;
+    if (why) {
+      left(user, item, why);
+      continue;
+    }
+    others += ITEM_HEAD + strlen(item->type) + strlen(item->path) + (item->based ? item->base.size : 0) +
+              item->mine.size;
+    count++;
   }
+  size_t size = HEAD + others + sizeof(tls_sha256);
   uint8_t *at = bas_alloc(a, size + 1);
   *out = (tls_os_data){at, size};
   put_text(&at, MAGIC, MAGIC_SIZE);
   put(&at, draft->project.value, 8);
   put(&at, draft->focus.value, 8);
-  put(&at, (uint64_t)draft->items.count, 4);
-  for (int i = 0; i < draft->items.count; i++) {
-    const prj_draft_item *item = &draft->items.items[i];
-    size_t type = strlen(item->type), path = strlen(item->path);
-    put(&at, item->doc.value, 8);
-    put(&at, (uint64_t)((item->based ? BASED : 0) | (item->conflicted ? CONFLICTED : 0)), 1);
-    put(&at, type, 1);
-    put(&at, path, 2);
-    put(&at, item->base.size, 4);
-    put(&at, item->mine.size, 4);
-    put_text(&at, item->type, type);
-    put_text(&at, item->path, path);
-    put_text(&at, item->base.bytes, item->base.size);
-    put_text(&at, item->mine.bytes, item->mine.size);
-  }
+  put(&at, count, 4);
+  for (int i = 0; i < all; i++)
+    if (held[i]) put_item(&at, &draft->items.items[i]);
   tls_sha256 sum = tls_sha256_of(out->bytes, size - sizeof(sum));
   memcpy(at, sum.bytes, sizeof(sum.bytes));
   out->bytes[size] = 0;
+  BAS_FREE_ARRAY(a, held, (size_t)all + 1);
 }
 
 static bool read_item(spfx_allocator a, const uint8_t **at, const uint8_t *end, prj_draft *out) {
@@ -135,18 +164,30 @@ void prj_draft_free(spfx_allocator a, prj_draft *draft) {
 
 // ---- What can't be put back or kept ----
 
-// Puts a copy of the edited text where a person can find it, and says so. False if even that fails.
-static bool set_aside(spfx_project *project, const prj_draft_item *item, const char *why) {
-  bool copied = !project->read_only && prj_backup(project, item->path, item->mine.bytes, item->mine.size);
+// Puts a copy of an edited text where a person can find it, and says so. Without a path that can be used it
+// is named after the document. False if there is no copy.
+static bool set_aside_text(spfx_project *project, spfx_id doc, const char *path, const void *text,
+                           size_t size, const char *why) {
+  char normal[TLS_PATH_MAX + 1], id[SPFX_ID_TEXT_SIZE], name[SPFX_ID_TEXT_SIZE + 8];
+  spfx_id_format(doc, id);
+  SDL_snprintf(name, sizeof(name), "%s.toml", id);
+  bool usable = path && !tls_path_normalise(bas_str(path), normal);
+  bool copied = text && !project->read_only && prj_backup(project, usable ? normal : name, text, size);
   bas_report(project->diag,
              (spfx_diag){.severity = SPFX_ERROR,
                          .code = "project.kept-changes-aside",
                          .hint = copied ? "A copy of them is in " PRJ_BACKUP_FOLDER "."
-                                        : "Make the project folder writable and open it again.",
-                         .path = item->path,
-                         .asset = item->doc},
-             "Your unsaved changes to %s %s.", item->path, why);
+                                 : text ? "No copy could be made either: make sure the project folder can be "
+                                          "written to."
+                                        : "Nothing of them could be written down.",
+                         .path = usable ? normal : NULL,
+                         .asset = doc},
+             "Your unsaved changes to %s %s.", path && *path ? path : id, why);
   return copied;
+}
+
+static bool set_aside(spfx_project *project, const prj_draft_item *item, const char *why) {
+  return set_aside_text(project, item->doc, item->path, item->mine.bytes, item->mine.size, why);
 }
 
 static bool set_all_aside(spfx_project *project, const prj_draft *draft, const char *why) {
@@ -281,10 +322,17 @@ static void gather_unsaved(spfx_project *project, prj_draft *out) {
     const doc_file *open = doc_file_find(store, docs[i]);
     const char *type = spfx_store_type(store, docs[i]);
     const char *path = file ? file->path : spfx_store_path(store, docs[i]);
-    size_t size;
+    size_t size = 0;
     char *text = spfx_store_write(store, docs[i], &size);
     char normal[TLS_PATH_MAX + 1];
-    if (text && type && path && !tls_path_normalise(bas_str(path), normal)) {
+    bool usable = path && !tls_path_normalise(bas_str(path), normal);
+    if (!text) {
+      set_aside_text(project, docs[i], path, NULL, 0, "can't be kept, because its text can't be written");
+    } else if (!type || !usable) {
+      set_aside_text(project, docs[i], path, text, size,
+                     usable ? "can't be kept, because what kind of document it is can't be told"
+                            : "can't be kept, because its path can't be used");
+    } else {
       prj_draft_item item = {
           .doc = docs[i], .based = open->saved_size > 0, .conflicted = file && file->conflicted};
       item.type = (char *)copy_of(a, type, strlen(type)).bytes;
@@ -299,21 +347,25 @@ static void gather_unsaved(spfx_project *project, prj_draft *out) {
 }
 
 // The list another program wrote for this project, which this one is about to replace: its edits are copied.
-static void set_others_aside(spfx_project *project, const tls_os_data *data) {
+// False if they could not all be, and so the list has to stay.
+static bool set_others_aside(spfx_project *project, const tls_os_data *data) {
   prj_draft other;
-  if (prj_draft_decode(project->allocator, data->bytes, data->size, &other))
-    set_all_aside(project, &other, "from another window were not put back");
-  else if (!project->read_only)
-    prj_backup(project, "unsaved.draft", data->bytes, data->size);
+  bool copied = prj_draft_decode(project->allocator, data->bytes, data->size, &other)
+                    ? set_all_aside(project, &other, "from another window were not put back")
+                    : !project->read_only && prj_backup(project, "unsaved.draft", data->bytes, data->size);
   prj_draft_free(project->allocator, &other);
+  return copied;
+}
+
+static void leave_out(void *user, const prj_draft_item *item, const char *why) {
+  set_aside(user, item, why);
 }
 
 static bool write_draft(spfx_project *project, const char *name, const prj_draft *draft) {
   const tls_os *os = &project->os;
   tls_os_data data;
-  prj_draft_encode(project->allocator, draft, &data);
-  tls_os_status status =
-      data.size > LIMIT ? TLS_OS_TOO_BIG : os->make_folders(os->user, project->user_dir, "drafts");
+  prj_draft_encode(project->allocator, draft, &data, leave_out, project);
+  tls_os_status status = os->make_folders(os->user, project->user_dir, "drafts");
   if (status == TLS_OS_OK) status = tls_os_replace(os, project->user_dir, name, data.bytes, data.size);
   if (status == TLS_OS_OK) project->draft_hash = tls_sha256_of(data.bytes, data.size);
   tls_os_data_free(project->allocator, &data);
@@ -338,8 +390,9 @@ void prj_draft_keep(spfx_project *project) {
   bool foreign = status != TLS_OS_NOT_FOUND &&
                  (status != TLS_OS_OK || memcmp(&hash, &project->draft_hash, sizeof(hash)) != 0);
   if (draft.items.count) {
-    if (foreign && status == TLS_OS_OK) set_others_aside(project, &old);
-    if (!write_draft(project, name, &draft))
+    if (foreign && (status != TLS_OS_OK || !set_others_aside(project, &old)))
+      set_all_aside(project, &draft, "can't be kept, because another list of unsaved changes is in the way");
+    else if (!write_draft(project, name, &draft))
       set_all_aside(project, &draft, "can't be written to your user folder");
   } else if (!foreign && status == TLS_OS_OK) {
     project->os.remove_path(project->os.user, project->user_dir, name);
@@ -348,6 +401,48 @@ void prj_draft_keep(spfx_project *project) {
   tls_os_data_free(a, &old);
   prj_save_lock_drop(project, &lock);
   prj_draft_free(a, &draft);
+}
+
+// ---- Throwing them away ----
+
+bool spfx_project_can_revert(const spfx_project *project, spfx_id doc) {
+  const prj_file *file = prj_file_of(project, doc);
+  return file && !prj_file_missing(file) && spfx_store_dirty(project->store, doc);
+}
+
+// What the file on disk says now, not what the store holds.
+static bool disk_text(spfx_project *project, const prj_file *file, tls_os_data *out) {
+  char path[TLS_PATH_BUFFER];
+  tls_os_status status = project->os.read_file(project->os.user, project->root, prj_text_path(file, path),
+                                               PRJ_MAX_TEXT, project->allocator, out);
+  if (status == TLS_OS_OK) return true;
+  bas_report(project->diag,
+             (spfx_diag){.severity = SPFX_ERROR,
+                         .code = "project.unreadable",
+                         .hint = "Your changes stay as they are.",
+                         .path = file->path,
+                         .asset = file->id},
+             "This file can't be read, so there is nothing to go back to: %s.", tls_os_explain(status));
+  return false;
+}
+
+bool spfx_project_revert(spfx_project *project, spfx_id doc, const char *label) {
+  spfx_store *store = project->store;
+  if (spfx_doc_step_open(store) || !spfx_project_can_revert(project, doc)) return false;
+  prj_file *file = prj_file_of(project, doc);
+  tls_os_data text;
+  if (!disk_text(project, file, &text)) return false;
+  // What another program wrote since the last look is taken in first, as it would be by itself.
+  prj_take taken = prj_take_in(project, file, text.bytes, text.size);
+  bool good = taken != PRJ_TAKE_DAMAGED && taken != PRJ_TAKE_LATER &&
+              (!prj_is_copy(file) || prj_own_text(project, file, &text));
+  spfx_doc_edits edits = {0};
+  good = good && spfx_doc_diff(store, doc, text.bytes, text.size, &edits);
+  if (good && edits.count) good = !spfx_doc_apply(store, edits.items, edits.count, label, NULL, 0);
+  spfx_doc_edits_free(&edits);
+  if (good) file->conflicted = false; // Nothing of what is on disk is overwritten.
+  tls_os_data_free(project->allocator, &text);
+  return good;
 }
 
 // ---- The document being worked on ----

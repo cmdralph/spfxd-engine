@@ -113,6 +113,12 @@ SPFX_API spfx_id spfx_project_find(spfx_project *project, const char *path);
 // Saves every unsaved document: after a crash all of them are new or none is. A file another program changed
 // is taken in first. False, with documents still unsaved, if anything could not be written.
 SPFX_API bool spfx_project_save(spfx_project *project);
+// Whether a document has unsaved edits and a file to go back to.
+SPFX_API bool spfx_project_can_revert(const spfx_project *project, spfx_id doc);
+// Makes a document what its file says now, as one step of this name that can be undone; it then counts as
+// saved. Changes another program made are taken in first. False, with the edits as they were and the reason
+// reported, if the file can't be read; also false if there is nothing to revert or a step is open.
+SPFX_API bool spfx_project_revert(spfx_project *project, spfx_id doc, const char *label);
 // Reports damaged files, missing references and repeated IDs. Returns the number of errors. Export runs it
 // first. What was reported since the last command began is counted but not reported again.
 SPFX_API size_t spfx_project_check(spfx_project *project);
@@ -173,6 +179,18 @@ typedef struct spfx_cook_target {
 // Cooks everything reachable from the start scene and always-export assets into one pack. The same inputs
 // give the same bytes. Writes nothing if check or a cook fails.
 SPFX_API bool spfx_project_pack(spfx_project *project, const spfx_cook_target *target, const char *out_path);
+
+// ---- What a program remembers ----
+
+// One small text file for each program in the person's own folder, outside every project. `program` is its
+// name: fewer than 64 letters, digits, '-' and '_'; anything else is refused.
+
+// Copies the text, cut to capacity - 1 bytes and ending in a NUL, and returns its whole length. 0 if nothing
+// was kept yet, which is no error, and 0, reported, if it can't be read or is larger than 64 KB.
+SPFX_API size_t spfx_settings_read(const char *program, char *out, size_t capacity, spfx_diag_sink diag);
+// Replaces the text as a whole, so that a crash leaves the old one or the new one. False, reported, if the
+// text is larger than 64 KB or can't be written; the old one then stays.
+SPFX_API bool spfx_settings_write(const char *program, const char *text, spfx_diag_sink diag);
 
 // ---- Live worlds ----
 

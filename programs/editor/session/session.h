@@ -55,6 +55,12 @@ bool ses_open_scene(ses_session *ses, spfx_id scene);
 
 bool ses_unsaved(const ses_session *ses);
 bool ses_save(ses_session *ses);
+// Whether the open scene has unsaved changes and a file to go back to. False while playing.
+bool ses_can_revert(const ses_session *ses);
+// Puts the open scene back to what its file says, as one step that can be undone; it then counts as saved.
+// Other documents, such as the project's settings, keep their changes. False, with the scene as it was, if
+// there is nothing to go back to or the file can't be read, which the problems then say.
+bool ses_revert(ses_session *ses);
 
 // What the step would be called: "Move Fox". NULL: nothing to undo, and always while playing. Only steps of
 // the open scene are undone and redone.

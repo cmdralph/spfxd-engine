@@ -373,6 +373,15 @@ void ses_problems_forget_code(ses_session *ses, const char *code) {
   }
 }
 
+void ses_problems_forget_dropped(ses_session *ses, spfx_id file) {
+  for (size_t i = ses->problems.count; i-- > 0;) {
+    const ses_known *p = &ses->problems.items[i];
+    if (p->origin == SES_FROM_PROJECT && p->file.value == file.value &&
+        (is(p->code, "document.conflict") || is(p->code, "project.kept-changes")))
+      drop(ses, i);
+  }
+}
+
 // A check names the line of a broken reference. Its text is what the store would write now.
 void ses_problems_locate(ses_session *ses) {
   spfx_id file = {0};

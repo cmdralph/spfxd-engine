@@ -1,6 +1,8 @@
 // Unsaved edits that stay across a close.
 #include "project/fixture.h"
 
+#include <stdlib.h>
+
 #define ONE  "scenes/one.scene.toml"
 #define HEAD "spfx = \"scene 1\"\nid = \"" SCENE_ID "\"\n"
 
@@ -293,5 +295,145 @@ TEST(settings_of_another_file_come_back_too) {
   CHECK(spfx_store_dirty(spfx_project_store(f.project), note));
   CHECK(spfx_project_save(f.project));
   CHECK(strstr(text_of(&f, "art/note.txt.meta.toml"), "speed = 3") != NULL);
+  fixture_end(&f);
+}
+
+static spfx_id new_scene(fixture *f, const char *path, int speed) {
+  spfx_store *store = spfx_project_store(f->project);
+  spfx_id doc = spfx_store_new(store, "scene", path);
+  CHECK(doc.value != 0);
+  CHECK(spfx_doc_set_int(store, (spfx_at){.doc = doc}, "speed", speed));
+  return doc;
+}
+
+TEST(a_changed_document_that_cannot_be_listed_is_said_and_copied) {
+  fixture f;
+  fixture_new(&f, "draft-unlisted");
+  open_keeping(&f);
+  new_scene(&f, "../out.scene.toml", 42);
+  new_scene(&f, NULL, 43);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  CHECK(said(&f, "project.kept-changes-aside"));
+  CHECK(backed_up(&f, "speed = 42"));
+  CHECK(backed_up(&f, "speed = 43"));
+  open_keeping(&f);
+  CHECK_INT(value_of(&f, "speed"), 7); // The others are kept.
+  CHECK(!there(&f, "../out.scene.toml"));
+  fixture_end(&f);
+}
+
+TEST(a_document_too_large_to_list_is_set_aside_by_itself) {
+  fixture f;
+  fixture_new(&f, "draft-large");
+  open_keeping(&f);
+  set(&f, "speed", 7);
+  new_scene(&f, "scenes/new.scene.toml", 5);
+  spfx_store *store = spfx_project_store(f.project);
+  size_t size = PRJ_MAX_TEXT + 1;
+  char *large = calloc(size + 1, 1);
+  CHECK(large != NULL);
+  memset(large, '#', size);
+  spfx_store_saved(store, spfx_project_find(f.project, ONE), large, size); // As it was last saved.
+  free(large);
+  fixture_close(&f);
+  CHECK(said(&f, "project.kept-changes-aside"));
+  CHECK(backed_up(&f, "speed = 7"));
+  open_keeping(&f);
+  CHECK_INT(value_of(&f, "speed"), 1);
+  CHECK(spfx_project_save(f.project));
+  CHECK(strstr(text_of(&f, "scenes/new.scene.toml"), "speed = 5") != NULL);
+  fixture_end(&f);
+}
+
+typedef struct left_out {
+  int count;
+  const char *why;
+} left_out;
+
+static void note_left(void *user, const prj_draft_item *item, const char *why) {
+  (void)item;
+  left_out *left = user;
+  left->count++;
+  left->why = why;
+}
+
+// How many of these the list holds, after checking that it reads back.
+static int listed(prj_draft_item *items, int count) {
+  spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
+  prj_draft draft = {.project = {1}, .items = {.items = items, .count = count}};
+  left_out left = {0};
+  tls_os_data data;
+  prj_draft_encode(heap, &draft, &data, note_left, &left);
+  prj_draft read;
+  CHECK(prj_draft_decode(heap, data.bytes, data.size, &read));
+  int held = read.items.count;
+  CHECK_INT(held + left.count, count);
+  CHECK(!left.count || left.why);
+  prj_draft_free(heap, &read);
+  tls_os_data_free(heap, &data);
+  return held;
+}
+
+TEST(the_list_holds_nothing_that_it_would_not_read) {
+  size_t most = PRJ_MAX_TEXT;
+  uint8_t *text = calloc(most + 1, 1);
+  CHECK(text != NULL);
+  char type[64], path[TLS_PATH_MAX + 2];
+  const prj_draft_item good = {.doc = {2}, .type = type, .path = path, .mine = {text, 3}};
+  memset(type, 't', sizeof(type));
+  type[31] = 0;
+  memset(path, 'p', sizeof(path));
+  for (int i = 100; i < TLS_PATH_MAX; i += 100) path[i] = '/';
+  path[TLS_PATH_MAX] = 0;
+  prj_draft_item item = good;
+  CHECK_INT(listed(&item, 1), 1); // At the longest.
+  path[TLS_PATH_MAX] = 'p';
+  path[TLS_PATH_MAX + 1] = 0;
+  CHECK_INT(listed(&item, 1), 0);
+  path[TLS_PATH_MAX] = 0;
+  type[31] = 't';
+  type[32] = 0;
+  CHECK_INT(listed(&item, 1), 0);
+  type[0] = 0;
+  CHECK_INT(listed(&item, 1), 0);
+  snprintf(type, sizeof(type), "scene");
+  snprintf(path, sizeof(path), "a/../b");
+  CHECK_INT(listed(&item, 1), 0);
+  snprintf(path, sizeof(path), "b");
+  item.doc.value = 0;
+  CHECK_INT(listed(&item, 1), 0);
+  item = good;
+  item.base = (tls_os_data){text, most + 1};
+  CHECK_INT(listed(&item, 1), 1); // Never saved, so there is no base to write.
+  item.based = true;
+  CHECK_INT(listed(&item, 1), 0);
+  item.base.size = 0;
+  item.mine.size = most + 1;
+  CHECK_INT(listed(&item, 1), 0);
+  item.mine.size = most;
+  CHECK_INT(listed(&item, 1), 1);
+  // All together there is room for so much: what fits beside the first is still taken.
+  item.base.size = most;
+  prj_draft_item three[3] = {item, item, good};
+  CHECK_INT(listed(three, 3), 2);
+  free(text);
+}
+
+TEST(a_list_that_cannot_be_copied_is_not_written_over) {
+  fixture f, other;
+  fixture_new(&f, "draft-in-the-way");
+  open_keeping(&f);
+  other = f;
+  open_keeping(&other);
+  set(&other, "speed", 7);
+  fixture_close(&other);
+  put_bytes(f.root, ".spfx/backup", "not a folder", 12);
+  set(&f, "size", 5);
+  f.said[0] = 0;
+  fixture_close(&f);
+  CHECK(said(&f, "project.kept-changes-aside")); // This one's could not be kept.
+  open_keeping(&f);
+  CHECK_INT(value_of(&f, "speed"), 7); // The other one's still is.
   fixture_end(&f);
 }
