@@ -360,12 +360,17 @@ edits were made to, into one list in the user folder (`tools/project/draft*.c`).
 unsaved and merged with what changed on disk meanwhile as in section 9, but without undo history. A program that is
 killed still loses what wasn't saved. The journal below closes that gap in Phase 5 and then replaces the list.
 
-**One window has the claim.** It holds a file lock in the user folder, named after the device and file number of the
-project's folder, so that it stays the same when the folder is renamed. The system drops it if the program dies. Only
-this window reads and writes the list, so two lists never have to be merged.
+**No list is passed over or removed unless** a list of this folder names it as dealt with, it belongs to another
+folder that is there, or it is dealt with now: its edits put back, or copied to `.spfx/backup` with a message, and what
+it has to say said.
+
+**One window has the claim.** It holds a file lock in the user folder, named after the project ID and the file number
+of the project's folder like the lists. So it stays the same when the folder is renamed, and on two computers that
+share the user folder. The system drops it if the program dies. Only this window reads and writes the folder's lists.
+If the ID changes while the project is open, two windows can each have a claim; by the rule above nothing is lost.
 
 * The claim is tried at the open, about once a second while the project is open, and at the close. It counts only if
-  everything kept could be read.
+  every list that may be this folder's could be read, and the folder it was written for looked at.
 * With it the window takes over what is kept. If a document was edited here meanwhile, saved or not, the kept item is
   the older version and is copied to `.spfx/backup`, unless it was made from just the text that was saved here and the
   file had not said the same before. Otherwise it is put back.
@@ -375,11 +380,12 @@ this window reads and writes the list, so two lists never have to be merged.
   either, or, if it can't be copied, into a list *apart*, which the next claim reads after the main one. A window whose
   folder has left its place writes apart too.
 
-**Each list says everything.** It is a new file with a number one higher in its name, and only then the older ones are
-removed. The highest number counts, so one that can't be removed does no harm. When nothing is unsaved, all go; if one
-can't, a list without edits follows, and if that can't be written, a message names the file to delete. A list names
-those apart that it has taken in. Before a save the present state is written, so that a crash can't bring back older
-edits.
+**Each list says everything.** It is a new file with a turn one higher in its name than any list with this folder
+number, whoever's that is, and with a number of its own. It names every list that was dealt with, and only then this
+folder's older ones are removed. So one that can't be removed does no harm. When nothing is unsaved, all of the
+folder's go; if any list must still be named, one without edits does it, and if that can't be written, a message names
+the file. Names of lists that are gone are dropped at the next claim. Before a save the present state is written, so
+that a crash can't bring back older edits. What a crash leaves of a file being written goes after a day.
 
 Nothing in the list goes missing without a word:
 
@@ -395,25 +401,40 @@ Nothing in the list goes missing without a word:
 | the user folder can't be written | copies go to `.spfx/backup` |
 
 What is said while closing comes too late to be read, so the list holds it as well and the next claim says it. If the
-user folder can't be written, an empty file in the project, `.spfx/unkept-<folder number>`, makes the next open say in
-fixed words that something could not be kept. It holds no text, because whoever made the project could have written it,
+user folder can't be written, or the claim can't be had for another reason than a second window, an empty file in the
+project, `.spfx/unkept-<folder number>`, makes the next open say in fixed words that something could not be kept. It holds no text, because whoever made the project could have written it,
 and the number keeps one from a download quiet.
 
-**Whose list it is.** It is named `<project ID>-<folder number>-<number>-<random>.draft`, one apart
-`<project ID>-<folder number>-<random>.apart`. The top folders of two disks usually have the same folder number, so
-the path that stands in the list decides (`draft_find.c`):
+**Whose list it is.** It is named `<project ID>-<folder number>-<turn>-<own number>.draft`. One apart has the turn 0
+and ends in `.apart`. All with this project's ID or this folder's number are looked at in one round. The top folders of
+two disks usually have the same folder number, so the path that stands in the list decides (`draft_find.c`):
 
 | Folder number and ID | What is at that path | The list |
 |---|---|---|
 | this folder's | this folder, or anything but the list's own folder while the disk is this one | is this folder's, which may have been renamed |
-| this folder's | nothing or another folder, on another disk | is borrowed: the disk may have another name now, or be away |
+| this folder's | nothing, or on another disk a folder whose `project.toml` doesn't have the ID | is borrowed: the disk may have another name now, or be away |
 | any | another folder with the number in the name, or, if only one of both fits, with the project ID | is that folder's |
 | only one of both | nothing, this folder, or one that is no such project | is borrowed; if only the number fits, one of its documents must be here too |
+| this folder's | something that can't be looked at right now | can't be told, so there is no claim yet |
 
-Lists are only borrowed if this folder has none of its own. The newest is put back, with a message that names its
-folder; edits from other folders are copied to `.spfx/backup`. A borrowed list is never changed or removed, because its
-folder may come back. So that it isn't borrowed again, this folder then keeps a list of its own, even one without
-edits. A list that can't be judged is named and left alone.
+Of those that no list names, the newest of this folder is put back, and what lies apart after it. Without one, that is
+done with the newest borrowed one, with a message that names its folder. All others are the older versions, which are
+copied. A borrowed list is never changed or removed, because its folder may come back; this folder then keeps a list
+that names it, even one without edits.
+
+A name counts for this folder's own lists only if it stands in another of its own. For borrowed ones it also counts in
+a list that was written under this path, or by a folder with this number and ID that can't be found now. So what a copy
+elsewhere has dealt with is not hidden from the folder it came from.
+
+Limits:
+
+* On a file system that numbers its folders anew at each mount, one small list stays for each mount.
+* A list with only one of ID and number that can't be read or judged is named in a message at every open and left alone.
+* A list with this folder's number, but another ID and none of this project's documents, is taken for another
+  project's and passed over without a word, because the top folders of all disks have the same number.
+* A folder that gets another number and another ID at once is not known again.
+* A list names at most 1,024 others. More are dealt with again.
+* If neither the user folder nor the project's folder can be written, unsaved edits are lost at the close, which says so.
 
 **The journal (planned)** lies in the user folder, never in the project (a downloaded project must not be able to
 plant one), named by project ID and a hash of the root path. A journal whose root folder no longer exists is offered to
@@ -567,7 +588,7 @@ a zip that records the mark comes with the phase that exports for all systems.
 | journal cannot be written | the step is rolled back with a message; the user may continue without one |
 | program writes a file between the last hash check and the rename | overwritten: the one known gap |
 | file seen half written | does not parse or lacks its head: last good version stays, read again |
-| Windows refuses a rename while a file is open | retried, then reported; the document stays unsaved |
+| Windows refuses a rename while a file is open | retried, then reported; the document stays unsaved. In a save of several files a program without `keep_unsaved` leaves the new version beside the file, and the next open or save puts it in place. With it no version waits, because the edit is kept anyway and may be taken back |
 | cloud-synced or network folder | handled as outside changes; atomic rename not guaranteed there |
 | beginner copies a block in a text editor | the copy gets an ID, with a notice |
 | beginner renames art in Finder | paired by hash; references unchanged |

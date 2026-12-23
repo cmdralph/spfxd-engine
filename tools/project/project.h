@@ -16,7 +16,7 @@
 #define PRJ_SIDECAR_SUFFIX ".meta.toml"
 #define PRJ_BACKUP_FOLDER  ".spfx/backup"
 
-#define PRJ_USER_NAME 64 // Room for the path of a project's own file in the user folder.
+#define PRJ_USER_NAME 80 // Room for the path of a project's own file in the user folder.
 
 #define PRJ_MAX_TEXT   ((size_t)64 << 20) // Bytes of a document or script.
 #define PRJ_MAX_SOURCE ((size_t)1 << 30)  // Bytes of any other file.
@@ -433,13 +433,13 @@ typedef struct prj_draft_note {
 } prj_draft_note;
 typedef struct prj_draft {
   spfx_id project, focus;
-  char *root;    // The absolute path of the folder it was written for. NULL if that isn't known.
-  bool borrowed; // It has edits from another folder's list, which stays. Without this one they'd come again.
+  char *root;            // The absolute path of the folder it was written for. NULL if that isn't known.
   prj_draft_items items; // Of each document any number that are `older`, and at most one other.
   BAS_ARRAY(prj_draft_note) notes;
-  // The numbers of lists apart that this one says everything about: if they can't be removed, they count for
-  // nothing. Only 128 are written.
+  // The numbers of lists that were dealt with: this one says everything about them, so they count for nothing
+  // if they are still there. Only 1024 are written; any other is dealt with again.
   BAS_ARRAY(uint64_t) taken;
+  bool older; // Not in the bytes: all its items are only to be copied, because other lists come first.
 } prj_draft;
 
 // Told of each item that the list can't hold, with why: it ends a sentence that begins "Your unsaved changes
@@ -488,6 +488,13 @@ bool prj_user_name(const spfx_project *project, const char *folder, const char *
 // The same, but also false once the project's folder is gone: for files that say what is in that folder.
 bool prj_user_file(const spfx_project *project, const char *folder, const char *ending,
                    char out[PRJ_USER_NAME]);
+// Lists one of the folders in the user folder, without what is in folders below it.
+tls_os_status prj_user_list(const spfx_project *project, const char *folder, tls_os_list *out);
+// Removes what crashes have left in the user folder of files of this project that were being written.
+void prj_user_sweep(const spfx_project *project);
+// Whether an entry of a list of files is what a crash left of one. It is not if it is less than a day old:
+// another program may be writing it.
+bool prj_is_stray(const tls_os_entry *entry, int64_t now);
 
 // The manifest of a save, in the user folder, and the lock that goes with it.
 typedef struct prj_save_lock {

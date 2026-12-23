@@ -20,7 +20,7 @@ typedef struct spfx_project_desc {
   spfx_allocator allocator;      // zero: the C heap
   spfx_diag_sink diag;           // zero: stderr
   const spfx_doc_schema *schema; // NULL: the engine's own schema
-  const char *user_dir;          // cache and save manifests; NULL: the per-user app folder
+  const char *user_dir;          // cache, save manifests and unsaved edits; NULL: the per-user app folder
   int workers;                   // import threads; -1: chosen for this machine; 0: inside update
   bool read_only;                // writes nothing into the project
   bool watch;                    // follow changes made by other programs
@@ -31,8 +31,9 @@ typedef struct spfx_project_desc {
 
 // Creates an empty project: project.toml, folders, .gitignore and .gitattributes. Fails if root holds one.
 SPFX_API bool spfx_project_create(const char *root, const char *name, spfx_diag_sink diag);
-// Scans and opens. NULL if root has no readable project.toml. Opening writes nothing into the project, except
-// with keep_unsaved copies of edits that can't be put back.
+// Scans and opens. NULL if root has no readable project.toml. Opening finishes a save that was cut off, which
+// replaces files of the project. With keep_unsaved it also writes copies of edits that can't be put back.
+// Only with read_only nothing in the project is written.
 SPFX_API spfx_project *spfx_project_open(const spfx_project_desc *desc);
 // Stops work and frees everything. Unsaved edits are lost, unless the project was opened with keep_unsaved:
 // then the next such open has them, also if the folder was moved meanwhile. Of several windows of one project

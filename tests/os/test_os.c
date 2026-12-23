@@ -528,6 +528,57 @@ TEST(os_lock_is_held_by_one_at_a_time) {
   os_test_remove(root);
 }
 
+typedef struct lock_taker {
+  const char *root;
+  SDL_AtomicInt *holders;
+  int faults, taken;
+} lock_taker;
+
+static int SDLCALL take_and_remove(void *user) {
+  lock_taker *t = user;
+  tls_os os = tls_os_system();
+  for (uint64_t end = SDL_GetTicks() + 1000; SDL_GetTicks() < end;) {
+    tls_os_lock *lock;
+    tls_os_status status = os.lock(os.user, t->root, "l", &lock);
+    if (status == TLS_OS_BUSY) continue;
+    if (status != TLS_OS_OK) {
+      t->faults++;
+      continue;
+    }
+    t->taken++;
+    t->faults += SDL_AddAtomicInt(t->holders, 1) != 0;
+    SDL_AddAtomicInt(t->holders, -1);
+    os.remove_path(os.user, t->root, "l");
+    os.unlock(os.user, lock);
+  }
+  return 0;
+}
+
+// Whoever comes while the file goes gets the lock or hears that it is held, but not that there is no file.
+TEST(os_lock_can_be_had_while_another_holder_removes_it) {
+  char root[1024];
+  os_test_folder(root, sizeof(root), "lock-race");
+  SDL_AtomicInt holders;
+  SDL_SetAtomicInt(&holders, 0);
+  lock_taker takers[2];
+  SDL_Thread *threads[2];
+  for (int i = 0; i < 2; i++) {
+    takers[i] = (lock_taker){.root = root, .holders = &holders};
+    threads[i] = SDL_CreateThread(take_and_remove, "taker", &takers[i]);
+    CHECK(threads[i]);
+  }
+  for (int i = 0; i < 2; i++) {
+    SDL_WaitThread(threads[i], NULL);
+    CHECK_INT(takers[i].faults, 0);
+    CHECK(takers[i].taken > 0);
+  }
+  tls_os os = tls_os_system();
+  tls_os_lock *lock;
+  // A folder that is gone is said to be.
+  CHECK_INT(os.lock(os.user, root, "gone/l", &lock), TLS_OS_NOT_FOUND);
+  os_test_remove(root);
+}
+
 TEST(os_finds_the_user_folder) {
   tls_os os = tls_os_system();
   const char *found = SDL_getenv_unsafe("SPFX_USER_DIR");

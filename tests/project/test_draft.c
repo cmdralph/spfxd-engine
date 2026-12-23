@@ -381,8 +381,9 @@ TEST(the_lists_to_fuzz_from_are_real_ones) {
   static const struct {
     const char *name;
     bool good;
-  } files[] = {{"two_documents.bin", true},        {"borrowed.bin", true}, {"notes_only.bin", true},
-               {"same_document_twice.bin", false}, {"outside.bin", false}, {"steers_a_terminal.bin", false}};
+  } files[] = {{"two_documents.bin", true}, {"names_only.bin", true},
+               {"notes_only.bin", true},    {"same_document_twice.bin", false},
+               {"outside.bin", false},      {"steers_a_terminal.bin", false}};
   for (int i = 0; i < BAS_COUNT(files); i++) {
     tls_os_data data;
     prj_draft draft;
@@ -447,12 +448,12 @@ TEST(notes_and_the_folder_are_read_back_as_plain_text) {
 
 TEST(a_list_names_those_that_it_has_taken_in) {
   spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
-  prj_draft draft = {.project = {1}, .borrowed = true}, read;
-  for (uint64_t i = 1; i <= 200; i++) BAS_PUSH(heap, &draft.taken, i << 40);
+  prj_draft draft = {.project = {1}, .older = true}, read;
+  for (uint64_t i = 1; i <= 2000; i++) BAS_PUSH(heap, &draft.taken, i << 40);
   CHECK(reads_back(&draft, &read));
-  CHECK(read.borrowed);
-  CHECK_INT(read.taken.count, 128);
-  CHECK(read.taken.items[127] == (uint64_t)128 << 40);
+  CHECK(!read.older); // It is not in the bytes.
+  CHECK_INT(read.taken.count, 1024);
+  CHECK(read.taken.items[1023] == (uint64_t)1024 << 40);
   prj_draft_free(heap, &read);
   prj_draft_free(heap, &draft);
 }

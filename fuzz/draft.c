@@ -39,7 +39,7 @@ static void check(const prj_draft *draft) {
     check_text(note->hint);
   }
   if (draft->root) check_text(draft->root);
-  if (draft->taken.count > 128) __builtin_trap();
+  if (draft->taken.count > 1024) __builtin_trap();
 }
 
 static void decode(const uint8_t *data, size_t size) {

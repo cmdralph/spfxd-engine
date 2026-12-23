@@ -16,6 +16,7 @@ typedef struct save_item {
   bool write_id;              // Something refers to it, so its ID must stand in it.
   bool written;               // The temporary file is there.
   bool placed;                // The new text is on disk.
+  bool given_up;              // It could not be put in place, and stays unsaved.
   char path[TLS_PATH_BUFFER]; // Of the text.
   tls_os_data old, text;      // What is on disk, and what is to be there.
   tls_sha256 old_hash;        // Zero if there is no file.
@@ -199,10 +200,11 @@ static void drop_items(save *s) {
   BAS_ARRAY_FREE(a, &s->items);
 }
 
-static void remove_temporary(save *s) {
+// Of everything that is not in place, or only of what was given up.
+static void remove_temporary(save *s, bool given_up) {
   for (int i = 0; i < s->items.count; i++) {
     save_item *item = &s->items.items[i];
-    if (!item->written || item->placed) continue;
+    if (!item->written || item->placed || (given_up && !item->given_up)) continue;
     char temporary[TLS_PATH_BUFFER + sizeof(TLS_TEMP_SUFFIX)];
     temporary_path(item, temporary);
     s->project->os.remove_path(s->project->os.user, s->project->root, temporary);
@@ -398,36 +400,57 @@ static outcome check_again(save *s) {
 
 // ---- Putting them in place ----
 
-// Writes the list of files, which decides that the save happens. *listed says whether it is there.
-static outcome decide(save *s, const prj_save_lock *lock, bool *listed) {
-  spfx_project *project = s->project;
-  const tls_os *os = &project->os;
-  prj_manifest manifest = {.project = project->id};
+// The first file that is still to be put in place. *count says how many there are.
+static const save_item *first_left(const save *s, int *count) {
   const save_item *first = NULL;
-  *listed = false;
+  *count = 0;
+  for (int i = 0; i < s->items.count; i++) {
+    const save_item *item = &s->items.items[i];
+    if (item->placed || item->given_up) continue;
+    if (!first) first = item;
+    ++*count;
+  }
+  return first;
+}
+
+// Writes the list of the files that are still to be put in place.
+static tls_os_status write_manifest(const save *s, const prj_save_lock *lock) {
+  const spfx_project *project = s->project;
+  prj_manifest manifest = {.project = project->id};
   for (int i = 0; i < s->items.count; i++) {
     save_item *item = &s->items.items[i];
-    if (item->placed) continue;
-    if (!first) first = item;
+    if (item->placed || item->given_up) continue;
     prj_manifest_item entry = {item->path, item->old_hash, tls_sha256_of(item->text.bytes, item->text.size)};
     BAS_PUSH(project->allocator, &manifest.items, entry);
   }
-  outcome result = SAVE_OK;
-  if (manifest.items.count > 1) { // One file is replaced as a whole anyway.
-    tls_os_data data;
-    prj_manifest_encode(project->allocator, &manifest, &data);
-    tls_os_status status = tls_os_replace(os, project->user_dir, lock->name, data.bytes, data.size);
-    tls_os_data_free(project->allocator, &data);
-    *listed = true;
-    if (status != TLS_OS_OK) {
-      // It may be in place all the same. If it can't be removed, the save counts and is finished later.
-      tls_os_status gone = os->remove_path(os->user, project->user_dir, lock->name);
-      *listed = gone != TLS_OS_OK && gone != TLS_OS_NOT_FOUND;
-      result = failed(s, first, "the list of files can't be written", status);
-    }
-  }
+  tls_os_data data;
+  prj_manifest_encode(project->allocator, &manifest, &data);
   BAS_ARRAY_FREE(project->allocator, &manifest.items); // The paths belong to the items.
-  return result;
+  tls_os_status status = tls_os_replace(&project->os, project->user_dir, lock->name, data.bytes, data.size);
+  tls_os_data_free(project->allocator, &data);
+  return status;
+}
+
+// Writes the list of files, which decides that the save happens. *listed says whether it is there.
+static outcome decide(save *s, const prj_save_lock *lock, bool *listed) {
+  const spfx_project *project = s->project;
+  int count;
+  const save_item *first = first_left(s, &count);
+  *listed = count > 1; // One file is replaced as a whole anyway.
+  if (!*listed) return SAVE_OK;
+  tls_os_status status = write_manifest(s, lock);
+  if (status == TLS_OS_OK) return SAVE_OK;
+  // It may be in place all the same. If it can't be removed, the save counts and is finished later.
+  tls_os_status gone = project->os.remove_path(project->os.user, project->user_dir, lock->name);
+  *listed = gone != TLS_OS_OK && gone != TLS_OS_NOT_FOUND;
+  return failed(s, first, "the list of files can't be written", status);
+}
+
+// Whether the edits in a file that can't be replaced outlive this window as unsaved ones. The new version
+// then need not wait beside the file. It must not either: the edits may be taken back or replaced here, and
+// whoever opens the project next would still put it in place.
+static bool stays_unsaved(const spfx_project *project, const save_item *item) {
+  return project->keeping && item->open && spfx_store_dirty(project->store, item->file->id);
 }
 
 static outcome place(save *s, bool listed) {
@@ -446,6 +469,18 @@ static outcome place(save *s, bool listed) {
     }
     if (!listed) return failed(s, item, "this file can't be replaced", status);
     result = SAVE_FAILED;
+    item->given_up = stays_unsaved(project, item);
+    if (item->given_up) {
+      bas_report(project->diag,
+                 (spfx_diag){.severity = SPFX_ERROR,
+                             .code = "save.unfinished",
+                             .hint = "Close programs that have the file open and save again.",
+                             .path = item->path,
+                             .asset = item->file->id},
+                 "This file can't be replaced yet: %s. What you changed in it is still unsaved.",
+                 tls_os_explain(status));
+      continue;
+    }
     bas_report(project->diag,
                (spfx_diag){.severity = SPFX_ERROR,
                            .code = "save.unfinished",
@@ -456,6 +491,18 @@ static outcome place(save *s, bool listed) {
                tls_os_explain(status));
   }
   return result;
+}
+
+// Brings the list of files up to date with what was put in place. If it can't be, whoever finds it learns
+// that the versions that were given up are gone.
+static void settle_list(save *s, const prj_save_lock *lock) {
+  const spfx_project *project = s->project;
+  int left;
+  if (first_left(s, &left))
+    write_manifest(s, lock);
+  else
+    project->os.remove_path(project->os.user, project->user_dir, lock->name);
+  remove_temporary(s, true);
 }
 
 // Records what is on disk now.
@@ -501,11 +548,11 @@ static outcome attempt(save *s, const prj_save_lock *lock) {
   bool decided = result == SAVE_OK;
   if (decided) result = place(s, listed);
   // Once the list is there, the temporary files belong to it.
-  if (!listed) remove_temporary(s);
+  if (!listed) remove_temporary(s, false);
   if (!decided) return result;
   for (int i = 0; i < s->items.count; i++)
     if (s->items.items[i].placed) settle_item(project, &s->items.items[i]);
-  if (listed && result == SAVE_OK) project->os.remove_path(project->os.user, project->user_dir, lock->name);
+  if (listed) settle_list(s, lock);
   project->revision++;
   project->files_changed = true;
   return result;
