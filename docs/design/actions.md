@@ -40,7 +40,7 @@ first."** goes before every other reason, and the actions marked ▶ also work w
 | `down` | Move down | ⌥↓ | Alt+Down | It is the last one. |
 | `into` | Put into Coins | ⌥→ | Alt+Right | Nothing stands above it to put it into. |
 | `out` | Take out of Coins | ⌥← | Alt+Left | It lies in nothing. |
-| `nudge` | Move it a little | arrows, ⇧ ten times | the same | Choose something first. |
+| `nudge` | Move it a little | arrows, ⇧ ten times | the same | Choose something first. / The surroundings are everywhere. |
 | `all` | Choose everything | ⌘A | Ctrl+A | The scene is empty. |
 | `none` | Choose nothing | Esc | Esc | Nothing is chosen. |
 | `choose` ▶ | its name | click | click | |

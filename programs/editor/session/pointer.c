@@ -115,9 +115,11 @@ static bool in_sight(const ses_session *ses, const ses_lens *lens, spfx_vec3 to,
 
 // ---- Dragging ----
 
-static void collect_dragged(ses_session *ses, const ses_item *items, size_t count) {
+// Moves those that can be moved to the front of `items`, and returns how many they are.
+static size_t collect_dragged(ses_session *ses, ses_item *items, size_t count) {
   ses->held.things.count = 0;
   for (size_t i = 0; i < count; i++) {
+    if (ses_nowhere(ses, items[i])) continue;
     spfx_entity parent = spfx_parent(ses->edit, items[i].entity);
     ses_dragged thing = {.object = items[i].id,
                          .local = spfx_transform_get(ses->edit, items[i].entity)->position,
@@ -129,8 +131,10 @@ static void collect_dragged(ses_session *ses, const ses_item *items, size_t coun
       if (!spfx_mat4_inverse(&m, &thing.to_local)) continue;
       thing.size = ses_longest_side(&m);
     }
+    items[ses->held.things.count] = items[i];
     SES_PUSH(ses->allocator, &ses->held.things, thing);
   }
+  return ses->held.things.count;
 }
 
 // Moves everything collected by a vector in the world.
@@ -154,9 +158,8 @@ static bool begin_drag(ses_session *ses) {
   ses_held *held = &ses->held;
   size_t count;
   ses_item *items = ses_chosen_tops(ses, &count);
-  collect_dragged(ses, items, count);
-  if (!held->things.count ||
-      !spfx_doc_begin(ses->store, ses_text(ses->frame, "Move %s", ses_call_all(ses, items, count))))
+  count = collect_dragged(ses, items, count);
+  if (!count || !spfx_doc_begin(ses->store, ses_text(ses->frame, "Move %s", ses_call_all(ses, items, count))))
     return false;
   held->hold = SES_HOLD_MOVE;
   if (!is_axis(held->grab)) held->grab = SES_GRAB_ITEM_MOVE;
@@ -541,8 +544,8 @@ void ses_view_nudge(ses_session *ses, int x, int y, bool ten) {
   if (!ses_can_edit(ses) || !ses->edit || (!x && !y)) return;
   size_t count;
   ses_item *items = ses_chosen_tops(ses, &count);
-  collect_dragged(ses, items, count);
-  if (!ses->held.things.count) return;
+  count = collect_dragged(ses, items, count);
+  if (!count) return;
   ses_lens lens = ses_lens_edit(ses);
   float step = (ses->view.snap > 0 ? ses->view.snap : 1 / ses->pixels_per_unit) * (ten ? 10.0f : 1.0f);
   spfx_vec3 right = {1, 0, 0}, up = {0, 1, 0};
