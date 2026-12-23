@@ -243,6 +243,31 @@ bool ses_rename(ses_session *ses, ses_item item, const char *name) {
   return ses_finish(ses);
 }
 
+// ---- Switching on and off ----
+
+bool ses_set_active(ses_session *ses, const ses_item *items, size_t count, bool active) {
+  if (!ses_can_edit(ses) || !ses->edit || !items) return false;
+  ses_item *changing = ses_arena_alloc(ses->frame, count * sizeof(*changing));
+  size_t changed = 0;
+  for (size_t i = 0; i < count; i++) {
+    ses_item item = ses_item_of(ses, ses_entity(ses, items[i]));
+    if (!item.id.value) return false;
+    bool was = true;
+    spfx_doc_get_bool(ses->store, ses_at(ses, item.id), "active", &was);
+    size_t k = 0;
+    while (k < changed && changing[k].id.value != item.id.value) k++;
+    if (was != active && k == changed) changing[changed++] = item;
+  }
+  if (!changed) return false;
+  const char *label =
+      ses_text(ses->frame, active ? "Switch on %s" : "Switch off %s", ses_call_all(ses, changing, changed));
+  if (!spfx_doc_begin(ses->store, label)) return false;
+  // On is what a thing is when nothing is said, so then the line goes.
+  for (size_t i = 0; i < changed; i++)
+    spfx_doc_set(ses->store, ses_at(ses, changing[i].id), "active", active ? NULL : "false");
+  return ses_finish(ses);
+}
+
 // ---- Deleting ----
 
 bool ses_delete_selection(ses_session *ses) {

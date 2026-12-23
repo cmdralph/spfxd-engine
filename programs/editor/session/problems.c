@@ -144,7 +144,9 @@ static bool said_by_field(ses_session *ses, const char *code, spfx_id file, spfx
 // A bad value is noticed twice: when the document is read, which knows the line, and when it is made into a
 // scene.
 static bool said_with_line(const ses_session *ses, const spfx_diag *d, const char *field) {
-  if (!field || (!is(d->code, "import.scene-value") && !is(d->code, "import.scene-tag"))) return false;
+  if (!field || (!is(d->code, "import.scene-value") && !is(d->code, "import.scene-tag") &&
+                 !is(d->code, "import.scene-active")))
+    return false;
   for (size_t i = 0; i < ses->problems.count; i++) {
     const ses_known *p = &ses->problems.items[i];
     if (p->file.value == d->asset.value && p->object.value == d->object.value &&

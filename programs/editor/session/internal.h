@@ -152,6 +152,12 @@ typedef struct ses_body { // A flat or solid box, or only a place.
 
 bool ses_body_of(ses_session *ses, spfx_world *world, spfx_entity entity, const ses_lens *lens,
                  ses_body *out);
+// The body it has when it is on, whether it is or not. The entity is alive.
+void ses_body_as_on(ses_session *ses, spfx_world *world, spfx_entity entity, const ses_lens *lens,
+                    ses_body *out);
+// The body it has when it is on, whether it is or not. The entity is alive.
+void ses_body_as_on(ses_session *ses, spfx_world *world, spfx_entity entity, const ses_lens *lens,
+                    ses_body *out);
 // The same of what stands at `m` and shows this sprite (may be NULL) or else this model (may be zero).
 void ses_body_from(ses_session *ses, const spfx_sprite *sprite, spfx_id mesh, const spfx_mat4 *m,
                    const ses_lens *lens, ses_body *out);
@@ -476,6 +482,8 @@ ses_item *ses_tops(const ses_session *ses, const ses_item *items, size_t count, 
 void ses_selection_update(ses_session *ses);
 void ses_scene_close(ses_session *ses);
 ses_kind ses_kind_of(const ses_session *ses, spfx_entity entity);
+// Whether it is switched off itself, not only through something above it.
+bool ses_off_itself(ses_session *ses, spfx_world *world, spfx_entity entity);
 // Whether a component is a script, and which.
 bool ses_script_of(const spfx_registry *registry, spfx_type type, spfx_id *script);
 // Has the scripts and sheets of the open scene compiled, so that what is wrong with them is known before

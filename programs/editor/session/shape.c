@@ -78,14 +78,45 @@ void ses_body_from(ses_session *ses, const spfx_sprite *sprite, spfx_id mesh, co
   out->half[2] = spfx_vec3_scale(column(m, 2), half.z);
 }
 
-bool ses_body_of(ses_session *ses, spfx_world *world, spfx_entity entity, const ses_lens *lens,
-                 ses_body *out) {
-  if (!spfx_active(world, entity)) return false;
+void ses_body_as_on(ses_session *ses, spfx_world *world, spfx_entity entity, const ses_lens *lens,
+                    ses_body *out) {
   spfx_mat4 m = spfx_render_matrix(world, entity);
   const spfx_sprite *sprite = spfx_sprite_get(world, entity);
   const spfx_mesh *mesh = spfx_mesh_get(world, entity);
   if (sprite && sprite->hidden) sprite = NULL;
   ses_body_from(ses, sprite, mesh && !mesh->hidden ? mesh->mesh.id : (spfx_id){0}, &m, lens, out);
+}
+
+bool ses_body_of(ses_session *ses, spfx_world *world, spfx_entity entity, const ses_lens *lens,
+                 ses_body *out) {
+  if (!spfx_active(world, entity)) return false;
+  ses_body_as_on(ses, world, entity, lens, out);
+  return true;
+}
+
+// The body of `entity`, which is `root` or lies below it, as it is when `root` is on: something switched off
+// is shown with what would be seen if it were not. Zero for `root`: as things are.
+static bool body_under(ses_session *ses, spfx_world *world, spfx_entity entity, spfx_entity root,
+                       const ses_lens *lens, ses_body *out) {
+  if (!root.id || spfx_active(world, root)) return ses_body_of(ses, world, entity, lens, out);
+  for (spfx_entity e = entity; e.id && e.id != root.id; e = spfx_parent(world, e))
+    if (ses_off_itself(ses, world, e)) return false;
+  ses_body_as_on(ses, world, entity, lens, out);
+  return true;
+}
+
+// The mark of something switched off. Only what is off itself has one, whatever it is, so that it can still
+// be chosen in the view; a sprite, a model or a group has it in the middle of where it would be seen.
+static bool marked_off(ses_session *ses, spfx_world *world, spfx_entity entity, ses_kind kind,
+                       ses_body *out) {
+  if (kind == SES_KIND_ENVIRONMENT || !ses_off_itself(ses, world, entity)) return false;
+  spfx_mat4 m = spfx_render_matrix(world, entity);
+  *out = (ses_body){.centre = column(&m, 3)};
+  if (kind == SES_KIND_LIGHT || kind == SES_KIND_CAMERA) return true;
+  ses_lens lens = ses_lens_edit(ses);
+  ses_box box = {0};
+  ses_bounds(ses, entity, &lens, &box);
+  if (box.any) *out = (ses_body){.centre = spfx_vec3_lerp(box.min, box.max, 0.5f), .layer = box.layers};
   return true;
 }
 
@@ -94,10 +125,10 @@ bool ses_marked(ses_session *ses, spfx_world *world, spfx_entity entity, ses_bod
   ses_kind kind = ses_kind_of(ses, entity);
   // In a game, things that show nothing are nobody's business, except for the lights and cameras.
   bool running = ses_running(ses);
+  if (!spfx_active(world, entity)) return !running && marked_off(ses, world, entity, kind, out);
   bool lost = !running && ses_model_gone(ses, world, entity);
   if (kind != SES_KIND_LIGHT && kind != SES_KIND_CAMERA && !lost && (running || kind != SES_KIND_EMPTY))
     return false;
-  if (running && !spfx_active(world, entity)) return false;
   spfx_mat4 m = spfx_render_matrix(world, entity);
   *out = (ses_body){.centre = column(&m, 3)};
   return true;
@@ -221,7 +252,7 @@ static bool hits(ses_session *ses, const ses_body *body, const ses_lens *lens, c
     spfx_vec2 at;
     float reach = ses->view.feel.marker_size * ses->view.scale * 0.5f;
     // A mark whose middle is outside the view isn't drawn.
-    if (!ses_lens_to_pixel(lens, body->centre, &at) || !in_view(ses, at)) return false;
+    if (!ses_lens_to_pixel(through, body->centre, &at) || !in_view(ses, at)) return false;
     *distance = spfx_vec3_distance(origin, body->centre);
     return fabsf(at.x - pixel.x) <= reach && fabsf(at.y - pixel.y) <= reach;
   }
@@ -445,12 +476,12 @@ bool ses_body_shape(ses_session *ses, const ses_body *body, const ses_lens *lens
 
 // Joins the outlines of everything below an entity that is seen. `looks` tells whether there is anything to
 // see, even if none of it is in the view now.
-static bool shape_below(ses_session *ses, spfx_world *world, spfx_entity entity, const ses_lens *lens,
-                        bool any, bool *looks, ses_outline_shape *out) {
+static bool shape_below(ses_session *ses, spfx_world *world, spfx_entity entity, spfx_entity root,
+                        const ses_lens *lens, bool any, bool *looks, ses_outline_shape *out) {
   for (spfx_entity c = spfx_first_child(world, entity); c.id; c = spfx_next_sibling(world, c)) {
     ses_body body;
     ses_outline_shape one;
-    bool shows = ses_body_of(ses, world, c, lens, &body) && body.axes;
+    bool shows = body_under(ses, world, c, root, lens, &body) && body.axes;
     *looks |= shows;
     if (shows && ses_body_shape(ses, &body, lens, &one)) {
       spfx_rect a = any ? out->bounds : one.bounds, b = one.bounds;
@@ -459,7 +490,7 @@ static bool shape_below(ses_session *ses, spfx_world *world, spfx_entity entity,
       points_from_corners(out);
       any = true;
     }
-    any = shape_below(ses, world, c, lens, any, looks, out);
+    any = shape_below(ses, world, c, root, lens, any, looks, out);
   }
   return any;
 }
@@ -468,10 +499,12 @@ bool ses_shape(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_o
   spfx_world *world = ses_world(ses);
   ses_body body;
   *out = (ses_outline_shape){0};
-  if (!world || !ses_body_of(ses, world, entity, lens, &body)) return false;
+  // While editing, what is switched off has the outline it has when on. A running game shows what is there.
+  if (!world || !spfx_alive(world, entity) || (ses_running(ses) && !spfx_active(world, entity))) return false;
+  body_under(ses, world, entity, entity, lens, &body);
   if (body.axes) return ses_body_shape(ses, &body, lens, out);
   bool looks = false;
-  if (shape_below(ses, world, entity, lens, false, &looks, out)) return true;
+  if (shape_below(ses, world, entity, entity, lens, false, &looks, out)) return true;
   // The surroundings are everywhere, so lines around their place would say something wrong.
   if (looks || ses_kind_of(ses, entity) == SES_KIND_ENVIRONMENT) return false;
   return ses_body_shape(ses, &body, lens, out);
@@ -489,11 +522,13 @@ void ses_box_add(ses_box *box, const ses_body *body) {
   *box = (ses_box){true, body->layer && (!box->any || box->layers), lo, hi};
 }
 
-static void add_below(ses_session *ses, spfx_entity entity, const ses_lens *lens, bool places, ses_box *box) {
+static void add_below(ses_session *ses, spfx_entity entity, spfx_entity root, const ses_lens *lens,
+                      bool places, ses_box *box) {
   ses_body body;
-  if (ses_body_of(ses, ses->edit, entity, lens, &body) && (body.axes != 0) != places) ses_box_add(box, &body);
+  if (body_under(ses, ses->edit, entity, root, lens, &body) && (body.axes != 0) != places)
+    ses_box_add(box, &body);
   for (spfx_entity c = spfx_first_child(ses->edit, entity); c.id; c = spfx_next_sibling(ses->edit, c))
-    if (c.id != ses->view.camera.id) add_below(ses, c, lens, places, box);
+    if (c.id != ses->view.camera.id) add_below(ses, c, root, lens, places, box);
 }
 
 void ses_bounds(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_box *box) {
@@ -501,11 +536,11 @@ void ses_bounds(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_
   // Lights, cameras and empty things count only if there's nothing to see.
   for (int places = 0; places < 2 && !own.any; places++) {
     if (entity.id) {
-      add_below(ses, entity, lens, places, &own);
+      add_below(ses, entity, entity, lens, places, &own);
       continue;
     }
     for (spfx_entity e = spfx_first_child(ses->edit, entity); e.id; e = spfx_next_sibling(ses->edit, e))
-      if (e.id != ses->view.camera.id) add_below(ses, e, lens, places, &own);
+      if (e.id != ses->view.camera.id) add_below(ses, e, (spfx_entity){0}, lens, places, &own);
   }
   if (!own.any) return;
   ses_body all = {.centre = spfx_vec3_lerp(own.min, own.max, 0.5f), .axes = 1, .layer = own.layers};
@@ -527,6 +562,7 @@ size_t ses_view_shapes(ses_session *ses, ses_outline_shape *out, size_t max) {
     shape.item = item;
     shape.selected = !extra;
     shape.hovered = ses_same(item, hovered);
+    shape.off = !spfx_active(ses_world(ses), ses_entity(ses, item));
     if (count < max) out[count] = shape;
     count++;
   }
@@ -545,15 +581,17 @@ static void add_markers(marking *m, spfx_entity parent) {
   for (spfx_entity e = spfx_first_child(world, parent); e.id; e = spfx_next_sibling(world, e)) {
     ses_body body;
     spfx_vec2 p;
-    if (ses_marked(m->ses, world, e, &body) && ses_lens_to_pixel(&m->lens, body.centre, &p) &&
-        in_view(m->ses, p)) {
+    bool marked = ses_marked(m->ses, world, e, &body);
+    ses_lens lens = marked && body.layer ? ses_lens_of_layers(&m->lens) : m->lens;
+    if (marked && ses_lens_to_pixel(&lens, body.centre, &p) && in_view(m->ses, p)) {
       if (m->count < m->max)
         m->out[m->count] = (ses_marker){.item = ses_item_of(m->ses, e),
                                         .kind = ses_kind_of(m->ses, e),
                                         .pixel = p,
                                         .active = spfx_active(world, e),
                                         .seen_inside = ses_seen_inside(m->ses, world, e),
-                                        .missing = ses_model_gone(m->ses, world, e)};
+                                        .missing = ses_model_gone(m->ses, world, e),
+                                        .off = ses_off_itself(m->ses, world, e)};
       m->count++;
     }
     add_markers(m, e);
