@@ -2,15 +2,19 @@
 // column for the value and one for the saved or tried one.
 #include "look/parts.h"
 
-#define BAR_ROOM   10.0f // For the scroll bar, which would cover the check marks.
-#define KEEP_W     22.0f // The check mark beside a saved value.
-#define NAME_LEAST 64.0f // What the thing's name keeps in the head, whatever else stands there.
+#define BAR_ROOM   10.0f  // For the scroll bar, which would cover the check marks.
+#define KEEP_W     22.0f  // The check mark beside a saved value.
+#define NAME_LEAST 64.0f  // What the thing's name keeps in the head, whatever else stands there.
+#define SLIM       300.0f // Narrower than this, a share of the width no longer holds the labels:
+#define SLIM_LABEL 96.0f  // they get what they need,
+#define SLIM_OTHER 68.0f  // and the second column what a short value and its check mark take.
 
 typedef struct columns {
   float label, other;
 } columns;
 
 static columns columns_of(float width) {
+  if (width < SLIM) return (columns){SLIM_LABEL, SLIM_OTHER};
   return (columns){floorf(width * 0.32f), floorf(width * 0.27f)};
 }
 

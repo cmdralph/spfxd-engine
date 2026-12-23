@@ -281,15 +281,16 @@ static void head(look *l) {
                                        .icon = newest ? SPFX_UI_ICON_PROBLEM : SPFX_UI_ICON_CHECK,
                                        .style = unseen ? l->classes[LOOK_ALARM] : SPFX_UI_STYLE_MUTED,
                                        .role = SPFX_UI_ROLE_HIDDEN});
+    // How many first, where the eye begins: the sentence only tells the newest of them.
+    if (l->trouble_count > 1)
+      spfx_ui_label(l->ui, counted(l, l->trouble_count, "problem", "problems"),
+                    &(spfx_ui_box){.id = "count", .style = l->classes[LOOK_ALARM], .flags = SPFX_UI_TABULAR});
     words_of(l, row, "what", newest ? newest->what : "No problems",
              unseen ? l->classes[LOOK_ALARM] : SPFX_UI_STYLE_MUTED);
     rest_of(l, row);
     if (newest && newest->fix && l->play == SES_EDITING &&
         spfx_ui_button(l->ui, newest->fix, &(spfx_ui_box){.id = "fix"}))
       look_ask(l, LOOK_DO_FIX, (size_t)(newest - l->problems));
-    if (l->trouble_count > 1)
-      spfx_ui_label(l->ui, counted(l, l->trouble_count, "problem", "problems"),
-                    &(spfx_ui_box){.id = "count", .style = l->classes[LOOK_SMALL]});
   }
   spfx_ui_leaf(l->ui,
                &(spfx_ui_box){.id = "open",

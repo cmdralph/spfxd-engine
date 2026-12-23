@@ -287,6 +287,7 @@ TEST(a_new_problem_waits_in_the_closed_strip_until_it_was_seen) {
   CHECK(!d.look->strip_open);
   CHECK(desk_shows(&d, "The fox fell through the floor."));
   CHECK(desk_shows(&d, "2 problems"));
+  CHECK(rect(&d, "latest/count").x < rect(&d, "latest/what").x);               // How many, then the newest.
   CHECK(desk_changed_by(&d, rect(&d, "latest/what"), open_and_close) > 0.01f); // No longer in red.
 
   CHECK(desk_press(&d, "strip/latest"));
@@ -362,6 +363,9 @@ TEST(the_columns_follow_the_window_until_a_person_drags_them) {
 
   if (!desk_open_sized(&d, "slim", LOOK_BENCH, 900, 700)) return;
   widths(&d, 180, 280);
+  desk_select(&d, "Fox");
+  CHECK_NEAR(rect(&d, "table/Speed/label").w, 96 - 14, 0.5); // The labels get what they need there.
+  CHECK_NEAR(rect(&d, "table/Speed/other").w, 68, 0.5);
   edge = rect(&d, "Width of the properties");
   desk_drag(&d, edge.x, 300, 20, 300); // The scene keeps 320.
   desk_frames(&d, 4);
