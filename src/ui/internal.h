@@ -465,7 +465,7 @@ typedef enum ui_use { // What a key or pad press does, decided the same way when
   UI_USE_STEP,
   UI_USE_MOVE,
   UI_USE_SCROLL,
-  UI_USE_BLOCKED // A modal popup keeps it from the program.
+  UI_USE_BLOCKED // A popup keeps it from the program.
 } ui_use;
 ui_use ui_use_of(const ui_surface *surface, const spfx_ui_event *event);
 

@@ -154,11 +154,10 @@ static bool text_key(const ui_surface *s, const ui_node *focus, const spfx_ui_ev
   return e->mods & SPFX_UI_MOD_CTRL && (e->key == 'a' || e->key == 'e'); // Line ends on macOS.
 }
 
-// What a popup does with Escape itself goes before closing it, but not what lies behind it does.
-static bool closes_popup(const ui_surface *s, const spfx_ui_event *e) {
-  if (e->key != SPFX_UI_KEY_ESCAPE || !s->popup_count) return false;
-  const ui_shortcut *k = ui_shortcut_for(s, e);
-  const ui_node *scope = k ? ui_node_by_id(s, k->scope) : NULL;
+// Whether the shortcut belongs to something behind the newest popup, not to the popup itself.
+static bool behind_popup(const ui_surface *s, const ui_shortcut *k) {
+  if (!s->popup_count) return false;
+  const ui_node *scope = ui_node_by_id(s, k->scope);
   const ui_node *popup = ui_node_by_id(s, s->popups[s->popup_count - 1].id);
   return !scope || !popup || !ui_within(scope, popup);
 }
@@ -190,15 +189,19 @@ static ui_use key_use(const ui_surface *s, const ui_node *focus, const spfx_ui_e
   if ((keys & UI_KEYS_FIND) && !mods && e->key > ' ' && e->key < SPFX_UI_KEY_LEFT) return UI_USE_FOCUS;
   if (e->key == SPFX_UI_KEY_MENU && focus && ui_context_target(s, ui_at(s, focus->index)))
     return UI_USE_CONTEXT;
-  if (!mods && closes_popup(s, e)) return UI_USE_CLOSE;
-  if (ui_shortcut_for(s, e)) return UI_USE_SHORTCUT;
+  // Plain keys stay in an open popup: Delete in a menu must not delete what lies behind it.
+  const ui_shortcut *shortcut = ui_shortcut_for(s, e);
+  bool function = e->key >= SPFX_UI_KEY_F1 && e->key <= SPFX_UI_KEY_F12;
+  bool waits = shortcut && !mods && !function && behind_popup(s, shortcut);
+  if (e->key == SPFX_UI_KEY_ESCAPE && !mods && s->popup_count && (!shortcut || waits)) return UI_USE_CLOSE;
+  if (shortcut && !waits) return UI_USE_SHORTCUT;
   if (mods) return UI_USE_NONE;
   if (e->key == SPFX_UI_KEY_TAB && (focus || s->popup_count || s->desc.on_demand)) return UI_USE_STEP;
   if ((x || y) && (focus || s->popup_count)) return UI_USE_MOVE;
   if (pages)
     for (const ui_node *n = focus; n; n = up(s, n))
       if ((n->decl.box.flags & SPFX_UI_SCROLL_Y) && ui_scroll_max(n, UI_Y) > 0) return UI_USE_SCROLL;
-  return UI_USE_NONE;
+  return waits ? UI_USE_BLOCKED : UI_USE_NONE;
 }
 
 static ui_use nav_use(const ui_surface *s, const ui_node *focus, spfx_ui_nav nav) {

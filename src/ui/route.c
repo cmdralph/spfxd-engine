@@ -252,7 +252,15 @@ static bool route_key(spfx_ui *ui, ui_surface *s, const ui_event *ev) {
     s->focus_visible = true;
     return ui_focus_step(s, back ? -1 : 1);
   }
-  case UI_USE_MOVE: s->focus_visible = true; return ui_focus_move(s, direction_of(e));
+  case UI_USE_MOVE: {
+    // A menu that was clicked open shows no item as the current one yet: the first press shows where it
+    // starts.
+    bool unseen = focus && focus->decl.widget == UI_W_MENU_ITEM && !s->focus_visible && !ui_hovered(s, focus);
+    s->focus_visible = true;
+    if (!unseen) return ui_focus_move(s, direction_of(e));
+    s->dirty = true;
+    return true;
+  }
   case UI_USE_SCROLL: scroll_by_key(s, e->key); return false;
   default: return false;
   }
