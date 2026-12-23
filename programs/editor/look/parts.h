@@ -374,6 +374,15 @@ struct look {
   uint64_t card_for;
   spfx_vec2 card_size;
   int problem_open; // One more than the index; 0: none.
+  // The strip of the Workbench.
+  uint64_t bench_seen[64]; // Problems that have been in front of a person there.
+  size_t bench_seen_count;
+  int strip_follows; // The problem_open that its list was last scrolled to.
+  bool strip_clear;  // "Clear" was pressed; done once the strip is built.
+  // The top bar of the Workbench, as measured in the build before: the widths of Play's group, and of both
+  // ends with all that may stand there.
+  float bar_transport, bar_left, bar_right;
+  bool bar_no_step; // The step of the magnet was left out of it.
 };
 
 // ---- Memory and text (read.c) ----
@@ -631,6 +640,8 @@ void look_set_mark(look *l, size_t prop);
 
 void look_canvas(look *l);
 void look_bench(look *l);
+void look_bench_table(look *l, float width); // Its properties: a head and the table (bench_table.c).
+void look_strip(look *l, float height);      // Its problems and printed lines; `height`: when open (strip.c).
 void look_pages(look *l);
 
 #endif
