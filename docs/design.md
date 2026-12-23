@@ -200,7 +200,7 @@ shown in the gallery.
 | Notice | one sentence about what didn't happen | 32 high, 4 s, lower middle of the scene; stays while a place is looked for |
 | Placed thing | what is about to be added | its picture at 60 %, dashed outline, or the mark of its kind |
 | Panel | a titled surface | fixed (hairlines) or floating (shadow); title, one line of context, close |
-| Problem | what, where, what to do | new, repeated (× 12), fixed; goes to its cause on click |
+| Problem | what, where, what to do | new, repeated (× 12), gone to with "Next problem" (on the ground of problems), fixed; goes to its cause on click |
 | Change | one value tried while playing | "Jump height 2.5 → 3.4", Keep, Discard, or why it can't be kept |
 | Scene overlay | outline, handles, trail, marks, axes, steps | 1.5-point white line with dark edge; same size at every zoom; left open where the view cuts the thing off; dashed (5 on, 4 off) for what is off or not there yet |
 | Empty | says what belongs here | one line and one action |

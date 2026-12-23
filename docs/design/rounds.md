@@ -86,3 +86,11 @@ Mockups don't count.
 | 2026-12-23 | Pages, round 5, beside the other two | "Keep" ended a line and "Discard" stood alone on the next one | Links behind a sentence, and a number with its unit, go to the next line together |
 | 2026-12-23 | Workbench, 2560 wide and in high contrast, once more | Nothing that needs a change | |
 | 2026-12-23 | Canvas, two coins chosen | The card cut into the upper edge of a third coin | A small thing counts twice as soon as the card touches it, so the card takes the free corner |
+| 2026-12-23 | Canvas, round 5, signs | Those of Lantern and Flame hung in the air between the fox and a tree, at the corner of a glow that is empty there | A sign stands on the oval within the bounds: at the edge of the glow, on the signpost, on the arch. Small things keep the corner |
+| 2026-12-23 | Workbench, round 5, going through the problems | From one line of the open strip to the next, nothing on the screen changed | The one that was gone to has the ground of problems |
+| 2026-12-23 | Pages, round 6, going to a problem about a file | At 900 × 700 it lay below the end of the page, elsewhere nothing changed, and what to do about it stood nowhere | It is said in full on its ground, and the page scrolls to it |
+| 2026-12-23 | Pages, round 6, what is wrong | Each sign stood 3 points below its words, and lines were 29 apart or 36 | The sign has the height of the line, and all are 29 apart |
+| 2026-12-23 | Workbench, round 6, the strip | A note ("This file was art/coin.png before.") had a grey triangle, as if something were wrong | The "i" in a circle |
+| 2026-12-23 | Pages, round 7, sentences | "Follows   nothing   wherever it goes." had holes, left from a field that isn't there | What can't be changed is one of the words |
+| 2026-12-23 | Workbench, round 7, 900 and 1280 wide | "Flip horizonta…", and at 1280 the label touched its box, which began 6 points left of all other values | The box begins where the values do, and the label has that room |
+| 2026-12-23 | All three, the menu of a tried value, several things that had different values, Pages at 1000 and 1280 wide while playing | Nothing that needs a change | |

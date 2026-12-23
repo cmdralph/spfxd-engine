@@ -58,11 +58,16 @@ Common rules are in `../design.md`. This file says only what is different here.
     equal width, `12.4 s`, in the column of the signs (48 wide); at the right end the place as a link, "player.luau, line
     12". The same line again counts up, "× 12", instead of filling the list. Long lines are cut, with all of it in the
     tooltip.
+  * **The one that "Next problem" went to** has the ground of problems behind its rows, from edge to edge, and a line
+    around them with high contrast. Without it, going on among lines that are all in view changes nothing on the screen.
+    It stays until the next one; what is wrong with a thing has it only while that thing is chosen.
+  * What is only good to know ("This file was "art/coin.png" before.") has the "i" in a circle, muted. The triangle, in
+    whatever colour, says that something is wrong. It stands last, below what was printed.
   * Problems come first, newest on top, then what was printed, play by play.
   * Under everything that a play printed, a line across the list says "Played at 14:02" in `TEXT_S`, because the newest
     is on top. What the play before printed comes below that line and goes with the next play.
   * Its head says "2 problems, 14 printed lines", only what there is, or "No problems", with "Clear" at the right for the
-    printed ones. A line that came twelve times is one line. The list stays at the
+    printed ones and the notes. A line that came twelve times is one line. The list stays at the
     top, with its newest line, unless it was scrolled away.
 * The name of a missing file runs on into the second column while that is empty, because it is what to look for.
 * **Nothing selected**: a scene has no values of its own today, so the table shows none and has no column titles. The
@@ -99,6 +104,8 @@ hairlines, no shadows, corners of 4 on controls and none on panels.
 * Properties narrower than 300: the labels have 96 and the second column 68, instead of 32% and 27% of the width; the
   room beside the words of that column is 4 instead of 8, and the check mark's button 18 instead of 22 wide. So a value
   still has its unit beside it.
+* A box to tick and a colour begin where the words in the cells do, so that all values stand on one edge. Their labels
+  get that room: "Flip horizontally" is whole in every width.
 * A number in the second column is never cut in its middle, because it would look like another one. Where room lacks,
   the unit goes first; then the parts that are the same as beside it, with letters for the others: "Z 12.5"; in the end
   only the letters are left: "X, Y". A single number that doesn't fit is "…". The tooltip has all of it.
