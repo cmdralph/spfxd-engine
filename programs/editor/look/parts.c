@@ -64,11 +64,10 @@ void look_history(look *l) {
 
 // The size of a step and the zoom have a place of their own, as wide as their longest number, so that nothing
 // beside them moves. In it, the number is as wide as it is, or its unit would stand far from it.
-static void number_begin(look *l, const char *id, spfx_ui_align side) {
+static void number_begin(look *l, const char *id) {
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = id,
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,
-                                      .justify = side,
                                       .width = SPFX_UI_PT(56)});
 }
 
@@ -84,7 +83,7 @@ void look_snap(look *l, bool always) {
   look_icon_button(l, SPFX_UI_ICON_SNAP, "Snap to steps", LOOK_DO_SNAP, on);
   if (!on && !always) return;
   double step = (double)(on ? now : l->snap_step);
-  number_begin(l, "step", SPFX_UI_START);
+  number_begin(l, "step");
   uint32_t did = spfx_ui_number(
       l->ui, "Size of a step", &step,
       &(spfx_ui_number_desc){.box = {.tip = "How large a step is. Drag, or type a number",
@@ -104,7 +103,7 @@ void look_snap(look *l, bool always) {
 void look_zoom(look *l) {
   bool editing = l->play == SES_EDITING;
   double percent = round((double)ses_view_zoom(l->ses) * 100);
-  number_begin(l, "zoom", SPFX_UI_END);
+  number_begin(l, "zoom");
   uint32_t phases = spfx_ui_number(
       l->ui, "Zoom", &percent,
       &(spfx_ui_number_desc){.box = {.tip = "Zoom. Drag, or type a number",
