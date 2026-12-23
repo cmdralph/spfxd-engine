@@ -784,7 +784,6 @@ void look_prose_begin(look *l, const char *id, const char *label);
 // One word of it. `glued` stays with what came before, as a comma does.
 void look_prose_word(look *l, const char *from, size_t length, bool glued);
 void look_prose(look *l, const char *text); // Word by word.
-void look_prose_muted(look *l, const char *text);
 // A word that is a link. True when it was pressed.
 bool look_prose_link(look *l, const char *id, uint64_t key, const char *text, const char *tip);
 // The same for the name of a thing or a scene, which is cut short if it is long.
