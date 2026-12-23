@@ -183,6 +183,23 @@ void look_part_more(look *l, size_t section) {
   if (pressed) open_at(l, button);
 }
 
+void look_value_ways(look *l, const look_prop *p) {
+  spfx_ui_id box = spfx_ui_last_id(l->ui); // The one that has just begun.
+  size_t prop = (size_t)(p - l->props);
+  const look_action *reset = look_action_of(LOOK_DO_RESET), *menu = look_action_of(LOOK_DO_MENU);
+  // Asked for here, a key counts only while the keyboard is in this box, and before the same key elsewhere.
+  if (spfx_ui_shortcut(l->ui, reset->keys[0].mods, reset->keys[0].key)) look_ask(l, LOOK_DO_RESET, prop);
+  bool asked = false;
+  for (size_t i = 0; i < LOOK_COUNT(menu->keys); i++)
+    if (menu->keys[i].key && spfx_ui_shortcut(l->ui, menu->keys[i].mods, menu->keys[i].key)) asked = true;
+  lines m = lines_for(l, 1);
+  spfx_ui_menu_item *item = add(&m, LOOK_DO_RESET, prop, look_text(l, "Reset %s", look_short(l, p->p.label)));
+  const char *why = look_why_no_reset(l, p);
+  if (why) item->disabled = true, item->tip = why;
+  give(l, box, &m);
+  if (asked) open_at(l, box); // Only a box that has been given its menu can open it.
+}
+
 // ---- In the scene ----
 
 bool look_pointed(look *l, ses_item *out) {

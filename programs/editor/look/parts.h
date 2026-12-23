@@ -499,6 +499,9 @@ const char *look_chord(look *l, look_do what);
 const char *look_tip(look *l, look_do what, const char *name);
 // `why`, which may be NULL, gets the reason in words if it can't be done now.
 bool look_can(const look *l, look_do what, const char **why);
+#define LOOK_IS_DEFAULT "It has its default already."
+// Why this one can't go back to its default. NULL: it can.
+const char *look_why_no_reset(const look *l, const look_prop *p);
 // Remembers it for after the build, so that nothing changes under the rows that are still to come.
 void look_ask(look *l, look_do what, size_t index);
 // "Keep" or "Discard" for look.props[prop], and so for everything that is chosen. look_ask with the same
@@ -537,6 +540,9 @@ bool look_thing_menu(look *l, spfx_ui_id target);
 // The "..." of a thing's name, of a component, and of the arrangement's bar.
 void look_thing_more(look *l);
 void look_part_more(look *l, size_t section);
+// Right after the box of a value began: the key and the menu that take it back to its default. They are
+// about whatever is in that box. The value's mark does the same, for the pointer.
+void look_value_ways(look *l, const look_prop *p);
 void look_scene_more(look *l);
 // Where the scene's own menus hang: at the pointer or at what is chosen. Inside the scene's box.
 void look_menu_spot(look *l);
