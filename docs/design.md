@@ -147,7 +147,8 @@ A choice between them is a choice of structure. If someone can turn one into ano
   "9 more", which stays open once opened. A script's own fields come right after the position, because they are what the
   person made. A field never disappears while the thing stays selected.
 * Another arrangement shows the same stretch of the scene. Where the scene gets lower, the chosen thing, or else the one
-  that is played, stays in view with the ground under it. Going back changes nothing.
+  that is played, stays in view with the ground under it; if all of it was in view, all of it stays, smaller if need be.
+  Going back changes nothing.
 * A thing whose file is gone keeps its place in the scene as a warning sign on a light disc, the other way round from the
   marks of cameras and lights.
 * Pointing at a row lights the thing up in the scene, and the other way round.
@@ -217,10 +218,12 @@ Details that make them feel right:
   counts as seen, and so do surroundings with nothing in them, which are everywhere. Adding to what is chosen moves
   nothing.
 * **A double click in a list brings the thing close**, as F does, in all three. It is about what the first click was on,
-  even if the rows have moved under the pointer since. With ⌘ or Shift held it only chooses. In the outline Enter brings
-  the thing close too; on a page's index Enter opens the page of what is chosen.
-* **Panels that float** never cover the selected thing or each other, stay in the window, and stay where the person put
-  them. When there's no room they go to the edge, not over the thing.
+  even if the rows have moved under a resting pointer since. Whoever moves on to another row clicks there for the first
+  time, however quickly. A click that only closed a menu, or that switched something on with its crossed eye, is no first
+  one either. With ⌘ or Shift held a double click only chooses. In the outline Enter brings the thing close too; on a
+  page's index Enter opens the page of what is chosen.
+* **Panels that float** open clear of the selected thing and of each other, stay in the window, and stay where the person
+  put them, even over the thing. When there's no room they go to the edge.
 
 ## 5. Tokens and themes
 
