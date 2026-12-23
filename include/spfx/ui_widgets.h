@@ -125,10 +125,12 @@ typedef struct spfx_ui_tree_model {
   const char *(*name)(void *user, uint64_t node); // For type-to-find and screen readers.
   bool (*selected)(void *user, uint64_t node);
   void (*select)(void *user, const uint64_t *nodes, int64_t count, spfx_ui_select_mode mode);
-  // Rows can be dragged to another place when both of these are set. A press on a row then changes the
-  // selection when it is let go without a drag, except with Shift, which selects at once. Dragging a selected
-  // row takes the whole selection in the order of the tree; another row goes alone, and dragging never
-  // changes the selection. A node inside another node that goes along is not listed: it travels with it.
+  // Rows can be dragged to another place when both of these are set. A press on a row that isn't selected
+  // still selects it at once, and with Shift a range. A press on a selected row, a press with Cmd (Ctrl) and
+  // a finger's press change the selection when let go without a drag. Dragging a selected row takes the
+  // whole selection in the order of the tree; another row goes alone. Dragging itself never changes the
+  // selection, and giving a drag up leaves it as the press did. A node inside another node that goes along is
+  // not listed: it travels with it.
 
   // Whether these nodes may go below `parent` (0: the root), right after its child `after` (0: first). Asked
   // every frame while the drag is over a place, so keep it cheap. A place inside one of the nodes is refused

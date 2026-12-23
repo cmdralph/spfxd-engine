@@ -280,7 +280,7 @@ TEST(a_drag_starts_after_the_slop_and_a_short_one_is_a_press) {
   spfx_vec2 p = spot(&f, "Beta", 0.5f, 203);
   drag_to(&f, p);
   LACKS(&f, "tooltip");
-  CHECK(!g->nodes[2].selected); // Not before it is known whether this is a drag.
+  CHECK(g->nodes[2].selected);
   release(&f, p);
   CHECK(g->nodes[2].selected);
   CHECK_INT(g->moves, 0);
@@ -288,7 +288,7 @@ TEST(a_drag_starts_after_the_slop_and_a_short_one_is_a_press) {
   drag_to(&f, spot(&f, "Alpha", 0.5f, 206));
   SEES(&f, "tooltip \"Alpha\"");
   release(&f, spot(&f, "Alpha", 0.5f, 206));
-  CHECK(g->nodes[2].selected && !g->nodes[1].selected); // Dragging selects nothing.
+  CHECK(g->nodes[1].selected && !g->nodes[2].selected); // The press chose it, and the drag took it.
   close_garden(&f, g);
 }
 
@@ -329,7 +329,7 @@ TEST(a_selected_row_takes_the_selection_in_the_order_of_the_tree) {
   drop_on(&f, "Beta", "Cherry", 0.1f, 200);
   CHECK_INT(g->moved_count, 1);
   CHECK_INT(g->moved[0], 2);
-  CHECK(g->nodes[4].selected && !g->nodes[2].selected);
+  CHECK(g->nodes[2].selected && !g->nodes[4].selected); // Pressing it chose it.
   g->moves = 0;
   close_garden(&f, g);
 }
@@ -473,7 +473,7 @@ TEST(escape_focus_loss_and_a_node_that_goes_end_it_without_a_move) {
   LACKS(&f, "tooltip");
   release(&f, p);
   CHECK_INT(g->moves, 0);
-  CHECK(!g->nodes[2].selected);
+  CHECK(g->nodes[2].selected); // Giving up the move leaves the row chosen.
   CHECK_INT(cursor_of(&f), SPFX_UI_CURSOR_ARROW);
 
   start_over_cherry(&f, g);
@@ -520,6 +520,85 @@ TEST(one_of_several_that_goes_ends_it_and_one_that_the_program_moves_does_not) {
   LACKS(&f, "tooltip");
   release(&f, spot(&f, "apple", 0.1f, 200));
   CHECK_INT(g->moves, 0);
+  close_garden(&f, g);
+}
+
+static void press_with(ui_fixture *f, const char *name, uint8_t mods, bool touch) {
+  spfx_vec2 p = spot(f, name, 0.5f, 200);
+  spfx_ui_event e = {.type = SPFX_UI_EVENT_POINTER_DOWN, .x = p.x, .y = p.y, .mods = mods, .touch = touch};
+  spfx_ui_feed(f->ui, f->surface, &e);
+  ui_step(f); // One frame: a choice made by the press shows in it.
+}
+
+static void let_go_with(ui_fixture *f, const char *name, bool touch) {
+  spfx_vec2 p = spot(f, name, 0.5f, 200);
+  spfx_ui_feed(f->ui, f->surface,
+               &(spfx_ui_event){.type = SPFX_UI_EVENT_POINTER_UP, .x = p.x, .y = p.y, .touch = touch});
+  settle(f);
+}
+
+// Which of Alpha, Beta, Cherry and apple are chosen.
+#define CHECK_CHOSEN(g, a, b, c, d)                                                                          \
+  do {                                                                                                       \
+    CHECK_INT((g)->nodes[1].selected, a);                                                                    \
+    CHECK_INT((g)->nodes[2].selected, b);                                                                    \
+    CHECK_INT((g)->nodes[3].selected, c);                                                                    \
+    CHECK_INT((g)->nodes[4].selected, d);                                                                    \
+  } while (0)
+
+TEST(a_press_chooses_a_row_that_is_not_chosen_and_otherwise_waits_to_be_let_go) {
+  ui_fixture f;
+  garden *g = open_garden(&f, 1);
+  press_with(&f, "Beta", 0, false);
+  CHECK_CHOSEN(g, 0, 1, 0, 0);
+  let_go_with(&f, "Beta", false);
+  CHECK_CHOSEN(g, 0, 1, 0, 0);
+
+  press_with(&f, "Cherry", SPFX_UI_MOD_PRIMARY, false); // Cmd waits, also for a row that isn't chosen.
+  CHECK_CHOSEN(g, 0, 1, 0, 0);
+  let_go_with(&f, "Cherry", false);
+  CHECK_CHOSEN(g, 0, 1, 1, 0);
+
+  press_with(&f, "Beta", 0, false); // One of several: it may be the start of dragging all of them.
+  CHECK_CHOSEN(g, 0, 1, 1, 0);
+  let_go_with(&f, "Beta", false);
+  CHECK_CHOSEN(g, 0, 1, 0, 0);
+
+  press_with(&f, "Beta", SPFX_UI_MOD_PRIMARY, false);
+  CHECK_CHOSEN(g, 0, 1, 0, 0);
+  let_go_with(&f, "Beta", false);
+  CHECK_CHOSEN(g, 0, 0, 0, 0);
+
+  press_with(&f, "Alpha", 0, false);
+  let_go_with(&f, "Alpha", false);
+  press_with(&f, "Beta", SPFX_UI_MOD_SHIFT, false); // A range is chosen at once, as ever.
+  CHECK_CHOSEN(g, 1, 1, 0, 1);
+  let_go_with(&f, "Beta", false);
+  CHECK_CHOSEN(g, 1, 1, 0, 1);
+  CHECK_INT(g->moves, 0);
+  close_garden(&f, g);
+}
+
+// A finger's press may be the start of scrolling, so it chooses nothing until it is let go.
+TEST(a_finger_chooses_on_letting_go_and_a_drag_by_one_chooses_nothing) {
+  ui_fixture f;
+  garden *g = open_garden(&f, 1);
+  press_with(&f, "Beta", 0, true);
+  CHECK_CHOSEN(g, 0, 0, 0, 0);
+  let_go_with(&f, "Beta", true);
+  CHECK_CHOSEN(g, 0, 1, 0, 0);
+
+  press_with(&f, "Cherry", 0, true); // The tree has nothing to scroll, so this finger drags.
+  spfx_vec2 to = spot(&f, "apple", 0.1f, 200);
+  spfx_ui_event e = {.type = SPFX_UI_EVENT_POINTER_MOVE, .x = to.x, .y = to.y, .touch = true};
+  spfx_ui_feed(f.ui, f.surface, &e);
+  settle(&f);
+  SEES(&f, "tooltip \"Cherry\"");
+  e.type = SPFX_UI_EVENT_POINTER_UP;
+  spfx_ui_feed(f.ui, f.surface, &e);
+  settle(&f);
+  CHECK_MOVE(g, 1, 0);
+  CHECK_CHOSEN(g, 0, 1, 0, 0);
   close_garden(&f, g);
 }
 
