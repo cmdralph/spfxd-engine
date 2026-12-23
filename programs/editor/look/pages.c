@@ -30,6 +30,9 @@ static void troubles(look *l) {
                                         .width = SPFX_UI_GROW,
                                         .pad_x = LOOK_TOKEN(SPACE_M),
                                         .pad_y = LOOK_TOKEN(SPACE_M)});
+    // "Next problem" may have come to it while the page about its thing was scrolled down.
+    if (l->strip_reveal && l->problems[i].key == l->problem_open)
+      spfx_ui_reveal(l->ui, spfx_ui_last_id(l->ui));
     look_problem(l, i, false);
     spfx_ui_end(l->ui);
     look_saw(l, l->problems[i].key);
@@ -144,6 +147,7 @@ void look_pages(look *l) {
   else
     side_by_side(l, wide, high, fade, another);
   spfx_ui_end(l->ui);
+  l->strip_reveal = false; // Its page has shown it, and must not be scrolled again later.
   if (!l->to_scene) return;
   l->to_scene = false; // Only now, because all of the screen was built about what was chosen.
   ses_select_none(l->ses);

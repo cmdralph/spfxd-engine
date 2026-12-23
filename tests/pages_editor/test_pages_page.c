@@ -461,6 +461,8 @@ TEST(a_problem_about_a_file_can_be_read_however_far_down_the_list_it_is) {
       char link[200];
       snprintf(link, sizeof(link), "Open %s", p->where);
       CHECK(p->goes && desk_shows(&d, link));
+      snprintf(link, sizeof(link), "wrong/problem/Open %s", p->where);
+      CHECK(desk_has(&d, link));           // That one is said in full, and none of the others.
       CHECK(desk_has(&d, "wrong/1 more")); // Five lines and the count, as before.
     } else if (p) {
       pages_choose_nothing(&d);
@@ -469,6 +471,64 @@ TEST(a_problem_about_a_file_can_be_read_however_far_down_the_list_it_is) {
     desk_frames(&d, 10);
   }
   CHECK(files >= 10); // All five of them were gone to, twice.
+  desk_close(&d);
+}
+
+// It stands at the top of the page of its thing, which may be scrolled down and doesn't change.
+TEST(going_to_a_problem_brings_it_into_view_on_the_page_that_is_open) {
+  desk d;
+  if (!desk_open_sized(&d, "wrong-up", LOOK_PAGES, 900, 700)) return;
+  desk_select(&d, "Signpost");
+  spfx_rect trouble = {0}, page = {0};
+  CHECK(desk_find(&d, "page", &page));
+  desk_move(&d, 300, page.y + 60);
+  for (int i = 0; i < 10; i++) desk_wheel(&d, 0, -3);
+  desk_frames(&d, 20);
+  CHECK(desk_find(&d, "page/trouble", &trouble) && trouble.y + trouble.h < page.y + 1);
+  desk_do(&d, LOOK_DO_PROBLEM);
+  desk_frames(&d, 20);
+  CHECK(desk_find(&d, "page/trouble", &trouble));
+  CHECK(trouble.y >= page.y && trouble.y + trouble.h <= page.y + page.h);
+  // Only when it is gone to: the page can be scrolled away from it again.
+  for (int i = 0; i < 10; i++) desk_wheel(&d, 0, -3);
+  desk_frames(&d, 20);
+  if (desk_find(&d, "page/trouble", &trouble)) CHECK(trouble.y + trouble.h < page.y + 1);
+  desk_close(&d);
+}
+
+// So low a window that what is wrong lies below the end of the scene's page.
+TEST(going_to_a_problem_about_a_file_brings_it_into_view) {
+  desk d;
+  if (!desk_open_sized(&d, "wrong-down", LOOK_PAGES, 900, 700)) return;
+  break_scripts(&d);
+  if (!desk_open_again(&d)) return;
+  spfx_rect full = {0}, page = {0};
+  CHECK(desk_find(&d, "page", &page));
+  for (int i = 0; i < 4; i++) {
+    desk_do(&d, LOOK_DO_PROBLEM);
+    desk_frames(&d, 20);
+    if (!i) CHECK_STR(desk_chosen(&d), "Signpost");
+    if (!i) continue;
+    CHECK(!d.look->chosen_count);
+    CHECK(desk_find(&d, "wrong/problem", &full));
+    CHECK(full.h > 0 && full.y >= page.y && full.y + full.h <= page.y + page.h);
+  }
+  desk_close(&d);
+}
+
+// The sign belongs to the first line of its words, and problems are as far apart whatever they take.
+TEST(problems_stand_one_below_the_other_like_lines) {
+  desk d;
+  if (!desk_open(&d, "wrong-lines", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  break_scripts(&d);
+  if (!desk_open_again(&d)) return;
+  spfx_rect sign = {0}, word = {0}, second = {0}, third = {0};
+  CHECK(desk_find(&d, "wrong/trouble/sign", &sign));
+  CHECK(desk_find(&d, "wrong/trouble/word", &word));
+  CHECK_NEAR(sign.y + sign.h / 2, word.y + word.h / 2, 0.6);
+  CHECK(desk_find(&d, "wrong/trouble#1", &second));
+  CHECK(desk_find(&d, "wrong/trouble#2", &third));
+  CHECK_NEAR(third.y - second.y, 29, 0.6); // A line of 21, and 8 between them.
   desk_close(&d);
 }
 

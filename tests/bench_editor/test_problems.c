@@ -218,6 +218,39 @@ TEST(the_only_problem_is_brought_back_into_view_each_time) {
   desk_close(&d);
 }
 
+// Beside the words of a line in the open strip, where only its ground is.
+static spfx_rect beside(desk *d, const char *line) {
+  spfx_rect words = rect(d, line);
+  return (spfx_rect){words.x + words.w + 40, words.y, 100, words.h};
+}
+
+static void choose_the_fox(desk *d) {
+  desk_select(d, "Fox");
+}
+
+// Two lines that were in view all the time look as before while one goes from the first to the second, unless
+// it is said which of them it is about.
+TEST(the_line_that_was_gone_to_stands_out) {
+  desk d;
+  if (!desk_open(&d, "stands-out", LOOK_BENCH, LOOK_LIGHT, 1)) return;
+  char sign[300];
+  snprintf(sign, sizeof(sign), "lines/%s", d.look->problems[0].what);
+  lost(&d, "Problem B.");
+  lost(&d, "Problem C.");
+  redraw(&d);
+  CHECK(desk_press(&d, "strip/latest"));
+  desk_frames(&d, 4);
+  spfx_rect first = beside(&d, sign), b = beside(&d, "lines/Problem B."), c = beside(&d, "lines/Problem C.");
+  spfx_rect todo = {first.x + 400, first.y + 22, 100, first.h}; // Its second row, behind the button there.
+  CHECK(desk_changed_by(&d, first, next) > 0.9f);
+  CHECK_STR(desk_chosen(&d), "Signpost");
+  CHECK(desk_changed_by(&d, todo, choose_the_fox) > 0.9f); // Both rows, for as long as the thing is chosen.
+  CHECK(desk_changed_by(&d, b, next) > 0.9f);
+  CHECK(desk_changed_by(&d, b, next) > 0.9f); // On to the next one.
+  CHECK(desk_changed_by(&d, c, next) > 0.9f); // And around to the first.
+  desk_close(&d);
+}
+
 TEST(unfolding_the_tried_values_leaves_the_strip_closed) {
   desk d;
   if (!desk_open(&d, "unfold", LOOK_CANVAS, LOOK_LIGHT, 1)) return;
