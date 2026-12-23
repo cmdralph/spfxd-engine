@@ -417,6 +417,61 @@ TEST(of_many_problems_five_are_lines_and_the_rest_is_gone_to) {
   desk_close(&d);
 }
 
+// One wrong line in each of the sample's five scripts, which with the signpost makes six problems, and five
+// of them about a file.
+static void break_scripts(desk *d) {
+  static const char *const scripts[] = {"camera", "fox", "lantern", "parallax", "solid"};
+  for (size_t i = 0; i < LOOK_COUNT(scripts); i++) {
+    char path[1000];
+    snprintf(path, sizeof(path), "%s/scripts/%s.luau", d->root, scripts[i]);
+    size_t size = 0;
+    char *file = SDL_LoadFile(path, &size);
+    CHECK(file != NULL);
+    if (!file) continue;
+    char *more = SDL_malloc(size + 40);
+    size_t length = (size_t)snprintf(more, size + 40, "%s\nlocal broken = = 1\n", file);
+    CHECK(SDL_SaveFile(path, more, length));
+    SDL_free(more);
+    SDL_free(file);
+  }
+}
+
+static const ses_problem *open_problem(const desk *d) {
+  for (size_t i = 0; i < d->look->problem_count; i++)
+    if (d->look->problems[i].key == d->look->problem_open) return &d->look->problems[i];
+  return NULL;
+}
+
+TEST(a_problem_about_a_file_can_be_read_however_far_down_the_list_it_is) {
+  desk d;
+  if (!desk_open(&d, "wrong-files", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  break_scripts(&d);
+  if (!desk_open_again(&d)) return;
+  CHECK_INT(d.look->trouble_count, 6);
+  CHECK(desk_has(&d, "wrong/1 more"));
+  press(&d, "wrong/1 more");
+  int files = 0;
+  for (int i = 0; i < 12; i++) {
+    const ses_problem *p = open_problem(&d);
+    CHECK(p != NULL);
+    // One about a thing is read on that thing's page; one about a file has only the scene's.
+    if (p && !d.look->chosen_count) {
+      files++;
+      // All of them say the same words, so it is the link to its file and line that tells them apart.
+      char link[200];
+      snprintf(link, sizeof(link), "Open %s", p->where);
+      CHECK(p->goes && desk_shows(&d, link));
+      CHECK(desk_has(&d, "wrong/1 more")); // Five lines and the count, as before.
+    } else if (p) {
+      pages_choose_nothing(&d);
+    }
+    desk_do(&d, LOOK_DO_PROBLEM);
+    desk_frames(&d, 10);
+  }
+  CHECK(files >= 10); // All five of them were gone to, twice.
+  desk_close(&d);
+}
+
 TEST(of_very_many_parts_the_first_24_are_named) {
   desk d;
   if (!desk_open(&d, "many-parts", LOOK_PAGES, LOOK_LIGHT, 1)) return;
