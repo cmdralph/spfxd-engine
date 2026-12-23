@@ -26,21 +26,37 @@ static spfx_rect bounds(desk *d, const char *name) {
   return shape.bounds;
 }
 
-TEST(a_sign_stands_at_the_corner_of_its_thing_and_chooses_it) {
+TEST(a_sign_stands_at_the_upper_right_of_its_thing_and_chooses_it) {
   desk d;
   if (!desk_open_sized(&d, "sign", LOOK_CANVAS, 1440, 900)) return;
   redraw(&d);
   spfx_rect sign, thing = bounds(&d, "Signpost");
   CHECK(desk_find(&d, "sign", &sign));
   CHECK(sign.w == 24 && sign.h == 24);
-  CHECK_NEAR(sign.x + 12, thing.x + thing.w, 1);
-  CHECK_NEAR(sign.y + 12, thing.y, 1);
+  // Its picture is empty at the corners, so the sign is on the oval within the bounds and not at their
+  // corner.
+  CHECK_NEAR(sign.x + 12 - thing.x - thing.w / 2, thing.w / 2 * 0.71f, 1);
+  CHECK_NEAR(thing.y + thing.h / 2 - sign.y - 12, thing.h / 2 * 0.71f, 1);
   desk_click(&d, sign.x + 12, sign.y + 12);
   desk_frames(&d, 5);
   CHECK_STR(desk_chosen(&d), "Signpost");
   CHECK(desk_press(&d, "card/trouble/fix"));
   desk_frames(&d, 5);
   CHECK(!desk_has(&d, "sign")); // Solved.
+  desk_close(&d);
+}
+
+// On the oval it would cover the coin that it is about.
+TEST(the_sign_of_a_small_thing_stands_at_its_corner) {
+  desk d;
+  if (!desk_open_sized(&d, "sign-small", LOOK_CANVAS, 1440, 900)) return;
+  wrong(&d, "High coin", "test.coin", "The coin is bent.");
+  redraw(&d);
+  spfx_rect sign, coin = bounds(&d, "High coin");
+  CHECK(coin.w < 48);
+  CHECK(desk_find(&d, "The coin is bent.", &sign));
+  CHECK_NEAR(sign.x + 12, coin.x + coin.w, 1);
+  CHECK_NEAR(sign.y + 12, coin.y, 1);
   desk_close(&d);
 }
 

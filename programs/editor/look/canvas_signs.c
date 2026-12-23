@@ -4,6 +4,7 @@
 #define SIGN  24.0f // Its disc.
 #define APART 4.0f  // Between two, one of which made room for the other.
 #define EDGE  4.0f  // A sign keeps this far from the view's edges, as long as its thing is in view.
+#define ROUND 0.71f // Where an oval that fills a box is halfway between two of its sides.
 
 typedef struct sign {
   ses_item item;
@@ -12,6 +13,13 @@ typedef struct sign {
   size_t first; // The problem that its tooltip says.
   int count;
 } sign;
+
+// How far from the middle of a thing its sign has its own, across or down. A picture is most often empty at
+// its corners: a glow, a tree, an animal. There a sign hangs in the air and seems to belong to what is behind
+// it, so it stands on the oval within the bounds. A small thing has it at its corner, or it would be covered.
+static float outwards(float half) {
+  return fminf(half, fmaxf(half * ROUND, SIGN));
+}
 
 // Its place, if the thing is in view.
 static bool placed(look *l, sign *s) {
@@ -22,8 +30,9 @@ static bool placed(look *l, sign *s) {
   spfx_rect r = {shape.bounds.x / k, shape.bounds.y / k, shape.bounds.w / k, shape.bounds.h / k};
   if (r.x >= view.x + view.w || r.y >= view.y + view.h || r.x + r.w <= view.x || r.y + r.h <= view.y)
     return false;
-  s->at.x = canvas_clamp(r.x + r.w - SIGN / 2, view.x + EDGE, view.x + view.w - EDGE - SIGN);
-  s->at.y = canvas_clamp(r.y - SIGN / 2, view.y + EDGE, view.y + view.h - EDGE - SIGN);
+  float x = r.x + r.w / 2 + outwards(r.w / 2), y = r.y + r.h / 2 - outwards(r.h / 2);
+  s->at.x = canvas_clamp(x - SIGN / 2, view.x + EDGE, view.x + view.w - EDGE - SIGN);
+  s->at.y = canvas_clamp(y - SIGN / 2, view.y + EDGE, view.y + view.h - EDGE - SIGN);
   return true;
 }
 
