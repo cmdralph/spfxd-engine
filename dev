@@ -32,7 +32,8 @@ build_for() {
   configure "$p"
   names=$(ctest --test-dir "build/$p" -N -R "$1" | sed -n 's/^ *Test *#[0-9]*: *//p')
   [ -n "$names" ] || { echo "No test matches \"$1\"." >&2; exit 1; }
-  build "$p" $(echo "$names" | sed '/^fuzz_/!s/^/test_/')
+  # On GitHub some programs run in parts, "canvas_editor" and "canvas_editor_2". All of them are one program.
+  build "$p" $(echo "$names" | sed -e 's/_[0-9][0-9]*$//' -e '/^fuzz_/!s/^/test_/' | sort -u)
 }
 run_tests() { p=$1; shift; ctest --test-dir "build/$p" --output-on-failure --no-tests=error -j 4 ${1:+-R "$1"}; }
 
