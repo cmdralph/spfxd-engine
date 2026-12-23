@@ -357,6 +357,7 @@ struct look {
   look_sign signs[LOOK_SIGNS]; // Those of the last build.
   int sign_count;
   look_renaming renaming;
+  bool name_cut; // The name of what is chosen had no room in the last build.
   look_placing placing;
   look_notice notice;
   bool greeted;            // Whether what is left from last time has been said.

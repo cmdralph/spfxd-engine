@@ -492,6 +492,28 @@ TEST(a_long_name_says_that_it_can_be_changed) {
   }
 }
 
+// How many letters have room depends on the letters and on what stands beside them.
+TEST(a_short_name_that_is_cut_at_the_head_has_all_of_it_in_its_tooltip) {
+  static const char wide[] = "WWWWWWWWWWWWWWWWWWWWWWWW", narrow[] = "iiiiiiiiiiiiiiiiiiiiiiii";
+  static const char *const head[] = {"card/head/name", "Properties/head/title/name"};
+  for (int way = LOOK_CANVAS; way <= LOOK_BENCH; way++) {
+    desk d;
+    if (!desk_open_sized(&d, "short-name", (look_way)way, 900, 700)) return;
+    ses_item well = desk_item(&d, "Well");
+    desk_select(&d, "Well");
+    for (int cut = 0; cut < 2; cut++) {
+      CHECK(ses_rename(d.ses, well, cut ? wide : narrow));
+      spfx_ui_invalidate(d.look->ui, d.look->screen);
+      hover(&d, head[way]);
+      char tip[80];
+      snprintf(tip, sizeof(tip), "%s%sRename  %s", cut ? wide : "", cut ? "\n" : "",
+               look_chord(d.look, LOOK_DO_RENAME));
+      if (!desk_shows(&d, tip)) test_fail(__FILE__, __LINE__, "%s: no \"%s\"", desk_way_names[way], tip);
+    }
+    desk_close(&d);
+  }
+}
+
 TEST(a_cut_name_in_a_tree_has_a_tooltip_too) {
   desk d;
   if (!desk_open(&d, "cut-tree", LOOK_BENCH, LOOK_LIGHT, 1)) return;
