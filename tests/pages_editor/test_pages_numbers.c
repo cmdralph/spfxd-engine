@@ -49,6 +49,57 @@ TEST(a_depth_can_be_typed_through_zero) {
   desk_close(&d);
 }
 
+// Each press of an arrow key is a whole change, so nothing is held between two of them.
+TEST(a_depth_can_be_stepped_through_zero) {
+  desk d;
+  if (!open_page(&d, "depth-stepped")) return;
+  desk_select(&d, "Well");
+  desk_type_number(&d, "Position/Position Z", "-0.02");
+  desk_press(&d, "Position/Position Y");
+  desk_key(&d, 0, SPFX_UI_KEY_TAB);
+  spfx_vec3 before = vector_of(&d, "transform.position");
+  bool was_zero = false;
+  for (int i = 0; i < 12; i++) {
+    desk_key(&d, 0, SPFX_UI_KEY_UP);
+    desk_frames(&d, 2);
+    was_zero |= !(fabsf(vector_of(&d, "transform.position").z) > 0);
+  }
+  spfx_vec3 after = vector_of(&d, "transform.position");
+  CHECK(was_zero); // Or this shows nothing.
+  CHECK(after.z > 0);
+  CHECK_NEAR(after.x, before.x, 0);
+  CHECK_NEAR(after.y, before.y, 0); // The key moves the thing itself where no field has it.
+  CHECK(desk_has(&d, "Position/Position Z"));
+  // Back at zero it stays as long as the keyboard is in the sentence, and then goes.
+  desk_type(&d, "0");
+  desk_key(&d, 0, SPFX_UI_KEY_ENTER);
+  CHECK_NEAR(vector_of(&d, "transform.position").z, 0, 0);
+  for (int i = 0; i < 3; i++) {
+    desk_frames(&d, 4);
+    CHECK(desk_has(&d, "Position/Position Z"));
+    desk_key(&d, SPFX_UI_MOD_SHIFT, SPFX_UI_KEY_TAB); // To Y, to X, and out of it.
+  }
+  desk_frames(&d, 4);
+  CHECK(!desk_has(&d, "Position/Position Z"));
+  desk_close(&d);
+}
+
+TEST(a_flat_thing_gets_no_depth_while_it_is_dragged_by_its_number) {
+  desk d;
+  if (!open_page(&d, "flat")) return;
+  desk_select(&d, "Low ledge");
+  spfx_rect box;
+  if (desk_find(&d, "Position/Position X", &box)) {
+    desk_move(&d, box.x + box.w / 2, box.y + box.h / 2);
+    desk_down(&d);
+    for (int i = 0; i < 40; i++) desk_move(&d, d.pointer.x + 1, d.pointer.y);
+    CHECK(d.ses->live.on);
+    CHECK(!desk_has(&d, "Position/Position Z"));
+    desk_up(&d);
+  }
+  desk_close(&d);
+}
+
 TEST(a_depth_can_be_dragged_through_zero_also_while_playing) {
   desk d;
   if (!open_page(&d, "depth-dragged")) return;

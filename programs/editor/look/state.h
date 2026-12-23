@@ -309,7 +309,6 @@ struct look {
   bool stale_theme;
   uint64_t named; // The window's title, as a number.
   uint64_t news;  // What there was to tell when the last frame was made.
-  bool was_busy;  // Something moved by itself then.
 
   // Read once per build.
   look_block *text;
@@ -378,8 +377,10 @@ struct look {
   bool holding;       // A value is being dragged or typed,
   uint64_t held_with; // with this chosen (look_chosen_key).
   uint64_t held;
-  unsigned held_unsaid; // The numbers that its sentence left out when that began (value.c).
-  look_hsv picked;      // The hue a grey was mixed from.
+  look_hsv picked;    // The hue a grey was mixed from.
+  uint64_t told;      // The vector whose sentence has the keyboard or the pointer in one of its numbers,
+  uint64_t told_with; // with this chosen,
+  unsigned told_out;  // and which numbers it has left out since (value.c).
 
   // The outline.
   look_family family;

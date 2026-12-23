@@ -284,6 +284,7 @@ void look_frame(look *l, float dt) {
   open_wanted(l);
   look_go(l);
   ses_play before = ses_play_state(l->ses);
+  bool was_busy = ses_busy(l->ses); // The last step of a movement is made in the frame in which it ends.
   ses_update(l->ses, dt);
   look_text_reset(l);
   follow_system(l);
@@ -311,11 +312,9 @@ void look_frame(look *l, float dt) {
     spfx_ui_invalidate(l->ui, l->screen);
   }
   if (said) spfx_app_redraw(l->app); // Nothing else would wake the editor when its time is over.
-  // The last step of a movement is made in the frame in which it ends.
-  bool busy = ses_busy(l->ses), ended = l->was_busy && !busy, news = heard_news(l);
-  l->was_busy = busy;
+  bool busy = ses_busy(l->ses) || was_busy, news = heard_news(l);
   // Asked for here and not in the build, where it would mean another build in this same frame.
-  if (busy || ended || moved || news || l->index_again || before != ses_play_state(l->ses)) {
+  if (busy || moved || news || l->index_again || before != ses_play_state(l->ses)) {
     spfx_ui_invalidate(l->ui, l->screen);
     spfx_app_redraw(l->app);
   }

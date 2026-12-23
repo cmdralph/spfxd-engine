@@ -13,7 +13,6 @@
 
 void look_tell(look *l, const look_prop *p, uint32_t phases, const void *value, unsigned parts) {
   if (phases & SPFX_UI_EDIT_BEGAN) {
-    l->held_unsaid = 0;
     l->held = p->id;
     l->held_with = look_chosen_key(l);
     l->holding = false;
@@ -119,13 +118,29 @@ static unsigned unsaid_of(const look *l, const look_prop *p, double x, double y,
   return 0;
 }
 
+static bool is_told(const look *l, const look_prop *p) {
+  return l->told == p->id && l->told_with == look_chosen_key(l);
+}
+
 static unsigned unsaid(const look *l, const look_prop *p, const unsigned char *value) {
   if (p->p.info->kind != SPFX_KIND_VEC3) return 0;
+  unsigned out = unsaid_of(l, p, number_at(p->p.info, value, 0), number_at(p->p.info, value, 1),
+                           number_at(p->p.info, value, 2)) &
+                 ~p->mixed_parts;
   // On the way to 0.5 there is a 0, and the field that it is typed into must live on.
-  if (l->held == p->id) return l->held_unsaid;
-  return unsaid_of(l, p, number_at(p->p.info, value, 0), number_at(p->p.info, value, 1),
-                   number_at(p->p.info, value, 2)) &
-         ~p->mixed_parts;
+  return is_told(l, p) ? out & l->told_out : out;
+}
+
+// Remembers what a sentence leaves out while a person is in it.
+static void tell_apart(look *l, const look_prop *p, unsigned out, bool inside) {
+  if (inside) {
+    l->told = p->id;
+    l->told_with = look_chosen_key(l);
+    l->told_out = out;
+  } else if (l->told == p->id) {
+    l->told = 0;
+    spfx_ui_invalidate(l->ui, l->screen); // What stayed only for the person can go now.
+  }
 }
 
 const char *look_as_said(look *l, const look_prop *p, const char *text) {
@@ -164,7 +179,8 @@ static void numbers(look *l, const look_prop *p, look_shape shape) {
   int parts = parts_of(info);
   bool whole = info->kind == SPFX_KIND_I32 || info->kind == SPFX_KIND_U32;
   // Four letters don't fit in a table, two of four would only confuse, and nobody says them in a sentence.
-  bool said = shape == LOOK_IN_SENTENCE, letters = !said && (parts < 4 || shape != LOOK_IN_CELL), any = false;
+  bool said = shape == LOOK_IN_SENTENCE, letters = !said && (parts < 4 || shape != LOOK_IN_CELL);
+  bool any = false, inside = false;
   unsigned out = said ? unsaid(l, p, value) : 0;
   for (int part = 0; part < parts; part++) {
     if (out >> part & 1) continue;
@@ -186,11 +202,13 @@ static void numbers(look *l, const look_prop *p, look_shape shape) {
                                .prefix = letters ? axis : NULL,
                                // Three units in a row say no more than none.
                                .unit = parts > 1 ? NULL : p->p.unit});
+    spfx_ui_signal signal = spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui));
+    inside |= signal.focused || signal.held;
     if (!phases) continue;
     put_number(info, value, part, number);
     look_tell(l, p, phases, value, 1u << part);
-    if (l->held == p->id && (phases & SPFX_UI_EDIT_BEGAN)) l->held_unsaid = out;
   }
+  if (said && parts == 3) tell_apart(l, p, out, inside);
 }
 
 // ---- Switches and choices ----
