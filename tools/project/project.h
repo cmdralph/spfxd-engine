@@ -409,7 +409,7 @@ void prj_manifest_encode(spfx_allocator a, const prj_manifest *manifest, tls_os_
 bool prj_manifest_decode(spfx_allocator a, const void *data, size_t size, prj_manifest *out);
 void prj_manifest_free(spfx_allocator a, prj_manifest *manifest);
 
-// ---- Unsaved edits across a close (draft.c, draft_keep.c, draft_file.c, draft_find.c) ----
+// ---- Unsaved edits across a close (draft*.c) ----
 
 #define PRJ_DRAFT_LIMIT ((size_t)256 << 20) // Bytes of a list.
 
@@ -419,28 +419,27 @@ typedef struct prj_draft_item {
   spfx_id doc;
   bool based;      // It had been saved, as `base`.
   bool conflicted; // The text on disk holds values that the next save overwrites.
-  bool told;       // It waits for a file that is away, and a person has been told so.
+  bool told;       // A person has been told that it waits for its file, or that it can't be copied.
+  bool older;      // There is a newer version of the document, so this one is only ever copied.
   char *type, *path;
   tls_os_data base, mine; // The text the edits were made to, and with them.
 } prj_draft_item;
+typedef BAS_ARRAY(prj_draft_item) prj_draft_items;
 // Something that was said when it was too late to be read, for the next open.
 typedef struct prj_draft_note {
   spfx_severity severity;   // No SPFX_NOTE.
   spfx_id doc;              // Zero if it is about none.
   char *path, *what, *hint; // The first and the last may be "".
 } prj_draft_note;
-typedef BAS_ARRAY(tls_sha256) prj_hashes;
-bool prj_hash_in(const prj_hashes *hashes, const tls_sha256 *hash);
-// Puts a hash at the end, also if it was there before.
-void prj_hash_add(spfx_allocator a, prj_hashes *hashes, const tls_sha256 *hash);
 typedef struct prj_draft {
   spfx_id project, focus;
-  char *root; // The absolute path of the folder it was written for. NULL if that isn't known.
-  BAS_ARRAY(prj_draft_item) items;
+  char *root;    // The absolute path of the folder it was written for. NULL if that isn't known.
+  bool borrowed; // It has edits from another folder's list, which stays. Without this one they'd come again.
+  prj_draft_items items; // Of each document any number that are `older`, and at most one other.
   BAS_ARRAY(prj_draft_note) notes;
-  // Older lists of which this one says what became of their edits: they are in it, or were saved, taken back
-  // or copied. If one of them is still on disk it counts for nothing. Only the last 128 are written.
-  prj_hashes contains;
+  // The numbers of lists apart that this one says everything about: if they can't be removed, they count for
+  // nothing. Only 128 are written.
+  BAS_ARRAY(uint64_t) taken;
 } prj_draft;
 
 // Told of each item that the list can't hold, with why: it ends a sentence that begins "Your unsaved changes
@@ -454,33 +453,27 @@ void prj_draft_encode(spfx_allocator a, const prj_draft *draft, tls_os_data *out
 bool prj_draft_decode(spfx_allocator a, const void *data, size_t size, prj_draft *out);
 void prj_draft_free(spfx_allocator a, prj_draft *draft);
 void prj_draft_item_free(spfx_allocator a, prj_draft_item *item);
+void prj_draft_items_free(spfx_allocator a, prj_draft_items *items);
 // Adds what was said, cut to what a list can hold. Past 200 notes only that there were more.
 void prj_draft_note_add(spfx_allocator a, prj_draft *draft, const spfx_diag *diag);
 void prj_draft_notes_free(spfx_allocator a, prj_draft *draft);
 // A copy with a NUL behind it.
 tls_os_data prj_draft_copy(spfx_allocator a, const void *text, size_t size);
 
-// The path in the user folder of the list for this project in the folder `root` (as from prj_draft_root, or
-// NULL), or a new one beside it. False if there is no user folder.
-bool prj_draft_name(const spfx_project *project, const char *root, bool beside, char out[PRJ_USER_NAME]);
-// The absolute path of the project's folder with every link in it followed. NULL if that can't be had.
-char *prj_draft_root(const spfx_project *project);
-typedef struct prj_draft_named {
-  char path[PRJ_USER_NAME];
-  tls_sha256 hash; // Of the list when it was read or written here.
-  bool contained;  // A newer list says what became of its edits.
-} prj_draft_named;
-typedef BAS_ARRAY(prj_draft_named) prj_draft_names;
-// The lists to put back into this project, the newest last. If it has none, those of a folder it took the
-// place of; that is reported, and so are lists that may be its own but can't be told to be. own is the name
-// of its list. Free with BAS_ARRAY_FREE.
-void prj_draft_find(spfx_project *project, const char *own, prj_draft_names *out);
-
-// Puts back what was kept at the last close and says what was said then. Called once.
+// Puts back what was kept at the last close and says what was said then, if no other window of the project
+// has that in its care. Else every update tries again. Called once, at the open.
 void prj_draft_restore(spfx_project *project);
+// Notes that a document's edits are saved here, so that an older list has nothing newer to say of it. Called
+// while the document still knows the text that the save replaces.
+void prj_draft_saved(spfx_project *project, spfx_id doc);
+typedef enum prj_keep_when {
+  PRJ_KEEP_BEFORE_SAVE, // So that a crash on the way can't bring back anything older. Says nothing.
+  PRJ_KEEP_AFTER_SAVE,
+  PRJ_KEEP_AT_CLOSE
+} prj_keep_when;
 // Keeps what is unsaved now. No edit is lost: what can't go where it belongs is copied into the backup folder
-// or stays in the list, with a diagnostic that the next open repeats.
-void prj_draft_keep(spfx_project *project);
+// or stays in a list, with a diagnostic that the next open repeats.
+void prj_draft_keep(spfx_project *project, prj_keep_when when);
 
 // ---- What a program remembers (settings.c) ----
 
@@ -506,8 +499,6 @@ bool prj_save_pending(spfx_project *project);
 // Waits a moment for another program that is saving this project. False, with a diagnostic, if that doesn't
 // end, there is no user folder or the project's own folder is gone.
 bool prj_save_lock_take(spfx_project *project, prj_save_lock *lock);
-// The same without a word, and also for a project whose folder is gone.
-tls_os_status prj_save_lock_try(spfx_project *project, prj_save_lock *lock);
 void prj_save_lock_drop(spfx_project *project, prj_save_lock *lock);
 // Finishes a save that was cut off after it was decided. True if nothing is left to do.
 bool prj_recover(spfx_project *project, const prj_save_lock *lock);

@@ -13,6 +13,8 @@
 #include <unistd.h>
 #endif
 
+#define NOT_KEPT "scenes/one.scene.toml were not kept for the next start, because another window"
+
 static void open_again(rig *r) {
   rig_close(r);
   rig_open(r);
@@ -75,7 +77,7 @@ TEST(a_scene_changed_outside_in_between_loses_nothing_and_says_so) {
   rig_end(&r);
 }
 
-// Closes the session and returns what that printed. Freed with free().
+// Closes one of the windows and returns what that printed. Freed with free().
 static char *printed_by_close(rig *r) {
   char path[1024];
   snprintf(path, sizeof(path), "%s/printed.txt", r->base);
@@ -91,6 +93,7 @@ static char *printed_by_close(rig *r) {
   return rig_read(r, "../printed.txt");
 }
 
+// The first window looks after what is unsaved. The second one can only leave a copy, and says so.
 TEST(what_a_close_has_to_say_is_printed_and_said_at_the_next_open) {
   rig r, other;
   rig_start(&r, "kept-said");
@@ -101,17 +104,20 @@ TEST(what_a_close_has_to_say_is_printed_and_said_at_the_next_open) {
   rig_open(&r);
   CHECK(ses_save(r.ses));
   other = r;
+  other.blocks = 0; // Its own memory.
   rig_open(&other);
   CHECK(ses_rename(other.ses, item_of(FOX), "Theirs"));
   CHECK(ses_rename(r.ses, item_of(ELM), "Ours"));
-  ses_close(other.ses);
-  text = printed_by_close(&r);
-  CHECK(text && strstr(text, "scenes/one.scene.toml from another window"));
+  text = printed_by_close(&other);
+  CHECK(text && strstr(text, NOT_KEPT));
   CHECK(text && strstr(text, ".spfx/backup/scenes/"));
+  free(text);
+  text = printed_by_close(&r);
+  CHECK_STR(text, "");
   free(text);
   rig_open(&r);
   ses_problem problem;
-  CHECK_INT(problems_with(&r, "scenes/one.scene.toml from another window", &problem), 1);
+  CHECK_INT(problems_with(&r, NOT_KEPT, &problem), 1);
   CHECK(problem.hint && strstr(problem.hint, ".spfx/backup/scenes/"));
   CHECK_STR(name_of(&r, item_of(ELM)), "Ours");
   open_again(&r);

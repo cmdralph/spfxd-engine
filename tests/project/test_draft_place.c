@@ -97,9 +97,16 @@ TEST(a_save_makes_no_folder_where_the_project_was) {
   }
 }
 
+static void set_speed_and_save(fixture *f, int speed) {
+  open_keeping(f);
+  set(f, "speed", speed);
+  CHECK(spfx_project_save(f->project));
+  fixture_close(f);
+}
+
 // ---- A folder that can't be seen, or doesn't look like itself ----
 
-TEST(a_copy_does_not_take_the_edits_of_a_disk_that_is_away) {
+TEST(a_copy_borrows_the_edits_of_a_disk_that_is_away) {
   fixture f;
   fixture_new(&f, "place-away");
   char clone[sizeof(f.root)];
@@ -111,24 +118,25 @@ TEST(a_copy_does_not_take_the_edits_of_a_disk_that_is_away) {
   fixture_close(&f);
   rename_in(&f, "volumes/disk", "unplugged");
   go_to(&f, "game");
-  for (int i = 0; i < 2; i++) {
-    open_keeping(&f);
-    CHECK_INT(value_of(&f, "speed"), 1);
-    CHECK(said(&f, "project.kept-changes-elsewhere"));
-    CHECK(heard_folder("/volumes/disk/game", "\"")); // Where they were made.
-    set(&f, "size", 5 + i);
-    fixture_close(&f);
-    CHECK_INT(drafts(&f), 2);
-    open_keeping(&f);
-    CHECK(spfx_doc_undo(spfx_project_store(f.project), (spfx_id){0}) || spfx_project_save(f.project));
-    fixture_close(&f);
-    CHECK_INT(drafts(&f), 1);
-  }
+  open_keeping(&f);
+  CHECK(said(&f, "project.kept-changes"));
+  CHECK(heard_folder("/volumes/disk/game", "\"")); // Where they were made.
+  CHECK_INT(value_of(&f, "speed"), 7);
+  CHECK(spfx_project_save(f.project));
+  fixture_close(&f);
+  CHECK_INT(drafts(&f), 2); // That folder's own, and one that says it was dealt with here.
+  set_speed_and_save(&f, 9);
+  open_keeping(&f);
+  CHECK_INT(value_of(&f, "speed"), 9);
+  CHECK_STR(f.said, "");
+  fixture_close(&f);
+  CHECK_INT(drafts(&f), 2);
   rename_in(&f, "unplugged", "volumes/disk");
   go_to(&f, "volumes/disk/game");
   open_keeping(&f);
   CHECK_INT(value_of(&f, "speed"), 7);
   CHECK(dirty(&f));
+  CHECK_STR(f.said, "");
   fixture_end(&f);
 }
 
@@ -228,8 +236,8 @@ TEST(a_copy_with_the_same_number_leaves_the_edits_of_a_disk_that_is_away) {
   rename_in(&a, "one", "unplugged");
   for (int i = 0; i < 2; i++) {
     open_keeping(&b);
-    CHECK_INT(value_of(&b, "speed"), i ? 8 : 1);
-    if (!i) CHECK(said(&b, "project.kept-changes-elsewhere"));
+    CHECK_INT(value_of(&b, "speed"), i ? 8 : 7);
+    CHECK_INT(said(&b, "project.kept-changes"), !i); // It can't be told from a disk with another name.
     set(&b, "speed", 8);
     fixture_close(&b);
     CHECK_INT(drafts(&a), 2);
@@ -240,52 +248,69 @@ TEST(a_copy_with_the_same_number_leaves_the_edits_of_a_disk_that_is_away) {
   fixture_end(&a);
 }
 
-// Gives the only list the name that older versions gave it, without the hash of the folder's path.
-static void name_as_before(const fixture *f) {
-  char name[PRJ_USER_NAME], old[PRJ_USER_NAME];
-  find_list(f, name);
-  snprintf(old, sizeof(old), "%s", name);
-  char *hash = strrchr(old, '-');
-  CHECK(hash && hash - old > 24);
-  if (hash) snprintf(hash, 8, ".draft");
-  tls_os os = tls_os_system();
-  CHECK_INT(os.rename_file(os.user, f->user, name, old), TLS_OS_OK);
-}
-
-TEST(a_list_with_a_name_of_before_belongs_to_the_folder_that_stands_in_it) {
-  fixture a, b;
-  odd_os os;
-  two_disks(&a, &b, &os);
-  open_keeping(&a);
-  set(&a, "speed", 7);
-  fixture_close(&a);
-  name_as_before(&a);
-  open_keeping(&b);
-  CHECK_INT(value_of(&b, "speed"), 1);
-  set(&b, "speed", 8);
-  fixture_close(&b);
-  CHECK_INT(drafts(&a), 2);
-  for (int i = 0; i < 2; i++) {
-    open_keeping(&a);
-    CHECK_INT(value_of(&a, "speed"), 7);
-    CHECK_STR(a.said, "");
-    fixture_close(&a);
-    CHECK_INT(drafts(&a), 2); // Now under its new name.
-  }
-  fixture_end(&a);
-}
-
-TEST(the_name_of_a_list_follows_letter_case_only_where_folders_do) {
+TEST(edits_come_back_when_their_disk_has_another_name) {
   fixture f;
-  fixture_new(&f, "place-spelling");
+  fixture_new(&f, "place-disk-renamed");
+  odd_os os = {.disks = {"/work/game", "/work2/game"}};
+  f.os = odd_os_table(&os);
+  char game[sizeof(f.root)];
+  snprintf(game, sizeof(game), "%s", f.root);
+  go_to(&f, "volumes/work/game");
+  copy_folder(game, f.root);
   open_keeping(&f);
-  char names[4][PRJ_USER_NAME];
-  static const char *const roots[] = {"C:\\Games\\Fox", "c:\\games\\fox", "/games/Fox", "/games/fox"};
-  for (int i = 0; i < 4; i++) CHECK(prj_draft_name(f.project, roots[i], false, names[i]));
-  CHECK_STR(names[0], names[1]);
-  CHECK(strcmp(names[2], names[3]) != 0);
-  CHECK(strcmp(names[1], names[3]) != 0);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  rename_in(&f, "volumes/work", "volumes/work2");
+  go_to(&f, "volumes/work2/game");
+  open_keeping(&f);
+  CHECK_INT(value_of(&f, "speed"), 7);
+  CHECK(dirty(&f));
+  CHECK(heard_folder("/volumes/work/game", "\""));
+  set(&f, "speed", 9);
+  fixture_close(&f);
+  open_keeping(&f);
+  CHECK_INT(value_of(&f, "speed"), 9);
+  CHECK_STR(f.said, "");
+  CHECK(spfx_project_save(f.project));
+  fixture_close(&f);
+  open_keeping(&f); // The old list is still there, but this folder has its own.
+  CHECK_INT(value_of(&f, "speed"), 9);
+  CHECK(!dirty(&f));
+  CHECK_STR(f.said, "");
   fixture_end(&f);
+}
+
+TEST(a_copy_does_not_cost_a_renamed_folder_its_edits) {
+  for (int replaced = 0; replaced < 2; replaced++) { // By the copy, which then has the old path.
+    fixture f, clone;
+    fixture_new(&f, "place-clone");
+    clone = f;
+    go_to(&clone, replaced ? "game" : "clone");
+    if (!replaced) copy_folder(f.root, clone.root);
+    open_keeping(&f);
+    set(&f, "speed", 7);
+    fixture_close(&f);
+    rename_in(&f, "game", "renamed");
+    go_to(&f, "renamed");
+    if (replaced) copy_folder(f.root, clone.root);
+    open_keeping(&clone);
+    CHECK_INT(value_of(&clone, "speed"), 7);
+    CHECK(said(&clone, "project.kept-changes"));
+    CHECK(spfx_project_save(clone.project));
+    fixture_close(&clone);
+    open_keeping(&f);
+    CHECK_INT(value_of(&f, "speed"), 7);
+    CHECK(dirty(&f));
+    set(&f, "speed", 8);
+    fixture_close(&f);
+    open_keeping(&clone);
+    CHECK(!dirty(&clone));
+    CHECK_STR(clone.said, "");
+    fixture_close(&clone);
+    open_keeping(&f);
+    CHECK_INT(value_of(&f, "speed"), 8);
+    fixture_end(&f);
+  }
 }
 
 TEST(edits_follow_a_folder_that_was_renamed_while_it_was_closed) {

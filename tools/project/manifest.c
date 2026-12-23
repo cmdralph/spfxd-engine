@@ -138,7 +138,7 @@ static bool lock_failed(spfx_project *project, tls_os_status status) {
   return false;
 }
 
-tls_os_status prj_save_lock_try(spfx_project *project, prj_save_lock *lock) {
+static tls_os_status try_lock(spfx_project *project, prj_save_lock *lock) {
   *lock = (prj_save_lock){0};
   if (!prj_user_name(project, "saves", ".save", lock->name)) return TLS_OS_NOT_FOUND;
   const tls_os *os = &project->os;
@@ -164,7 +164,7 @@ bool prj_save_lock_take(spfx_project *project, prj_save_lock *lock) {
                "Nothing was saved, because the project's folder is no longer at \"%s\".", project->root);
     return false;
   }
-  tls_os_status status = prj_save_lock_try(project, lock);
+  tls_os_status status = try_lock(project, lock);
   return status == TLS_OS_OK || lock_failed(project, status);
 }
 

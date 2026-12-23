@@ -1,6 +1,5 @@
-// The list of unsaved edits kept across a close, in its two older forms and in the one written now. Whatever
-// is accepted names only usable paths, says nothing but plain text, and is exactly what writing it would
-// give.
+// The list of unsaved edits kept across a close. Whatever is accepted names only usable paths, says nothing
+// but plain text, has one item of each document beside older ones, and is exactly what writing it would give.
 #include "project/project.h"
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
@@ -24,7 +23,14 @@ static void check_path(const char *path) {
 }
 
 static void check(const prj_draft *draft) {
-  for (int i = 0; i < draft->items.count; i++) check_path(draft->items.items[i].path);
+  for (int i = 0; i < draft->items.count; i++) {
+    const prj_draft_item *item = &draft->items.items[i];
+    check_path(item->path);
+    for (int k = 0; k < i && i < 100; k++) {
+      const prj_draft_item *before = &draft->items.items[k];
+      if (before->doc.value == item->doc.value && !before->older && !item->older) __builtin_trap();
+    }
+  }
   for (int i = 0; i < draft->notes.count; i++) {
     const prj_draft_note *note = &draft->notes.items[i];
     if (*note->path) check_path(note->path);
@@ -33,28 +39,19 @@ static void check(const prj_draft *draft) {
     check_text(note->hint);
   }
   if (draft->root) check_text(draft->root);
-  if (draft->contains.count > 128) __builtin_trap();
+  if (draft->taken.count > 128) __builtin_trap();
 }
 
 static void decode(const uint8_t *data, size_t size) {
   spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
-  prj_draft draft, second;
+  prj_draft draft;
   if (!prj_draft_decode(heap, data, size, &draft)) return;
   check(&draft);
-  tls_os_data once, twice;
-  prj_draft_encode(heap, &draft, &once, left_out, NULL);
-  bool old = memcmp(data, "SPFXDRF3", 8) != 0; // Written in the form of now.
-  if (!old && (once.size != size || memcmp(once.bytes, data, size) != 0)) __builtin_trap();
-  if (!prj_draft_decode(heap, once.bytes, once.size, &second)) __builtin_trap();
-  if (second.items.count != draft.items.count || second.notes.count != draft.notes.count ||
-      second.contains.count != draft.contains.count)
-    __builtin_trap();
-  prj_draft_encode(heap, &second, &twice, left_out, NULL);
-  if (once.size != twice.size || memcmp(once.bytes, twice.bytes, once.size) != 0) __builtin_trap();
-  tls_os_data_free(heap, &once);
-  tls_os_data_free(heap, &twice);
+  tls_os_data again;
+  prj_draft_encode(heap, &draft, &again, left_out, NULL);
+  if (again.size != size || memcmp(again.bytes, data, size) != 0) __builtin_trap();
+  tls_os_data_free(heap, &again);
   prj_draft_free(heap, &draft);
-  prj_draft_free(heap, &second);
 }
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {

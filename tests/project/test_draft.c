@@ -160,12 +160,12 @@ TEST(two_windows_lose_neither_their_edits) {
   open_keeping(&other);
   set(&other, "speed", 7);
   fixture_close(&other);
-  CHECK(spfx_project_save(f.project)); // Nothing of its own, so the other's list stays.
-  CHECK_INT(drafts(&f), 1);
+  CHECK(backed_up(&f, "speed = 7")); // The first window has the claim.
+  CHECK(spfx_project_save(f.project));
   set(&f, "size", 5);
   fixture_close(&f);
-  CHECK(backed_up(&f, "speed = 7"));
   open_keeping(&f);
+  CHECK(heard_words("another window"));
   CHECK_INT(value_of(&f, "size"), 5);
   fixture_end(&f);
 }
@@ -347,6 +347,8 @@ TEST(the_list_holds_nothing_that_it_would_not_read) {
   // left out, and what still fits beside the first is taken.
   item.mine.size = item.base.size = most;
   prj_draft_item three[3] = {item, item, good};
+  three[1].doc.value = 3;
+  three[2].doc.value = 4;
   CHECK_INT(listed(three, 3), 2);
   free(text);
 }
@@ -361,19 +363,36 @@ static bool reads_back(const prj_draft *draft, prj_draft *out) {
   return good && !left.count;
 }
 
-TEST(all_forms_of_the_list_are_read) {
-  const char *const names[] = {"two_documents.bin", "second_form.bin", "third_form.bin"};
-  for (int i = 0; i < BAS_COUNT(names); i++) {
-    spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
-    tls_os os = tls_os_system();
+TEST(a_list_holds_one_item_of_a_document_beside_older_ones) {
+  char type[] = "scene", path[] = "a";
+  uint8_t text[] = "abc";
+  prj_draft_item items[4];
+  for (int i = 0; i < 4; i++)
+    items[i] = (prj_draft_item){.doc = {2}, .type = type, .path = path, .mine = {text, 3}, .older = i % 2};
+  CHECK_INT(listed(items, 2), 2);
+  CHECK_INT(listed(items, 4), 3); // The second that isn't older is left out.
+  items[2].doc.value = 3;
+  CHECK_INT(listed(items, 4), 4);
+}
+
+TEST(the_lists_to_fuzz_from_are_real_ones) {
+  spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
+  tls_os os = tls_os_system();
+  static const struct {
+    const char *name;
+    bool good;
+  } files[] = {{"two_documents.bin", true},        {"borrowed.bin", true}, {"notes_only.bin", true},
+               {"same_document_twice.bin", false}, {"outside.bin", false}, {"steers_a_terminal.bin", false}};
+  for (int i = 0; i < BAS_COUNT(files); i++) {
     tls_os_data data;
     prj_draft draft;
-    CHECK_INT(os.read_file(os.user, "fuzz/corpus/draft", names[i], 65536, heap, &data), TLS_OS_OK);
-    CHECK(prj_draft_decode(heap, data.bytes, data.size, &draft));
-    CHECK_INT(draft.items.count, 2);
-    CHECK_INT(draft.notes.count, i ? 2 : 0);
-    CHECK(i ? draft.root && !strcmp(draft.root, "/home/someone/game") : !draft.root);
-    CHECK_INT(draft.contains.count, i > 1 ? 2 : 0);
+    CHECK_INT(os.read_file(os.user, "fuzz/corpus/draft", files[i].name, 65536, heap, &data), TLS_OS_OK);
+    CHECK_INT(prj_draft_decode(heap, data.bytes, data.size, &draft), files[i].good);
+    if (!i) {
+      CHECK_INT(draft.items.count, 3);
+      CHECK_INT(draft.notes.count, 2);
+      CHECK_INT(draft.taken.count, 1);
+    }
     prj_draft_free(heap, &draft);
     tls_os_data_free(heap, &data);
   }
@@ -426,37 +445,44 @@ TEST(notes_and_the_folder_are_read_back_as_plain_text) {
   prj_draft_free(heap, &draft);
 }
 
-TEST(a_list_names_the_last_ones_it_contains) {
+TEST(a_list_names_those_that_it_has_taken_in) {
   spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
-  prj_draft draft = {.project = {1}}, read;
-  for (int i = 0; i < 200; i++) prj_hash_add(heap, &draft.contains, &(tls_sha256){{(uint8_t)i}});
-  prj_hash_add(heap, &draft.contains, &draft.contains.items[3]); // Again, so it is the last one now.
-  CHECK_INT(draft.contains.count, 200);
+  prj_draft draft = {.project = {1}, .borrowed = true}, read;
+  for (uint64_t i = 1; i <= 200; i++) BAS_PUSH(heap, &draft.taken, i << 40);
   CHECK(reads_back(&draft, &read));
-  CHECK_INT(read.contains.count, 128);
-  CHECK(prj_hash_in(&read.contains, &(tls_sha256){{3}}));
-  CHECK(prj_hash_in(&read.contains, &(tls_sha256){{199}}));
-  CHECK(!prj_hash_in(&read.contains, &(tls_sha256){{72}}));
-  CHECK_INT(read.contains.items[127].bytes[0], 3);
+  CHECK(read.borrowed);
+  CHECK_INT(read.taken.count, 128);
+  CHECK(read.taken.items[127] == (uint64_t)128 << 40);
   prj_draft_free(heap, &read);
   prj_draft_free(heap, &draft);
 }
 
-TEST(a_list_that_cannot_be_copied_is_not_written_over) {
+TEST(edits_of_another_window_that_cannot_be_copied_wait_for_the_next_start) {
   fixture f, other;
   fixture_new(&f, "draft-in-the-way");
+  put(&f, TWO, TWO_HEAD "speed = 1\n");
   open_keeping(&f);
   other = f;
   open_keeping(&other);
-  set(&other, "speed", 7);
-  fixture_close(&other);
   put_bytes(f.root, ".spfx/backup", "not a folder", 12);
+  set(&other, "speed", 7);
+  set_in(&other, TWO_ID, "speed", 8);
+  other.said[0] = 0;
+  fixture_close(&other);
+  CHECK(said(&other, "project.kept-changes-aside"));
   set(&f, "size", 5);
-  f.said[0] = 0;
   fixture_close(&f);
-  CHECK(said(&f, "project.kept-changes-aside")); // The other one's could not be copied.
+  for (int i = 0; i < 2; i++) {
+    open_keeping(&f);
+    CHECK_INT(value_of(&f, "size"), 5);
+    CHECK_INT(value_of(&f, "speed"), 1); // The first window's version counts,
+    CHECK_INT(value_in(&f, TWO_ID, "speed"), 8);
+    CHECK_INT(heard_words("were replaced by newer ones"), !i);
+    fixture_close(&f);
+  }
+  drop(&f, ".spfx/backup");
   open_keeping(&f);
-  CHECK_INT(value_of(&f, "speed"), 7); // So it stayed where it was, and this one's went beside it.
-  CHECK_INT(value_of(&f, "size"), 5);
+  CHECK(backed_up(&f, "speed = 7")); // and the other one is copied as soon as that can be.
+  CHECK(heard_words("A copy of them is in"));
   fixture_end(&f);
 }

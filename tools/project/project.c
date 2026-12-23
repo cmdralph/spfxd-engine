@@ -275,7 +275,7 @@ spfx_project *prj_open(const spfx_project_desc *desc) {
 void spfx_project_close(spfx_project *project) {
   if (!project) return;
   spfx_allocator a = project->allocator;
-  prj_draft_keep(project);
+  prj_draft_keep(project, PRJ_KEEP_AT_CLOSE);
   if (project->scanned) prj_index_write(project);
   if (project->cook) cok_stop(project->cook);
   plt_jobs_destroy(project->jobs);

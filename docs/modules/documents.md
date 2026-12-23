@@ -356,57 +356,66 @@ an ordinary, undoable step.
 ## 10. Journal and recovery
 
 **Built so far:** closing. With `keep_unsaved`, `spfx_project_close` writes each unsaved document, with the text its
-edits were made to, into one list in the user folder (`tools/project/draft_keep.c`). The next open (`draft.c`) puts
-them back, still unsaved and merged with what changed on disk meanwhile as in section 9, but without undo history. A
-program that is killed still loses what wasn't saved. The journal below closes that gap in Phase 5 and then replaces
-the list.
+edits were made to, into one list in the user folder (`tools/project/draft*.c`). The next open puts them back, still
+unsaved and merged with what changed on disk meanwhile as in section 9, but without undo history. A program that is
+killed still loses what wasn't saved. The journal below closes that gap in Phase 5 and then replaces the list.
+
+**One window has the claim.** It holds a file lock in the user folder, named after the device and file number of the
+project's folder, so that it stays the same when the folder is renamed. The system drops it if the program dies. Only
+this window reads and writes the list, so two lists never have to be merged.
+
+* The claim is tried at the open, about once a second while the project is open, and at the close. It counts only if
+  everything kept could be read.
+* With it the window takes over what is kept. If a document was edited here meanwhile, saved or not, the kept item is
+  the older version and is copied to `.spfx/backup`, unless it was made from just the text that was saved here and the
+  file had not said the same before. Otherwise it is put back.
+* A window without the claim says so once and doesn't show the other's unsaved edits. Its own go to `.spfx/backup` if
+  it can't have the claim at its close either, or, if they can't be copied, into a list *apart*, which the next claim
+  reads after the main one. A window whose folder has left its place writes apart too.
+
+**Each list says everything.** It is a new file with a number one higher in its name, and only then the older ones are
+removed. The highest number counts, so one that can't be removed does no harm. When nothing is unsaved, all go; if one
+can't, a list without edits follows, and if that can't be written, a message names the file to delete. A list names
+those apart that it has taken in. Before a save the present state is written, so that a crash can't bring back older
+edits.
 
 Nothing in the list goes missing without a word:
 
 | What is in the way | What happens |
 |---|---|
-| the file is gone | the document is there with its edits; they keep the text they were made to and are merged if the file comes back |
-| a picture whose settings were edited is gone, another document has the file's place, or the file can't be read right now | the edits wait in the list, which is said once. They come back as soon as the file does, also while the project is open: still unsaved, merged as in section 9, and below what was edited here meanwhile |
+| the file is gone | the document is there with its edits, which are merged if the file comes back |
+| a picture whose settings were edited is gone, another document has the file's place, or the file can't be read right now | the edits wait in the list, which is said once, and come back as soon as the file does. If the document was edited here first, they are the older version |
 | the file is damaged, or a new document's place is taken | a copy goes to `.spfx/backup`, with a message; if that can't be written, the edits stay in the list and every open tries again |
-| another window wrote the list | what was only put back here and not touched since is older and yields to it, and its edits to documents that aren't edited here go along. Where both edited one document, the other's goes to `.spfx/backup`; if it can't, that list stays and this window's goes beside it, as when the list is locked or can't be read. The next open joins them, the newer value winning |
-| an old list can't be removed | the next one names it as contained (below), so it counts for nothing. If nothing is unsaved, a list without edits does that. If none can be written, a message names the file to delete |
-| the project's folder was renamed or its disk is gone while the project is open | the list is written all the same, under the name it had at the open. Nothing is written into the project: its folder is not made anew, and another one in its place is left alone. A save is refused |
+| an older version can't be copied | it stays in the list, marked so that it is never put into a document |
+| a kept edit and a saved file changed the same thing | the edit is shown, which every open says until it is saved, and the save copies the file's version |
+| a list is damaged | it is copied to `.spfx/backup`, or else stays |
+| the project's folder was renamed or its disk is gone while the project is open | the list is written all the same, but nothing into the folder or another one in its place |
 | the user folder can't be written | copies go to `.spfx/backup` |
 
-What is said while closing comes too late to be read, so the list holds it as well: the next open says it and takes it
-out. The editor also prints it. If the user folder can't be written, an empty file in the project,
-`.spfx/unkept-<folder number>`, makes the next open say in fixed words that something could not be kept. It holds no
-text, because whoever made the project could have written it, and the number keeps one from a download quiet. If
-neither folder can be written, only the printed words are left.
+What is said while closing comes too late to be read, so the list holds it as well and the next claim says it. If the
+user folder can't be written, an empty file in the project, `.spfx/unkept-<folder number>`, makes the next open say in
+fixed words that something could not be kept. It holds no text, because whoever made the project could have written it,
+and the number keeps one from a download quiet.
 
-**Whose list it is.** It is named `<project ID>-<folder number>-<hash of the folder's path>.draft`; one written beside
-it has a random number in place of the hash, and older versions wrote neither. The top folders of two disks usually
-have the same number, so of the lists with this ID and number the path in the list decides (`draft_find.c`):
+**Whose list it is.** It is named `<project ID>-<folder number>-<number>-<random>.draft`, one apart
+`<project ID>-<folder number>-<random>.apart`. The top folders of two disks usually have the same folder number, so
+the path that stands in the list decides (`draft_find.c`):
 
-| What is at that path | The list |
-|---|---|
-| this folder, or nothing while the disk it lay on is this one | is this folder's, which may have been renamed |
-| another folder with the same number | belongs to that one, on another disk |
-| another folder with another number, or the whole drive is unknown | is taken, and that is said |
-| nothing, and it lay on another disk | is named and left alone |
+| Folder number and ID | What is at that path | The list |
+|---|---|---|
+| this folder's | this folder, or anything but the list's own folder while the disk is this one | is this folder's, which may have been renamed |
+| this folder's | nothing or another folder, on another disk | is borrowed: the disk may have another name now, or be away |
+| any | another folder with the number in the name, or, if only one of both fits, with the project ID | is that folder's |
+| only one of both | nothing, this folder, or one that is no such project | is borrowed; if only the number fits, one of its documents must be here too |
 
-If there is none, because the folder was moved to another disk or unpacked again, lists with other numbers are looked
-through: those with this project ID, or with this folder number and one of its documents, if the ID in `project.toml`
-changed. One is taken if the folder at its path is this one or is gone; the newest wins and the others are named. A
-folder that still has the number in the list's name is the same folder, whatever its `project.toml` says now, and its
-list is left alone. So is that of another folder there with the same project ID, or without a written one if this
-project has none either. A folder counts as gone only if its parent folder is still there. Otherwise its disk may be
-away: the list is named and left alone, like one that can't be judged. The path is only used to ask these questions.
+Lists are only borrowed if this folder has none of its own. The newest is put back, with a message that names its
+folder; edits from other folders are copied to `.spfx/backup`. A borrowed list is never changed or removed, because its
+folder may come back. So that it isn't borrowed again, this folder then keeps a list of its own, even one without
+edits. A list that can't be judged is named and left alone.
 
-**Which list is newer.** Since its second form a list holds the folder's path, and in the third, `SPFXDRF3`, the
-SHA-256 of up to 128 older lists of which it says everything: their edits are in it, or were saved, taken back or
-copied. The next open passes over a list that another one names, and the next save or close removes it. A window
-learns from the same hashes that another one's list was made from what it had put back itself. The two older forms are
-still read.
-
-In the user folder, never in the project (a downloaded project must not be able to plant one), named by
-project ID and a hash of the root path. A journal whose root folder no longer exists is offered to a project
-with the same ID, naming the old path. One process holds it under an OS file lock. A second process runs
+**The journal (planned)** lies in the user folder, never in the project (a downloaded project must not be able to
+plant one), named by project ID and a hash of the root path. A journal whose root folder no longer exists is offered to
+a project with the same ID, naming the old path. One process holds it under an OS file lock. A second process runs
 without it: `spfx` commands still edit (their saves are outside changes to the first) and a second editor
 window stays read-only.
 

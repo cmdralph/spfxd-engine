@@ -1,9 +1,7 @@
-// Writing down what is unsaved, at each close and after each save, for the next open (draft.c).
+// Writing down what is unsaved, at each close and around each save, for the next open (draft.c).
 //
-// All of it goes into the project's own list. Another window may have written that one meanwhile: what it
-// says of documents that nobody touched here is newer and goes along, and only where both worked on the same
-// document is the other one's copied into the backup folder. Each list names those it says everything about,
-// so that one which can't be removed counts for nothing at the next open instead of bringing old edits back.
+// Each list says everything and has a name of its own with a higher number than the one before, which is only
+// then removed. So a list that can't be written over or removed does no harm.
 #include "document/model.h"
 #include "document/store.h"
 #include "project/draft.h"
@@ -20,19 +18,13 @@ static bool mark_name(const spfx_project *project, char out[64]) {
   return prj_in_place(project);
 }
 
-static void leave_mark(spfx_project *project, prj_draft_state *state) {
+static void leave_mark(const spfx_project *project) {
   char name[64];
   const tls_os *os = &project->os;
   if (project->read_only || !mark_name(project, name) ||
       os->make_folders(os->user, project->root, ".spfx") != TLS_OS_OK)
     return;
-  state->marked = os->write_file(os->user, project->root, name, "", 0) == TLS_OS_OK;
-}
-
-static void remove_mark(const spfx_project *project) {
-  char name[64];
-  if (!project->read_only && mark_name(project, name))
-    project->os.remove_path(project->os.user, project->root, name);
+  os->write_file(os->user, project->root, name, "", 0);
 }
 
 void prj_draft_say_mark(const spfx_project *project) {
@@ -49,25 +41,23 @@ void prj_draft_say_mark(const spfx_project *project) {
                              "Look for copies of them in " PRJ_BACKUP_FOLDER ", and make sure that your user "
                              "folder can be written to."},
              "When this project was last closed, unsaved changes could not be kept for this start.");
-  remove_mark(project);
+  if (!project->read_only) project->os.remove_path(project->os.user, project->root, name);
 }
 
 // ---- What is unsaved ----
 
-// What one call of prj_draft_keep writes.
+// What one call of prj_draft_keep works on.
 typedef struct keeping {
   spfx_project *project;
   prj_draft_state *state;
   spfx_diag_sink outer;
-  prj_draft draft;   // Its items belong to the state and to the ones below, its root to the state.
-  prj_draft unsaved; // Of this window.
-  prj_draft other;   // The list that another window has written meanwhile.
-  prj_draft coming;  // The items that `draft` takes from it.
-  bool newer;        // It is newer than what was put back here and not touched since.
-  bool named;        // A list was written, so that all older ones count for nothing.
+  prj_draft draft;         // Its items belong to the state and to `unsaved`, its root to the state.
+  prj_draft_items unsaved; // Of this window.
+  bool quiet;
 } keeping;
 
-static void gather_unsaved(spfx_project *project, prj_draft *out) {
+static void gather_unsaved(keeping *k) {
+  spfx_project *project = k->project;
   spfx_allocator a = project->allocator;
   spfx_store *store = project->store;
   size_t count = spfx_store_documents(store, NULL, 0);
@@ -84,18 +74,20 @@ static void gather_unsaved(spfx_project *project, prj_draft *out) {
     char normal[TLS_PATH_MAX + 1];
     bool usable = path && !tls_path_normalise(bas_str(path), normal);
     if (!text) {
-      prj_set_aside(project, docs[i], path, NULL, 0, "can't be kept, because its text can't be written",
-                    PRJ_NO_COPY);
+      if (!k->quiet)
+        prj_set_aside(project, docs[i], path, NULL, 0, "can't be kept, because its text can't be written",
+                      PRJ_NO_COPY);
     } else if (!type || !usable) {
-      prj_set_aside(project, docs[i], path, text, size,
-                    usable ? "can't be kept, because what kind of document it is can't be told"
-                           : "can't be kept, because its path can't be used",
-                    PRJ_NO_COPY);
+      if (!k->quiet)
+        prj_set_aside(project, docs[i], path, text, size,
+                      usable ? "can't be kept, because what kind of document it is can't be told"
+                             : "can't be kept, because its path can't be used",
+                      PRJ_NO_COPY);
     } else {
       prj_draft_item item =
           prj_draft_item_make(a, docs[i], type, normal, open->saved, open->saved_size, text, size);
       item.conflicted = file && file->conflicted;
-      BAS_PUSH(a, &out->items, item);
+      BAS_PUSH(a, &k->unsaved, item);
     }
     spfx_store_free(store, text);
   }
@@ -105,279 +97,95 @@ static void gather_unsaved(spfx_project *project, prj_draft *out) {
 // ---- Writing ----
 
 static void leave_out(void *user, const prj_draft_item *item, const char *why) {
-  prj_set_item_aside(user, item, why, PRJ_NO_COPY);
+  const keeping *k = user;
+  if (!k->quiet) prj_set_item_aside(k->project, item, why, PRJ_NO_COPY);
 }
 
-static bool write_list(keeping *k, prj_draft *draft, const char *path, tls_sha256 *hash) {
-  spfx_project *project = k->project;
-  prj_draft_state *state = k->state;
+static bool write_list(keeping *k, const prj_draft *draft, const prj_draft_list *list) {
+  const spfx_project *project = k->project;
   const tls_os *os = &project->os;
-  spfx_allocator a = project->allocator;
-  // At the end, because only the last ones are written: those that may still be on disk.
-  for (int i = 0; i < state->sources.count; i++) prj_draft_know(project, &state->sources.items[i]);
-  for (int i = 0; i < state->taken.count; i++) prj_draft_know(project, &state->taken.items[i].hash);
   tls_os_data data;
-  draft->contains = state->known;
-  prj_draft_encode(a, draft, &data, leave_out, project);
-  draft->contains = (prj_hashes){0};
+  tls_os_info info;
+  prj_draft_encode(project->allocator, draft, &data, leave_out, k);
   tls_os_status status = os->make_folders(os->user, project->user_dir, "drafts");
-  if (status == TLS_OS_OK) status = tls_os_replace(os, project->user_dir, path, data.bytes, data.size);
-  *hash = tls_sha256_of(data.bytes, data.size);
-  tls_os_data_free(a, &data);
-  prj_draft_know(project, hash); // It may be there even if that failed.
-  if (status != TLS_OS_OK) return false;
-  state->sources.count = 0;
-  prj_hash_add(a, &state->sources, hash);
-  if (!draft->items.count) state->empty = *hash;
-  k->named = true;
+  if (status == TLS_OS_OK) status = tls_os_replace(os, project->user_dir, list->path, data.bytes, data.size);
+  tls_os_data_free(project->allocator, &data);
+  // Nobody else uses the name. So if it is there it is whole, even if it could not be synced.
+  return status == TLS_OS_OK || os->info(os->user, project->user_dir, list->path, &info) == TLS_OS_OK;
+}
+
+// Under a name of its own, for whichever window has the claim next.
+static bool write_apart(keeping *k) {
+  prj_draft_list list;
+  return prj_draft_name(k->project, 0, &list) && write_list(k, &k->draft, &list);
+}
+
+// Removes the lists that count for nothing. True if none is left.
+static bool drop_old(const keeping *k) {
+  const spfx_project *project = k->project;
+  prj_draft_state *state = k->state;
+  int kept = 0;
+  for (int i = 0; i < state->old.count; i++) {
+    const prj_draft_list list = state->old.items[i];
+    tls_os_status status =
+        list.stays ? TLS_OS_BUSY : project->os.remove_path(project->os.user, project->user_dir, list.path);
+    if (status != TLS_OS_OK && status != TLS_OS_NOT_FOUND) state->old.items[kept++] = list;
+  }
+  state->old.count = kept;
+  return !kept;
+}
+
+// Writes the list that counts from now on.
+static bool write_next(keeping *k, prj_draft *draft) {
+  spfx_allocator a = k->project->allocator;
+  prj_draft_state *state = k->state;
+  prj_draft_list next;
+  draft->borrowed = state->borrowed;
+  for (int i = 0; i < state->old.count; i++)
+    if (state->old.items[i].apart && !state->old.items[i].stays)
+      BAS_PUSH(a, &draft->taken, state->old.items[i].apart);
+  bool written = prj_draft_name(k->project, state->turn + 1, &next) && write_list(k, draft, &next);
+  BAS_ARRAY_FREE(a, &draft->taken);
+  if (!written) return false;
+  if (state->list.path[0]) BAS_PUSH(a, &state->old, state->list);
+  state->list = next;
+  state->turn++;
+  state->over = !draft->items.count && !draft->notes.count;
+  drop_old(k);
   return true;
 }
 
-// Under a name that nobody else uses, so that needs no lock.
-static bool write_beside(keeping *k, prj_draft *draft, prj_draft_named *out) {
-  *out = (prj_draft_named){0};
-  return prj_draft_name(k->project, k->state->root, true, out->path) &&
-         write_list(k, draft, out->path, &out->hash);
-}
-
-static bool is_empty(const prj_draft *draft) {
-  return !draft->items.count && !draft->notes.count;
-}
-
-// ---- The list of another window ----
-
-static bool same_text(const prj_draft_item *a, const prj_draft_item *b) {
-  return a->mine.size == b->mine.size &&
-         (!a->mine.size || !memcmp(a->mine.bytes, b->mine.bytes, a->mine.size));
-}
-
-// The last item of a document, which is the newest. NULL if there is none.
-static const prj_draft_item *item_of(const prj_draft *draft, spfx_id doc) {
-  for (int i = draft->items.count; i-- > 0;)
-    if (draft->items.items[i].doc.value == doc.value) return &draft->items.items[i];
-  return NULL;
-}
-
-// Whether the item says what was put back here from a list. With `still`, only if it was left at that.
-static bool was_put_back(const prj_draft_state *state, const prj_draft_item *item, bool still) {
-  tls_sha256 hash = tls_sha256_of(item->mine.bytes, item->mine.size);
-  for (int i = 0; i < state->put_back.count; i++) {
-    const prj_put_back *note = &state->put_back.items[i];
-    if (note->doc.value == item->doc.value && !(still && note->settled) &&
-        !memcmp(&note->text, &hash, sizeof(hash)))
+// Nothing is kept any more. The newest list goes last, so that no older one counts in between; if any can't
+// go, a list without edits says that they are over. False if that can't be written either.
+static bool end_lists(keeping *k) {
+  const spfx_project *project = k->project;
+  prj_draft_state *state = k->state;
+  if (drop_old(k) && !state->borrowed) {
+    if (!state->list.path[0]) return true;
+    tls_os_status status = project->os.remove_path(project->os.user, project->user_dir, state->list.path);
+    if (status == TLS_OS_OK || status == TLS_OS_NOT_FOUND) {
+      state->list = (prj_draft_list){0};
       return true;
-  }
-  return false;
-}
-
-static bool contains_all(const prj_draft *draft, const prj_hashes *lists) {
-  for (int i = 0; i < lists->count; i++)
-    if (!prj_hash_in(&draft->contains, &lists->items[i])) return false;
-  return true;
-}
-
-typedef enum other_list {
-  OTHER_STAYS, // It says everything that this window would.
-  OTHER_GOES,  // What it says is in the draft now, or copied.
-  OTHER_BLOCKS // Something of it could not be copied, so it may not be replaced.
-} other_list;
-
-// Puts the draft together with the list that another window has written since.
-static other_list take_over(keeping *k, const tls_os_data *data) {
-  spfx_project *project = k->project;
-  prj_draft_state *state = k->state;
-  spfx_allocator a = project->allocator;
-  prj_draft *draft = &k->draft, *other = &k->other;
-  if (!prj_draft_decode(a, data->bytes, data->size, other))
-    return prj_set_list_aside(project, data, state->own,
-                              "The unsaved changes from another window are damaged and were not put back.")
-               ? OTHER_GOES
-               : OTHER_BLOCKS;
-  // Whoever wrote it had the edits that were put back here, so it is newer than those that nobody touched.
-  k->newer = contains_all(other, &state->sources);
-  bool same_start = state->origins.count && contains_all(other, &state->origins);
-  bool over = false, copied = true;
-  for (int i = 0; i < other->items.count; i++) {
-    prj_draft_item *item = &other->items.items[i];
-    const prj_draft_item *mine = item_of(draft, item->doc);
-    // What was only put back there too is older than what became of it here.
-    bool old = same_start && was_put_back(state, item, false);
-    if (mine ? k->newer && was_put_back(state, mine, true) : !old) {
-      BAS_PUSH(a, &k->coming.items, *item);
-      *item = (prj_draft_item){0};
-    } else if (!mine || !same_text(mine, item)) {
-      over = true;
-      if (!old)
-        copied &= prj_set_item_aside(project, item, "from another window were not put back", PRJ_THEY_STAY);
     }
   }
-  int kept = 0;
-  for (int i = 0; i < draft->items.count; i++)
-    if (!k->newer || !was_put_back(state, &draft->items.items[i], true))
-      draft->items.items[kept++] = draft->items.items[i];
-  draft->items.count = kept;
-  if (!copied) return OTHER_BLOCKS;
-  bool covered = !over && !draft->notes.count;
-  for (int i = 0; i < draft->items.count && covered; i++) {
-    const prj_draft_item *item = item_of(other, draft->items.items[i].doc);
-    covered = item && same_text(item, &draft->items.items[i]);
-  }
-  if (covered) return OTHER_STAYS;
-  for (int i = 0; i < k->coming.items.count; i++) BAS_PUSH(a, &draft->items, k->coming.items.items[i]);
-  for (int i = 0; i < other->notes.count; i++) {
-    const prj_draft_note *note = &other->notes.items[i];
-    prj_draft_note_add(a, draft,
-                       &(spfx_diag){.severity = note->severity,
-                                    .message = note->what,
-                                    .hint = note->hint,
-                                    .path = note->path,
-                                    .asset = note->doc});
-  }
-  return OTHER_GOES;
+  return state->over || write_next(k, &(prj_draft){.project = project->id, .root = state->root});
 }
 
-static void drop_untouched(const keeping *k, prj_draft *from) {
-  int kept = 0;
-  for (int i = 0; i < from->items.count; i++) {
-    prj_draft_item *item = &from->items.items[i];
-    if (was_put_back(k->state, item, true))
-      prj_draft_item_free(k->project->allocator, item);
-    else
-      from->items.items[kept++] = *item;
-  }
-  from->items.count = kept;
-}
-
-// The other window's items are in this one's list now, so they go into every later one too, in place of the
-// older ones to the same documents.
-static void carry_on(keeping *k) {
-  if (k->newer) {
-    drop_untouched(k, &k->state->waiting);
-    drop_untouched(k, &k->state->carried);
-  }
-  for (int i = 0; i < k->coming.items.count; i++) {
-    const prj_draft_item *item = &k->coming.items.items[i];
-    prj_draft_note_put_back(k->project, item->doc, item->mine.bytes, item->mine.size);
-    BAS_PUSH(k->project->allocator, &k->state->carried.items, *item);
-  }
-  k->coming.items.count = 0;
-}
-
-// ---- The project's own list ----
-
-// The hash of the project's own list. False if there is none that could be read.
-static bool read_own(const keeping *k, tls_os_data *data, tls_sha256 *hash, tls_os_status *status) {
-  const spfx_project *project = k->project;
-  *status = project->os.read_file(project->os.user, project->user_dir, k->state->own, PRJ_DRAFT_LIMIT,
-                                  project->allocator, data);
-  if (*status == TLS_OS_OK) *hash = tls_sha256_of(data->bytes, data->size);
-  return *status == TLS_OS_OK;
-}
-
-// Makes the project's own list say this. False if that can't be, or if another program's list is there that
-// has to stay.
-static bool keep_in_own(keeping *k) {
-  spfx_project *project = k->project;
-  prj_draft_state *state = k->state;
-  const tls_os *os = &project->os;
-  tls_os_data old;
-  tls_sha256 hash;
-  tls_os_status status;
-  bool there = read_own(k, &old, &hash, &status);
-  if (!there && status != TLS_OS_NOT_FOUND) return false;
-  if (there && !prj_hash_in(&state->known, &hash)) {
-    other_list what = take_over(k, &old);
-    if (what == OTHER_GOES) prj_draft_know(project, &hash);
-    if (what != OTHER_GOES) {
-      tls_os_data_free(project->allocator, &old);
-      return what == OTHER_STAYS;
-    }
-  }
-  tls_os_data_free(project->allocator, &old);
-  if (is_empty(&k->draft)) {
-    // If that fails, whoever called this finds it still there.
-    if (there) os->remove_path(os->user, project->user_dir, state->own);
-    return true;
-  }
-  if (!write_list(k, &k->draft, state->own, &hash)) return false;
-  carry_on(k);
-  return true;
-}
-
-// Removes the lists beside the project's own whose edits are now in another one, or saved. Those that can't
-// be removed stay in mind.
-static void drop_taken(const keeping *k) {
-  const spfx_project *project = k->project;
-  const tls_os *os = &project->os;
-  prj_draft_names *taken = &k->state->taken;
-  int kept = 0;
-  for (int i = 0; i < taken->count; i++) {
-    prj_draft_named list = taken->items[i];
-    tls_os_status status = prj_draft_unchanged(project, &list);
-    if (status == TLS_OS_OK) status = os->remove_path(os->user, project->user_dir, list.path);
-    if (status != TLS_OS_OK && status != TLS_OS_NOT_FOUND) taken->items[kept++] = list;
-  }
-  taken->count = kept;
-}
-
-// Whether an old list is still there that no other one names. ours says whether the project's own is one that
-// may be written over.
-static bool is_left(const keeping *k, bool *ours) {
-  const prj_draft_state *state = k->state;
-  tls_os_data data;
-  tls_sha256 hash;
-  tls_os_status status;
-  bool there = read_own(k, &data, &hash, &status);
-  tls_os_data_free(k->project->allocator, &data);
-  *ours = there && prj_hash_in(&state->known, &hash);
-  bool old = there ? *ours && memcmp(&hash, &state->empty, sizeof(hash)) != 0
-                   : status != TLS_OS_NOT_FOUND && state->sources.count;
-  *ours |= status == TLS_OS_NOT_FOUND;
-  return old || state->taken.count;
-}
-
-static void say_stale(const keeping *k, const char *path) {
+static void say_stale_list(const spfx_project *project, const char *path) {
   char hint[TLS_PATH_BUFFER * 4 + 32];
-  SDL_snprintf(hint, sizeof(hint), "Delete the file \"%s/%s\".", k->project->user_dir, path);
-  bas_report(k->project->diag,
+  SDL_snprintf(hint, sizeof(hint), "Delete the file \"%s/%s\".", project->user_dir, path);
+  bas_report(project->diag,
              (spfx_diag){.severity = SPFX_WARNING, .code = "project.kept-changes-stale", .hint = hint},
              "Older unsaved changes that were saved or taken back since can't be removed from your user "
              "folder, so the next start would bring them back.");
 }
 
-// Nothing is unsaved, but old lists are still there: a list without edits says that they are over.
-static void end_old_lists(keeping *k, bool locked) {
-  prj_draft_state *state = k->state;
-  bool ours;
-  if (!is_left(k, &ours)) return;
-  prj_draft none = {.project = k->project->id, .root = state->root};
-  prj_draft_named beside;
-  tls_sha256 hash;
-  if (locked && ours && write_list(k, &none, state->own, &hash)) return;
-  if (write_beside(k, &none, &beside)) {
-    BAS_PUSH(k->project->allocator, &state->taken, beside);
-    return;
-  }
+static void say_stale(const spfx_project *project, prj_draft_state *state) {
   if (state->stale_said) return;
   state->stale_said = true;
-  if (!state->taken.count) say_stale(k, state->own);
-  for (int i = 0; i < state->taken.count; i++) say_stale(k, state->taken.items[i].path);
-}
-
-static bool keep_in_user_folder(keeping *k) {
-  if (!k->state->own[0]) return is_empty(&k->draft);
-  prj_draft_named beside = {0};
-  prj_save_lock lock;
-  bool locked = prj_save_lock_try(k->project, &lock) == TLS_OS_OK;
-  bool kept = (locked && keep_in_own(k)) || is_empty(&k->draft);
-  bool aside = !kept && write_beside(k, &k->draft, &beside);
-  if (kept || aside) {
-    drop_taken(k);
-    if (aside) BAS_PUSH(k->project->allocator, &k->state->taken, beside);
-    if (!k->named) end_old_lists(k, locked);
-  }
-  if (locked) prj_save_lock_drop(k->project, &lock);
-  return kept || aside;
+  if (state->list.path[0]) say_stale_list(project, state->list.path);
+  for (int i = 0; i < state->old.count; i++)
+    if (!state->old.items[i].stays) say_stale_list(project, state->old.items[i].path);
 }
 
 // ---- Keeping ----
@@ -389,55 +197,69 @@ static void hear(void *user, const spfx_diag *diag) {
   bas_report(k->outer, *diag, "%s", diag->message);
 }
 
-// What is unsaved now is newer than what waits, and the last one wins when they are put back.
-static void gather(keeping *k) {
-  spfx_allocator a = k->project->allocator;
-  const prj_draft_state *state = k->state;
-  gather_unsaved(k->project, &k->unsaved);
-  for (int i = 0; i < state->waiting.items.count; i++)
-    BAS_PUSH(a, &k->draft.items, state->waiting.items.items[i]);
-  for (int i = 0; i < state->carried.items.count; i++)
-    BAS_PUSH(a, &k->draft.items, state->carried.items.items[i]);
-  for (int i = 0; i < k->unsaved.items.count; i++) {
-    const prj_draft_item *item = &k->unsaved.items.items[i];
-    if (!item_of(&state->carried, item->doc) || !was_put_back(state, item, true))
-      BAS_PUSH(a, &k->draft.items, *item);
+// Copies what is unsaved, and drops from it what could be copied.
+static void copy_unsaved(keeping *k, const char *why, const char *otherwise) {
+  int kept = 0;
+  for (int i = 0; i < k->unsaved.count; i++) {
+    prj_draft_item *item = &k->unsaved.items[i];
+    if (prj_set_item_aside(k->project, item, why, otherwise))
+      prj_draft_item_free(k->project->allocator, item);
+    else
+      k->unsaved.items[kept++] = *item;
   }
+  k->unsaved.count = kept;
 }
 
-// What was put back and isn't unsaved any more was saved or taken back.
-static void settle_put_back(const keeping *k) {
-  for (int i = 0; i < k->state->put_back.count; i++) {
-    prj_put_back *note = &k->state->put_back.items[i];
-    note->settled |= !item_of(&k->unsaved, note->doc) && !item_of(&k->state->waiting, note->doc) &&
-                     !item_of(&k->state->carried, note->doc);
+static void keep(keeping *k, bool closing) {
+  spfx_project *project = k->project;
+  prj_draft_state *state = k->state;
+  bool claimed = closing ? prj_draft_claim(project) : true;
+  gather_unsaved(k);
+  if (claimed)
+    prj_draft_settle(project, k->quiet);
+  else
+    copy_unsaved(k, state->unclaimed, PRJ_THEY_STAY);
+  for (int i = 0; i < state->held.count; i++)
+    BAS_PUSH(project->allocator, &k->draft.items, state->held.items[i]);
+  for (int i = 0; i < k->unsaved.count; i++)
+    BAS_PUSH(project->allocator, &k->draft.items, k->unsaved.items[i]);
+  bool empty = !k->draft.items.count && !k->draft.notes.count;
+  // If the disk of the folder was away meanwhile, it may be there under another number, and another window
+  // may have the claim to that.
+  bool apart = !claimed || !prj_in_place(project), kept = true, ended = true;
+  if (!empty) {
+    k->draft.borrowed = state->borrowed;
+    kept = project->user_dir && (apart ? write_apart(k) : write_next(k, &k->draft));
   }
+  if (claimed && (empty || (apart && kept))) ended = end_lists(k);
+  if (!kept && closing) { // What was held is still in the list it came from.
+    copy_unsaved(k, PRJ_UNWRITTEN, PRJ_NO_COPY);
+    leave_mark(project);
+  }
+  if (!ended && !k->quiet) say_stale(project, state);
 }
 
-void prj_draft_keep(spfx_project *project) {
+void prj_draft_keep(spfx_project *project, prj_keep_when when) {
   if (!project->keeping) return;
   spfx_allocator a = project->allocator;
   prj_draft_state *state = prj_draft_state_of(project);
+  bool closing = when == PRJ_KEEP_AT_CLOSE;
+  if (!closing && (!state->lock || !prj_in_place(project))) return;
+  // Without a list there is nothing older that could come back.
+  if (when == PRJ_KEEP_BEFORE_SAVE && !state->list.path[0] && !state->old.count && !state->borrowed) return;
   keeping k = {.project = project,
                .state = state,
                .outer = project->outer_diag,
+               .quiet = when == PRJ_KEEP_BEFORE_SAVE,
                .draft = {.project = project->id, .focus = project->focus, .root = state->root}};
-  project->outer_diag = (spfx_diag_sink){hear, &k};
-  gather(&k);
-  if (keep_in_user_folder(&k)) {
-    if (state->marked) remove_mark(project);
-    state->marked = false;
-    settle_put_back(&k);
-  } else { // What waits is still in the list it came from.
-    for (int i = 0; i < k.unsaved.items.count; i++)
-      prj_set_item_aside(project, &k.unsaved.items.items[i], "can't be written to your user folder",
-                         PRJ_NO_COPY);
-    leave_mark(project, state);
+  if (closing) {
+    project->outer_diag = (spfx_diag_sink){hear, &k};
+    state->closing = &k.draft;
   }
+  keep(&k, closing);
+  state->closing = NULL;
   project->outer_diag = k.outer;
   BAS_ARRAY_FREE(a, &k.draft.items);
   prj_draft_notes_free(a, &k.draft);
-  prj_draft_free(a, &k.unsaved);
-  prj_draft_free(a, &k.other);
-  prj_draft_free(a, &k.coming);
+  prj_draft_items_free(a, &k.unsaved);
 }

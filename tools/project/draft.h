@@ -1,4 +1,5 @@
-// What draft.c, which puts unsaved edits back, and draft_keep.c, which writes them down, share.
+// What the files of kept unsaved edits share. draft.c has the claim and what waits, draft_back.c puts one
+// document back, draft_keep.c writes the lists, draft_find.c finds them and draft_file.c has their bytes.
 #ifndef PRJ_DRAFT_H
 #define PRJ_DRAFT_H
 
@@ -9,58 +10,84 @@
   "No copy could be made in " PRJ_BACKUP_FOLDER                                                              \
   " either, so they stay in your user folder, and every start "                                              \
   "tries again."
+#define PRJ_UNWRITTEN "can't be written to your user folder"
 
-// The text a document had when edits from a list were put into it. While it still reads so, nobody has worked
-// on it here, and what another window says of it is newer.
-typedef struct prj_put_back {
-  spfx_id doc;
-  tls_sha256 text;
-  bool settled; // They were saved or taken back since.
-} prj_put_back;
+// A list in the user folder.
+typedef struct prj_draft_list {
+  char path[PRJ_USER_NAME];
+  uint64_t apart; // Its own number if it lies apart, else zero.
+  bool stays;     // It may hold something that nobody has read or copied, so it is not to be removed.
+} prj_draft_list;
 
 // Kept on a project that keeps its unsaved edits.
 typedef struct prj_draft_state {
-  char *root;              // Of the project, for the list. NULL if it can't be told.
-  char own[PRJ_USER_NAME]; // The path of its list. "" if there is no user folder.
-  // Items that can neither be put back nor copied now, and those of other windows that this one doesn't have
-  // open. Both go into every new list.
-  prj_draft waiting, carried;
+  char *root;        // Of the project, for the lists. NULL if it can't be told.
+  tls_os_lock *lock; // The claim. Everything about lists below is only known with it.
+  char lock_name[PRJ_USER_NAME];
+  uint64_t tried_ns;             // When the claim was last tried.
+  const char *unclaimed;         // Why there is none, to end "Your unsaved changes to X".
+  bool said_taken, said_failing; // That another window has it, and that it can't be had.
+
+  prj_draft_list list;           // The newest one, which counts. Without a path if there is none.
+  uint32_t turn;                 // The highest number of any.
+  bool over;                     // `list` says that nothing is kept, and there is nothing newer to say.
+  bool borrowed;                 // See prj_draft.
+  BAS_ARRAY(prj_draft_list) old; // Those that count for nothing, or will with the next one. All are to go.
+
+  prj_draft_items held;      // Items that wait for their file or can't be copied. They go into every list.
   uint64_t waiting_seen;     // What the files looked like that they wait for, when they were last tried.
   uint64_t waiting_tried_ns; // When that was.
   bool waiting_unread;       // One waits for a file that is known but could not be read.
-  BAS_ARRAY(prj_put_back) put_back;
-  // Lists beside the project's own. They go once that one says what became of them.
-  prj_draft_names taken;
-  // Every list whose edits this window knows, and of these the ones that it has them from.
-  prj_hashes known, sources;
-  prj_hashes origins; // Those that were read at the open.
-  tls_sha256 empty;   // Of the last list seen without edits. It does no harm if it stays.
-  bool marked;        // This program left the mark in the project folder.
+
+  bas_map saved;      // Documents whose edits were saved here.
+  bas_map replaced;   // The texts that those saves replaced, by hash.
+  bool opened;        // The open is over, so what comes back from now on is said.
+  prj_draft *closing; // The last list, while it is put together. What is said goes into it.
   bool stale_said;    // That an old list can't be removed.
 } prj_draft_state;
 
-prj_draft_state *prj_draft_state_of(const spfx_project *project);
+prj_draft_state *prj_draft_state_of(const spfx_project *project); // NULL if the project keeps nothing.
 
-// Notes that a list was read or written here.
-void prj_draft_know(spfx_project *project, const tls_sha256 *hash);
-// Notes that a document reads so because of edits that were put back.
-void prj_draft_note_put_back(spfx_project *project, spfx_id doc, const void *text, size_t size);
+// ---- The claim (draft.c) ----
+
+// Makes this window the one that looks after the unsaved edits, and takes over what was kept: into the open
+// documents, or while closing only into the next list. True if it is that window already. False if another
+// one is or if a list can't be read right now, which is said once.
+bool prj_draft_claim(spfx_project *project);
+// Copies the held items for whose documents there is something newer here, and those that could not be copied
+// before. With `quiet` they are only marked.
+void prj_draft_settle(spfx_project *project, bool quiet);
+
+// ---- One document (draft_back.c) ----
 
 // Puts a copy of an edited text where a person can find it, and says so. Without a path that can be used it
-// is named after the document. False if there is no copy, and then `otherwise` says what that means.
+// is named after the document. False if there is no copy, and then `otherwise` says what that means; nothing
+// is said if that is NULL.
 bool prj_set_aside(spfx_project *project, spfx_id doc, const char *path, const void *text, size_t size,
                    const char *why, const char *otherwise);
 bool prj_set_item_aside(spfx_project *project, const prj_draft_item *item, const char *why,
                         const char *otherwise);
-// Copies a list that can't be read and says so with these words. False if there is no copy.
-bool prj_set_list_aside(spfx_project *project, const tls_os_data *data, const char *path, const char *what);
-
 prj_draft_item prj_draft_item_make(spfx_allocator a, spfx_id doc, const char *type, const char *path,
                                    const void *base, size_t base_size, const void *mine, size_t mine_size);
+// Puts an item into its document, which has no unsaved edits, or else copies it or lets it wait. True if it
+// is back.
+bool prj_draft_put_back(spfx_project *project, prj_draft_item *item);
+// Whether the project knows the file of an item but can't read it now, although it could when it was found.
+bool prj_draft_unread(spfx_project *project, const prj_draft_item *item);
+// Moves an item to those that go into every list.
+void prj_draft_hold(spfx_project *project, prj_draft_item *item);
 
-// OK if a list is still as it was when it was read or written here, NOT_FOUND if it is gone or another one is
-// there, and else why that can't be told.
-tls_os_status prj_draft_unchanged(const spfx_project *project, const prj_draft_named *list);
+// ---- The files (draft_find.c) ----
+
+typedef BAS_ARRAY(prj_draft) prj_drafts;
+// Reads what was kept for this project's folder, or else for one it was copied from, and notes in the state
+// which files those are. What counts comes first, then what lies apart from the newest down. Free each. Not
+// OK, with nothing noted, if something that may count can't be read now; path is then its name.
+tls_os_status prj_draft_find(spfx_project *project, prj_drafts *out, char path[PRJ_USER_NAME]);
+// The name of a new list with this number, or of one apart if that is zero. False if there is no user folder.
+bool prj_draft_name(const spfx_project *project, uint32_t turn, prj_draft_list *out);
+// The absolute path of the project's folder with every link in it followed. NULL if that can't be had.
+char *prj_draft_root(const spfx_project *project);
 
 // Says once that something could not be kept at the last close, if the project folder says so.
 void prj_draft_say_mark(const spfx_project *project);
