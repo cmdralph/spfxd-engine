@@ -70,6 +70,15 @@ static spfx_id first_scene(ses_session *ses, const char *wanted) {
   return (spfx_id){0};
 }
 
+// For when nobody can look at the list: before there is a window, and once it is gone.
+static void print_problems(const ses_session *ses) {
+  for (size_t i = 0; i < ses->problems.count; i++) {
+    const ses_known *p = &ses->problems.items[i];
+    if (p->severity != SPFX_NOTE)
+      fprintf(stderr, "%s%s%s\n", p->what, p->hint ? " " : "", p->hint ? p->hint : "");
+  }
+}
+
 ses_session *ses_open(const ses_desc *desc) {
   if (!desc || !desc->project) return NULL;
   spfx_allocator a = desc->allocator.fn ? desc->allocator : (spfx_allocator){heap, NULL};
@@ -102,10 +111,7 @@ ses_session *ses_open(const ses_desc *desc) {
   }
   if (!ses->registry || !ses->env || !ses->project || !ses->listener || !ses->inspector ||
       !ses->saved_inspector || !ses->commands) {
-    for (size_t i = 0; i < ses->problems.count; i++) {
-      const ses_known *p = &ses->problems.items[i];
-      fprintf(stderr, "%s%s%s\n", p->what, p->hint ? " " : "", p->hint ? p->hint : "");
-    }
+    print_problems(ses);
     ses_close(ses);
     return NULL;
   }
@@ -145,7 +151,10 @@ void ses_close(ses_session *ses) {
   spfx_inspector_destroy(ses->saved_inspector);
   spfx_commands_destroy(ses->commands);
   if (ses->listener) spfx_store_unlisten(ses->store, ses->listener);
+  // What closing says about unsaved changes. The project says it again when it is opened the next time.
+  ses_problems_free(ses);
   spfx_project_close(ses->project);
+  print_problems(ses);
   spfx_registry_destroy(ses->registry);
   ses_trails_free(ses, &ses->game.runs[0]);
   ses_trails_free(ses, &ses->game.runs[1]);

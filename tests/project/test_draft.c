@@ -1,65 +1,5 @@
 // Unsaved edits that stay across a close.
-#include "project/fixture.h"
-
-#include <stdlib.h>
-
-#define ONE  "scenes/one.scene.toml"
-#define HEAD "spfx = \"scene 1\"\nid = \"" SCENE_ID "\"\n"
-
-static spfx_project *open_keeping(fixture *f) {
-  spfx_project_desc desc = {
-      .root = f->root, .user_dir = f->user, .diag = fixture_sink(f), .keep_unsaved = true};
-  f->said[0] = 0;
-  f->project = prj_open_on(&desc, &f->os);
-  CHECK(f->project != NULL);
-  return f->project;
-}
-
-static void set(fixture *f, const char *key, int value) {
-  spfx_id scene = spfx_project_find(f->project, ONE);
-  CHECK(spfx_doc_set_int(spfx_project_store(f->project), (spfx_at){.doc = scene}, key, value));
-}
-
-static int64_t value_of(fixture *f, const char *key) {
-  spfx_id scene = spfx_project_find(f->project, ONE);
-  int64_t value = -1;
-  spfx_doc_get_int(spfx_project_store(f->project), (spfx_at){.doc = scene}, key, &value);
-  return value;
-}
-
-static bool dirty(fixture *f) {
-  return spfx_store_dirty(spfx_project_store(f->project), spfx_project_find(f->project, ONE));
-}
-
-// The files of a folder below `root`, and in `found` whether one of them holds `words`.
-static int files_in(const char *root, const char *folder, const char *words, bool *found) {
-  tls_os os = tls_os_system();
-  tls_os_list list;
-  int count = 0;
-  if (found) *found = false;
-  if (os.list(os.user, root, folder, NULL, (spfx_allocator){0}, &list) != TLS_OS_OK) return 0;
-  for (int i = 0; i < list.count; i++) {
-    char path[TLS_PATH_BUFFER];
-    snprintf(path, sizeof(path), "%s", list.items[i].path);
-    tls_os_info info;
-    if (os.info(os.user, root, path, &info) != TLS_OS_OK || info.kind != TLS_KIND_FILE) continue;
-    if (strstr(list.items[i].path, ".lock")) continue;
-    count++;
-    if (words && strstr(text_in(root, path), words)) *found = true;
-  }
-  tls_os_list_free(&list);
-  return count;
-}
-
-static int drafts(const fixture *f) {
-  return files_in(f->user, "drafts", NULL, NULL);
-}
-
-static bool backed_up(const fixture *f, const char *words) {
-  bool found = false;
-  files_in(f->root, ".spfx/backup", words, &found);
-  return found;
-}
+#include "project/draft_fixture.h"
 
 TEST(unsaved_edits_are_there_after_closing_and_opening) {
   fixture f;
@@ -298,14 +238,6 @@ TEST(settings_of_another_file_come_back_too) {
   fixture_end(&f);
 }
 
-static spfx_id new_scene(fixture *f, const char *path, int speed) {
-  spfx_store *store = spfx_project_store(f->project);
-  spfx_id doc = spfx_store_new(store, "scene", path);
-  CHECK(doc.value != 0);
-  CHECK(spfx_doc_set_int(store, (spfx_at){.doc = doc}, "speed", speed));
-  return doc;
-}
-
 TEST(a_changed_document_that_cannot_be_listed_is_said_and_copied) {
   fixture f;
   fixture_new(&f, "draft-unlisted");
@@ -419,6 +351,74 @@ TEST(the_list_holds_nothing_that_it_would_not_read) {
   free(text);
 }
 
+static bool reads_back(const prj_draft *draft, prj_draft *out) {
+  spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
+  left_out left = {0};
+  tls_os_data data;
+  prj_draft_encode(heap, draft, &data, note_left, &left);
+  bool good = prj_draft_decode(heap, data.bytes, data.size, out);
+  tls_os_data_free(heap, &data);
+  return good && !left.count;
+}
+
+TEST(both_forms_of_the_list_are_read) {
+  const char *const names[] = {"two_documents.bin", "second_form.bin"};
+  for (int i = 0; i < BAS_COUNT(names); i++) {
+    spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
+    tls_os os = tls_os_system();
+    tls_os_data data;
+    prj_draft draft;
+    CHECK_INT(os.read_file(os.user, "fuzz/corpus/draft", names[i], 65536, heap, &data), TLS_OS_OK);
+    CHECK(prj_draft_decode(heap, data.bytes, data.size, &draft));
+    CHECK_INT(draft.items.count, 2);
+    CHECK_INT(draft.notes.count, i ? 2 : 0);
+    CHECK(i ? draft.root && !strcmp(draft.root, "/home/someone/game") : !draft.root);
+    prj_draft_free(heap, &draft);
+    tls_os_data_free(heap, &data);
+  }
+}
+
+TEST(notes_and_the_folder_are_read_back_as_plain_text) {
+  spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
+  prj_draft draft = {.project = {1}, .root = "/home/someone/game"}, read;
+  char large[4000];
+  memset(large, 'x', sizeof(large));
+  memcpy(large + 1999, "\xc3\xa9", 2); // Cut in two if it were cut by bytes.
+  large[sizeof(large) - 1] = 0;
+  const spfx_diag diags[] = {
+      {.severity = SPFX_ERROR, .message = "Two\nlines\x1b[2J", .hint = "Do", .path = ONE, .asset = {5}},
+      {.severity = SPFX_WARNING, .message = large, .path = "../../out"},
+      {.severity = SPFX_WARNING, .message = "\xff\xfe", .hint = large},
+  };
+  for (int i = 0; i < BAS_COUNT(diags); i++) prj_draft_note_add(heap, &draft, &diags[i]);
+  CHECK(reads_back(&draft, &read));
+  CHECK_STR(read.root, "/home/someone/game");
+  CHECK_INT(read.notes.count, 3);
+  CHECK_STR(read.notes.items[0].what, "Two lines [2J");
+  CHECK_STR(read.notes.items[0].hint, "Do");
+  CHECK_STR(read.notes.items[0].path, ONE);
+  CHECK_INT(read.notes.items[0].doc.value, 5);
+  CHECK_INT(strlen(read.notes.items[1].what), 1999);
+  CHECK_STR(read.notes.items[1].path, "");
+  CHECK_STR(read.notes.items[2].what, "??");
+  prj_draft_free(heap, &read);
+  for (int i = 0; i < 500; i++) prj_draft_note_add(heap, &draft, &diags[0]);
+  CHECK(reads_back(&draft, &read));
+  CHECK_INT(read.notes.count, 200);
+  CHECK(strstr(read.notes.items[199].what, "More") != NULL);
+  prj_draft_free(heap, &read);
+  // A folder that no system would call absolute, or that could steer a terminal, is left out.
+  const char *const roots[] = {"game", "", "../game", "/ga\x1b[2Jme", "/\xff", "C:"};
+  for (int i = 0; i < BAS_COUNT(roots); i++) {
+    draft.root = (char *)(uintptr_t)roots[i];
+    CHECK(reads_back(&draft, &read));
+    CHECK(!read.root);
+    prj_draft_free(heap, &read);
+  }
+  draft.root = NULL;
+  prj_draft_free(heap, &draft);
+}
+
 TEST(a_list_that_cannot_be_copied_is_not_written_over) {
   fixture f, other;
   fixture_new(&f, "draft-in-the-way");
@@ -431,8 +431,9 @@ TEST(a_list_that_cannot_be_copied_is_not_written_over) {
   set(&f, "size", 5);
   f.said[0] = 0;
   fixture_close(&f);
-  CHECK(said(&f, "project.kept-changes-aside")); // This one's could not be kept.
+  CHECK(said(&f, "project.kept-changes-aside")); // The other one's could not be copied.
   open_keeping(&f);
-  CHECK_INT(value_of(&f, "speed"), 7); // The other one's still is.
+  CHECK_INT(value_of(&f, "speed"), 7); // So it stayed where it was, and this one's went beside it.
+  CHECK_INT(value_of(&f, "size"), 5);
   fixture_end(&f);
 }
