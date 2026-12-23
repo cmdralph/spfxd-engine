@@ -378,9 +378,9 @@ struct look {
   size_t bench_seen_count;
   int strip_follows; // The problem_open that its list was last scrolled to.
   bool strip_clear;  // "Clear" was pressed; done once the strip is built.
-  // The top bar of the Workbench, as measured in the build before.
-  float bar_transport, bar_left,
-      bar_right;    // Widths: Play's group, and both ends with all that may stand there.
+  // The top bar of the Workbench, as measured in the build before: the widths of Play's group, and of both
+  // ends with all that may stand there.
+  float bar_transport, bar_left, bar_right;
   bool bar_no_step; // The step of the magnet was left out of it.
 };
 
