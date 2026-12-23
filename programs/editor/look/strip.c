@@ -4,6 +4,7 @@
 #include "look/parts.h"
 
 #define HEAD_H   26.0f
+#define RULE_H   12.0f // The line between the number of problems and the newest of them.
 #define SIGN_W   48.0f // The column of the signs and of the times.
 #define BAR_ROOM 10.0f // For the scroll bar, so that the places don't lie under it.
 
@@ -255,6 +256,26 @@ static void list(look *l, float height) {
 
 // ---- The head ----
 
+// The newest problem in one line. With more than one, how many comes first, where the eye begins, and a line
+// keeps it apart from the sentence, which is then in the text's colour.
+static void closed_words(look *l, spfx_ui_id row, const ses_problem *newest, bool unseen) {
+  uint16_t colour = unseen ? l->classes[LOOK_ALARM] : SPFX_UI_STYLE_MUTED;
+  if (l->trouble_count > 1) {
+    spfx_ui_label(l->ui, counted(l, l->trouble_count, "problem", "problems"),
+                  &(spfx_ui_box){.id = "count", .style = colour, .flags = SPFX_UI_TABULAR});
+    // 8 on both sides of it, with the gaps of the row.
+    spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "rule",
+                                        .layout = SPFX_UI_ROW,
+                                        .pad_x = SPFX_UI_PT(8 - spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S)),
+                                        .height = SPFX_UI_PT(RULE_H)});
+    spfx_ui_separator(l->ui);
+    spfx_ui_end(l->ui);
+    colour = 0;
+  }
+  words_of(l, row, "what", newest ? newest->what : "No problems", colour);
+  rest_of(l, row);
+}
+
 static void head(look *l) {
   const ses_problem *newest = latest(l);
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "latest",
@@ -271,6 +292,12 @@ static void head(look *l) {
                                       .height = SPFX_UI_PT(HEAD_H)});
   spfx_ui_id row = spfx_ui_last_id(l->ui);
   bool unseen = newest && !l->strip_open && !seen(l, newest->key);
+  // The sign keeps its colour while the list is open, so that opening doesn't take it away.
+  bool alarmed = unseen || (l->strip_open && l->trouble_count);
+  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "sign",
+                                     .icon = newest ? SPFX_UI_ICON_PROBLEM : SPFX_UI_ICON_CHECK,
+                                     .style = alarmed ? l->classes[LOOK_ALARM] : SPFX_UI_STYLE_MUTED,
+                                     .role = SPFX_UI_ROLE_HIDDEN});
   if (l->strip_open) {
     spfx_ui_label(l->ui, head_words(l),
                   &(spfx_ui_box){.id = "what", .style = SPFX_UI_STYLE_MUTED, .width = SPFX_UI_GROW});
@@ -281,17 +308,7 @@ static void head(look *l) {
                                       .tip = "Take away what scripts printed"}))
       l->strip_clear = true;
   } else {
-    spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "sign",
-                                       .icon = newest ? SPFX_UI_ICON_PROBLEM : SPFX_UI_ICON_CHECK,
-                                       .style = unseen ? l->classes[LOOK_ALARM] : SPFX_UI_STYLE_MUTED,
-                                       .role = SPFX_UI_ROLE_HIDDEN});
-    // How many first, where the eye begins: the sentence only tells the newest of them.
-    if (l->trouble_count > 1)
-      spfx_ui_label(l->ui, counted(l, l->trouble_count, "problem", "problems"),
-                    &(spfx_ui_box){.id = "count", .style = l->classes[LOOK_ALARM], .flags = SPFX_UI_TABULAR});
-    words_of(l, row, "what", newest ? newest->what : "No problems",
-             unseen ? l->classes[LOOK_ALARM] : SPFX_UI_STYLE_MUTED);
-    rest_of(l, row);
+    closed_words(l, row, newest, unseen);
     if (newest && newest->fix && l->play == SES_EDITING &&
         spfx_ui_button(l->ui, newest->fix, &(spfx_ui_box){.id = "fix"}))
       look_ask(l, LOOK_DO_FIX, (size_t)(newest - l->problems));

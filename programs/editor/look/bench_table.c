@@ -23,6 +23,13 @@ static columns columns_of(float width) {
 
 // ---- Head ----
 
+// Why, if not one of the tried values can be kept; NULL if any can.
+static const char *cannot_keep_any(const look *l) {
+  for (size_t i = 0; i < l->tried_count; i++)
+    if (!l->tried[i].cannot_keep) return NULL;
+  return l->tried_count ? l->tried[0].cannot_keep : NULL;
+}
+
 static void head(look *l, columns c) {
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "head",
                                       .layout = SPFX_UI_ROW,
@@ -58,8 +65,11 @@ static void head(look *l, columns c) {
       look_ask(l, LOOK_DO_DISCARD_ALL, 0);
     const char *tip = one ? "Keep the tried value"
                           : look_text(l, "Keep all %zu tried values, of every thing", l->tried_count);
-    if (spfx_ui_button(l->ui, one ? "Keep" : look_text(l, "Keep %zu", l->tried_count),
-                       &(spfx_ui_box){.id = "keep all", .tip = tip}))
+    // When none of them can be kept, the session's reason says why; "Discard" is how to be rid of them.
+    const char *why = cannot_keep_any(l);
+    if (spfx_ui_button(
+            l->ui, one ? "Keep" : look_text(l, "Keep %zu", l->tried_count),
+            &(spfx_ui_box){.id = "keep all", .tip = why ? why : tip, .flags = why ? SPFX_UI_DISABLED : 0}))
       look_ask(l, LOOK_DO_KEEP_ALL, 0);
   }
   if (l->chosen_count) {

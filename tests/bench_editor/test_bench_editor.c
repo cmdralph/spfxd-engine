@@ -280,15 +280,23 @@ static void open_and_close(desk *d) {
 TEST(a_new_problem_waits_in_the_closed_strip_until_it_was_seen) {
   desk d;
   if (!desk_open(&d, "unseen", LOOK_BENCH, LOOK_LIGHT, 1)) return;
-  open_and_close(&d); // What the project came with is seen now.
-  CHECK(desk_changed_by(&d, rect(&d, "latest/what"), open_and_close) < 0.001f);
+  // With one problem, its sentence is red until it was looked at.
+  spfx_rect what = rect(&d, "latest/what");
+  CHECK(desk_changed_by(&d, what, open_and_close) > 0.01f);
+  CHECK(desk_changed_by(&d, what, open_and_close) < 0.001f);
+  CHECK(!desk_has(&d, "latest/rule"));
   say(&d, SPFX_ERROR, "script.broke", "The fox fell through the floor.", 12);
   redraw(&d);
   CHECK(!d.look->strip_open);
   CHECK(desk_shows(&d, "The fox fell through the floor."));
   CHECK(desk_shows(&d, "2 problems"));
-  CHECK(rect(&d, "latest/count").x < rect(&d, "latest/what").x);               // How many, then the newest.
-  CHECK(desk_changed_by(&d, rect(&d, "latest/what"), open_and_close) > 0.01f); // No longer in red.
+  // How many, then a line, then the newest. The number is what is red until it was looked at.
+  spfx_rect count = rect(&d, "latest/count"), rule = rect(&d, "latest/rule");
+  what = rect(&d, "latest/what");
+  CHECK_NEAR(rule.h, 12, 0.5);
+  CHECK(count.x + count.w < rule.x && rule.x + rule.w <= what.x);
+  CHECK(desk_changed_by(&d, count, open_and_close) > 0.01f);
+  CHECK(desk_changed_by(&d, count, open_and_close) < 0.001f);
 
   CHECK(desk_press(&d, "strip/latest"));
   desk_frames(&d, 10);
@@ -347,7 +355,11 @@ TEST(the_columns_follow_the_window_until_a_person_drags_them) {
   desk_drag(&d, edge.x, 300, edge.x + 100, 300);
   desk_frames(&d, 4);
   widths(&d, 332, 344);
+  if (!desk_open_again(&d)) return; // Also on the next day.
+  widths(&d, 332, 344);
   double_click_on(&d, "Width of the outline");
+  widths(&d, 232, 344);
+  if (!desk_open_again(&d)) return;
   widths(&d, 232, 344);
   edge = rect(&d, "Width of the properties");
   desk_drag(&d, edge.x, 300, edge.x - 400, 300); // No wider than 520.
@@ -451,5 +463,32 @@ TEST(a_line_of_the_strip_goes_and_fixes_by_the_keyboard) {
   desk_frames(&d, 10);
   CHECK_STR(desk_chosen(&d), "");
   CHECK_INT(desk_things(&d), things - 1);
+  desk_close(&d);
+}
+
+// What was tried on a thing that has been deleted since can only be let go.
+TEST(values_of_things_that_are_gone_can_only_be_discarded) {
+  desk d;
+  if (!desk_open(&d, "vanished", LOOK_BENCH, LOOK_LIGHT, 1)) return;
+  desk_select(&d, "Fox");
+  desk_play(&d);
+  desk_type_number(&d, desk_jump(LOOK_BENCH), "3.4");
+  desk_stop(&d);
+  desk_frames(&d, 4);
+  CHECK(ses_delete_selection(d.ses));
+  redraw(&d);
+  CHECK_INT(d.look->tried_count, 1);
+  CHECK(d.look->tried[0].cannot_keep != NULL);
+  spfx_rect keep = rect(&d, "head/keep all");
+  desk_move(&d, keep.x + keep.w / 2, keep.y + keep.h / 2);
+  desk_frames(&d, 90);
+  CHECK(desk_shows(&d, d.look->tried[0].cannot_keep)); // Why, in the session's words.
+  CHECK(desk_press(&d, "head/keep all"));
+  desk_frames(&d, 4);
+  CHECK_INT(d.look->tried_count, 1); // It did nothing.
+  CHECK(desk_press(&d, "head/Discard all"));
+  desk_frames(&d, 4);
+  CHECK_INT(d.look->tried_count, 0);
+  CHECK(!desk_has(&d, "head/keep all"));
   desk_close(&d);
 }
