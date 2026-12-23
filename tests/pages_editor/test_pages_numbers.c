@@ -177,6 +177,33 @@ TEST(a_turn_of_several_things_reads_the_same_whichever_was_chosen_last) {
   desk_close(&d);
 }
 
+// ---- Giving up while the game runs ----
+
+TEST(escape_in_a_running_game_leaves_the_numbers_nobody_typed) {
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    desk d;
+    if (!desk_open(&d, "escape-playing", (look_way)way, LOOK_LIGHT, 1)) return;
+    desk_choose_fox(&d);
+    desk_play(&d);
+    desk_hold(&d, SPFX_KEY_SPACE, true);
+    desk_frames(&d, 14);
+    desk_hold(&d, SPFX_KEY_SPACE, false);
+    float x = vector_of(&d, "transform.position").x, high = vector_of(&d, "transform.position").y;
+    CHECK(high > 0.3f); // In the air, or this shows nothing.
+    if (!desk_press(&d, "Position X")) return desk_close(&d);
+    desk_key(&d, SPFX_UI_MOD_PRIMARY, 'a');
+    desk_type(&d, "-5");
+    desk_frames(&d, 120);
+    float landed = vector_of(&d, "transform.position").y;
+    CHECK(landed < 0.1f);
+    CHECK_NEAR(vector_of(&d, "transform.position").x, -5, 0.01);
+    desk_key(&d, 0, SPFX_UI_KEY_ESCAPE);
+    CHECK_NEAR(vector_of(&d, "transform.position").x, x, 0.01);
+    CHECK_NEAR(vector_of(&d, "transform.position").y, landed, 0.05);
+    desk_close(&d);
+  }
+}
+
 // ---- The line under the scene ----
 
 TEST(the_line_takes_back_its_tools_when_what_was_tried_is_gone) {

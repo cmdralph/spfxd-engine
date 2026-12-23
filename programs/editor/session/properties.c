@@ -335,7 +335,7 @@ bool ses_property_set_parts(ses_session *ses, const spfx_property *property, con
         spfx_entity entity = ses_entity(ses, live->items.items[i].item);
         if (entity.id)
           spfx_tune(ses->inspector, ses_world(ses), entity, property,
-                    live->bytes.items + live->items.items[i].offset);
+                    value_for(ses, property, i, live->bytes.items + live->items.items[i].offset, parts));
       }
     return finish_live(ses, false);
   }
