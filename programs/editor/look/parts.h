@@ -284,11 +284,12 @@ spfx_rect look_close_pixels(look *l);
 bool look_nowhere(const look *l);
 // The part of the scene the selected things cover, in points. False: nothing is selected or it isn't in view.
 bool look_chosen_rect(look *l, spfx_rect *out);
-// The same for what the work is about: the selected things if they are smaller than `most`, or else what a
-// person plays.
-bool look_subject_rect(look *l, spfx_vec2 most, spfx_rect *out);
 void look_came_close(look *l); // F has just shown what is chosen.
 void look_show_above_sheet(look *l);
+void look_show_above_bar(look *l);
+void look_turn(look *l); // Between 2D and 3D, with what the work is about in the same place.
+// The view has changed at once. A card that would lie over what it is about now gets another place.
+void look_card_check(look *l);
 // Fits the view to the hole that the last build left for the scene, and draws it there. True if it has moved.
 bool look_show_scene(look *l);
 // Everything in the view that has a picture or a shape, in points. It lives until the next frame.

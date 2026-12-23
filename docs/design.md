@@ -149,6 +149,8 @@ A choice between them is a choice of structure. If someone can turn one into ano
 * Another arrangement shows the same stretch of the scene, and a thing that F brought close as its own F would. Where
   the scene gets lower, the chosen thing, or else the one that is played, stays in view with the ground under it; if all
   of it was in view, all of it stays, smaller if need be. Going back changes nothing.
+* Between 2D and 3D, what is chosen and in view, or else the one that is played, stays at the same place on the screen.
+  Back again without a movement in between is the old view exactly.
 * A thing whose file is gone keeps its place in the scene as a warning sign on a light disc, the other way round from the
   marks of cameras and lights.
 * Pointing at a row lights the thing up in the scene, and the other way round.

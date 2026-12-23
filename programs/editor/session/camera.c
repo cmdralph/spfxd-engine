@@ -293,9 +293,9 @@ static void shift(ses_pose *pose, const ses_lens *lens, spfx_vec3 at, spfx_vec2 
                                                          spfx_vec3_scale(lens->up, pixels.y * unit)));
 }
 
-ses_pose ses_view_shifted(ses_session *ses, ses_pose pose, spfx_vec2 pixels) {
-  size_t count;
-  ses_item *items = ses_chosen(ses, &count);
+ses_pose ses_view_shifted(ses_session *ses, const ses_item *item, ses_pose pose, spfx_vec2 pixels) {
+  size_t count = 1;
+  const ses_item *items = item ? item : ses_chosen(ses, &count);
   ses_box box = {0};
   if (count && ses->edit) box = box_of(ses, items, count);
   if (!box.any) return pose;
@@ -305,19 +305,23 @@ ses_pose ses_view_shifted(ses_session *ses, ses_pose pose, spfx_vec2 pixels) {
   return pose;
 }
 
-bool ses_view_measure(ses_session *ses, const ses_pose *pose, spfx_rect view, spfx_rect *out) {
+bool ses_view_measure(ses_session *ses, const ses_item *item, const ses_pose *pose, spfx_rect view,
+                      spfx_rect part, ses_measure *out) {
   if (!ses->edit || ses_playing(ses)) return false;
   ses_feel_check(&ses->view.feel);
   ses_lens lens = lens_in(ses, pose, view);
-  size_t count;
-  ses_item *items = ses_chosen(ses, &count);
+  size_t count = 1;
+  const ses_item *items = item ? item : ses_chosen(ses, &count);
+  *out = (ses_measure){0};
   bool any = false;
   for (size_t i = 0; i < count; i++) {
-    spfx_rect r;
-    if (!ses_extent(ses, ses_entity(ses, items[i]), &lens, &r)) continue;
-    spfx_rect a = any ? *out : r;
+    ses_measure one;
+    if (!ses_measure_one(ses, ses_entity(ses, items[i]), &lens, part, &one)) continue;
+    spfx_rect r = one.bounds, a = any ? out->bounds : r;
     float x = spfx_min(a.x, r.x), y = spfx_min(a.y, r.y);
-    *out = (spfx_rect){x, y, spfx_max(a.x + a.w, r.x + r.w) - x, spfx_max(a.y + a.h, r.y + r.h) - y};
+    out->bounds = (spfx_rect){x, y, spfx_max(a.x + a.w, r.x + r.w) - x, spfx_max(a.y + a.h, r.y + r.h) - y};
+    out->area += one.area;
+    out->inside += one.inside;
     any = true;
   }
   return any;
@@ -505,6 +509,10 @@ void ses_view_frame_camera(ses_session *ses, spfx_rect free, float seconds) {
 ses_pose ses_view_pose(const ses_session *ses) {
   const ses_view *v = &ses->view;
   return v->moving ? v->to : v->zoom_left != 0 ? zoomed(ses, expf(v->zoom_left), v->zoom_at) : v->pose;
+}
+
+ses_pose ses_view_pose_now(const ses_session *ses) {
+  return ses->view.pose;
 }
 
 void ses_view_set_pose(ses_session *ses, ses_pose pose) {

@@ -293,11 +293,23 @@ typedef struct look_view { // What an arrangement shows of the scene. Zeroed: no
   float width, height; // Of the scene's box, in points.
   spfx_rect scene_at;  // The same box in window pixels,
   spfx_rect free;      // and the part of it that nothing covers.
-  spfx_rect thing;     // Where all of what is chosen was when somebody left the arrangement.
   look_way way;
   spfx_id scene;
-  uint64_t chosen; // look_chosen_key
+  uint64_t chosen; // look_chosen_key,
+  spfx_rect thing; // and where all of that was in window pixels, to tell whether it has been moved since.
 } look_view;
+
+typedef struct look_showed { // What was chosen in a list has been brought into view:
+  ses_pose pose;             // here,
+  float low;                 // above so much at the lower edge.
+  double until;              // Whatever stands there by then came with it. By look.clock.
+} look_showed;
+
+typedef struct look_slide { // While panels come and go at the sides, the view goes from one to the other.
+  bool on;
+  look_view from, to;
+  uint64_t chosen; // With what the end was worked out.
+} look_slide;
 
 struct look {
   ses_session *ses;
@@ -310,10 +322,15 @@ struct look {
   float zoom; // Of the UI.
   uint16_t classes[LOOK_CLASSES];
   double clock;
-  // What the view shows while editing; what somebody last chose to see; what F showed last; and what the last
-  // change of the arrangement made of it, to tell whether anybody has moved it since (fit_view).
-  look_view shown, home, close, fitted;
-  look_view views[LOOK_WAYS]; // What each arrangement showed last, until the view is moved in another.
+  // What the view of the scene goes by when the arrangement or its panels change (view.c).
+  look_view shown; // In the last frame while editing.
+  look_view home;  // What somebody last chose to see. The other arrangements show the same stretch.
+  uint64_t close;  // What F brought close there (look_chosen_key). 0: nothing, or it is over.
+  bool since;      // Something else was chosen since, or what is chosen was moved.
+  look_view views[LOOK_WAYS]; // What each arrangement showed last, until somebody moves the view.
+  look_slide slide;
+  look_showed showed;
+  look_view turned, unturned; // What the change between 2D and 3D has made of which view.
   bool refit;                 // The arrangement changed, and the view has yet to follow.
   look_way built_way;         // The arrangement of the last build, and so of `scene_box`.
   uint8_t settling;           // Builds until another arrangement stands and the scene is shown in it.
@@ -334,7 +351,8 @@ struct look {
   look_section *sections;
   size_t section_count, section_room;
   size_t chosen_count;
-  ses_item chosen; // Whose properties are shown.
+  uint64_t chosen_key; // look_chosen_key
+  ses_item chosen;     // Whose properties are shown.
   ses_row chosen_row;
   const char *title; // "Fox", "3 things", or the scene's name.
 

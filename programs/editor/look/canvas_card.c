@@ -170,6 +170,12 @@ static void make_way_once(look *l) {
   c->slides = true;
 }
 
+void look_card_check(look *l) {
+  look_card *c = &l->card;
+  spfx_rect thing, here = {c->at.x, c->at.y, l->card_size.x, l->card_size.y};
+  if (c->placed && !c->moved && chosen_rect(l, &thing) && touches(here, thing, CLEAR)) c->placed = false;
+}
+
 // The outline opens where the card may stand. Then the card steps aside until the outline closes: one that
 // was moved by hand is back at its place then, and any other gets a new one. The outline also closes when
 // play starts, but then nothing moves, so the card waits until the game has stopped.
@@ -522,7 +528,9 @@ static void floating(look *l, uint64_t now) {
   bool grew = fabsf(r.h - size.y) > 0.5f;
   l->card_size = (spfx_vec2){r.w, c->read = r.h};
   if (r.h > 0) c->rest = rest;
-  if (!ready || grew) spfx_ui_invalidate(l->ui, l->screen); // Just opened: it shows once it is measured.
+  // Just opened: it shows once it is measured. Before it has a place, only another frame can give it one.
+  bool waits = !c->placed && (l->sides.sliding || l->clock < c->waits);
+  if ((!ready && !waits) || grew) spfx_ui_invalidate(l->ui, l->screen);
   // Once more with the height it turned out to have, still inside the window.
   if (grew && !known) c->placed = false;
 }

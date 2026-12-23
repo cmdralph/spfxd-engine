@@ -89,6 +89,7 @@ void look_set_way(look *l, look_way way) {
   if (l->play != SES_EDITING && way != LOOK_BENCH) l->filter[0] = 0;
   if (way == LOOK_CANVAS && l->filter[0]) l->outline_open = true;
   l->low = 0;
+  l->showed.until = 0;
   l->refit = true;
   l->settling = SETTLED_AFTER;
   l->stale_theme = true;
@@ -255,7 +256,8 @@ void look_frame(look *l, float dt) {
   if (said) spfx_app_redraw(l->app); // Nothing else would wake the editor when its time is over.
   bool busy = ses_busy(l->ses) || was_busy, news = heard_news(l);
   // Asked for here and not in the build, where it would mean another build in this same frame.
-  if (busy || moved || news || l->index_again || before != ses_play_state(l->ses)) {
+  bool card = l->card.waits > l->clock - (double)dt; // It gets its place once the view has arrived.
+  if (busy || moved || news || card || l->index_again || before != ses_play_state(l->ses)) {
     spfx_ui_invalidate(l->ui, l->screen);
     spfx_app_redraw(l->app);
   }

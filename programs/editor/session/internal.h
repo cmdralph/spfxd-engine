@@ -89,6 +89,8 @@ typedef struct ses_spot { // A corner of what is left of a shape, in pixels.
 // 0.
 int ses_lens_cut(const ses_lens *lens, const spfx_vec3 *corners, int count, bool in_view,
                  ses_spot out[SES_MOST_SPOTS]);
+// The area within an outline without dents, or of the part of it that lies in a rectangle.
+float ses_area(const ses_outline_shape *shape, const spfx_rect *within);
 // Pixels that one unit at a place takes up.
 float ses_lens_scale(const ses_lens *lens, spfx_vec3 at);
 // The lens of the 2D layers, which look down -Z whatever the camera does.
@@ -162,8 +164,9 @@ bool ses_model_gone(ses_session *ses, const spfx_world *world, spfx_entity entit
 bool ses_body_shape(ses_session *ses, const ses_body *body, const ses_lens *lens, ses_outline_shape *out);
 // Its place on the screen, with that of its children if it shows nothing itself.
 bool ses_shape(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_outline_shape *out);
-// The box around that. With depth too it counts all that lies before the eye, in the view or not.
-bool ses_extent(ses_session *ses, spfx_entity entity, const ses_lens *lens, spfx_rect *out);
+// Where all of it is that lies before the eye, also outside the view. False: nowhere.
+bool ses_measure_one(ses_session *ses, spfx_entity entity, const ses_lens *lens, spfx_rect part,
+                     ses_measure *out);
 typedef struct ses_box { // Around several bodies.
   bool any;
   bool layers; // Only 2D layers are in it, which are seen through a lens of their own.

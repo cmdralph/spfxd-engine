@@ -4,44 +4,6 @@
 
 #include <math.h>
 
-static void check_in_view(desk *d, float least, const char *when) {
-  float part = part_in_view(d, NULL);
-  if (part < least)
-    test_fail(__FILE__, __LINE__, "%s: %.0f %% of %s is in view", when, (double)(100 * part), desk_chosen(d));
-}
-
-// Puts the right edge of what is chosen this far from the right edge of the scene.
-static void put_at_the_right(desk *d, float points) {
-  spfx_rect r = {0}, s = d->look->scene;
-  CHECK(whole_rect(d, &r));
-  float k = look_pixels_per_point(d->look), by = (s.x + s.w - points - r.x - r.w) * k;
-  ses_box box = {0};
-  ses_lens lens = ses_lens_edit(d->ses);
-  ses_bounds(d->ses, desk_item(d, desk_chosen(d)).entity, &lens, &box);
-  if (box.layers) lens = ses_lens_of_layers(&lens);
-  float metres = by / ses_lens_scale(&lens, spfx_vec3_lerp(box.min, box.max, 0.5f));
-  ses_pose pose = ses_view_pose(d->ses);
-  pose.center.x -= metres;
-  pose.focus = spfx_vec3_sub(pose.focus, spfx_vec3_scale(lens.right, metres));
-  ses_view_set_pose(d->ses, pose);
-  desk_frames(d, 2);
-}
-
-static bool open_with(desk *d, const char *name, bool deep, const char *thing) {
-  if (!desk_open_sized(d, name, LOOK_CANVAS, 1440, 900)) return false;
-  if (deep) desk_do(d, LOOK_DO_MODE);
-  desk_select(d, thing);
-  desk_frames(d, 4);
-  return true;
-}
-
-static void look_straight(desk *d) {
-  ses_pose pose = ses_view_pose(d->ses);
-  pose.yaw = 0;
-  pose.pitch = -5;
-  ses_view_set_pose(d->ses, pose);
-}
-
 TEST(a_model_at_the_side_comes_along_whole) {
   desk d;
   if (!open_with(&d, "side", true, "Well")) return;
@@ -61,6 +23,8 @@ TEST(a_model_of_which_little_is_in_view_comes_into_view_when_it_is_chosen) {
   look_straight(&d);
   spfx_rect r = {0};
   CHECK(whole_rect(&d, &r));
+  put_at_the_right(&d, 0);
+  CHECK(whole_rect(&d, &r)); // At the edge it is wider than in the middle.
   put_at_the_right(&d, -0.75f * r.w);
   CHECK(part_in_view(&d, NULL) > 0.1f && part_in_view(&d, NULL) < 0.4f);
   d.look->wanted = desk_item(&d, "Well");
@@ -72,9 +36,9 @@ TEST(a_model_of_which_little_is_in_view_comes_into_view_when_it_is_chosen) {
 }
 
 // The game has a camera of its own. What it showed says nothing about the editor's view.
-static void through_a_game(bool in_view) {
+static void through_a_game(bool deep, bool in_view) {
   desk d;
-  if (!open_with(&d, "game", false, "Fox")) return;
+  if (!open_with(&d, "game", deep, "Fox")) return;
   if (in_view)
     put_at_the_right(&d, 40);
   else
@@ -95,11 +59,12 @@ static void through_a_game(bool in_view) {
 }
 
 TEST(a_game_in_between_brings_nothing_into_view) {
-  through_a_game(false);
+  through_a_game(false, false);
 }
 
 TEST(a_game_in_between_loses_nothing_from_view) {
-  through_a_game(true);
+  through_a_game(false, true);
+  through_a_game(true, true);
 }
 
 TEST(what_was_on_its_way_into_view_arrives_in_the_other_arrangement) {
@@ -149,12 +114,6 @@ TEST(what_is_in_view_stays_there_beside_a_new_panel) {
 TEST(what_is_in_view_stays_there_beside_a_new_panel_with_depth) {
   with_a_panel(LOOK_DO_PIN_OUTLINE, true, false);
   with_a_panel(LOOK_DO_PIN_CARD, true, false);
-}
-
-static void press(desk *d, look_do what) {
-  look_ask(d->look, what, 0);
-  spfx_ui_invalidate(d->look->ui, d->look->screen);
-  desk_frames(d, 40);
 }
 
 static float across(const desk *d) {

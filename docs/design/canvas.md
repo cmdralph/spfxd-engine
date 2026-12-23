@@ -65,14 +65,19 @@ Common rules are in `../design.md`. This file says only what is different here.
   would lie over the thing. Where less than 280 of the scene would be left, or what is chosen doesn't get narrow enough, as
   the ground in a small window, it takes the side of the card too.
 * **Another arrangement** shows a thing that F brought close as its own F would, and anything else as the same stretch
-  of the scene. What is chosen and was in view stays in view, also where a narrower scene would cut it off. Each keeps its
-  view until somebody moves the view in one of them, so going back changes nothing. Choosing something else brings that
-  into view, and so does moving what is chosen; choosing nothing leaves the view alone. What counts is the view that
-  somebody left while editing, or had just asked for: a game in between, a movement that isn't over or a panel that still
-  slides makes no difference. A scene that has another width by now, as in a smaller window,
-  gets its view anew, and one of another height only if F brought the thing close. The first frame is right already, and
-  only the card fades in. One that wasn't dragged gets its place by the new view, and if no place is clear, it goes where
-  it hides least. In a narrow window what is chosen stands above the sheet.
+  of the scene. Each keeps its view until somebody moves the view in one of them, so going back changes nothing.
+  * What is chosen and was in view stays in view, also where a narrower scene would cut it off. "In view" is half of
+    it, or as much of it as fills an eighth of the scene. With nothing chosen, or something as large as the ground, that
+    holds for the one who is played.
+  * What was chosen or moved since somebody last moved the view comes into view, also if a game was in between or a value
+    kept from it did the moving. It comes to the nearest place that is free, and is not brought close.
+  * What counts is the view that somebody left while editing, or had just asked for: a movement that isn't over or a
+    panel that still slides makes no difference.
+  * A scene that has another width by now, as in a smaller window, gets its view anew, and one of another height only if
+    F brought the thing close.
+  * The first frame is right already, and only the card fades in. One that wasn't dragged gets its place by the new
+    view, and if no place is clear, it goes where it hides least. In a narrow window what is chosen stands above the
+    sheet.
 * **Add** opens above its button in the pill, the **scenes** above the scene's name, both as a pick list.
 * Several things selected: one card with what they share, beside their common outline.
 
@@ -98,6 +103,9 @@ one line of a menu and one small pin.
   the outline, the card stays pinned and the outline waits, because the card is what the work is about. An outline
   that isn't pinned yet has its pin disabled there, with the reason.
 * Pinning takes 200 ms for the width of the scene, whose stretch in view stays the same. With reduced motion at once.
+  What is chosen and was in view stays in view, in one even movement with the panel. When the panel goes again, the view
+  is exactly what it was, unless that would lose what was chosen since.
+* A bar that comes with what was just chosen, such as that of the tried values, lifts the thing above itself.
 
 ## Playing and problems
 

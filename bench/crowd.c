@@ -80,7 +80,7 @@ int main(void) {
     return 1;
   }
 
-  static bench_series fields, shapes, all;
+  static bench_series fields, shapes, places, all;
   ses_outline_shape *out = malloc((CROWD + 1) * sizeof(*out));
   size_t set = 0, seen = 0;
   for (int i = 0; out && i < ROUNDS; i++) {
@@ -89,9 +89,15 @@ int main(void) {
     set = read_fields(ses);
     double middle = bench_ms();
     seen = ses_view_shapes(ses, out, CROWD + 1);
+    double after = bench_ms();
+    ses_pose pose = ses_view_pose(ses);
+    ses_measure where;
+    seen +=
+        ses_view_measure(ses, NULL, &pose, (spfx_rect){0, 0, 1440, 900}, (spfx_rect){0, 0, 900, 900}, &where);
     double end = bench_ms();
     bench_add(&fields, middle - start);
-    bench_add(&shapes, end - middle);
+    bench_add(&shapes, after - middle);
+    bench_add(&places, end - after);
     bench_add(&all, end - start);
   }
   free(out);
@@ -102,6 +108,7 @@ int main(void) {
   bool within = bench_report("5,000 chosen things: what the screen asks", &all, "ms", GOAL, LIMIT);
   bench_info("  their fields", &fields, "ms");
   bench_info("  their outlines", &shapes, "ms");
+  bench_info("  where they are", &places, "ms");
   ses_close(ses);
   return within ? 0 : 1;
 }

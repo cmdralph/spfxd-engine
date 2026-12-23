@@ -365,12 +365,22 @@ typedef struct ses_pose { // Where the editor's own camera is.
 // to the last bit show that nobody has moved the view.
 ses_pose ses_view_pose(const ses_session *ses);
 void ses_view_set_pose(ses_session *ses, ses_pose pose); // At once. Not while playing.
-// Where all of the selection would be if the editor's camera stood at `pose` and the view at `view`, in
-// window pixels. Unlike its outline that counts what lies outside the view, too. False while playing, and if
-// nothing is selected, or only what is everywhere or behind the camera.
-bool ses_view_measure(ses_session *ses, const ses_pose *pose, spfx_rect view, spfx_rect *out);
-// The pose that shows the selection this many pixels further right and down, neither turned nor zoomed.
-ses_pose ses_view_shifted(ses_session *ses, ses_pose pose, spfx_vec2 pixels);
+ses_pose ses_view_pose_now(const ses_session *ses);      // On the way there.
+typedef struct ses_measure { // In window pixels, also of what lies outside the view.
+  spfx_rect bounds;
+  float area;   // Of what is seen of it, each picture and model by itself. That is far less than the bounds
+                // if one reaches behind the camera.
+  float inside; // How much of that lies in the part of the view asked about.
+} ses_measure;
+
+// Where all of a thing would be if the editor's camera stood at `pose` and the view at `view`, and how much
+// of it `part` would show. NULL: all of the selection. False while playing, and if there is no such thing, or
+// only what is everywhere or behind the camera.
+bool ses_view_measure(ses_session *ses, const ses_item *item, const ses_pose *pose, spfx_rect view,
+                      spfx_rect part, ses_measure *out);
+// The pose that shows a thing, or the selection, this many pixels further right and down, neither turned nor
+// zoomed. The same pose if there is no such thing.
+ses_pose ses_view_shifted(ses_session *ses, const ses_item *item, ses_pose pose, spfx_vec2 pixels);
 // Lines at every unit behind the scene, or on the ground in 3D, further apart when zoomed out.
 void ses_view_set_grid(ses_session *ses, bool on, spfx_color color);
 float ses_view_snap(const ses_session *ses); // World units; 0: off.

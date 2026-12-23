@@ -50,10 +50,10 @@ With no promise, so only for comparison:
 misses 60 pictures a second.
 
 The editor has no promised speed. With 5,000 pictures in a scene and all of them chosen, what the screen asks in
-every update takes 3.5 ms (`crowd`). It took 88 ms until the 23rd, because each question worked out the lasting ID
-of each thing again, and moving the pointer stuttered. In a development build an update is 7 ms while the pointer
-moves, choosing everything takes 0.07 s, and dragging all 5,000 still takes about 50 ms a picture: each new position
-is written into the scene's text and read back.
+every update takes 4.3 ms at a load of 12 (`crowd`). It took 88 ms until the 23rd, because each question worked out
+the lasting ID of each thing again, and moving the pointer stuttered. In a development build an update is 7 ms while
+the pointer moves, choosing everything takes 0.07 s, and dragging all 5,000 still takes about 50 ms a picture: each
+new position is written into the scene's text and read back.
 
 A development build (`./dev build bench_move50k`, then `build/dev/bin/bench_move50k`) notes who wrote each transform.
 It wrote 50,000 in 1.0 ms at 1.9 GHz (40 cycles each), within the 2 ms of `modules/world.md`. That module's

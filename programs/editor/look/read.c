@@ -381,13 +381,18 @@ void look_read(look *l) {
   l->chosen_count = ses_selection(l->ses, NULL, 0);
   l->chosen = (ses_item){0};
   l->chosen_row = (ses_row){.name = ""};
+  uint64_t key = 0;
   if (l->chosen_count) {
     ses_item *items = look_grow(NULL, l->chosen_count, sizeof(*items));
-    size_t got = ses_selection(l->ses, items, l->chosen_count);
-    l->chosen = items[(got < l->chosen_count ? got : l->chosen_count) - 1];
+    ses_selection(l->ses, items, l->chosen_count);
+    for (size_t i = 0; i < l->chosen_count; i++) key = (key ^ look_node_id(items[i])) * 0x100000001b3;
+    key |= 1; // 0 is nothing.
+    l->chosen = items[l->chosen_count - 1];
     free(items);
     ses_row_of(l->ses, l->chosen, &l->chosen_row);
   }
+  l->since |= key != l->chosen_key;
+  l->chosen_key = key;
   const char *kind = look_kind_word(l, l->chosen_row.kind);
   l->title = !l->chosen_count                              ? ses_scene_name(l->ses)
              : l->chosen_count > 1                         ? look_text(l, "%zu things", l->chosen_count)

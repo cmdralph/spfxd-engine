@@ -160,3 +160,11 @@ Mockups don't count.
 | 2026-12-23 | Canvas with depth, a panel that comes beside a thing at the side | The panel pushed the thing out of view | It stays in view, as in a flat scene |
 | 2026-12-23 | Canvas, 1000 × 700, both panels pinned and let go | The view was another one | It is what it was |
 | 2026-12-23 | With depth, a long wall or a ground chosen in the list | The camera flew far away | It steps back only if it would stand in the thing |
+| 2026-12-23 | Canvas with depth, a second panel beside a thing nearly as wide as the room | It was thrown out of view, in a jump | The end of a panel's way is worked out once, and the panel only leads there |
+| 2026-12-23 | Canvas, something chosen while a panel is pinned, and the panel let go | The older view came back without it | The old view comes back exactly, unless what is chosen isn't in it |
+| 2026-12-23 | All three, from 2D to 3D and back | What was chosen was somewhere else, or gone | It stays at its place on the screen, and the way back is exact |
+| 2026-12-23 | All three, a tried value, and then the Signpost chosen in the list | The bar of tried values came over it | It is lifted above the bar |
+| 2026-12-23 | All three, a thing sent far away by a typed place or a kept value, then another arrangement | It was out of view | What was moved comes into view |
+| 2026-12-23 | Canvas, a thing moved in another arrangement to where the card stands | The card lay over it | The card gets another place |
+| 2026-12-23 | All three, nothing chosen, a narrower scene | The Fox was cut off | Without a choice the one who is played stays in view |
+| 2026-12-23 | With depth, a group or a ground that reaches behind the camera, chosen in the list | It counted as in view, though only the space between its parts was | What counts is the area that its pictures and models really cover |

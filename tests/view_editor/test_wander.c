@@ -8,6 +8,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct place { // How an arrangement was left.
@@ -47,6 +48,10 @@ static float in_view(desk *d) {
   return part_in_view(d, &free);
 }
 
+static bool is_in_view(desk *d) { // Clearly, so that nobody argues about the edge.
+  return in_view(d) >= 1.4f;
+}
+
 static spfx_vec3 stands_at(desk *d) {
   ses_lens lens = ses_lens_edit(d->ses);
   ses_box box = {0};
@@ -84,6 +89,7 @@ static void choose_small(wander *v) {
     desk_frames(d, 1);
     rest(v, 40);
     CHECK_STR(desk_chosen(d), name);
+    if (d->look->slide.on) desk_frames(d, 20);
     float part = in_view(d);
     if (part < 0.6f) {
       test_fail(__FILE__, __LINE__, "%s: chosen, and %.0f %% of enough of it is in view", v->w.steps,
@@ -95,15 +101,15 @@ static void choose_small(wander *v) {
   if (!same_lens(&before, &now)) v->close[0] = 0;
 }
 
-// A panel at the side comes to stay, or goes. That is no movement of the view. One that goes stays open where
-// it was, over whatever is there.
+// A panel at the side comes to stay, or goes. That is no movement of the view. An outline that goes stays
+// open where it was, over whatever is there.
 static void pin(wander *v) {
   desk *d = &v->w.d;
   look_do what = draw(&v->w, 2) ? LOOK_DO_PIN_CARD : LOOK_DO_PIN_OUTLINE;
   if (d->look->way != LOOK_CANVAS || d->look->sides.sheet || !look_can(d->look, what, NULL)) return;
   say_step(&v->w, what == LOOK_DO_PIN_CARD ? "pin card" : "pin outline");
-  bool goes = what == LOOK_DO_PIN_CARD ? d->look->card_pinned : d->look->outline_pinned;
-  float before = in_view(d);
+  bool over = what == LOOK_DO_PIN_OUTLINE && d->look->outline_pinned;
+  bool before = is_in_view(d);
   ses_pose pose = ses_view_pose(d->ses);
   bool moved = memcmp(&v->arrived, &pose, sizeof(pose)) != 0;
   look_ask(d->look, what, 0);
@@ -113,7 +119,7 @@ static void pin(wander *v) {
   if (moved) v->framed = true;
   v->arrived = ses_view_pose(d->ses);
   v->unsure |= v->in_a_hurry;
-  if (goes || v->in_a_hurry || before < 1.4f || in_view(d) >= 0.6f) return;
+  if (v->in_a_hurry || !before || in_view(d) >= 0.6f || (over && part_in_view(d, NULL) >= 0.45f)) return;
   test_fail(__FILE__, __LINE__, "%s: %s is out of view", v->w.steps, desk_chosen(d));
   v->w.wrong = true;
 }
@@ -131,6 +137,20 @@ static void move_thing(wander *v) {
   spfx_ui_focus(d->look->ui, (spfx_ui_id){0});
   for (int i = 0; i < times; i++) desk_key(d, SPFX_UI_MOD_SHIFT, arrow);
   desk_frames(d, 4);
+}
+
+// To depth or back. What is chosen and in view stays there.
+static void turn(wander *v) {
+  desk *d = &v->w.d;
+  say_step(&v->w, "D");
+  bool before = is_in_view(d);
+  desk_do(d, LOOK_DO_MODE);
+  rest(v, 30);
+  v->framed = true;
+  v->close[0] = 0;
+  if (!before || in_view(d) >= 0.6f) return;
+  test_fail(__FILE__, __LINE__, "%s: %s is out of view", v->w.steps, desk_chosen(d));
+  v->w.wrong = true;
 }
 
 // To another arrangement: with a game in between, by way of the third one, or as most people do it.
@@ -175,7 +195,7 @@ static void go(wander *v) {
   place here = {.known = true, .width = l->scene.w, .height = l->scene.h, .lens = lens_to_be(d)};
   here.thing = stands_at(d);
   snprintf(here.chosen, sizeof(here.chosen), "%s", desk_chosen(d));
-  bool any = l->chosen_count > 0, seen_here = any && in_view(d) >= 1.4f;
+  bool any = l->chosen_count > 0, seen_here = any && is_in_view(d);
   ses_pose pose = ses_view_pose(d->ses);
   if (v->framed || memcmp(&v->arrived, &pose, sizeof(pose)) != 0) forget_views(v);
   v->framed = false;
@@ -227,7 +247,7 @@ static void wander_on(uint32_t seed, bool deep) {
   v.arrived = ses_view_pose(w->d.ses);
   int i = 0;
   while (i++ < 60 && !w->wrong) {
-    switch (draw(w, 13)) {
+    switch (draw(w, 14)) {
     case 0:
     case 1: choose_small(&v); break;
     case 2:
@@ -246,12 +266,14 @@ static void wander_on(uint32_t seed, bool deep) {
       break;
     case 4:
       move_view(w);
+      v.framed = true; // Also if it is moved back.
       desk_frames(&w->d, 60);
       v.close[0] = 0;
       break;
     case 5: another_size(&v); break;
     case 6: move_thing(&v); break;
     case 7: pin(&v); break;
+    case 8: turn(&v); break;
     default: go(&v);
     }
   }
@@ -260,11 +282,11 @@ static void wander_on(uint32_t seed, bool deep) {
 }
 
 TEST(what_is_promised_on_arrival_holds_wherever_somebody_comes_from) {
-  wander_on(224, false); // These are walks that found something.
-  wander_on(359, false);
+  wander_on(286, false); // These are walks that found something.
+  wander_on(1087, false);
 }
 
 TEST(what_is_promised_on_arrival_holds_with_depth) {
   wander_on(210, true);
-  wander_on(219, true);
+  wander_on(297, true);
 }

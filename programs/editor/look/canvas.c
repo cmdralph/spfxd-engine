@@ -201,4 +201,5 @@ void look_canvas(look *l) {
   canvas_trouble(l);
   if (l->sheet_shows) look_show_above_sheet(l);
   l->sheet_shows = false;
+  look_show_above_bar(l);
 }

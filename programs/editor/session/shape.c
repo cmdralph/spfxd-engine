@@ -494,16 +494,32 @@ bool ses_body_shape(ses_session *ses, const ses_body *body, const ses_lens *lens
   return shape_of(ses, body, lens, false, out);
 }
 
+typedef struct areas { // The sum of each picture's and model's. The box around a group may be far larger.
+  spfx_rect part;
+  float all, inside; // The second is what of it lies in `part`.
+} areas;
+
+// `whole`: see shape_of(). NULL: only what lies in the view.
+static bool shape_and_area(ses_session *ses, const ses_body *body, const ses_lens *lens, areas *whole,
+                           ses_outline_shape *out) {
+  if (!shape_of(ses, body, lens, whole != NULL, out)) return false;
+  if (whole) {
+    whole->all += ses_area(out, NULL);
+    whole->inside += ses_area(out, &whole->part);
+  }
+  return true;
+}
+
 // Joins the outlines of everything below an entity that is seen. `looks` tells whether there is anything to
 // see, even if none of it is in the view now.
 static bool shape_below(ses_session *ses, spfx_world *world, spfx_entity entity, spfx_entity root,
-                        const ses_lens *lens, bool whole, bool any, bool *looks, ses_outline_shape *out) {
+                        const ses_lens *lens, areas *whole, bool any, bool *looks, ses_outline_shape *out) {
   for (spfx_entity c = spfx_first_child(world, entity); c.id; c = spfx_next_sibling(world, c)) {
     ses_body body;
     ses_outline_shape one;
     bool shows = body_under(ses, world, c, root, lens, &body) && body.axes;
     *looks |= shows;
-    if (shows && shape_of(ses, &body, lens, whole, &one)) {
+    if (shows && shape_and_area(ses, &body, lens, whole, &one)) {
       spfx_rect a = any ? out->bounds : one.bounds, b = one.bounds;
       rect_shape(out, spfx_min(a.x, b.x), spfx_min(a.y, b.y), spfx_max(a.x + a.w, b.x + b.w),
                  spfx_max(a.y + a.h, b.y + b.h));
@@ -515,7 +531,7 @@ static bool shape_below(ses_session *ses, spfx_world *world, spfx_entity entity,
   return any;
 }
 
-static bool shape_with_all(ses_session *ses, spfx_entity entity, const ses_lens *lens, bool whole,
+static bool shape_with_all(ses_session *ses, spfx_entity entity, const ses_lens *lens, areas *whole,
                            ses_outline_shape *out) {
   spfx_world *world = ses_world(ses);
   ses_body body;
@@ -523,22 +539,24 @@ static bool shape_with_all(ses_session *ses, spfx_entity entity, const ses_lens 
   // While editing, what is switched off has the outline it has when on. A running game shows what is there.
   if (!world || !spfx_alive(world, entity) || (ses_running(ses) && !spfx_active(world, entity))) return false;
   body_under(ses, world, entity, entity, lens, &body);
-  if (body.axes) return shape_of(ses, &body, lens, whole, out);
+  if (body.axes) return shape_and_area(ses, &body, lens, whole, out);
   bool looks = false;
   if (shape_below(ses, world, entity, entity, lens, whole, false, &looks, out)) return true;
   // The surroundings are everywhere, so lines around their place would say something wrong.
   if (looks || ses_kind_of(ses, entity) == SES_KIND_ENVIRONMENT) return false;
-  return shape_of(ses, &body, lens, whole, out);
+  return shape_and_area(ses, &body, lens, whole, out);
 }
 
 bool ses_shape(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_outline_shape *out) {
-  return shape_with_all(ses, entity, lens, false, out);
+  return shape_with_all(ses, entity, lens, NULL, out);
 }
 
-bool ses_extent(ses_session *ses, spfx_entity entity, const ses_lens *lens, spfx_rect *out) {
+bool ses_measure_one(ses_session *ses, spfx_entity entity, const ses_lens *lens, spfx_rect part,
+                     ses_measure *out) {
   ses_outline_shape shape;
-  if (!shape_with_all(ses, entity, lens, true, &shape)) return false;
-  *out = shape.bounds;
+  areas of = {.part = part};
+  if (!shape_with_all(ses, entity, lens, &of, &shape)) return false;
+  *out = (ses_measure){.bounds = shape.bounds, .area = of.all, .inside = of.inside};
   return true;
 }
 

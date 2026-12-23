@@ -3,12 +3,14 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 
-#define MOVE_S     0.2f // How long the view takes to get somewhere.
-#define ZOOM_STEP  1.25f
-#define ZOOM_LEAST 0.05f
-#define ZOOM_MOST  64.0f
-#define NOTICE_S   4.0
+#define MOVE_S      0.2f // How long the view takes to get somewhere.
+#define BAR_COMES_S 0.2  // By then a bar that comes with another choice has its height.
+#define ZOOM_STEP   1.25f
+#define ZOOM_LEAST  0.05f
+#define ZOOM_MOST   64.0f
+#define NOTICE_S    4.0
 
 void look_ask(look *l, look_do what, size_t index) {
   if (l->todo) return; // One press does one thing.
@@ -61,9 +63,20 @@ static void on_the_way(look *l) { // The card finds its place once the thing is 
 }
 
 void look_show_chosen(look *l) { // Without changing the zoom.
-  if (l->play != SES_EDITING || look_sees_chosen(l)) return;
-  ses_view_frame(l->ses, look_free_pixels(l), false, in_time(l));
-  on_the_way(l);
+  if (l->play != SES_EDITING) return;
+  if (!look_sees_chosen(l)) {
+    ses_view_frame(l->ses, look_free_pixels(l), false, in_time(l));
+    on_the_way(l);
+  }
+  l->showed = (look_showed){ses_view_pose(l->ses), l->low, l->clock + BAR_COMES_S};
+}
+
+// A bar that comes with what was just chosen may have come over it.
+void look_show_above_bar(look *l) {
+  const look_showed *s = &l->showed;
+  const ses_pose now = ses_view_pose(l->ses);
+  if (l->clock < s->until && l->low > s->low + 0.5f && !memcmp(&now, &s->pose, sizeof(now)))
+    look_show_chosen(l);
 }
 
 // The way may lead into another scene, which opens only when a frame begins.
@@ -319,9 +332,7 @@ static void do_it(look *l, look_do what, size_t index) {
   case LOOK_DO_GRID: l->grid = !l->grid; break;
   case LOOK_DO_SNAP: look_snap_switch(l); break;
   case LOOK_DO_SNAP_SIZE: look_snap_by(l, index ? (float)index / 100 : look_snap_size(l)); break;
-  case LOOK_DO_MODE:
-    ses_view_set_mode(ses, ses_view_get_mode(ses) == SES_VIEW_2D ? SES_VIEW_3D : SES_VIEW_2D);
-    break;
+  case LOOK_DO_MODE: look_turn(l); break;
   case LOOK_DO_CLOSER: set_zoom(l, ses_view_zoom(ses) * ZOOM_STEP); break;
   case LOOK_DO_FURTHER: set_zoom(l, ses_view_zoom(ses) / ZOOM_STEP); break;
   case LOOK_DO_FULL_SIZE: set_zoom(l, 1); break;

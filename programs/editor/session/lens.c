@@ -113,6 +113,39 @@ float ses_lens_scale(const ses_lens *lens, spfx_vec3 at) {
   return lens->rect.h * 0.5f / (half_height(lens) * depth);
 }
 
+// What of an outline lies on the far side of a line across the screen: x or y beyond `edge`, times `sign`.
+static int cut_off(const spfx_vec2 *in, int count, bool x, float edge, float sign, spfx_vec2 *out) {
+  int kept = 0;
+  for (int i = 0; i < count; i++) {
+    spfx_vec2 a = in[i], b = in[(i + 1) % count];
+    float from = ((x ? a.x : a.y) - edge) * sign, to = ((x ? b.x : b.y) - edge) * sign;
+    if (from >= 0) out[kept++] = a;
+    if ((from >= 0) == (to >= 0)) continue;
+    float way = from / (from - to);
+    out[kept++] = SPFX_VEC2(a.x + (b.x - a.x) * way, a.y + (b.y - a.y) * way);
+  }
+  return kept;
+}
+
+float ses_area(const ses_outline_shape *shape, const spfx_rect *within) {
+  // A cut adds one corner, or half as many as there are if rounding has bent the line. There are four.
+  spfx_vec2 a[SES_OUTLINE_POINTS * 6], b[SES_OUTLINE_POINTS * 6];
+  int count = (int)shape->point_count;
+  for (int i = 0; i < count; i++) a[i] = shape->point[i].at;
+  if (within) {
+    count = cut_off(a, count, true, within->x, 1, b);
+    count = cut_off(b, count, true, within->x + within->w, -1, a);
+    count = cut_off(a, count, false, within->y, 1, b);
+    count = cut_off(b, count, false, within->y + within->h, -1, a);
+  }
+  float twice = 0;
+  for (int i = 1; i + 1 < count; i++) {
+    spfx_vec2 p = spfx_vec2_sub(a[i], a[0]), q = spfx_vec2_sub(a[i + 1], a[0]);
+    twice += p.x * q.y - p.y * q.x;
+  }
+  return fabsf(twice) * 0.5f;
+}
+
 ses_lens ses_lens_of_layers(const ses_lens *lens) {
   ses_lens out = *lens;
   spfx_vec3 up = SPFX_VEC3(lens->up.x, lens->up.y, 0);
