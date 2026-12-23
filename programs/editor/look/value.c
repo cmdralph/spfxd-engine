@@ -125,8 +125,8 @@ static bool is_told(const look *l, const look_prop *p) {
 static unsigned unsaid(const look *l, const look_prop *p, const unsigned char *value) {
   if (p->p.info->kind != SPFX_KIND_VEC3) return 0;
   unsigned out = unsaid_of(l, p, number_at(p->p.info, value, 0), number_at(p->p.info, value, 1),
-                           number_at(p->p.info, value, 2)) &
-                 ~p->mixed_parts;
+                           number_at(p->p.info, value, 2));
+  if (out & p->mixed_parts) out = 0; // All of it or nothing: without letters, the place tells which is which.
   // On the way to 0.5 there is a 0, and the field that it is typed into must live on.
   return is_told(l, p) ? out & l->told_out : out;
 }

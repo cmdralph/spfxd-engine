@@ -154,6 +154,29 @@ TEST(only_the_numbers_that_differ_are_shown_as_different) {
   desk_close(&d);
 }
 
+// Without letters a number is known by its place, so a turn is said whole or by its last number alone.
+TEST(a_turn_of_several_things_reads_the_same_whichever_was_chosen_last) {
+  static const char *const names[] = {"Well", "Signpost"};
+  desk d;
+  if (!open_page(&d, "turns")) return;
+  desk_select(&d, "Well");
+  bool set = false;
+  for (size_t i = 0; i < d.look->prop_count && !set; i++)
+    set = !strcmp(d.look->props[i].p.key, "transform.rotation") &&
+          ses_property_set(d.ses, &d.look->props[i].p, &(spfx_vec3){30, 0, 0}, SES_EDIT_DONE);
+  CHECK(set);
+  for (int last = 0; last < 2; last++) {
+    desk_select(&d, names[!last]);
+    ses_select_item(d.ses, desk_item(&d, names[last]), SES_SELECT_ADD);
+    spfx_ui_invalidate(d.look->ui, d.look->screen);
+    desk_frames(&d, 4);
+    CHECK(desk_has(&d, "Rotation/Rotation X"));
+    CHECK(desk_has(&d, "Rotation/Rotation Y"));
+    CHECK(desk_has(&d, "Rotation/Rotation Z"));
+  }
+  desk_close(&d);
+}
+
 // ---- The line under the scene ----
 
 TEST(the_line_takes_back_its_tools_when_what_was_tried_is_gone) {
