@@ -3,8 +3,9 @@
 How the editor, the templates and the games look, move and speak. One design owner keeps this file. Everybody else
 builds with the tokens and components named here and asks when something is missing. Read `rejected.md` first.
 
-The three arrangements of the scene screen are in `design/{canvas,bench,pages}.md`. What each round of looking found
-weakest, and its fix, is one line in `design/rounds.md`.
+The three arrangements of the scene screen are in `design/{canvas,bench,pages}.md`. What a person can do there, with every
+word, key, menu and refusal, is one list for all three in `design/actions.md`. What each round of looking found weakest,
+and its fix, is one line in `design/rounds.md`.
 
 ## 1. What it should feel like
 
@@ -63,8 +64,8 @@ one**, and neither do buttons: they are an edge around a word, and only the main
 looks like a field. At one level of nesting there are no more boxes: groups inside a panel use space.
 
 **Icons.** Line drawings on a 16-point grid, strokes of 1.5, round ends, in the colour of the text beside them. Icons
-stand with a word, except in five places where a row of them is quicker to read: play, pause, step, close, and the kind
-of a thing in the outline. Those have a tooltip. Filled shapes only for play, pause and stop.
+stand with a word, except where a row of them is quicker to read: play, pause, step, close, undo, redo, add, the grid, the
+magnet, "…", and the kind of a thing in a list. Those have a tooltip. Filled shapes only for play, pause and stop.
 
 **Motion.** It explains where something came from. It is never decoration.
 
@@ -132,9 +133,11 @@ A choice between them is a choice of structure. If someone can turn one into ano
 
 **Shared by all three**
 
-* ⌘R plays and stops. F6 pauses, F7 steps one tick, F8 goes to the next problem. G shows the grid, which is off at first and in 2D
-  lies over the pictures, or a backdrop would hide it. F fits the
-  selection in view. Arrows nudge, with Shift ten times. ⌘Z undoes. ⌘D duplicates. Escape belongs to the game while it plays.
+* What can be done, its words, its keys, the menus, the reasons why not, renaming, adding, switching off, moving, scenes
+  and saving are the same everywhere: `design/actions.md`. Escape belongs to the game while it plays. The grid is off at
+  first and in 2D lies over the pictures, or a backdrop would hide it.
+* Everything that floats over the scene in all three (the notice line, the thing that waits for its place, the axes, the
+  marks, the words in an empty scene) lies in the scene's own box and is built once, by `look_scene`.
 * Playing is a copy, and it shows: a 2-point accent line around the scene, the filled button turned into Stop, and the
   words "Playing a copy" once. Nothing else moves when play starts, so the hand finds everything where it was.
 * While playing, dragging a value doesn't take the keyboard from the game: one hand steers, the other tunes.
@@ -189,12 +192,17 @@ shown in the gallery.
 | Number | drag, type or calculate | set, default (muted), mixed ("—"), live, changed, at a limit; range line on hover |
 | Choice, Switch, Color, Asset | the other kinds of value | same height, edge and states as a number |
 | Property row | label, value, and what's special about it | default, set (dot before the label, click resets), changed, disabled with the reason |
-| Section | one component and its fields | open, folded, "9 more"; actions on hover |
-| Outline row | one thing in the scene | kind icon, name, problem count; selected, hovered from the scene, switched off, made by the game |
+| Section | one component and its fields | open, folded, "9 more"; at the right end "…", for a script "open" before it |
+| Outline row | one thing in the scene | kind icon, name, crossed eye, problem sign; selected, hovered from the scene, off itself, off through its parent, made by the game, being renamed, carried |
+| Name | what a thing is called, where it leads | the edge of a field when pointed at, a field while renaming; "Off" behind it; "…" at the end |
+| Menu | what can be done with it | 160 to 360 wide, rows of `ROW_H`, shortcut at the right; dimmed lines say why in their tooltip |
+| Pick list | choosing one of many: things to add, components, scenes | 260 wide, at most 14 rows; a filter from 13 entries on; picture or icon, name, muted note, check mark; nothing found: "Nothing is called that." |
+| Notice | one sentence about what didn't happen | 32 high, 4 s, lower middle of the scene; stays while a place is looked for |
+| Placed thing | what is about to be added | its picture at 60 %, dashed outline, or the mark of its kind |
 | Panel | a titled surface | fixed (hairlines) or floating (shadow); title, one line of context, close |
 | Problem | what, where, what to do | new, repeated (× 12), fixed; goes to its cause on click |
 | Change | one value tried while playing | "Jump height 2.5 → 3.4", Keep, Discard, or why it can't be kept |
-| Scene overlay | outline, handles, trail, names | 1.5-point white line with dark edge; same size at every zoom; left open where the view cuts the thing off |
+| Scene overlay | outline, handles, trail, marks, axes, steps | 1.5-point white line with dark edge; same size at every zoom; left open where the view cuts the thing off; dashed (5 on, 4 off) for what is off or not there yet |
 | Empty | says what belongs here | one line and one action |
 | Tooltip | name, meaning, shortcut | after 500 ms, at once for the next one |
 

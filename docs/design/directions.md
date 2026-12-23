@@ -70,8 +70,12 @@ every new component and script.
 
 ## What isn't there yet
 
-The comparison is one screen. These parts are described in the three files but not built yet:
-renaming in place, a menu for the rest of what can be done with a thing, choosing where to put something new by
-clicking in the scene (it appears in the middle of the view), the play time in the pill of Canvas, a problem's sign at
-the thing itself in Canvas, and section names that stay in view in the table of the Workbench. Headings can only be
-larger, not bolder, because the bundled font has one weight.
+What a person can do is the same in all three and built (`actions.md`). Of each arrangement's own finish these parts are
+described in its file but not built yet.
+
+* Canvas: the panels at the sides, the sheet in a narrow window, a problem's sign at the thing, the play time.
+* Workbench: section names that stay in view, times and places of printed lines, the two columns of signs in the
+  outline.
+* Pages: what can be done as prose, the way back to the scene, the filter over the index, the arrow keys in it.
+
+Headings can only be larger, not bolder, because the bundled font has one weight.

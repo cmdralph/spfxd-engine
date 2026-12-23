@@ -16,24 +16,49 @@ Common rules are in `../design.md`. This file says only what is different here.
 ## The screen
 
 * Two halves with one line between them, which drags. Scene 56%, page 44%, the text at most 620 wide.
-* **Left**: the scene, 16:10 or taller. Under it a line with Play, Pause, Step and the zoom. While
+* **Left**: the scene, 16:10 or taller. Under it a line: Play, Pause, Step; then at the right the problems, +, undo,
+  redo, the magnet with its step, zoom, "…" (the menu of the scene). While
   playing it says "Playing a copy" and how many values were tried; where it gets narrow, undo and zoom go first, because
   neither does anything then. Under that the **index**:
   everything in the scene in rows of 30, in as many columns as fit, children after their parent. It scrolls alone and
   fades out where it goes on; a chosen row comes up clear of that. Each level is 20 further in. More than six
   parts that are all alike, such as pieces of ground, are one row, "Ground, 12 parts", and links on its own page.
 * **Right**, one page about one thing, read from top to bottom:
-  1. Its name in `TEXT_XL`, and what it is in a line: "A sprite with the script player."
+  0. Where it lies, as links in `TEXT_S`: "dusk › Coins". The first one leads to the page of the scene, so that there is
+     always a way back.
+  1. Its name in `TEXT_XL` (a click renames it) with "…" at the end of the column, and what it is in a line: "A sprite
+     with the script player." If it is off, the line goes on: "It is off, so the game doesn't have it. Switch it on."
   2. **Where it is**: "Stands at [2.8], [1.0]."
   3. **What it does**: the script's fields as sentences. "Runs at [6 m/s]." "Jumps [2.5 m] high."
   4. **How it looks**, the same way, only what was set by hand.
-  5. "Everything else" opens the remaining values as aligned label and value.
+  5. **What is in it**: its parts as links, at most 24, then "and 12 more". Behind them "Add something".
+  6. "Everything else" opens the remaining values as aligned label and value.
+  7. **What you can do with it**, below everything: one paragraph that says the actions as a person would, every verb a
+     link (below).
+* **The heading of a script** has "Open" behind it as a link in `TEXT_M`, and every heading of a component its "…" at the
+  end of the column, only while the pointer or the keyboard is in that part, so that the page stays a page.
+* **What you can do with it**, one thing:
+  "It can be *renamed*, *duplicated*, *copied*, *cut*, *switched off* or *deleted*. It could also have *another
+  component*, or *something inside it*. In the list it can go *up*, *down*, *into Coins* or *out of Level*."
+  What can't be done now isn't said, so the paragraph is always true: a thing at the top of its list "can go *down*". Of
+  several things: "They can be *duplicated*, …". The links do the same as the menu, and their tooltip has the key.
+  While playing the paragraph is "Stop the game to change more than these values. *Stop*".
 * A sentence comes from the field's `says` pattern, which has neither unit nor full stop: the value brings its unit.
   Without a pattern the line is "Label [value]", with values on one edge. A page may mix both and must still look
   deliberate.
-* Nothing selected: the page is about the scene. "Choose something in the scene or in the list" with a link to the thing
-  that is played, then what has a script, as links, then the few keys worth knowing. Several things: "3 coins", with
-  what they share.
+* **Nothing selected: the page is about the scene.** From the top: "A scene of Lantern Hollow with 37 things in it.",
+  and if so "It has changes that aren't saved. *Save*"; "Choose something in the scene, or in the list below it, to read
+  about it here." with a link to the thing that is played; what has a script, as links; **What you can do here**: "*Add
+  something*, *paste* what you copied, *find a thing*, or see *everything* at once. *Show the grid*, let things *snap to
+  steps*, or look at it *in depth*."; **The other scenes**, as links, at most 12, only if there are any; the few keys
+  worth knowing.
+* Several things: "3 coins", with what they share.
+* **Finding**: ⌘F, or "find a thing", opens a filter field on top of the index, 28 high, with the keyboard in it. The
+  index shows only what matches, without its parents and without indents. Enter goes to the page of the first match.
+  Escape or emptying it brings back the whole index. At rest there is no field, because one page leads to the next.
+* **The index** is one stop for Tab. The arrow keys go to the entry above, below, left and right, Enter opens its page.
+  Dragging an entry moves the thing, as in every list. A thing that is renamed there is a field in its place in the
+  column.
 
 ## Playing and problems
 
@@ -46,7 +71,7 @@ Common rules are in `../design.md`. This file says only what is different here.
 ## Motion
 
 Choosing another thing fades the page's text over 120 ms, and it starts at its top. Sections open in 160 ms by moving
-what's below. The scene never moves.
+what's below. The scene never moves. A link answers by its line getting stronger, nothing else.
 
 ## Theme
 
@@ -56,8 +81,11 @@ of 1.5; names in weight 600. No shadows except on menus.
 
 ## Sizes
 
-1280 × 720: scene 700 wide, text 480, one column in the index. From 1900 the page stops growing and the scene takes the
-rest. Under 1000 the page goes under the scene, with a short index between them.
+* 1280 × 720: scene 700 wide, text 480, three columns in the index.
+* From 1590 the page stops growing (620 of text and 2 × 40) and the scene takes the rest. At 2560 × 1440 the index has
+  eight columns and twelve rows, so that more is in view without larger letters.
+* Under 1000, also at 900 × 700, the page goes under the scene, with an index of three rows between them. The bar then
+  leaves out the step and the zoom first, then undo and redo; all are in "…".
 
 ## What it pays with
 

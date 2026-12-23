@@ -13,21 +13,47 @@ Common rules are in `../design.md`. This file says only what is different here.
 
 ## The screen
 
-* **Top bar**, 34: scene name left; Play, Pause, Step in the middle of the window, always all three (Pause and Step are
-  disabled while editing, so nothing appears or moves); undo, redo, grid and zoom right.
-* **Outline**, left, 232 (180 to 400). A filter field on top, always there: typing in it leaves only matching things and
-  their parents. Right edge of each row: problem count, then switched on or off.
+* **Top bar**, 34, on one line:
+  * Left: the scene's name (opens the scenes), then in `TEXT_S`, muted, "Unsaved" or "Playing a copy 0:12". The name is
+    at most 200 wide.
+  * Middle of the window: Play, Pause, Step, always all three (Pause and Step are disabled while editing, so nothing
+    appears or moves).
+  * Right: undo, redo; 8; grid, magnet, the step (56, always there, muted and disabled while nothing snaps), 2D or 3D,
+    zoom, "…" (the menu of the scene).
+* **Outline**, left, 232 (180 to 400). On top the filter field, always there, and +. Typing leaves only matching things
+  and their parents; the row of the first match lights up, and Enter chooses it. Right end of each row: the crossed eye
+  of what is off, then the sign of a problem, each in its own column of 22, so that they line up. While nothing is off
+  and nothing is wrong the names have that room.
 * **Scene**, middle, takes what is left.
-* **Properties**, right, 344 (280 to 520). A header with name and kind, then one table over all components:
+* **Properties**, right, 344 (280 to 520). A header with kind icon, name (a click renames it), "Off" if it is, and "…",
+  which stays at the right end when "Keep 3" and "Discard all" come before it. Then one table over all components:
   * label | value while editing.
   * label | **Now** | **Saved** while playing. The second column was there all along, empty and unlabelled, so the values
     don't move when play starts. Where both agree, Saved is muted. Where they differ, the row gets the changed wash; a
     click on the saved value goes back to it, and a click on the check mark beside it keeps the new one.
-  * Section names stick to the top while their section scrolls.
-* **Strip**, bottom, 26 high when closed: the latest problem in one line, and the count. It opens to 200 (100 to half
-  the window) as a list: time, what, where, what to do. Printed lines of scripts are in the same list, muted.
+  * **Section names stay in view** (`SPFX_UI_STICKY`): the band with the name lies at the top of the table for as long as
+    a row of its section is in view, and the next band pushes it out. It keeps its fill (`LOOK_BAND`) and gets the
+    hairline under it that every row has. It never lies over the focus: what the keyboard reaches scrolls clear of it.
+    At its right end "open" for a script, and "…".
+  * The last row of the table is "Add a component", as high as any row, with a plus where the mark of a set value is.
+* **Strip**, bottom, 26 high when closed: the latest problem in one line, its fix, and the count. It opens to 180 (100 to
+  half the window) as a list with the newest on top. Two kinds of rows on the same three edges:
+  * A problem: its sign, the sentence, muted under it what to do, and the ways out; at the right end, in `TEXT_S`, the
+    place ("dusk, Signpost") as a link.
+  * **What a script printed**: one line, muted, no sign; in front of it the time of the game in `TEXT_S` with digits of
+    equal width, `12.4 s`, in the column of the signs (48 wide); at the right end the place as a link, "player.luau, line
+    12". The same line again counts up, "× 12", instead of filling the list. Long lines are cut, with all of it in the
+    tooltip.
+  * When a play starts, a line across the list says "Played at 14:02" in `TEXT_S`; what was printed before stays above
+    it until the next one, then goes.
+  * Its head says "2 problems, 14 printed lines", with "Clear" at the right for the printed ones. The list stays at its
+    newest line unless it was scrolled away.
 * The name of a missing file runs on into the second column while that is empty, because it is what to look for.
-* Nothing selected: the table shows the scene's own values, without column titles. Several things: shared rows, "—" where they differ.
+* **Nothing selected**: a scene has no values of its own today, so the table shows none and has no column titles. The
+  header has the scene's name with "…", and under it stand, from the top: "37 things" in one muted line, "Choose
+  something in the scene or in the outline to see its values.", the link "Start with Fox", and in an empty scene "Add
+  something" instead. The day a scene gets values, they come here as an ordinary section.
+* Several things: "3 things" with the shared rows, "—" where they differ, and only the components all of them have.
 
 ## Playing and problems
 
@@ -47,8 +73,13 @@ hairlines, no shadows, corners of 4 on controls and none on panels.
 
 ## Sizes
 
-1280 × 720: outline 200, properties 312, the scene keeps 768. From 1700 the scene takes the extra width. Every divider
-drags, and a double click on it puts it back.
+* 1280 × 720: outline 200, properties 312, the scene keeps 768.
+* 900 × 700: outline 180, properties 280, the scene keeps 440. The step of the magnet goes from the top bar first, then
+  the word after the scene's name; both are still in the menu and in the window's title.
+* From 1700 the scene takes the extra width. At 2560 × 1440 nothing else changes: the panels don't grow, because the eye
+  would have to travel from a name to its value.
+* Every divider drags, and a double click on it puts it back. What a person dragged wins over the widths above as long
+  as the scene keeps 320.
 
 ## What it pays with
 
