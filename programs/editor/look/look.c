@@ -103,7 +103,8 @@ void look_set_shade(look *l, look_shade shade) {
 
 // ---- One build ----
 
-#define GREETING_S 8.0
+#define GREETING_S     8.0
+#define FROM_LAST_TIME "Your changes from last time are here. They aren't saved yet."
 
 static void say_long(look *l, const char *what) {
   look_say(l, "%s", what);
@@ -115,7 +116,7 @@ static void say_long(look *l, const char *what) {
 static void greet(look *l) {
   if (l->greeted) return;
   l->greeted = true;
-  if (ses_unsaved(l->ses)) say_long(l, "Your changes from last time are here. They aren't saved yet.");
+  if (ses_unsaved(l->ses)) say_long(l, FROM_LAST_TIME);
 }
 
 static void say_what_came_back(look *l) {
@@ -124,6 +125,8 @@ static void say_what_came_back(look *l) {
     say_long(l, "The other window's unsaved changes are here. Look them over, then save.");
   else if (back == SES_BACK_WITH_FILE)
     say_long(l, "A file is back, and with it your unsaved changes to it. Look them over, then save.");
+  else if (back == SES_BACK_LATE)
+    say_long(l, FROM_LAST_TIME);
 }
 
 static void build(spfx_ui *ui, void *user) {

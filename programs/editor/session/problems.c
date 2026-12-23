@@ -407,10 +407,24 @@ void ses_problems_forget_cooked(ses_session *ses, spfx_id file) {
   }
 }
 
-void ses_problems_forget_code(ses_session *ses, const char *code) {
+bool ses_problems_forget_code(ses_session *ses, const char *code) {
+  bool found = false;
   for (size_t i = ses->problems.count; i-- > 0;) {
     const ses_known *p = &ses->problems.items[i];
-    if (p->origin == SES_FROM_PROJECT && p->code && !strcmp(p->code, code)) drop(ses, i);
+    if (p->origin != SES_FROM_PROJECT || !is(p->code, code)) continue;
+    drop(ses, i);
+    found = true;
+  }
+  return found;
+}
+
+void ses_problems_forget_save(ses_session *ses) {
+  for (size_t i = ses->problems.count; i-- > 0;) {
+    const ses_known *p = &ses->problems.items[i];
+    // What a save that was cut off has lost stays lost.
+    if (p->origin == SES_FROM_PROJECT && p->severity == SPFX_ERROR && starts(p->code, "save.") &&
+        !is(p->code, "save.lost"))
+      drop(ses, i);
   }
 }
 

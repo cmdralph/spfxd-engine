@@ -1,6 +1,9 @@
 // Closing never loses a change: it is there, still unsaved, after opening again.
 #include "support.h"
 
+#include "project/project.h"
+
+#include <SDL3/SDL.h>
 #include <stdlib.h>
 
 #ifdef _WIN32
@@ -165,6 +168,28 @@ TEST(what_comes_from_another_window_is_told_once) {
   rig_end(&other);
 }
 
+// Nobody else had them, so the person must not be told of another window.
+TEST(what_could_not_be_read_at_first_comes_from_last_time) {
+  rig r;
+  rig_start(&r, "kept-late");
+  CHECK(ses_rename(r.ses, item_of(FOX), "Mine"));
+  rig_close(&r);
+  char lists[1024], away[1024];
+  snprintf(lists, sizeof(lists), "%s/drafts", r.user);
+  snprintf(away, sizeof(away), "%s/away", r.user);
+  CHECK(SDL_RenamePath(lists, away));
+  CHECK(SDL_SaveFile(lists, "", 0)); // Where the folder has to be.
+  rig_open(&r);
+  CHECK_STR(name_of(&r, item_of(FOX)), "Fox");
+  CHECK_INT(problems_with(&r, "can't be kept or brought back right now", NULL), 1);
+  CHECK(SDL_RemovePath(lists));
+  CHECK(SDL_RenamePath(away, lists));
+  wait_for(&r, "can't be kept or brought back right now", 0);
+  CHECK_STR(name_of(&r, item_of(FOX)), "Mine");
+  CHECK_INT(ses_came_back(r.ses), SES_BACK_LATE);
+  rig_end(&r);
+}
+
 TEST(what_comes_back_with_its_file_is_told_as_well) {
   static const char other[] = "spfx = \"scene 1\"\nid = \"3w7t9c2mr5xa\"\n";
   rig r;
@@ -215,6 +240,53 @@ TEST(a_save_ends_the_warnings_that_asked_for_it) {
   CHECK_INT(problems_with(&r, "Another program removed", NULL), 1);
   CHECK(ses_save(r.ses));
   CHECK_INT(problems_with(&r, "Another program removed", NULL), 0);
+  rig_end(&r);
+}
+
+typedef struct held_file {
+  tls_os inner;
+  const char *path; // Another program has it open, as on Windows.
+} held_file;
+
+static tls_os_status rename_unless_held(void *user, const char *root, const char *from, const char *to) {
+  held_file *held = user;
+  if (held->path && !strcmp(to, held->path)) return TLS_OS_BUSY;
+  return held->inner.rename_file(held->inner.user, root, from, to);
+}
+
+TEST(a_later_save_ends_what_an_earlier_one_said) {
+  rig r;
+  rig_start(&r, "kept-refused");
+  CHECK(ses_open_scene(r.ses, id_of(SECOND)));
+  CHECK(ses_rename(r.ses, item_of(FOX), "Theirs"));
+  rig_close(&r);
+  char *text = rig_read(&r, "scenes/two.scene.toml");
+  size_t size = strlen(text) + 40;
+  char *longer = malloc(size);
+  snprintf(longer, size, "%s\n# From another program\n", text);
+  rig_write(&r, "scenes/two.scene.toml", longer);
+  rig_open(&r);
+  CHECK_INT(problems_with(&r, "Another program changed scenes/two.scene.toml", NULL), 1);
+  CHECK(ses_open_scene(r.ses, id_of(SCENE)));
+  CHECK(ses_rename(r.ses, item_of(FOX), "Mine"));
+  tls_os *os = &r.ses->project->os;
+  held_file held = {*os, "scenes/one.scene.toml"};
+  os->rename_file = rename_unless_held;
+  os->user = &held; // Which the system's own calls ignore.
+  CHECK(!ses_save(r.ses));
+  CHECK(ses_file_unsaved(r.ses, id_of(SCENE)));
+  CHECK(!ses_file_unsaved(r.ses, id_of(SECOND)));
+  CHECK_INT(problems_with(&r, "can't be replaced yet", NULL), 1);
+  CHECK_INT(problems_with(&r, "Another program changed scenes/two.scene.toml", NULL),
+            0); // That one is saved.
+  CHECK(!ses_save(r.ses));
+  CHECK_INT(problems_with(&r, "can't be replaced", NULL), 1); // Only what is wrong now.
+  held.path = NULL;
+  CHECK(ses_save(r.ses));
+  CHECK(!ses_unsaved(r.ses));
+  CHECK_INT(problems_with(&r, "can't be replaced", NULL), 0);
+  free(longer);
+  free(text);
   rig_end(&r);
 }
 

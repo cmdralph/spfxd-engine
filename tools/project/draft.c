@@ -279,7 +279,8 @@ static void say_unreadable(const spfx_project *project, prj_draft_state *state, 
                "They stay in your user folder and come back once \"%s\" can be read. Check that you may "
                "open it.",
                where);
-  bas_report(project->diag, (spfx_diag){.severity = SPFX_ERROR, .code = "project.kept-changes", .hint = hint},
+  bas_report(project->diag,
+             (spfx_diag){.severity = SPFX_ERROR, .code = "project.kept-changes-waiting", .hint = hint},
              "The unsaved changes from last time can't be read: %s.", tls_os_explain(status));
 }
 
@@ -290,7 +291,7 @@ static void say_unusable(const spfx_project *project, prj_draft_state *state, tl
   bas_report(
       project->diag,
       (spfx_diag){.severity = SPFX_WARNING,
-                  .code = "project.kept-changes",
+                  .code = "project.kept-changes-waiting",
                   .hint = "Save before you close, and make sure that your user folder can be written to."},
       "Unsaved changes can't be kept or brought back right now: %s.", tls_os_explain(status));
 }

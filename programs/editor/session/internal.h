@@ -309,7 +309,8 @@ void ses_problems_forget(ses_session *ses, const spfx_doc_edit *edit);
 // stays.
 void ses_problems_forget_file(ses_session *ses, spfx_id file);
 void ses_problems_forget_cooked(ses_session *ses, spfx_id file);
-void ses_problems_forget_code(ses_session *ses, const char *code);
+bool ses_problems_forget_code(ses_session *ses, const char *code); // Whether there was one.
+void ses_problems_forget_save(ses_session *ses);                   // Why the last save didn't work.
 // What was said about unsaved changes to a file that have since been thrown away.
 void ses_problems_forget_dropped(ses_session *ses, spfx_id file);
 void ses_problems_locate(ses_session *ses);  // Finds the field of what only names a line, after a check.

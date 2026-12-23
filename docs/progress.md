@@ -75,7 +75,7 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 
 Found while building the sample:
 
-* A sprite can't repeat its picture, so the ground is 12 copies, and the sky and the hills are pictures as wide as the
+* A sprite can't repeat its picture, so the ground is 15 copies, and the sky and the hills are pictures as wide as the
   level. A layer can't follow the camera at its own pace without a script.
 * A camera has a height but no least width. In a view that is taller than wide, such as the Workbench's at 900 x 700, the
   sample's fox is out of view at the start of the game.

@@ -60,7 +60,8 @@ bool ses_can_revert(const ses_session *ses);
 typedef enum ses_back {
   SES_BACK_NOT = 0,
   SES_BACK_FROM_WINDOW, // Another window of the project closed, and this one has its unsaved changes now.
-  SES_BACK_WITH_FILE    // They waited for a file that was away.
+  SES_BACK_WITH_FILE,   // They waited for a file that was away.
+  SES_BACK_LATE         // They are from last time, and couldn't be read or looked after until now.
 } ses_back;
 // Whether unsaved changes came in since the last call while the project was open. They look as if nobody had
 // made them, so the screen has to say so.

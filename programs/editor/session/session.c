@@ -232,8 +232,9 @@ void ses_update(ses_session *ses, float dt) {
   bool kept = ses->keeps;
   ses->keeps = spfx_project_keeps_unsaved(ses->project);
   if (ses->keeps && !kept) {
-    ses_problems_forget_code(ses, "project.kept-changes-other-window");
-    if (ses->back) ses->back = SES_BACK_FROM_WINDOW;
+    bool window = ses_problems_forget_code(ses, "project.kept-changes-other-window");
+    ses_problems_forget_code(ses, "project.kept-changes-waiting");
+    if (ses->back) ses->back = window ? SES_BACK_FROM_WINDOW : SES_BACK_LATE;
   }
   take_events(ses);
   ses_assets_update(ses);
@@ -296,12 +297,15 @@ bool ses_save(ses_session *ses) {
   count = spfx_store_documents(ses->store, ids, count);
   for (size_t i = 0; i < count; i++)
     if (spfx_store_dirty(ses->store, ids[i])) ids[dirty++] = ids[i];
-  if (!spfx_project_save(ses->project)) return false;
+  ses_problems_forget_save(ses); // This one says anew what still can't be saved.
+  bool good = spfx_project_save(ses->project);
   ses_changed(ses, false, false);
-  // What is on disk now is what was chosen here. Edits that still wait for their file weren't saved.
-  ses_problems_forget_code(ses, "document.conflict");
-  for (size_t i = 0; i < dirty; i++) ses_problems_forget_dropped(ses, ids[i]);
-  return true;
+  // What is on disk now is what was chosen here, also if other files could not be saved. Edits that still
+  // wait for their file weren't.
+  if (good) ses_problems_forget_code(ses, "document.conflict");
+  for (size_t i = 0; i < dirty; i++)
+    if (!spfx_store_dirty(ses->store, ids[i])) ses_problems_forget_dropped(ses, ids[i]);
+  return good;
 }
 
 ses_back ses_came_back(ses_session *ses) {
