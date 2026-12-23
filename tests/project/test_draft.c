@@ -117,6 +117,29 @@ TEST(a_new_document_and_one_whose_file_went_come_back) {
   fixture_end(&f);
 }
 
+// An empty script says as little as none, but its file is still to be made.
+TEST(a_new_script_without_text_stays_unsaved) {
+  fixture f;
+  fixture_new(&f, "draft-new-script");
+  open_keeping(&f);
+  spfx_id script = spfx_store_new(spfx_project_store(f.project), "script", "scripts/new.luau");
+  CHECK(script.value != 0);
+  for (int i = 0; i < 3; i++) {
+    fixture_close(&f);
+    CHECK_INT(drafts(&f), 1);
+    open_keeping(&f);
+    CHECK_STR(f.said, "");
+    CHECK(spfx_store_dirty(spfx_project_store(f.project), script));
+  }
+  CHECK(!there(&f, "scripts/new.luau"));
+  CHECK(spfx_project_save(f.project));
+  CHECK(there(&f, "scripts/new.luau"));
+  CHECK(!spfx_store_dirty(spfx_project_store(f.project), script));
+  fixture_close(&f);
+  CHECK_INT(drafts(&f), 0);
+  fixture_end(&f);
+}
+
 TEST(what_cannot_be_put_back_is_copied_and_said) {
   fixture f;
   fixture_new(&f, "draft-aside");

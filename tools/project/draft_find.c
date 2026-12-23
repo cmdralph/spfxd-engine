@@ -173,7 +173,9 @@ static owner find_owner(spfx_project *project, const char *root, const list_name
   bool holds_it = status == TLS_OS_OK && id.value == name->project.value;
   // This folder was renamed, and the other took its place. Or that one is the project, whose folder was
   // replaced, and this one a copy that got the number of the first: a number that is free may be given again.
-  if (same && !numbered) return holds_it ? OWNER_AWAY : OWNER_US;
+  // But at the path where this window opened the project, the first folder was its own.
+  const char *opened_at = prj_draft_state_of(project)->root;
+  if (same && !numbered) return holds_it && !(opened_at && !strcmp(root, opened_at)) ? OWNER_AWAY : OWNER_US;
   if (status == TLS_OS_NOT_FOUND) return OWNER_AWAY;
   if (status != TLS_OS_OK && numbered) return OWNER_THERE;
   *failed = status;

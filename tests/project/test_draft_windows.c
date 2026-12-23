@@ -306,7 +306,7 @@ TEST(a_second_window_that_closes_while_the_folder_is_away_keeps_its_edits) {
   fixture_end(&f);
 }
 
-// Then it is lost, and the next open says so.
+// Then it is lost, which only the close says.
 TEST(a_second_window_that_can_keep_nothing_says_so) {
   fixture f, second;
   odd_os os;
@@ -324,5 +324,33 @@ TEST(a_second_window_that_can_keep_nothing_says_so) {
   CHECK(heard_words("can't be written to your user folder"));
   os.held = NULL;
   rename_in(&f, "off", "a");
+  fixture_close(&f);
+  open_keeping(&f);
+  CHECK_INT(value_in(&f, TWO_ID, "speed"), 1);
+  CHECK_STR(f.said, "");
   fixture_end(&f);
+}
+
+// The second one takes over what the first one left while it closes itself. The copy has another number, but
+// that list is still this window's own.
+TEST(two_windows_whose_folder_was_replaced_say_once_what_came_back) {
+  for (int both = 0; both < 2; both++) { // Whether the second one has something unsaved, too.
+    fixture f, second;
+    fixture_new(&f, "windows-replaced");
+    put(&f, TWO, TWO_HEAD "speed = 1\n");
+    open_keeping(&f);
+    second = f;
+    open_keeping(&second);
+    set(&f, "speed", 7);
+    if (both) set_in(&second, TWO_ID, "speed", 5);
+    replace_folder(&f);
+    fixture_close(&f);
+    fixture_close(&second);
+    CHECK_INT(drafts(&f), 1);
+    open_keeping(&f);
+    CHECK_INT(value_of(&f, "speed"), 7);
+    CHECK_INT(value_in(&f, TWO_ID, "speed"), both ? 5 : 1);
+    CHECK_STR(f.said, " project.kept-changes ");
+    fixture_end(&f);
+  }
 }

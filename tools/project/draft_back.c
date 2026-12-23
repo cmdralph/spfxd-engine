@@ -220,7 +220,10 @@ static const char *put_back(spfx_project *project, const prj_draft_item *item) {
     return "can't be read any more";
   }
   // What it was based on stays known, so that the edits can be merged if the file comes back.
-  spfx_store_saved(store, loaded, item->base.bytes, item->base.size);
+  if (item->based)
+    spfx_store_saved(store, loaded, item->base.bytes, item->base.size);
+  else
+    doc_file_set_never_saved(store, doc_file_find(store, loaded));
   if (file)
     file->known = true;
   else

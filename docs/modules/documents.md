@@ -421,7 +421,7 @@ two disks usually have the same folder number, so the path that stands in the li
 | Folder number and ID | What is at that path | The list |
 |---|---|---|
 | both this folder's | this folder; or nothing, on this disk | is this folder's, which may have been renamed |
-| both this folder's | a folder with another number on this disk, whose `project.toml` has this project's ID | is borrowed: that folder may be the project, replaced by a copy, and this one another copy that got the free number |
+| both this folder's | a folder with another number on this disk, whose `project.toml` has this project's ID | is borrowed: that folder may be the project, replaced by a copy, and this one another copy that got the free number. It stays this folder's if the path is the one where this window opened the project: then the folder was replaced under it |
 | both this folder's | any other folder with another number on this disk | is this folder's, which was renamed before that one took its place |
 | both this folder's | nothing, and the disk above isn't this one; or a folder with another number on another disk | is borrowed: the disk may have another name now, or be away |
 | both this folder's | on another disk, a folder with the same number | goes by the `project.toml` there, see below |
@@ -487,10 +487,12 @@ Limits:
 * A renamed folder whose old place a copy of the project took borrows its own edits, so a message names the old folder,
   and that list stays.
 * Borrowed edits that wait for their file come back without the message that names their folder.
+* If the project's folder is replaced for good under two open windows and the first one closes, the second still says that
+  another window looks after its unsaved changes. They are kept all the same, and come back at the next open.
 * A list with only one of ID and number that can't be read or judged is named in a message at every open and left alone.
 * A list with this folder's number, but another ID and none of this project's documents, is taken for another
-  project's, because the top folders of all disks have the same number. If it holds edits and
-  was written at this path, every open says so until the file is deleted. Otherwise it is passed over without a word.
+  project's, because the top folders of all disks have the same number. If it holds edits and was written at this path,
+  every open says so until the file is deleted. Otherwise it is passed over without a word.
 * Two copies of a project on two disks that are mounted at one path in turn, with the same folder number, can't be told
   apart. Each takes the other's lists for its own.
 * If a save is refused in a window without the claim, or the list can't be written then, what is unsaved in it is nowhere

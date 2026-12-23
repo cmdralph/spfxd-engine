@@ -137,6 +137,12 @@ void doc_file_set_saved(spfx_store *store, doc_file *file, const void *text, siz
   file->revision = ++store->revisions;
 }
 
+void doc_file_set_never_saved(spfx_store *store, doc_file *file) {
+  if (file->saved) bas_free(store->allocator, file->saved, file->saved_size + 1);
+  file->saved = NULL, file->saved_size = 0;
+  file->revision = ++store->revisions;
+}
+
 bool doc_file_dirty(const spfx_store *store, doc_file *file) {
   if (!writable(file)) return false;
   if (!file->saved) return true;
