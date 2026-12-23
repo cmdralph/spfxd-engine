@@ -57,6 +57,12 @@ static void *heap(void *user, void *ptr, size_t old_size, size_t new_size) {
 static spfx_id first_scene(ses_session *ses, const char *wanted) {
   if (wanted && wanted[0] == '@') return spfx_id_parse(wanted + 1);
   if (wanted) return spfx_project_find(ses->project, wanted);
+  // Where the person left unsaved changes behind, if that is still there.
+  spfx_id last = spfx_project_focus(ses->project);
+  spfx_asset_info info;
+  if (spfx_project_asset(ses->project, last, &info) &&
+      (!info.missing || spfx_store_state(ses->store, last) == SPFX_DOC_OK))
+    return last;
   spfx_id settings = spfx_project_find(ses->project, "project.toml");
   spfx_ref ref;
   if (settings.value && spfx_doc_get_ref(ses->store, (spfx_at){settings, {0}}, "start_scene", &ref))
@@ -72,6 +78,7 @@ ses_session *ses_open(const ses_desc *desc) {
   ses->frame = ses_make(a, sizeof(ses_arena));
   ses->frame->a = a;
   ses->updates = 1;
+  ses->forget = desc->forget_unsaved;
   spfx_diag_sink diag = {project_diag, ses};
   ses->registry = spfx_registry_create(a, diag);
   ses->project = spfx_project_open(&(spfx_project_desc){.root = desc->project,
@@ -79,7 +86,8 @@ ses_session *ses_open(const ses_desc *desc) {
                                                         .diag = diag,
                                                         .user_dir = desc->user_dir,
                                                         .workers = -1,
-                                                        .watch = true});
+                                                        .watch = true,
+                                                        .keep_unsaved = !desc->forget_unsaved});
   if (ses->project) {
     ses->root = ses_dup(a, desc->project);
     ses->store = spfx_project_store(ses->project);
@@ -122,7 +130,12 @@ void ses_close(ses_session *ses) {
   ses->app = NULL;
   ses->game.state = SES_EDITING;
   spfx_allocator a = ses->allocator;
-  if (ses->store && spfx_doc_step_open(ses->store)) spfx_doc_cancel(ses->store);
+  // What is being dragged or typed is a change like any other.
+  if (ses->store && spfx_doc_step_open(ses->store)) {
+    if (!ses->forget) ses_settle(ses);
+    if (spfx_doc_step_open(ses->store)) spfx_doc_cancel(ses->store);
+  }
+  if (ses->project && ses->scene.value) spfx_project_set_focus(ses->project, ses->scene);
   if (ses->project) ses_scene_close(ses);
   spfx_inspector_destroy(ses->inspector);
   spfx_commands_destroy(ses->commands);

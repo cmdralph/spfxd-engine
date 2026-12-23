@@ -1,0 +1,297 @@
+// Unsaved edits that stay across a close.
+#include "project/fixture.h"
+
+#define ONE  "scenes/one.scene.toml"
+#define HEAD "spfx = \"scene 1\"\nid = \"" SCENE_ID "\"\n"
+
+static spfx_project *open_keeping(fixture *f) {
+  spfx_project_desc desc = {
+      .root = f->root, .user_dir = f->user, .diag = fixture_sink(f), .keep_unsaved = true};
+  f->said[0] = 0;
+  f->project = prj_open_on(&desc, &f->os);
+  CHECK(f->project != NULL);
+  return f->project;
+}
+
+static void set(fixture *f, const char *key, int value) {
+  spfx_id scene = spfx_project_find(f->project, ONE);
+  CHECK(spfx_doc_set_int(spfx_project_store(f->project), (spfx_at){.doc = scene}, key, value));
+}
+
+static int64_t value_of(fixture *f, const char *key) {
+  spfx_id scene = spfx_project_find(f->project, ONE);
+  int64_t value = -1;
+  spfx_doc_get_int(spfx_project_store(f->project), (spfx_at){.doc = scene}, key, &value);
+  return value;
+}
+
+static bool dirty(fixture *f) {
+  return spfx_store_dirty(spfx_project_store(f->project), spfx_project_find(f->project, ONE));
+}
+
+// The files of a folder below `root`, and in `found` whether one of them holds `words`.
+static int files_in(const char *root, const char *folder, const char *words, bool *found) {
+  tls_os os = tls_os_system();
+  tls_os_list list;
+  int count = 0;
+  if (found) *found = false;
+  if (os.list(os.user, root, folder, NULL, (spfx_allocator){0}, &list) != TLS_OS_OK) return 0;
+  for (int i = 0; i < list.count; i++) {
+    char path[TLS_PATH_BUFFER];
+    snprintf(path, sizeof(path), "%s", list.items[i].path);
+    tls_os_info info;
+    if (os.info(os.user, root, path, &info) != TLS_OS_OK || info.kind != TLS_KIND_FILE) continue;
+    if (strstr(list.items[i].path, ".lock")) continue;
+    count++;
+    if (words && strstr(text_in(root, path), words)) *found = true;
+  }
+  tls_os_list_free(&list);
+  return count;
+}
+
+static int drafts(const fixture *f) {
+  return files_in(f->user, "drafts", NULL, NULL);
+}
+
+static bool backed_up(const fixture *f, const char *words) {
+  bool found = false;
+  files_in(f->root, ".spfx/backup", words, &found);
+  return found;
+}
+
+TEST(unsaved_edits_are_there_after_closing_and_opening) {
+  fixture f;
+  fixture_new(&f, "draft");
+  open_keeping(&f);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  CHECK_STR(text_of(&f, ONE), HEAD "speed = 1\n"); // The file is as it was.
+  for (int i = 0; i < 2; i++) {                    // And again without touching anything.
+    open_keeping(&f);
+    CHECK_INT(value_of(&f, "speed"), 7);
+    CHECK(dirty(&f));
+    CHECK(!said(&f, "project.kept-changes"));
+    CHECK_INT(drafts(&f), 1);
+    fixture_close(&f);
+  }
+  open_keeping(&f);
+  CHECK(spfx_project_save(f.project));
+  CHECK_STR(text_of(&f, ONE), HEAD "speed = 7\n");
+  CHECK_INT(drafts(&f), 0); // Saved, so there is nothing to keep.
+  fixture_close(&f);
+  open_keeping(&f);
+  CHECK(!dirty(&f));
+  set(&f, "speed", 9);
+  CHECK(spfx_doc_undo(spfx_project_store(f.project), (spfx_id){0}));
+  fixture_close(&f);
+  CHECK_INT(drafts(&f), 0);
+  fixture_end(&f);
+}
+
+TEST(a_tool_that_does_not_ask_sees_what_is_saved) {
+  fixture f;
+  fixture_new(&f, "draft-off");
+  open_keeping(&f);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  fixture_open(&f);
+  CHECK_INT(value_of(&f, "speed"), 1);
+  CHECK(!dirty(&f));
+  set(&f, "speed", 3);
+  CHECK(spfx_project_save(f.project));
+  set(&f, "speed", 4);
+  fixture_close(&f); // It keeps nothing of its own, and leaves what was kept.
+  open_keeping(&f);
+  CHECK_INT(value_of(&f, "speed"), 7);
+  CHECK(said(&f, "project.kept-changes")); // Both changed it, and the edit that was kept stays.
+  CHECK(spfx_project_save(f.project));
+  CHECK(backed_up(&f, "speed = 3"));
+  fixture_end(&f);
+}
+
+TEST(a_file_changed_meanwhile_is_put_together_with_the_edits) {
+  fixture f;
+  fixture_new(&f, "draft-outside");
+  open_keeping(&f);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  put(&f, ONE, HEAD "speed = 1\nsize = 5\n");
+  open_keeping(&f);
+  CHECK(said(&f, "project.kept-changes"));
+  CHECK_INT(value_of(&f, "speed"), 7);
+  CHECK_INT(value_of(&f, "size"), 5);
+  CHECK(dirty(&f));
+  fixture_close(&f); // Kept again, now against the newer file.
+  open_keeping(&f);
+  CHECK(!said(&f, "project.kept-changes"));
+  CHECK_INT(value_of(&f, "speed"), 7);
+  CHECK_INT(value_of(&f, "size"), 5);
+  CHECK(spfx_project_save(f.project));
+  CHECK_STR(text_of(&f, ONE), HEAD "speed = 7\nsize = 5\n");
+  fixture_end(&f);
+}
+
+TEST(a_conflict_stays_one_until_it_is_saved) {
+  fixture f;
+  fixture_new(&f, "draft-conflict");
+  open_keeping(&f);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  put(&f, ONE, HEAD "speed = 2\n");
+  open_keeping(&f);
+  CHECK(said(&f, "project.kept-changes"));
+  CHECK_INT(value_of(&f, "speed"), 7);
+  fixture_close(&f);
+  open_keeping(&f); // The other version is still only in the file.
+  CHECK(spfx_project_save(f.project));
+  CHECK_STR(text_of(&f, ONE), HEAD "speed = 7\n");
+  CHECK(backed_up(&f, "speed = 2"));
+  fixture_end(&f);
+}
+
+TEST(a_new_document_and_one_whose_file_went_come_back) {
+  fixture f;
+  fixture_new(&f, "draft-new");
+  open_keeping(&f);
+  spfx_id level = spfx_store_new(spfx_project_store(f.project), "scene", "scenes/new.scene.toml");
+  CHECK(level.value != 0);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  CHECK(!there(&f, "scenes/new.scene.toml"));
+  drop(&f, ONE);
+  open_keeping(&f);
+  CHECK(said(&f, "project.kept-changes")); // The file that went.
+  CHECK(spfx_store_dirty(spfx_project_store(f.project), level));
+  int64_t speed = 0; // By its ID: a file that is gone is not found by its path.
+  CHECK(spfx_doc_get_int(spfx_project_store(f.project), (spfx_at){.doc = id_of(SCENE_ID)}, "speed", &speed));
+  CHECK_INT(speed, 7);
+  CHECK(spfx_store_dirty(spfx_project_store(f.project), id_of(SCENE_ID)));
+  fixture_close(&f);
+  open_keeping(&f);
+  CHECK(spfx_project_save(f.project));
+  CHECK(strstr(text_of(&f, "scenes/new.scene.toml"), "spfx = \"scene 1\"") != NULL);
+  CHECK_STR(text_of(&f, ONE), HEAD "speed = 7\n");
+  CHECK_INT(drafts(&f), 0);
+  fixture_end(&f);
+}
+
+TEST(what_cannot_be_put_back_is_copied_and_said) {
+  fixture f;
+  fixture_new(&f, "draft-aside");
+  open_keeping(&f);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  put(&f, ONE, "spfx = \"scene 1\"\nid = [broken\n");
+  open_keeping(&f);
+  CHECK(said(&f, "project.kept-changes-aside"));
+  CHECK(backed_up(&f, "speed = 7"));
+  fixture_close(&f);
+  // Something else took the place of a new document.
+  put(&f, ONE, HEAD "speed = 1\n");
+  open_keeping(&f);
+  CHECK(spfx_store_new(spfx_project_store(f.project), "scene", "scenes/new.scene.toml").value != 0);
+  fixture_close(&f);
+  put(&f, "scenes/new.scene.toml", "spfx = \"scene 1\"\nid = \"3f5kznwj47ta\"\nspeed = 4\n");
+  open_keeping(&f);
+  CHECK(said(&f, "project.kept-changes-aside"));
+  CHECK_STR(text_of(&f, "scenes/new.scene.toml"), "spfx = \"scene 1\"\nid = \"3f5kznwj47ta\"\nspeed = 4\n");
+  fixture_end(&f);
+}
+
+TEST(edits_that_cannot_be_kept_are_copied) {
+  fixture f;
+  fixture_new(&f, "draft-unwritable");
+  put_bytes(f.user, "drafts", "not a folder", 12);
+  open_keeping(&f);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  CHECK(said(&f, "project.kept-changes-aside"));
+  CHECK(backed_up(&f, "speed = 7"));
+  fixture_end(&f);
+}
+
+TEST(two_windows_lose_neither_their_edits) {
+  fixture f, other;
+  fixture_new(&f, "draft-two");
+  open_keeping(&f);
+  other = f;
+  open_keeping(&other);
+  set(&other, "speed", 7);
+  fixture_close(&other);
+  CHECK(spfx_project_save(f.project)); // Nothing of its own, so the other's list stays.
+  CHECK_INT(drafts(&f), 1);
+  set(&f, "size", 5);
+  fixture_close(&f);
+  CHECK(backed_up(&f, "speed = 7"));
+  open_keeping(&f);
+  CHECK_INT(value_of(&f, "size"), 5);
+  fixture_end(&f);
+}
+
+TEST(the_document_worked_on_is_remembered_with_the_edits) {
+  fixture f;
+  fixture_new(&f, "draft-focus");
+  open_keeping(&f);
+  CHECK_INT(spfx_project_focus(f.project).value, 0);
+  spfx_project_set_focus(f.project, id_of(SCENE_ID));
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  open_keeping(&f);
+  CHECK_INT(spfx_project_focus(f.project).value, id_of(SCENE_ID).value);
+  fixture_end(&f);
+}
+
+static void refused(const uint8_t *data, size_t size) {
+  prj_draft draft;
+  CHECK(!prj_draft_decode((spfx_allocator){0}, data, size, &draft));
+  CHECK_INT(draft.items.count, 0);
+}
+
+TEST(a_damaged_list_is_refused_and_copied) {
+  fixture f;
+  fixture_new(&f, "draft-damaged");
+  open_keeping(&f);
+  set(&f, "speed", 7);
+  fixture_close(&f);
+  char name[TLS_PATH_BUFFER] = {0};
+  tls_os os = tls_os_system();
+  tls_os_list list;
+  CHECK_INT(os.list(os.user, f.user, "drafts", NULL, (spfx_allocator){0}, &list), TLS_OS_OK);
+  for (int i = 0; i < list.count; i++)
+    if (!strstr(list.items[i].path, ".lock")) snprintf(name, sizeof(name), "%s", list.items[i].path);
+  tls_os_list_free(&list);
+  tls_os_data data;
+  CHECK_INT(os.read_file(os.user, f.user, name, 65536, (spfx_allocator){0}, &data), TLS_OS_OK);
+  for (size_t size = 0; size < data.size; size++) refused(data.bytes, size);
+  for (size_t i = 0; i < data.size; i++) {
+    data.bytes[i] ^= 0x40;
+    refused(data.bytes, data.size);
+    data.bytes[i] ^= 0x40;
+  }
+  put_bytes(f.user, name, data.bytes, data.size - 3);
+  tls_os_data_free((spfx_allocator){0}, &data);
+  open_keeping(&f);
+  CHECK(said(&f, "project.kept-changes"));
+  CHECK_INT(value_of(&f, "speed"), 1);
+  CHECK_INT(files_in(f.root, ".spfx/backup", NULL, NULL), 1);
+  fixture_end(&f);
+}
+
+TEST(settings_of_another_file_come_back_too) {
+  fixture f;
+  fixture_new(&f, "draft-settings");
+  put(&f, "art/note.txt", "Drawn by hand.\n");
+  open_keeping(&f);
+  spfx_id note = spfx_project_find(f.project, "art/note.txt");
+  CHECK(prj_load(f.project, note));
+  CHECK(spfx_doc_set_int(spfx_project_store(f.project), (spfx_at){.doc = note}, "speed", 3));
+  fixture_close(&f);
+  open_keeping(&f);
+  int64_t speed = 0;
+  CHECK(spfx_doc_get_int(spfx_project_store(f.project), (spfx_at){.doc = note}, "speed", &speed));
+  CHECK_INT(speed, 3);
+  CHECK(spfx_store_dirty(spfx_project_store(f.project), note));
+  CHECK(spfx_project_save(f.project));
+  CHECK(strstr(text_of(&f, "art/note.txt.meta.toml"), "speed = 3") != NULL);
+  fixture_end(&f);
+}

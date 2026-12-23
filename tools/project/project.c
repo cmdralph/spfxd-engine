@@ -247,6 +247,11 @@ spfx_project *prj_open_on(const spfx_project_desc *desc, const tls_os *os) {
     project->events_first = project->events.count = 0; // Whoever opens a project expects its files.
     ok = prj_load(project, project->id);
   }
+  if (ok && desc->keep_unsaved) {
+    project->keeping = true;
+    prj_draft_restore(project);
+    project->events_first = project->events.count = 0; // Part of opening, and said as diagnostics.
+  }
   if (ok) return project;
   spfx_project_close(project);
   return NULL;
@@ -260,6 +265,7 @@ spfx_project *prj_open(const spfx_project_desc *desc) {
 void spfx_project_close(spfx_project *project) {
   if (!project) return;
   spfx_allocator a = project->allocator;
+  prj_draft_keep(project);
   if (project->scanned) prj_index_write(project);
   if (project->cook) cok_stop(project->cook);
   plt_jobs_destroy(project->jobs);

@@ -557,5 +557,6 @@ bool spfx_project_save(spfx_project *project) {
   }
   if (result == SAVE_OK) remove_strays(project);
   prj_save_lock_drop(project, &lock);
+  if (result == SAVE_OK) prj_draft_keep(project); // What was kept from last time is saved now.
   return result == SAVE_OK;
 }
