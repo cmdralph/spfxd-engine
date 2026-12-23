@@ -50,6 +50,8 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 | Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; controls approved, art for the sample drawn; three directions in the engine |
 | Benchmarks: `./dev bench`, results in `benchmarks.md` | run on a busy M5; a changed script is live in 77 ms (goal 100); an empty game takes 61 MB (goal 80), but 92 MB once something moves (`benchmarks.md` says why and what would help); moving 50,000 entities keeps its goals (0.2 to 0.4 ms a pass, goal 0.5), while turning them all takes about 1 ms |
 | Editor screen in three directions (Canvas, Workbench, Pages) | done on the sample project, which opens in 0.4 to 0.9 s with 240 MB on a busy machine (goals 1 s and 350 MB); switchable while it runs, light and dark; all three stay and are being finished, Canvas first; not yet used by hand in a visible window |
+| One list of everything a person can do on the scene screen (`design/actions.md`): menus, keys, tooltips and reasons come from it, in all three arrangements; adding by placing, renaming in place, order by dragging and by key, components, scenes, notices | done; a test goes through the list in each arrangement. 5,000 sprites cost 0.3 ms a frame and 1.1 ms while the pointer moves |
+| What scripts print: time, place, count, kept for one more play, can be cleared | done in the logic; the Workbench's list for it is being built |
 
 ## Needs a person to check
 
