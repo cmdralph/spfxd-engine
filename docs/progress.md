@@ -45,7 +45,7 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 | Script runtime: sandbox, limits for steps, time, memory (64 MiB, never beyond 128) and nested calls, bindings, sequences, reload | done, faults of a review fixed; scripts need at most 512 KB of the program's stack; 10,000 scripted objects tick in 1.7 ms on a busy machine (goal 2) |
 | Commands, the `spfx` program and macOS export | done, faults of a review fixed; a new project checks, packs, exports and runs; exported games carry all licence texts, and `spfx licenses` prints the program's; exporting for macOS from Windows stops with a reason until exports can be zip files |
 | Editor logic: scenes, selection, properties, playing, tuning, viewport tools, choosing files and the models, pictures and materials inside them, problems with fixes, named by thing and field, said once and gone when solved; scripts and sheets are checked when a scene is opened | done, faults of a review fixed, tested without a window; undo takes back only steps of the open scene; lists of 5,000 files take 0.6 ms a frame; how it feels is for the design owner to judge; outlines in 3D follow a thing's own turned box and say which sides are only cut off by the view |
-| Editor logic for the finished scene screen: moving several things, copy, cut and paste, a preview of what is added, switching things off, going back to the saved version, unsaved changes that survive closing, a file that is away for a while and a project that is moved, arrangement and window kept between two starts | done and tested without a window; what a killed program hadn't saved is still lost, and keeping the arrangement hasn't been tried in a visible window |
+| Editor logic for the finished scene screen: moving several things, copy, cut and paste, a preview of what is added, switching things off, going back to the saved version, unsaved changes that survive closing, a file that is away for a while and a project that is moved, arrangement and window kept between two starts | done and tested without a window. Of several windows of one project one keeps what is unsaved, and the others say so (`decisions/0005-one-window-keeps-unsaved-changes.md`). What a killed program hadn't saved is still lost, and keeping the arrangement hasn't been tried in a visible window |
 | Lists: dragging rows to another place, fields inside rows, headings that stay in view, menus that say why something can't be done | done, tested with a mouse, a finger and keys that tests send |
 | Sample project | runs, checks, packs and exports, with smooth edges and its final light |
 | Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; controls approved, art for the sample drawn; three directions in the engine |
@@ -53,7 +53,7 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 | The scene screen in three arrangements (Canvas, Workbench, Pages) | done and judged in several rounds in light, dark and high contrast from 900 × 700 to 2560 × 1440 (`design/rounds.md`); what one can do all can, with the same keys and words; not yet used by hand in a visible window |
 | One list of everything a person can do on the scene screen (`design/actions.md`): menus, keys, tooltips and reasons come from it, in all three arrangements; adding by placing, renaming in place, order by dragging and by key, components, scenes, notices | done; a test goes through the list in each arrangement. 5,000 sprites cost 0.3 ms a frame and 1.1 ms while the pointer moves |
 | What scripts print and what goes wrong: time, place, count, kept for one more play, can be cleared; "Next problem" leads from one to the next | done, faults of a review fixed; the list is the Workbench's, the others show problems at the thing |
-| Tried values: kept, discarded (what was there before) or put back to what is saved, for one thing or for all that are chosen, as one step; a row says a value only if it is true of all of them | done, faults of two reviews fixed, the same in all three arrangements, also from the menu of the value |
+| Tried values: kept, discarded (what was there before) or put back to what is saved, for one thing or for all that are chosen, as one step; a row says a value only if it is true of all of them, each number for itself | done, faults of three reviews fixed, the same in all three arrangements, also from the menu of the value |
 
 ## Needs a person to check
 
@@ -110,4 +110,7 @@ Found in project folders, all rare:
 * Two copies of a project on two disks can share the record of an interrupted save, if their folders happen to have the
   same number. One could then finish or drop the other's.
 * If the project's folder goes in the middle of a save, a part of it may be made again.
-* Unsaved changes are taken over by a copy of the project if the original lay at the top of a disk that is away.
+* Unsaved changes are also shown in a copy of the project while the folder they were made in can't be found, such as on
+  a disk that is away. A message names that folder, and it keeps them too.
+* A file that another program changed and then changed back looks untouched to unsaved changes made before that, so they
+  come back without a word about it.
