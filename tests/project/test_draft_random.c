@@ -146,7 +146,9 @@ static void look(model *m, int w, bool opened) {
   for (int s = 0; s < SCENES; s++) {
     int now = (int)value_in(&m->window[w], ids[s], "speed"), before = opened ? m->disk[s] : m->shown[w][s];
     bool older = m->values[s][now].turn < m->values[s][before].turn;
-    if (older && dirty_in(&m->window[w], ids[s]) && !strstr(m->heard, paths[s]))
+    // The file went away from this number and back to it. An edit made to it the first time still fits.
+    bool again = m->values[s][before].typed_over && before == m->disk[s];
+    if (older && !again && dirty_in(&m->window[w], ids[s]) && !strstr(m->heard, paths[s]))
       fail(m, "window %d shows %d in scene %d, and nothing was said of %d", w, now, s, before);
     m->shown[w][s] = now;
     if (now != before) note(m, "(%d->%d%s)", before, now, dirty_in(&m->window[w], ids[s]) ? "*" : "");
