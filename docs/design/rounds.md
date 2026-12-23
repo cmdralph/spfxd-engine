@@ -77,3 +77,5 @@ Mockups don't count.
 | 2026-12-23 | Pages, round 2, the index | Its faded first and last rows looked switched off, and one that was off stood beside them | No fades: rows are cut in their middle where more follow |
 | 2026-12-23 | The sample, a low and wide window | The hills ended 14 points from the left edge of the first view, and the ground 77 | Both go on at each end: whole in every arrangement at 900 × 700 and at 2560 × 1080 |
 | 2026-12-23 | All three, a value set by hand | Only the pointer could take it back, at a dot of 6 points | A key on the value itself and a menu on its whole line |
+| 2026-12-23 | Workbench, 900 wide, tried values | "28…", "-12.…" and "0, 0,…": the unit's place taken by dots, a number cut in its middle, and the one part that was tried not in view | "28", "Z 12.5", and "X, Y" where two numbers don't fit |
+| 2026-12-23 | Canvas, a tried position | "Tried -12.25, 1.75,…" beside empty room | The words get it, and the two buttons move along in that row |

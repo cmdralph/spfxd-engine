@@ -509,7 +509,13 @@ bool desk_shows(desk *d, const char *text) {
     quoted[length++] = *c;
   }
   snprintf(quoted + length, sizeof(quoted) - length, "\"");
-  bool found = s.text && strstr(s.text, quoted);
+  bool found = false;
+  for (char *line = s.text, *next; line && *line && !found; line = next) {
+    next = line + strcspn(line, "\n");
+    if (*next) *next++ = 0;
+    // What is only for show, or only there to be measured, isn't said to anybody.
+    found = strncmp(line + strspn(line, " "), "hidden", 6) != 0 && strstr(line, quoted);
+  }
   free(s.text);
   return found;
 }

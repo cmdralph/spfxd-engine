@@ -253,3 +253,31 @@ TEST(a_long_name_ends_with_its_panel) {
   CHECK_STR(desk_chosen(&d), "A very long name for a fox that carries a lantern through");
   desk_close(&d);
 }
+
+// What was tried is said in full, also three long numbers. The two ways out begin where the values do, and
+// give way only to words that need the room.
+TEST(what_was_tried_is_said_in_full) {
+  desk d;
+  if (!desk_open(&d, "tried_long", LOOK_CANVAS, LOOK_LIGHT, 1)) return;
+  desk_choose_fox(&d);
+  desk_play(&d);
+  desk_type_number(&d, desk_jump(LOOK_CANVAS), "3.4");
+  const spfx_vec3 far_away = {-112.25f, 1.75f, -3.5f};
+  for (size_t i = 0; i < d.look->prop_count; i++)
+    if (!strcmp(d.look->props[i].p.key, "transform.position"))
+      CHECK(ses_property_set(d.ses, &d.look->props[i].p, &far_away, SES_EDIT_DONE));
+  desk_stop(&d);
+  desk_settle(&d);
+  spfx_rect value, words, keep, discard, card;
+  CHECK(desk_shows(&d, "Tried -112.25, 1.75, -3.5 m"));
+  CHECK(desk_find(&d, JUMP "/value", &value) && desk_find(&d, JUMP "/was/Keep", &keep));
+  CHECK_NEAR(keep.x, value.x, 1);
+  CHECK(desk_find(&d, "transform.position/was/before", &words));
+  CHECK(desk_find(&d, "transform.position/was/Keep", &keep));
+  CHECK(desk_find(&d, "transform.position/was/Discard", &discard) && desk_find(&d, "card", &card));
+  CHECK(words.w > 112 + 20);
+  CHECK(keep.x >= words.x + words.w);
+  CHECK(discard.x + discard.w <= card.x + card.w - 8);
+  ses_tune_discard(d.ses, SPFX_TUNED_ALL);
+  desk_close(&d);
+}

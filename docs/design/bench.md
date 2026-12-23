@@ -94,6 +94,9 @@ hairlines, no shadows, corners of 4 on controls and none on panels.
 * Properties narrower than 300: the labels have 96 and the second column 68, instead of 32% and 27% of the width; the
   room beside the words of that column is 4 instead of 8, and the check mark's button 18 instead of 22 wide. So a value
   still has its unit beside it.
+* A number in the second column is never cut in its middle, because it would look like another one. Where room lacks,
+  the unit goes first; then the parts that are the same as beside it, with letters for the others: "Z 12.5"; in the end
+  only the letters are left: "X, Y". A single number that doesn't fit is "…". The tooltip has all of it.
 * Nothing leaves the top bar while there is room. What would come closer than 16 to Play goes: at the right the step of
   the magnet, at the left the word after the scene's name. The magnet is still in the menu, "unsaved" in the
   window's title, and the frame around the scene says that a copy plays. It is

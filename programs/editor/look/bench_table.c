@@ -113,6 +113,93 @@ static void head(look *l, columns c, float width) {
   spfx_ui_separator(l->ui);
 }
 
+// ---- What fits ----
+
+#define FORMS 4 // How many ways there are to write one value.
+
+// The next of the numbers in `*text`, which have commas between them; false after the last one.
+static bool next_number(const char **text, const char **number, int *length) {
+  *text += strspn(*text, ", ");
+  *number = *text;
+  *length = (int)strcspn(*text, ", ");
+  *text += *length;
+  return *length > 0;
+}
+
+// Only the parts in which `text` isn't `against`, with their letters. `letters`: without the numbers.
+static const char *what_differs(look *l, const char *text, const char *against, const char *names,
+                                bool letters) {
+  const char *out = "", *mine, *other;
+  int length, others;
+  for (; *names && next_number(&text, &mine, &length); names++) {
+    bool same = next_number(&against, &other, &others) && length == others && !strncmp(mine, other, length);
+    if (same) continue;
+    const char *comma = out[0] ? ", " : "";
+    out = letters ? look_text(l, "%s%s%c", out, comma, *names)
+                  : look_text(l, "%s%s%c %.*s", out, comma, *names, length, mine);
+  }
+  return out;
+}
+
+// The ways to write a number or several, from all of it to what is needed at least. A number that was cut in
+// its middle would look like another one, so its unit goes first, then the parts that are as they were, and
+// in the end only their letters say where to look. Returns how many there are.
+static int forms_of(look *l, const look_prop *p, const char *text, const char *against,
+                    const char *forms[FORMS]) {
+  static const char *const names[] = {
+      [SPFX_KIND_VEC2] = "XY", [SPFX_KIND_VEC3] = "XYZ", [SPFX_KIND_RECT] = "XYWH"};
+  int kind = (int)p->p.info->kind;
+  bool several = kind == SPFX_KIND_VEC2 || kind == SPFX_KIND_VEC3 || kind == SPFX_KIND_RECT;
+  bool one = kind == SPFX_KIND_I32 || kind == SPFX_KIND_U32 || kind == SPFX_KIND_F32 || kind == SPFX_KIND_F64;
+  int count = 0;
+  forms[count++] = text;
+  if ((!several && !one) || p->p.info->count > 1 || !strpbrk(text, "0123456789")) return count;
+  size_t unit = p->p.unit ? strlen(p->p.unit) + 1 : 0, length = strlen(text);
+  if (unit && length > unit) forms[count++] = text = look_text(l, "%.*s", (int)(length - unit), text);
+  if (one) {
+    forms[count++] = "…";
+    return count;
+  }
+  const char *differs = what_differs(l, text, against, names[kind], false);
+  if (!differs[0]) return count;
+  forms[count++] = differs;
+  forms[count++] = what_differs(l, text, against, names[kind], true);
+  return count;
+}
+
+// `text` as it fits into `room`, measured in the build before in the style that it will have. What differs is
+// told from the value beside it.
+static const char *fitting(look *l, const look_prop *p, const char *text, uint16_t style, spfx_ui_size pad,
+                           float room) {
+  const char *beside = p->mixed ? "" : look_formatted(l, &p->p, p->value), *forms[FORMS];
+  int count = forms_of(l, p, text, beside, forms), fits = -1;
+  if (count == 1) return text;
+  bool known = true;
+  // Never seen: they are only there to be measured.
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "forms",
+                                      .layout = SPFX_UI_ROW,
+                                      .width = SPFX_UI_PT(0),
+                                      .role = SPFX_UI_ROLE_HIDDEN,
+                                      // What scrolls isn't squeezed.
+                                      .flags = SPFX_UI_PASSTHROUGH | SPFX_UI_SCROLL_X});
+  for (int i = 0; i + 1 < count; i++) {
+    spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = forms[i],
+                                       .text = forms[i],
+                                       .style = style,
+                                       .pad_x = pad,
+                                       .role = SPFX_UI_ROLE_HIDDEN,
+                                       .flags = SPFX_UI_TABULAR | SPFX_UI_PASSTHROUGH,
+                                       .fade = 1});
+    float width = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui)).w;
+    if (width <= 0) known = false;
+    if (fits < 0 && width > 0 && width <= room) fits = i;
+  }
+  spfx_ui_end(l->ui);
+  if (known) return forms[fits < 0 ? count - 1 : fits];
+  spfx_ui_invalidate(l->ui, l->screen);
+  return text;
+}
+
 // ---- Rows ----
 
 // The saved value of a row that nothing was tried on, while the game runs, where it differs from what is
@@ -127,7 +214,7 @@ static void saved_value(look *l, const look_prop *p, columns c) {
   const char *text = mixed ? "—" : look_formatted(l, &p->p, saved);
   const char *now = p->mixed ? "—" : look_formatted(l, &p->p, p->value);
   if (!strcmp(text, now)) return; // As they are written: a difference nobody can see is none.
-  spfx_ui_label(l->ui, text,
+  spfx_ui_label(l->ui, fitting(l, p, text, SPFX_UI_STYLE_MUTED, c.pad, c.other),
                 &(spfx_ui_box){.id = "saved",
                                .style = SPFX_UI_STYLE_MUTED,
                                .pad_x = c.pad,
@@ -150,16 +237,18 @@ static void tried_value(look *l, size_t prop, columns col) {
                     : mixed  ? "Go back to the saved values"
                     : saved  ? "Go back to the saved value"
                              : "Go back to what the game had"; // It made the thing, so nothing is saved.
-  if (spfx_ui_button(
-          l->ui, other,
-          &(spfx_ui_box){.id = "back",
-                         .label = mixed ? tip : look_text(l, "Go back to %s", back),
-                         // With the value, which may be cut here.
-                         .tip = mixed ? tip : look_text(l, "%s: %s", tip, other),
-                         .style = l->classes[p->live ? LOOK_CELL : LOOK_CELL_CHANGED],
-                         .pad_x = col.pad,
-                         // No wider than its words, which a button has in its middle.
-                         .width = {.kind = SPFX_UI_SIZE_FIT, .max = col.other - col.keep - BAR_ROOM}}))
+  uint16_t style = l->classes[p->live ? LOOK_CELL : LOOK_CELL_CHANGED];
+  float room = col.other - col.keep - BAR_ROOM;
+  if (spfx_ui_button(l->ui, fitting(l, p, other, style, col.pad, room),
+                     &(spfx_ui_box){.id = "back",
+                                    .label = mixed ? tip : look_text(l, "Go back to %s", back),
+                                    // With the value, which may be cut here.
+                                    .tip = mixed ? tip : look_text(l, "%s: %s", tip, other),
+                                    .style = style,
+                                    .pad_x = col.pad,
+                                    // No wider than its words, which a button has in its middle.
+                                    .width = {.kind = SPFX_UI_SIZE_FIT, .max = room},
+                                    .flags = SPFX_UI_TABULAR}))
     look_ask_row(l, LOOK_DO_DISCARD, prop, p->live);
   look_space(l);
   if (spfx_ui_button(l->ui, NULL,

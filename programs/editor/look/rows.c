@@ -35,11 +35,13 @@ static void was_line(look *l, size_t prop) {
                                       .width = SPFX_UI_GROW,
                                       .height = LOOK_TOKEN(ROW_H)});
   look_gap(l, 14);
-  spfx_ui_label(l->ui, look_text(l, "%s %s", p->live ? "Was" : "Tried", other),
-                &(spfx_ui_box){.id = "before",
-                               .style = p->live ? l->classes[LOOK_SMALL] : SPFX_UI_STYLE_CHANGED,
-                               .width = LOOK_TOKEN(LABEL_W),
-                               .text_size = small});
+  spfx_ui_label(
+      l->ui, look_text(l, "%s %s", p->live ? "Was" : "Tried", other),
+      &(spfx_ui_box){.id = "before",
+                     .style = p->live ? l->classes[LOOK_SMALL] : SPFX_UI_STYLE_CHANGED,
+                     // Its buttons begin where the values do, unless three numbers need more.
+                     .width = {.kind = SPFX_UI_SIZE_FIT, .min = spfx_ui_points(l->ui, SPFX_UI_N_LABEL_W)},
+                     .text_size = small});
   if (spfx_ui_button(l->ui, "Keep",
                      &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET,
                                     .text_size = small,
