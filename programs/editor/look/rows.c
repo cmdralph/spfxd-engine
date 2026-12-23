@@ -15,7 +15,7 @@ void look_set_mark(look *l, size_t prop) {
   }
   box.icon = SPFX_UI_ICON_DOT;
   box.label = look_text(l, "Reset %s", p->p.label);
-  box.tip = "Set by hand. Click to go back to the default";
+  box.tip = look_tip(l, LOOK_DO_RESET, "Set by hand. Click to go back to the default");
   box.flags = SPFX_UI_CLICKABLE;
   box.cursor = SPFX_UI_CURSOR_HAND;
   spfx_ui_leaf(l->ui, &box);
@@ -56,6 +56,7 @@ void look_form_row(look *l, size_t prop) {
   spfx_ui_begin(
       l->ui,
       &(spfx_ui_box){.id = p->p.key, .label = p->p.label, .width = SPFX_UI_GROW, .role = SPFX_UI_ROLE_GROUP});
+  look_value_ways(l, p);
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "line",
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,

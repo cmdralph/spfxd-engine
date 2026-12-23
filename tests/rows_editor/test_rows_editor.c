@@ -169,6 +169,33 @@ TEST(a_sentence_leaves_out_what_a_flat_view_has_not) {
   desk_close(&d);
 }
 
+// The page explains a game in sentences, so every value of the sample's scripts and sheets has one. What a
+// sheet only remembers for itself is nobody's to change.
+TEST(every_script_value_of_the_sample_is_a_sentence) {
+  desk d;
+  if (!desk_open(&d, "sentences", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  static const char *const things[] = {"Camera", "Hills", "Ground", "Gate", "Fox", "Lantern", "Path coin"};
+  for (size_t i = 0; i < LOOK_COUNT(things); i++) {
+    desk_select(&d, things[i]);
+    size_t said = 0;
+    for (size_t p = 0; p < d.look->prop_count; p++) {
+      const spfx_property *value = &d.look->props[p].p;
+      if (strncmp(value->key, "script.", 7) != 0) continue;
+      if (!value->says) test_fail(__FILE__, __LINE__, "%s: \"%s\" has no sentence", things[i], value->label);
+      said++;
+    }
+    CHECK(said > 0);
+  }
+  desk_select(&d, "Gate");
+  CHECK(desk_has(&d, "script.gate.coins_needed"));
+  for (size_t p = 0; p < d.look->prop_count; p++) {
+    const char *key = d.look->props[p].p.key;
+    if (!strcmp(key, "script.gate.open") || !strcmp(key, "script.gate.closed_y"))
+      test_fail(__FILE__, __LINE__, "%s is offered", key);
+  }
+  desk_close(&d);
+}
+
 // The unit stands beside its number, however wide the table is, and still when a longer number is typed.
 TEST(a_unit_stays_beside_its_number) {
   desk d;

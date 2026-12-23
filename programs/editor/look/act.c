@@ -222,6 +222,21 @@ static void open_list(look *l, look_list list, ses_item inside) {
 
 // ---- All of it ----
 
+static void reset(look *l, size_t index) {
+  if (index >= l->prop_count) return;
+  const look_prop *p = &l->props[index];
+  const char *why = look_why_no_reset(l, p);
+  if (why) {
+    look_say(l, "%s", why);
+    return;
+  }
+  size_t size = p->p.info->size * (p->p.info->count > 1 ? p->p.info->count : 1);
+  void *before = p->value && !p->mixed ? memcpy(look_keep(l, size), p->value, size) : NULL;
+  if (!ses_property_reset(l->ses, &p->p) || l->play == SES_EDITING || !before) return;
+  const void *now = ses_property_get(l->ses, &p->p, NULL);
+  if (now && ses_property_same(&p->p, before, now)) look_say(l, "%s", LOOK_IS_DEFAULT);
+}
+
 static void undo(look *l, bool (*step)(ses_session *ses)) {
   look_rename_stop(l, false);
   step(l->ses);
@@ -287,9 +302,7 @@ static void do_it(look *l, look_do what, size_t index) {
     if (!ses_open_outside(ses, look_script_file(l, index), 0))
       look_say(l, "It couldn't be opened. The problems say why.");
     break;
-  case LOOK_DO_RESET:
-    if (index < l->prop_count) ses_property_reset(ses, &l->props[index].p);
-    break;
+  case LOOK_DO_RESET: reset(l, index); break;
 
   case LOOK_DO_FRAME: ses_view_frame(ses, look_free_pixels(l), true, in_time(l)); break;
   case LOOK_DO_HOME: ses_view_frame_camera(ses, look_free_pixels(l), in_time(l)); break;
@@ -367,7 +380,8 @@ void look_keys(look *l) {
   bool editing = l->play == SES_EDITING;
   for (int what = 1; what < LOOK_DO_COUNT; what++) {
     const look_action *action = look_action_of((look_do)what);
-    if (what == LOOK_DO_NOTHING || (!editing && !action->playing)) continue;
+    // Escape takes one step after the other, and what is reset is the value that has the keyboard.
+    if (what == LOOK_DO_NOTHING || what == LOOK_DO_RESET || (!editing && !action->playing)) continue;
     for (size_t i = 0; i < LOOK_COUNT(action->keys); i++) {
       look_key k = action->keys[i];
       bool plain = !(k.mods & SPFX_UI_MOD_PRIMARY) && k.key < SPFX_UI_KEY_LEFT;

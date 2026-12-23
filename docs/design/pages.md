@@ -20,14 +20,18 @@ Common rules are in `../design.md`. This file says only what is different here.
   redo, the magnet with its step, zoom, "…" (the menu of the scene). While
   playing, everything right of the problems leaves, because nothing of it does anything then. In its place stand "Playing
   a copy 0:12" and how many values were tried. Under that the **index**:
-  everything in the scene in rows of 30, in as many columns as fit, children after their parent. It scrolls alone and
-  fades out where it goes on; a chosen row comes up clear of that. Each level is 20 further in. More than six
-  parts that are all alike, such as pieces of ground, are one row, "Ground, 12 parts", and links on its own page.
+  everything in the scene in rows of 30, in as many columns as fit, children after their parent. It scrolls alone,
+  between two hairlines, with 15 of room above the first row and below the last. As its height is a multiple of 30 and
+  it comes to rest on one, the rows at both edges are cut in their middle where more follow, and never where nothing
+  does. Nothing fades there: a pale row looks like one that is off. A chosen row comes up whole. Only an entry answers
+  to the pointer, not the row across all columns. Each level is 20 further in. More than six parts that are all
+  alike, such as pieces of ground, are one row, "Ground, 15 parts", and links on its own page.
 * **Right**, one page about one thing, read from top to bottom:
   0. Where it lies, as links in `TEXT_S`: "dusk › Coins". The first one leads to the page of the scene, so that there is
      always a way back.
-  1. Its name in `TEXT_XL` (a click renames it) with "…" at the end of the column, and what it is in a line: "A sprite
-     with the script player." If it is off, the line goes on: "It is off, so the game doesn't have it. *Switch it on*."
+  1. Its name in `TEXT_XL` (a click renames it) with "…" at the end of the column, beside the first line of a long one,
+     and what it is in a line: "A sprite with the script player." If it is off, the line goes on, and no button stands
+     beside the name: "It is off, so the game doesn't have it. *Switch it on*."
      If what it lies in is: "It is off because Coins is off, so the game doesn't have it. *Switch Coins on*."
   2. **Where it is**: "Stands at [2.8], [1.0]." Without letters, and in a flat view without what is 0 in depth.
   3. **What it does**: the script's fields as sentences. "Runs at [6 m/s]." "Jumps [2.5 m] high." With two scripts
@@ -38,6 +42,8 @@ Common rules are in `../design.md`. This file says only what is different here.
   6. "Everything else" opens the remaining values as aligned label and value.
   7. **What you can do with it**, below everything: one paragraph that says the actions as a person would, every verb a
      link (below).
+* **Headings** are 20 high, between the name and the text, with far more room above than below, so that the parts of a
+  page show before a word of it is read.
 * **The heading of a script** has "Open" behind it as a link in `TEXT_M`, and every heading of a component its "…" at the
   end of the column, only while the pointer or the keyboard is in that part, so that the page stays a page.
 * **What you can do with it**, one thing:
@@ -50,7 +56,7 @@ Common rules are in `../design.md`. This file says only what is different here.
 * A sentence comes from the field's `says` pattern, which has neither unit nor full stop: the value brings its unit.
   Without a pattern the line is "Label [value]", with values on one edge. A page may mix both and must still look
   deliberate.
-* **Nothing selected: the page is about the scene.** From the top: "A scene of Lantern Hollow with 37 things in it.",
+* **Nothing selected: the page is about the scene.** From the top: "A scene of Lantern Hollow with 40 things in it.",
   and if so "It has changes that aren't saved. *Save* them, or *go back to the saved version*."; "Choose something in
   the scene, or in the list below it, to read about it here." with a link to the thing that is played; what has a
   script, as links; **What you can do here**: "*Add something*, *paste* what you copied, *find a thing*, or see
@@ -58,7 +64,8 @@ Common rules are in `../design.md`. This file says only what is different here.
   things *move freely*, or look at it *flat*."); **The other scenes**,
   as links, at most 12, only if there are any; the few keys worth knowing.
 * Several things: "3 things", as in the other two, with what they share: "What they do", "How they look".
-* **Finding**: ⌘F, or "find a thing", opens a filter field on top of the index, 28 high, with the keyboard in it. The
+* **Finding**: ⌘F, or "find a thing", opens a filter field on top of the index, 28 high, at most 320 wide and 8 below
+  the bar's line, with the keyboard in it. The
   index shows only what matches, without its parents and without indents. Enter goes to the page of the first match
   and shows the whole index. Escape or emptying it brings back the whole index. At rest there is no field, because one
   page leads to the next.
@@ -69,7 +76,10 @@ Common rules are in `../design.md`. This file says only what is different here.
 ## Playing and problems
 
 * The page keeps its place and its order. On top of it, only when there is something to say, stands
-  a problem as a paragraph: what, where, what to do, and the thing's name as a link that goes there.
+  a problem as a paragraph: what, where, what to do, and the thing's name as a link that goes there. On the page of
+  the thing that has it, it stands on the ground of problems. On the page of the scene it is about something else, so
+  it is a sign, the sentence and its links, without a ground.
+* While the game runs the page says so under the name: "The game is running. What you change is only tried."
 * A change is said behind the sentence it belongs to, where the eye already is: "Jumps 3.4 m high. It was 2.5 m. Keep
   Discard". After Stop the sentence is true again: "Jumps 2.5 m high. You tried 3.4 m." It is added when the value is
   let go, so nothing moves under the hand. How many there are in all stands in the line under the scene.
@@ -89,8 +99,10 @@ of 1.5; names in weight 600. No shadows except on menus.
 
 * 1280 × 720: scene 700 wide, text 480, three columns in the index.
 * From 1590 the page stops growing (620 of text and 2 × 40) and the scene takes the rest. At 2560 × 1440 the index has
-  eight columns and keeps its seven rows: that is room for 56 things, and the rest belongs to the scene.
-* Under 1000, also at 900 × 700, the page goes under the scene, with an index of three rows between them. The bar then
+  eight columns and keeps its height: that is room for 56 things, and the rest belongs to the scene.
+* The index is as high as its rows need, at most 240 at 1440 × 900 and above, 210 at 1280 × 720 and 120 at 900 × 700.
+* Under 1000, also at 900 × 700, the page goes under the scene, with the index between them. Its first line is then 24
+  below the index, and the page of the scene has no empty line where a thing would say what it lies in. The bar then
   leaves out the step and the zoom first, then undo and redo, then the magnet; all are in "…".
 
 ## What it pays with

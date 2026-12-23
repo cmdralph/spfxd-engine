@@ -15,24 +15,34 @@ Common rules are in `../design.md`. This file says only what is different here.
 
 * The scene fills the window, always. While editing, dragging empty scene pans.
 * **Pill**, bottom middle, 40 high, 16 above the window's edge. Play and Stop are the same button in the same place,
-  exactly in the middle of the window, because both halves are equally wide (256 while editing, 148 while playing).
+  exactly in the middle of the scene, because both halves are equally wide (268 while editing; 156 while playing, where
+  Pause and Step count to the right one).
   * Left half, from the left: the outline (icon), the scene's name (opens the scenes; at most 104, the dot of unsaved
     changes behind it), + (adds), undo, redo.
-  * Right half, from the left: the problems (sign and number, only if there are any), then at the right end grid, magnet
-    with its step (52, only while it snaps), zoom, "…" (the menu of the scene).
-  * Playing: "Playing a copy" | Stop, Pause, Step | the play time, the problems. The time is that of the game, `0:12`,
-    from an hour on `1:02:03`, in `TEXT_M` with digits of equal width. Paused it has tenths, `0:12.4`, because then it is
-    stepped. It is muted and needs no label: it runs.
+  * Right half, from the left: the problems (sign and number, only if there are any), then at the right end the magnet,
+    grid, zoom, "…" (the menu of the scene). The magnet's step is there only while it snaps, and stands in front of it,
+    so that a second click still hits the magnet.
+  * Playing: "Playing a copy 0:12" | Stop, Pause, Step | the problems. The time is that of the game, from an hour on
+    `1:02:03`, in `TEXT_M` with digits of equal width. Paused it has tenths, `0:12.4`, because then it is stepped. It is
+    muted and needs no label: it runs.
+  * Where the scene is less than 664 wide, both halves are 152 and leave out what the menu "…" has as well: the scene's
+    name, magnet and zoom. What stays is outline, +, undo, redo | problems, grid, "…", and the scenes hang from "…".
 * **Card**, 304 wide, as high as its content, at most the window minus the pill. It never touches the outline of the
   thing it is about, with 12 points between them: where it stands above the thing it ends early and its values scroll,
-  also when a tried value adds a line. "All 32 values" and "Add a component" stay in view under them. Its ground
-  doesn't answer to the pointer. It opens on selection, beside the thing or in a corner, wherever it hides least: each
-  thing counts by how much of it would vanish, the chosen one and the last jump most, backdrops not at all. The middle
-  counts against a place, because a card there cuts the picture in two. **The place is chosen once.** The card stays
-  there while the same thing is chosen, while values change and while the game runs, because a hand goes back to where
-  a thing was. Dragging its header moves it, and it opens there from then on, until a double click on the header sends
-  it back. In a smaller window it is shown as far in as it has to be, and back at its place once there is room again.
-  Its ground takes the pointer: a click on it neither chooses nor lets go of anything in the scene.
+  also when a tried value adds a line. Values that go on end at a hairline, in the middle of a row and never faded: a
+  pale row looks like one that can't be changed. "All 32 values" and "Add a component" stay in view under them. Its
+  ground doesn't answer to the pointer.
+  * **Where it opens**: beside the thing, above it or in a corner, wherever it hides least. Each thing counts by how much
+    of it would vanish, the chosen one and the last jump most, backdrops not at all. A strip of scene under 500 beside
+    the card counts against a place, because a card there cuts the picture in two. So a small window has the card in its
+    calm corners and a large one near the thing. Between equal places the nearest wins. At the lower edge it grows
+    upwards, until it is 12 below its thing.
+  * **The place is chosen once.** The card stays there while the same thing is chosen, while values change and
+    while the game runs, because a hand goes back to where a thing was. Dragging its header moves it, and it opens there
+    from then on, until a double click on the header sends it back. In a smaller window it is shown as far in as it has
+    to be, and back at its place once there is room again. Where the outline opens over it, a card moved by hand steps
+    aside until the outline closes, and any other gets a new place.
+  * Its ground takes the pointer: a click on it neither chooses nor lets go of anything in the scene.
   * Header, 32 high: kind icon, name (a click renames it), "Off" if it is, "…" for its menu. The rest of the header
     moves the card.
   * First the position, then the script's fields. Without a script, what was set of the thing's first component, such
@@ -41,7 +51,8 @@ Common rules are in `../design.md`. This file says only what is different here.
     component" at the right.
 * **Outline**, a card of 264 at the left, 16 from both edges, by O or the pill. On top the filter, then as many rows as
   there are, at most down to 24 above the pill. Choosing something keeps it open. Escape or O closes it. ⌘F opens it with
-  the keyboard in the filter. It stands before the card in the order of Tab.
+  the keyboard in the filter. It stands before the card in the order of Tab. F brings things into the part of the scene
+  that the open outline leaves free.
 * **Add** opens above its button in the pill, the **scenes** above the scene's name, both as a pick list.
 * Several things selected: one card with what they share, beside their common outline.
 
@@ -63,20 +74,26 @@ one line of a menu and one small pin.
   colour, and letting go pins it. Dragging the header of the pinned card away from the edge by more than 24 lets it
   float under the hand.
 * Both choices are kept for the next time. In a window under 900 they wait: the card is a sheet, the outline floats.
+* At least 440 of the scene stay between two pinned panels, enough for the pill. Where that leaves less than 200 for
+  the outline, the card stays pinned and the outline waits, because the card is what the work is about. An outline
+  that isn't pinned yet has its pin disabled there, with the reason.
 * Pinning takes 200 ms for the width of the scene, whose stretch in view stays the same. With reduced motion at once.
 
 ## Playing and problems
 
 * While the game runs the card stays where it is and shows running values.
 * A changed value says so under its own field: "Tried 3.4 m, Discard, Keep". Changes the open card doesn't show gather
-  in **one bar** above the pill, one line each. From three on it folds to "3 changes", Keep all, Discard all, and opens
-  on click.
+  in **one bar** of 440 above the pill, one line each. From three on it folds to "3 values tried", Discard all, Keep all,
+  and opens on click. Then it has every one of them, also those the card shows, so that "Keep all" means the number
+  beside it.
 * A problem with a thing shows **at the thing**: a sign of 18 on a disc of 24 in the colour of problems, on the upper
-  right corner of the thing's bounds, half outside them. It is there while editing and while paused, not while the game
-  runs. Several problems of one thing are one sign with the number beside it. Its tooltip is the sentence. A click
-  chooses the thing, whose card has the problem with its ways out on top.
-* A sign keeps 4 points from the view's edges as long as its thing is in view, and lies over marks and outlines. More
-  than 20 in view are only counted in the pill, or the scene would disappear behind them.
+  right corner of the thing's bounds, half outside them. It is there while editing and while paused, not while the
+  game runs or something waits for its place. Several problems of one thing are one sign with the number beside it.
+  Its tooltip is the sentence, "And 2 more." behind it. A click chooses the thing, whose card has the problem with its
+  ways out on top. Tab passes by the signs, because nobody can foresee where it would stop: F8 is the way there by
+  keyboard.
+* A sign keeps 4 points from the view's edges as long as its thing is in view, and lies over marks and outlines, under
+  every panel. More than 20 in view are only counted in the pill, or the scene would disappear behind them.
 * Problems are counted in the pill. The number and F8 go to the next one: a thing is chosen and brought into view. What
   has no thing, such as a script that can't be read, is said **over the pill**, 8 above it and as wide as the bar of
   tried values: the sentence, what to do, the fix, and "Open fox.luau". It goes with Escape, with choosing something and
@@ -100,11 +117,13 @@ usual amber is the accent here. Comfortable density. Floating surfaces: `RADIUS_
 * 1280 × 720: the same, at most one card and the outline fit beside each other.
 * From 1900 wide, cards keep their size and the scene gains.
 * 900 × 700: the outline (264) and the card (304) still fit beside each other with 48 to spare.
-* **Under 900 wide the card is a sheet** at the bottom: as wide as the window, `LOOK_SIDE` with a hairline on top and
-  corners of `RADIUS_M` above, as high as its values and at most 45 % of the window. The pill stands 8 above it. Its
-  header has a chevron instead of the pin: closed, the sheet is only the header of 32, and stays closed for the next
-  thing until it is opened. From 640 wide the sections stand in two columns. While a thing is dragged the sheet closes
-  to its header and opens again.
+* **Under 900 wide the card is a sheet** at the bottom: as wide as the window, with a straight edge and a hairline on
+  top, as high as its values and at most 45 % of the window. The pill stands 8 above it. Its header has a chevron
+  instead of the pin: closed, the sheet is only its header, and stays closed for the next thing until it is opened.
+  From 640 wide the sections stand in two columns. While a thing is dragged the sheet closes to its header and opens
+  again.
+  * What was just chosen may lie where the sheet opens. Then the view moves once, so that it stands above it.
+  * While playing only the header is there until the sheet is asked for, because a game is played in the whole window.
 
 ## What it pays with
 

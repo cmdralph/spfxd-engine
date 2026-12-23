@@ -200,6 +200,7 @@ static void table_row(look *l, size_t prop, columns c) {
                                       .style = p->tuned ? l->classes[LOOK_CHANGED] : 0,
                                       .width = SPFX_UI_GROW,
                                       .height = LOOK_TOKEN(ROW_H)});
+  look_value_ways(l, p);
   look_set_mark(l, prop);
   spfx_ui_label(l->ui, p->p.label,
                 &(spfx_ui_box){.id = "label",

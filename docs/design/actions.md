@@ -54,7 +54,7 @@ first."** goes before every other reason, and the actions marked ▶ also work w
 | `add-part` | Add a component… | C | C | Choose something first. / It has every component there is. |
 | `remove-part` | Remove Sprite | | | Everything has a place, so this stays. |
 | `open-file` ▶ | Open player.luau | E | E | Choose something first. / It has no script. |
-| `reset` | Reset Jump height | | | |
+| `reset` ▶ | Reset Jump height | ⌘U | Ctrl+U | It has its default already. |
 
 ### Looking
 
@@ -95,6 +95,10 @@ Rules for keys:
 * While the game runs only the keys marked ▶ are the editor's. Every other key, also with Ctrl, goes to the game.
 * An open menu or list has every key without ⌘ or Ctrl to itself. Nothing behind it moves or goes.
 * With nothing chosen, the arrow keys move the keyboard's focus and say nothing.
+* **⌘U** takes the value that has the keyboard back to its default, so there is no further stop for Tab beside every
+  value. Anywhere else it means nothing, neither in a name that is being typed nor in the game. What was being typed into
+  the value counts first, so that undo brings it back. It is about everything that is chosen, and while the game runs it
+  is a tried value like any other. Not ⇧⌘R: whoever misses ⇧ while tuning would stop the game.
 * Drop-downs, fields and dividers have their usual keys, which no shortcut takes away.
 * A shortcut is written as the system writes it, in the menu beside the words and at the end of a tooltip.
 
@@ -156,6 +160,9 @@ Arrangement               ▸      Canvas, Workbench, Pages, a check mark at the
 Keep the outline at the side     Only in Canvas: nothing else has panels that float.
 Keep the card at the side        A check mark while they are to stay there, also while there is no room.
 ```
+
+**The menu of a value**, on a secondary click anywhere in its line, and with the Menu key while the keyboard is in it. It
+has one line, "Reset Jump height" with its key, dimmed while the value has its default.
 
 **The menu of a component**, from "…" at the end of its name's row: "Open player.luau" for a script or a sheet, and
 "Remove Sprite". The place of a thing has no such menu.

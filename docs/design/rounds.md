@@ -76,3 +76,4 @@ Mockups don't count.
 | 2026-12-23 | Workbench, 900 wide, three values tried in a thing that is off | "Off", "Discard all" and "Keep 3" left 21 points for the name | The crossed eye takes the place of the kind icon, and the name has 64 |
 | 2026-12-23 | Pages, round 2, the index | Its faded first and last rows looked switched off, and one that was off stood beside them | No fades: rows are cut in their middle where more follow |
 | 2026-12-23 | The sample, a low and wide window | The hills ended 14 points from the left edge of the first view, and the ground 77 | Both go on at each end: whole in every arrangement at 900 × 700 and at 2560 × 1080 |
+| 2026-12-23 | All three, a value set by hand | Only the pointer could take it back, at a dot of 6 points | A key on the value itself and a menu on its whole line |
