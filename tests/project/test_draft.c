@@ -390,11 +390,15 @@ TEST(notes_and_the_folder_are_read_back_as_plain_text) {
       {.severity = SPFX_ERROR, .message = "Two\nlines\x1b[2J", .hint = "Do", .path = ONE, .asset = {5}},
       {.severity = SPFX_WARNING, .message = large, .path = "../../out"},
       {.severity = SPFX_WARNING, .message = "\xff\xfe", .hint = large},
+      {.severity = SPFX_WARNING,
+       .message = "A\xc2\x9b"
+                  "2J\xc2\xa0\xc3\x9b",
+       .hint = "\xc2"},
   };
   for (int i = 0; i < BAS_COUNT(diags); i++) prj_draft_note_add(heap, &draft, &diags[i]);
   CHECK(reads_back(&draft, &read));
   CHECK_STR(read.root, "/home/someone/game");
-  CHECK_INT(read.notes.count, 3);
+  CHECK_INT(read.notes.count, 4);
   CHECK_STR(read.notes.items[0].what, "Two lines [2J");
   CHECK_STR(read.notes.items[0].hint, "Do");
   CHECK_STR(read.notes.items[0].path, ONE);
@@ -402,6 +406,8 @@ TEST(notes_and_the_folder_are_read_back_as_plain_text) {
   CHECK_INT(strlen(read.notes.items[1].what), 1999);
   CHECK_STR(read.notes.items[1].path, "");
   CHECK_STR(read.notes.items[2].what, "??");
+  CHECK_STR(read.notes.items[3].what, "A  2J\xc2\xa0\xc3\x9b"); // Letters that only look like one stay.
+  CHECK_STR(read.notes.items[3].hint, "?");
   prj_draft_free(heap, &read);
   for (int i = 0; i < 500; i++) prj_draft_note_add(heap, &draft, &diags[0]);
   CHECK(reads_back(&draft, &read));
@@ -409,7 +415,7 @@ TEST(notes_and_the_folder_are_read_back_as_plain_text) {
   CHECK(strstr(read.notes.items[199].what, "More") != NULL);
   prj_draft_free(heap, &read);
   // A folder that no system would call absolute, or that could steer a terminal, is left out.
-  const char *const roots[] = {"game", "", "../game", "/ga\x1b[2Jme", "/\xff", "C:"};
+  const char *const roots[] = {"game", "", "../game", "/ga\x1b[2Jme", "/ga\xc2\x9bme", "/\xff", "C:"};
   for (int i = 0; i < BAS_COUNT(roots); i++) {
     draft.root = (char *)(uintptr_t)roots[i];
     CHECK(reads_back(&draft, &read));

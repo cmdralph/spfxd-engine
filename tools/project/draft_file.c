@@ -58,10 +58,17 @@ static char *text_copy(spfx_allocator a, const void *text, size_t size) {
 
 // ---- What may stand in a list ----
 
+// How many bytes the control character at text[0] has; 0 if it is none. U+009B does what Escape and "[" do.
+static size_t control_at(const char *text, size_t size) {
+  unsigned char c = (unsigned char)text[0], next = size > 1 ? (unsigned char)text[1] : 0;
+  if (c < 0x20 || c == 0x7f) return 1;
+  return c == 0xC2 && next >= 0x80 && next < 0xA0 ? 2 : 0;
+}
+
 // Shown to a person as it is, so nothing in it may steer a terminal.
 static bool is_plain(const char *text, size_t size) {
   for (size_t i = 0; i < size; i++)
-    if ((unsigned char)text[i] < 0x20 || text[i] == 0x7f) return false;
+    if (control_at(text + i, size - i)) return false;
   return bas_utf8_valid((spfx_str){text, size});
 }
 
@@ -130,8 +137,7 @@ static char *words_of(spfx_allocator a, const char *text) {
     while (size && ((unsigned char)text[size] & 0xc0) == 0x80) size--;
   }
   char *out = text_copy(a, text, size);
-  for (char *c = out; *c; c++)
-    if ((unsigned char)*c < 0x20 || *c == 0x7f) *c = ' ';
+  for (size_t i = 0; i < size; i++) memset(out + i, ' ', control_at(out + i, size - i));
   // Broken text can come out of a file's name on Linux.
   if (!bas_utf8_valid(bas_str(out)))
     for (char *c = out; *c; c++)
