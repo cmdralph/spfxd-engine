@@ -143,7 +143,7 @@ static void bring_back(spfx_project *project, prj_draft_item *item) {
   const char *path = spfx_store_path(project->store, doc);
   bas_report(project->diag,
              (spfx_diag){.severity = SPFX_NOTE,
-                         .code = "project.kept-changes",
+                         .code = "project.kept-changes-back", // The editor tells the person by it.
                          .hint = "Look them over, then save.",
                          .path = path,
                          .asset = doc},
