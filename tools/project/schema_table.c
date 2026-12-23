@@ -219,8 +219,13 @@ static bool field_rule(void *user, const char *doc_type, const char *kind, const
                        spfx_doc_field_rule *out) {
   const engine_schema *s = user;
   if (!strcmp(kind, "entity") && object_kind(user, doc_type, kind)) {
+    // Written right after the reserved keys, and before the tags.
+    if (!strcmp(key, "active")) {
+      *out = (spfx_doc_field_rule){.type = SPFX_DOC_FIELD_BOOL, .default_value = "true"};
+      return true;
+    }
     if (!strcmp(key, "tags")) {
-      *out = (spfx_doc_field_rule){.type = SPFX_DOC_FIELD_LIST, .default_value = "[]"};
+      *out = (spfx_doc_field_rule){.type = SPFX_DOC_FIELD_LIST, .default_value = "[]", .order = 1};
       return true;
     }
     uint64_t at;

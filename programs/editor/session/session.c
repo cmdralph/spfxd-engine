@@ -30,9 +30,10 @@ static void heard(void *user, const spfx_doc_edit *edit, spfx_doc_origin origin)
     SES_PUSH(ses->allocator, &ses->returned, edit->at.object);
   const char *end = edit->kind == SPFX_DOC_EDIT_SET ? strrchr(edit->key, '.') : NULL;
   bool source = end && !strcmp(end, ".source");
-  // A row shows a name, and which components a thing has, but none of their values. Every thing has a place.
-  if (edit->kind != SPFX_DOC_EDIT_SET || !strcmp(edit->key, "name") || source ||
-      (edit->had_component != edit->has_component && strncmp(edit->key, "transform.", 10) != 0))
+  // A row shows a name, whether it is switched off, and which components a thing has, but none of their
+  // values. Every thing has a place.
+  if (edit->kind != SPFX_DOC_EDIT_SET || !strcmp(edit->key, "name") || !strcmp(edit->key, "active") ||
+      source || (edit->had_component != edit->has_component && strncmp(edit->key, "transform.", 10) != 0))
     ses_changed(ses, true, true);
   ses->scripts_unasked |= edit->kind == SPFX_DOC_EDIT_INSERT || source;
 }

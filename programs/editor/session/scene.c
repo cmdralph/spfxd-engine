@@ -171,6 +171,16 @@ static bool scripted(const spfx_world *world, spfx_entity entity) {
   return false;
 }
 
+bool ses_off_itself(ses_session *ses, spfx_world *world, spfx_entity entity) {
+  if (spfx_active(world, entity)) return false;
+  spfx_entity above = spfx_parent(world, entity);
+  // A running world only says that it is off; below something that is on, that is its own doing.
+  if (world != ses->edit && (!above.id || spfx_active(world, above))) return true;
+  bool on = true;
+  spfx_id object = ses_item_of(ses, entity).id;
+  return object.value && spfx_doc_get_bool(ses->store, ses_at(ses, object), "active", &on) && !on;
+}
+
 // What the scene's file names. A script that can't be read at all is no part of the thing in the world.
 static void ask_named(ses_session *ses, spfx_id parent) {
   spfx_at at = ses_at(ses, parent);
@@ -197,13 +207,14 @@ void ses_scripts_ask(ses_session *ses) {
 }
 
 static ses_row row_of(ses_session *ses, spfx_entity entity) {
-  const spfx_world *world = ses_world(ses);
+  spfx_world *world = ses_world(ses);
   ses_item item = ses_item_of(ses, entity);
   return (ses_row){.item = item,
                    .name = ses_text(ses->frame, "%s", spfx_entity_name(world, entity)),
                    .kind = ses_kind_of(ses, entity),
                    .has_children = spfx_first_child(world, entity).id != 0,
                    .active = spfx_active(world, entity),
+                   .off = ses_off_itself(ses, world, entity),
                    .scripted = scripted(world, entity),
                    .problems = ses_problems_of(ses, item)};
 }
@@ -242,13 +253,13 @@ uint64_t ses_version(const ses_session *ses) {
 }
 
 // A number that changes when what the rows say of these and everything below them does.
-static uint64_t mark_of(const ses_session *ses, spfx_world *world, spfx_entity entity, uint64_t sum) {
+static uint64_t mark_of(ses_session *ses, spfx_world *world, spfx_entity entity, uint64_t sum) {
   const uint64_t prime = 0x100000001b3u;
   for (; entity.id; entity = spfx_next_sibling(world, entity)) {
     if (world == ses->edit && entity.id == ses->view.camera.id) continue;
     sum = (sum ^ entity.id) * prime;
-    sum = (sum ^ ((uint64_t)kind_in(world, entity) << 2 | (uint64_t)scripted(world, entity) << 1 |
-                  (uint64_t)spfx_active(world, entity))) *
+    sum = (sum ^ ((uint64_t)ses_off_itself(ses, world, entity) << 8 | (uint64_t)kind_in(world, entity) << 2 |
+                  (uint64_t)scripted(world, entity) << 1 | (uint64_t)spfx_active(world, entity))) *
           prime;
     for (const char *c = spfx_entity_name(world, entity); *c; c++) sum = (sum ^ (unsigned char)*c) * prime;
     sum = mark_of(ses, world, spfx_first_child(world, entity), (sum ^ 2) * prime);

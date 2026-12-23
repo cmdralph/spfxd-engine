@@ -36,7 +36,10 @@ static ses_lens lens_for(ses_session *ses, bool layer) {
 static bool in_layer(ses_session *ses, spfx_entity entity) {
   ses_lens lens = ses_lens_now(ses);
   ses_body body;
-  return ses_body_of(ses, ses_world(ses), entity, &lens, &body) && body.layer;
+  spfx_world *world = ses_world(ses);
+  if (!world || !spfx_alive(world, entity)) return false;
+  ses_body_as_on(ses, world, entity, &lens, &body);
+  return body.layer;
 }
 
 // ---- Handles ----
