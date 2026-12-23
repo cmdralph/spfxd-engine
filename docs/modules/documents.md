@@ -355,6 +355,12 @@ an ordinary, undoable step.
 
 ## 10. Journal and recovery
 
+**Built so far:** closing. With `keep_unsaved`, `spfx_project_close` writes each unsaved document, with the text its
+edits were made to, into one list in the user folder (`tools/project/draft.c`). The next open puts them back, still
+unsaved and merged with what changed on disk meanwhile as in section 9, but without undo history. What can't go back is
+copied to `.spfx/backup` and reported. A program that is killed still loses what wasn't saved. The journal below
+closes that gap in Phase 5 and then replaces the list.
+
 In the user folder, never in the project (a downloaded project must not be able to plant one), named by
 project ID and a hash of the root path. A journal whose root folder no longer exists is offered to a project
 with the same ID, naming the old path. One process holds it under an OS file lock. A second process runs

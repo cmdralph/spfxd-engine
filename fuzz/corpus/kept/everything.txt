@@ -1,0 +1,10 @@
+way = bench
+shade = dark
+canvas.side.1 = 232.00
+bench.side.2 = 344.50
+problems.height = 180
+card.moved = true
+card.x = -12.25
+card.y = 40
+window.width = 1440
+window.height = 900
