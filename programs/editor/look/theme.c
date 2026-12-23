@@ -131,6 +131,16 @@ static void set_classes(look *l) {
   alarm_button.pad_x = SPFX_UI_TOKEN(SPACE_S);
   set(l, LOOK_ALARM_BUTTON, "look-alarm-button", alarm_button);
 
+  spfx_ui_style sign = text; // On any picture, so its edge sets it off from what is behind it.
+  sign.normal = (spfx_ui_look){.fill = INK(DANGER), .text = INK(SURFACE_1), .border = INK(SURFACE_1)};
+  sign.hover = sign.pressed = sign.normal;
+  sign.hover.border = sign.pressed.border = INK(TEXT);
+  sign.border_width = SPFX_UI_PT(1.5f);
+  sign.radius = SPFX_UI_PT(12);
+  sign.pad_x = SPFX_UI_PT(3);
+  sign.weight = 600;
+  set(l, LOOK_SIGN, "look-sign", sign);
+
   // Stop stands where Play stood and must not look like the thing to press next.
   spfx_ui_style stop = text;
   stop.normal = (spfx_ui_look){.fill = INK(SURFACE_2), .text = INK(TEXT), .border = INK(BORDER_FIELD)};

@@ -85,7 +85,7 @@ static void snap_step(look *l) {
       l->ui, "Size of a step", &step,
       &(spfx_ui_number_desc){.box = {.tip = "How large a step is. Drag, or type a number",
                                      .style = l->classes[LOOK_CELL],
-                                     .width = {.kind = SPFX_UI_SIZE_FIT, .min = 30, .max = 56},
+                                     .width = {.kind = SPFX_UI_SIZE_FIT, .min = 8, .max = 56},
                                      .flags = SPFX_UI_TABULAR | (on && editing ? 0 : SPFX_UI_DISABLED)},
                              .min = 0.01,
                              .max = 100,
@@ -113,7 +113,7 @@ void look_zoom(look *l) {
       l->ui, "Zoom", &percent,
       &(spfx_ui_number_desc){.box = {.tip = "Zoom. Drag, or type a number",
                                      .style = l->classes[LOOK_CELL],
-                                     .width = {.kind = SPFX_UI_SIZE_FIT, .min = 30, .max = 56},
+                                     .width = {.kind = SPFX_UI_SIZE_FIT, .min = 8, .max = 56},
                                      .flags = SPFX_UI_TABULAR | (editing ? 0 : SPFX_UI_DISABLED)},
                              .min = 5,
                              .max = 6400,
@@ -264,13 +264,13 @@ void look_problem(look *l, size_t index, bool where) {
                                         .layout = SPFX_UI_ROW,
                                         .align = SPFX_UI_CENTER,
                                         .gap = LOOK_TOKEN(SPACE_S),
-                                        .pad_y = LOOK_TOKEN(SPACE_XS),
+                                        .pad_y = p->fix ? LOOK_TOKEN(SPACE_XS) : SPFX_UI_PT(0),
                                         .width = SPFX_UI_GROW});
     if (p->fix && spfx_ui_button(l->ui, p->fix, &(spfx_ui_box){.id = "fix"})) look_ask(l, LOOK_DO_FIX, index);
-    // Alone, it begins where the words above it do, which a quiet button's inner margin would push in.
-    uint16_t style = p->fix ? SPFX_UI_STYLE_QUIET : SPFX_UI_STYLE_LINK;
-    if (goes && spfx_ui_button(l->ui, name, &(spfx_ui_box){.id = "go", .style = style}))
-      look_ask(l, LOOK_DO_GO, index);
+    // Alone, it is one more line of the words above it: it begins where they do and is as high.
+    spfx_ui_box go = {.id = "go", .style = p->fix ? SPFX_UI_STYLE_QUIET : SPFX_UI_STYLE_LINK};
+    if (!p->fix) go.height = SPFX_UI_PT(18);
+    if (goes && spfx_ui_button(l->ui, name, &go)) look_ask(l, LOOK_DO_GO, index);
     spfx_ui_end(l->ui);
   }
   spfx_ui_end(l->ui);

@@ -2,11 +2,13 @@
 // the lower edge. The same box in all three, so a drag goes on when one becomes the other.
 #include "look/canvas.h"
 
-#define CLEAR      12.0f  // Between the card and the outline of what it is about.
-#define LEAST      360.0f // A card that is lower than this shows too little of what it is for.
-#define EDGE       24.0f  // The pointer is this close to the window's edge to pin the card there,
-#define PULL       24.0f  // and pulls it this far away to let it float again.
-#define SHEET_MOST 0.45f  // Of the window's height.
+#define CLEAR 12.0f  // Between the card and the outline of what it is about.
+#define LEAST 360.0f // A card that is lower than this shows too little of what it is for.
+// A strip at a side that is narrower than this is lost beside a card. A wider one is a picture by itself.
+#define OWN        500.0f
+#define EDGE       24.0f // The pointer is this close to the window's edge to pin the card there,
+#define PULL       24.0f // and pulls it this far away to let it float again.
+#define SHEET_MOST 0.45f // Of the window's height.
 #define TWO_WIDE   640.0f
 #define BUTTONS_W  64.0f // At the end of the header.
 
@@ -44,11 +46,12 @@ static bool touches(spfx_rect a, spfx_rect b, float room) {
   return a.x < b.x + b.w + room && b.x < a.x + a.w + room && a.y < b.y + b.h + room && b.y < a.y + a.h + room;
 }
 
-// How high a card at this place may be above what it is about. 0: nothing is below it, or too little is left.
-static float room_above(spfx_vec2 at, spfx_rect thing, float high) {
-  bool below = at.x < thing.x + thing.w + CLEAR && thing.x < at.x + CANVAS_CARD_W + CLEAR;
-  float room = thing.y - CLEAR - at.y;
-  return below && room >= fminf(LEAST, high) ? room : 0;
+// How high a card at this place may become before it reaches what it is about: downwards from its upper edge,
+// or upwards where it stands on `foot`. 0: the thing isn't in its way, or too little would be left.
+static float room_to(spfx_vec2 at, spfx_rect thing, float high, float foot) {
+  if (at.x >= thing.x + thing.w + CLEAR || thing.x >= at.x + CANVAS_CARD_W + CLEAR) return 0;
+  float room = foot > 0 ? foot - thing.y - thing.h - CLEAR : thing.y - CLEAR - at.y;
+  return room >= fminf(LEAST, high) ? room : 0;
 }
 
 static bool chosen_rect(look *l, spfx_rect *out) { // In the room between the pinned panels.
@@ -60,7 +63,7 @@ static bool chosen_rect(look *l, spfx_rect *out) { // In the room between the pi
 // Where the card opens: beside the thing or in a corner, whichever hides least. A place that touches the
 // thing itself is taken only if every place does, and above the thing the card ends early and scrolls. It is
 // asked once. After that the card stays, whatever runs, grows or moves, because a hand goes back to where a
-// thing was.
+// thing was. One at the lower edge grows upwards.
 static void place(look *l, uint64_t now, spfx_vec2 size) {
   look_card *card = &l->card;
   if (card->placed && l->card_for == now) return;
@@ -71,8 +74,8 @@ static void place(look *l, uint64_t now, spfx_vec2 size) {
   spfx_rect room = canvas_room(l);
   float left = fmaxf(canvas_left(l), CANVAS_MARGIN), right = room.w - CANVAS_CARD_W - CANVAS_MARGIN;
   float high = size.y + spfx_ui_points(l->ui, SPFX_UI_N_ROW_H); // A tried value takes a line.
-  float lowest = fmaxf(CANVAS_MARGIN, room.h - high - 2 * CANVAS_MARGIN - CANVAS_PILL_H);
-  spfx_vec2 places[6] = {{right, CANVAS_MARGIN}, {left, CANVAS_MARGIN}, {right, lowest}, {left, lowest}};
+  float foot = room.h - 2 * CANVAS_MARGIN - CANVAS_PILL_H, lowest = fmaxf(CANVAS_MARGIN, foot - high);
+  spfx_vec2 places[7] = {{right, CANVAS_MARGIN}, {left, CANVAS_MARGIN}, {right, lowest}, {left, lowest}};
   int count = 4;
   spfx_rect thing;
   bool seen = l->play == SES_EDITING && chosen_rect(l, &thing);
@@ -80,6 +83,10 @@ static void place(look *l, uint64_t now, spfx_vec2 size) {
     float level = canvas_clamp(thing.y, CANVAS_MARGIN, lowest);
     places[count++] = (spfx_vec2){thing.x + thing.w + CANVAS_MARGIN, level};
     places[count++] = (spfx_vec2){thing.x - CANVAS_MARGIN - CANVAS_CARD_W, level};
+    // Above it, which in a large window is far nearer than any corner.
+    places[count++] =
+        (spfx_vec2){canvas_clamp(roundf(thing.x + thing.w / 2 - CANVAS_CARD_W / 2), left, right),
+                    fmaxf(roundf(thing.y - CANVAS_MARGIN - high), CANVAS_MARGIN)};
   }
   size_t known;
   const ses_thing_shape *things = look_things(l, &known);
@@ -87,15 +94,18 @@ static void place(look *l, uint64_t now, spfx_vec2 size) {
   card->at = places[0]; // Where not even the narrowest place is left.
   for (int i = 0; i < count; i++) {
     if (places[i].x < left || places[i].x > right) continue;
-    float most = seen ? room_above(places[i], thing, high) : 0, lower = most > 0 ? fminf(most, high) : high;
+    bool low = i == 2 || i == 3;
+    float most = seen ? room_to(places[i], thing, high, low ? foot : 0) : 0;
+    float lower = most > 0 ? fminf(most, high) : high;
+    if (low && most > 0) places[i].y = foot - lower;
     spfx_rect there = {places[i].x, places[i].y, CANVAS_CARD_W, lower};
     float cost = hidden_by(l, there, things, known) + 2 * (high - lower) / high;
     if (seen && touches(there, thing, CLEAR)) cost += 1000;
-    if (i == 2 || i == 3) cost += 0.3f; // The eye looks for it at the top.
-    // In the middle it would cut the picture in two, and lie where the game goes on.
-    cost += 4 * fminf(places[i].x - CANVAS_MARGIN, right - places[i].x) / room.w;
-    // Between places that hide as much, the nearest one.
-    if (seen) cost += 0.5f * fabsf(places[i].x + CANVAS_CARD_W / 2 - thing.x - thing.w / 2) / room.w;
+    if (low) cost += 0.3f; // The eye looks for it at the top.
+    float strip = fminf(fminf(places[i].x - CANVAS_MARGIN, right - places[i].x) / OWN, 1);
+    cost += 5 * strip * (1 - strip);
+    // Between places that hide as much, the nearest one: a long way for the eye is as bad as a hidden thing.
+    if (seen) cost += 2 * fabsf(places[i].x + CANVAS_CARD_W / 2 - thing.x - thing.w / 2) / room.w;
     if (cost >= best) continue;
     best = cost;
     card->at = places[i];
@@ -398,7 +408,7 @@ static void sheet(look *l, uint64_t now) {
   float high = spfx_ui_rect_of(l->ui, l->card_box).h;
   // The height is that of the last build, when it may still have been closed under the hand.
   bool still = fabsf(high - l->sheet_high) < 0.5f && high > 0 && open == l->sheet_open;
-  l->sheet_high = high;
+  l->sheet_high = l->card.read = high;
   l->sheet_open = open;
   l->low = high;
   if (!still) {
@@ -453,11 +463,16 @@ static void floating(look *l, uint64_t now) {
 
   spfx_rect r = spfx_ui_rect_of(l->ui, l->card_box);
   bool grew = fabsf(r.h - size.y) > 0.5f;
-  l->card_size = (spfx_vec2){r.w, r.h};
+  l->card_size = (spfx_vec2){r.w, c->read = r.h};
   if (r.h > 0) c->rest = rest;
   if (!ready || grew) spfx_ui_invalidate(l->ui, l->screen); // Just opened: it shows once it is measured.
   // Once more with the height it turned out to have, still inside the window.
   if (grew && !known) c->placed = false;
+}
+
+bool look_card_grew(const look *l) {
+  return l->built_way == LOOK_CANVAS && l->card.read >= 0 &&
+         fabsf(spfx_ui_rect_of(l->ui, l->card_box).h - l->card.read) > 0.5f;
 }
 
 bool canvas_card_shows(const look *l) {
@@ -468,6 +483,7 @@ void canvas_card(look *l) {
   bool pinned = l->sides.right > 0;
   if (!l->chosen_count) l->card_for = l->sheet_for = 0;
   l->low = 0;
+  l->card.read = -1;
   uint64_t now = look_chosen_key(l);
   if (pinned)
     at_side(l, now);

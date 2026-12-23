@@ -65,3 +65,14 @@ Mockups don't count.
 | 2026-12-23 | Canvas, round 1, 900 wide | The outline opened under the card | The card gets a new place, or steps aside if a hand had put it there |
 | 2026-12-23 | Canvas, round 1, playing at 820 | The open sheet hid the lower half of the game, and the fox with it | While playing only its header is there, until it is asked for |
 | 2026-12-23 | Canvas, round 1, the sheet | Its whole ground changed colour under the pointer | It doesn't answer, and neither does a pinned panel |
+| 2026-12-23 | Pages, round 1 | Headings as large as the text, so the page had no parts; a red ground around a problem of the scene | Headings of 20 with room above them; a sign, the sentence and its links, without a ground |
+| 2026-12-23 | Canvas, round 2, the card | Its last row was half faded, which looked like a value that can't be changed | The list ends in the middle of a row, at a line |
+| 2026-12-23 | Canvas, round 2, the magnet | Its step appeared where the magnet had been, so a second click hit the step | The step stands in front, and the magnet stays under the hand |
+| 2026-12-23 | Canvas, round 3, signs | The mark in the disc was black on red in one theme and white on pink in the other | It has the colour of the panels, as the edge does |
+| 2026-12-23 | Canvas, round 3, 2560 wide | The card of a thing in the middle opened in a corner, 1,000 points away | Beside or above its thing, wherever that leaves a picture on both sides. Smaller windows keep the calm corners |
+| 2026-12-23 | Canvas, round 3, the pill | "70   %" and "1   m": a hole between number and unit | The fields are as wide as what stands in them |
+| 2026-12-23 | Canvas, round 3, a card at the lower edge | With all values open it reached under the pill until the next move of the mouse | It grows upwards at once, and stops at the thing it is about |
+| 2026-12-23 | Canvas, round 3, a script that can't be read | More room below the link than above the sentence | The link is one more line of the text |
+| 2026-12-23 | Workbench, 900 wide, three values tried in a thing that is off | "Off", "Discard all" and "Keep 3" left 21 points for the name | The crossed eye takes the place of the kind icon, and the name has 64 |
+| 2026-12-23 | Pages, round 2, the index | Its faded first and last rows looked switched off, and one that was off stood beside them | No fades: rows are cut in their middle where more follow |
+| 2026-12-23 | The sample, a low and wide window | The hills ended 14 points from the left edge of the first view, and the ground 77 | Both go on at each end: whole in every arrangement at 900 × 700 and at 2560 × 1080 |
