@@ -25,6 +25,50 @@ TEST(the_page_takes_its_share_and_stops_growing) {
   }
 }
 
+// Takes a line between two parts of the screen and lets go of it at (x, y). NAN: that one stays where it is.
+static void drag_line(desk *d, const char *name, float x, float y) {
+  spfx_rect line;
+  if (!desk_find(d, name, &line)) return;
+  float from_x = line.x + line.w / 2, from_y = line.y + line.h / 2;
+  desk_drag(d, from_x, from_y, isnan(x) ? from_x : x, isnan(y) ? from_y : y);
+  desk_frames(d, 4);
+}
+
+static void double_click_line(desk *d, const char *name) {
+  spfx_rect line;
+  if (desk_find(d, name, &line)) desk_double_click(d, line.x + line.w / 2, line.y + line.h / 2);
+  desk_frames(d, 4);
+}
+
+static float list_height(desk *d) {
+  spfx_rect list = {0};
+  desk_find(d, "Everything in the scene", &list);
+  return list.h;
+}
+
+TEST(the_lines_between_drag_and_stop_where_they_should) {
+  desk d;
+  if (!desk_open(&d, "lines", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  drag_line(&d, "Width of the page", 10, NAN); // No wider than its text and the two edges.
+  CHECK_NEAR(1440 - page_from(&d), 700, 1);
+  drag_line(&d, "Width of the page", 1430, NAN);
+  CHECK_NEAR(1440 - page_from(&d), 380, 1);
+  double_click_line(&d, "Width of the page");
+  CHECK_NEAR(1440 - page_from(&d), 633, 1);
+
+  spfx_rect line;
+  if (desk_find(&d, "Height of the index", &line))
+    drag_line(&d, "Height of the index", NAN, line.y - 44); // In whole rows, and the scene gives them.
+  CHECK_NEAR(list_height(&d), 270, 0.5);
+  drag_line(&d, "Height of the index", NAN, 10);
+  CHECK_NEAR(list_height(&d), 420, 0.5);
+  drag_line(&d, "Height of the index", NAN, 896);
+  CHECK_NEAR(list_height(&d), 90, 0.5);
+  double_click_line(&d, "Height of the index");
+  CHECK_NEAR(list_height(&d), 240, 0.5);
+  desk_close(&d);
+}
+
 // Whether this many entries further down the list another column begins: at the same height, to the right.
 static void column_begins(desk *d, const char *first, const char *after) {
   spfx_rect a, b;
