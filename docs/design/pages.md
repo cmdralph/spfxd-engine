@@ -47,15 +47,16 @@ Common rules are in `../design.md`. This file says only what is different here.
   Without a pattern the line is "Label [value]", with values on one edge. A page may mix both and must still look
   deliberate.
 * **Nothing selected: the page is about the scene.** From the top: "A scene of Lantern Hollow with 37 things in it.",
-  and if so "It has changes that aren't saved. *Save*"; "Choose something in the scene, or in the list below it, to read
-  about it here." with a link to the thing that is played; what has a script, as links; **What you can do here**: "*Add
-  something*, *paste* what you copied, *find a thing*, or see *everything* at once. *Show the grid*, let things *snap to
-  steps*, or look at it *in depth*."; **The other scenes**, as links, at most 12, only if there are any; the few keys
-  worth knowing.
+  and if so "It has changes that aren't saved. *Save* them, or *go back to the saved version*."; "Choose something in
+  the scene, or in the list below it, to read about it here." with a link to the thing that is played; what has a
+  script, as links; **What you can do here**: "*Add something*, *paste* what you copied, *find a thing*, or see
+  *everything* at once. *Show the grid*, let things *snap to steps*, or look at it *in depth*."; **The other scenes**,
+  as links, at most 12, only if there are any; the few keys worth knowing.
 * Several things: "3 coins", with what they share.
 * **Finding**: ⌘F, or "find a thing", opens a filter field on top of the index, 28 high, with the keyboard in it. The
-  index shows only what matches, without its parents and without indents. Enter goes to the page of the first match and shows the whole index.
-  Escape or emptying it brings back the whole index. At rest there is no field, because one page leads to the next.
+  index shows only what matches, without its parents and without indents. Enter goes to the page of the first match
+  and shows the whole index. Escape or emptying it brings back the whole index. At rest there is no field, because one
+  page leads to the next.
 * **The index** is one stop for Tab. The arrow keys go to the entry above, below, left and right, Enter opens its page.
   Dragging an entry moves the thing, as in every list. A thing that is renamed there is a field in its place in the
   column.

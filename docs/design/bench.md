@@ -20,11 +20,11 @@ Common rules are in `../design.md`. This file says only what is different here.
     appears or moves).
   * Right: undo, redo; 8; grid, magnet, the step (56, always there, muted and disabled while nothing snaps), 2D or 3D,
     zoom, "…" (the menu of the scene).
-* **Outline**, left, 232 (180 to 400). On top the filter field, always there, and +. Typing leaves only matching things
-  and their parents; the row of the first match lights up, and Enter chooses it and empties the
-  filter, so that it stands among its neighbours. Right end of each row: the crossed eye
-  of what is off, then the sign of a problem, each in its own column of 22, so that they line up. While nothing is off
-  and nothing is wrong the names have that room.
+* **Outline**, left, 232 (180 to 400). On top the filter field, always there, and +. Typing leaves only matching
+  things and their parents; the row of the first match lights up, and Enter chooses it and empties the filter, so that
+  it stands among its neighbours. Right end of each row: the crossed eye of what is off, then the sign of a problem,
+  each in its own column of 22, so that they line up. While nothing is off and nothing is wrong the names have that
+  room.
 * **Scene**, middle, takes what is left.
 * **Properties**, right, 344 (280 to 520). A header with kind icon, name (a click renames it), "Off" if it is, and "…",
   which stays at the right end when "Keep 3" and "Discard all" come before it. Then one table over all components:

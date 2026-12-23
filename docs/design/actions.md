@@ -203,10 +203,10 @@ never asks anything and never reports a success that can be seen.
    Sprite, Light, Sun, Camera), then the project's pictures and models, each with its picture (16 high, kept in shape)
    or the icon of its kind. From 13 entries on there is a filter field on top, which has the keyboard at once. Arrow
    keys move through the list, and Enter takes the first match, or the row the keyboard is on.
-2. **The place.** The list closes and the thing follows the pointer over the scene: its picture at 60 % with the dashed
-   outline, or the mark of its kind if it has no size. It snaps as it will land. The pointer is a cross. The notice line
-   says "Click where Stone goes. Enter puts it in the middle. Esc stops.", or with a parent "Click where Stone goes. It
-   will lie in Coins." and stays until it is over.
+2. **The place.** The list closes and the thing follows the pointer over the scene: its picture at 60 % with the
+   dashed outline, or the mark of its kind if it has no size. It snaps as it will land. The pointer is a cross. The
+   notice line says "Click where stone.png goes. Enter puts it in the middle. Esc stops.", or with a parent "Click
+   where stone.png goes. It will lie in Coins." and stays until it is over.
 3. **A click** adds it there and chooses it. With ⇧ held, the next one is ready at once, for whoever builds a wall.
    Enter adds it in the middle of the view, so that it also works without a pointer. Escape, a secondary click, choosing
    something in a list, and playing end it without adding anything.

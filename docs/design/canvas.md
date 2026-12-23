@@ -25,14 +25,13 @@ Common rules are in `../design.md`. This file says only what is different here.
     stepped. It is muted and needs no label: it runs.
 * **Card**, 304 wide, as high as its content, at most the window minus the pill. It never touches the outline of the
   thing it is about, with 12 points between them: where it stands above the thing it ends early and its values scroll,
-  also when a tried value adds a line. "All 32 values" and "Add a component" stay in view under them. Its ground doesn't
-  answer to the pointer. It opens on selection,
-  beside the thing or in a corner, wherever it hides least: each thing counts by how much of it would vanish,
-  the chosen one and the last jump most, backdrops not at all. The middle counts against a place, because a card there
-  cuts the picture in two. **The place is chosen once.** The card stays there while
-  the same thing is chosen, while values change and while the game runs, because a hand goes back to where a thing was.
-  Dragging its header moves it, and it opens there from then on, until a double click on the header sends it back.
-  In a smaller window it is shown as far in as it has to be, and back at its place once there is room again.
+  also when a tried value adds a line. "All 32 values" and "Add a component" stay in view under them. Its ground
+  doesn't answer to the pointer. It opens on selection, beside the thing or in a corner, wherever it hides least: each
+  thing counts by how much of it would vanish, the chosen one and the last jump most, backdrops not at all. The middle
+  counts against a place, because a card there cuts the picture in two. **The place is chosen once.** The card stays
+  there while the same thing is chosen, while values change and while the game runs, because a hand goes back to where
+  a thing was. Dragging its header moves it, and it opens there from then on, until a double click on the header sends
+  it back. In a smaller window it is shown as far in as it has to be, and back at its place once there is room again.
   Its ground takes the pointer: a click on it neither chooses nor lets go of anything in the scene.
   * Header, 32 high: kind icon, name (a click renames it), "Off" if it is, "…" for its menu. The rest of the header
     moves the card.
