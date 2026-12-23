@@ -349,7 +349,7 @@ uint32_t spfx_ui_context_menu(spfx_ui *ui, spfx_ui_id target, const spfx_ui_menu
       // The keys and the pad ask about the box they are on, which may lie inside the one with the menu.
       const ui_node *focus = s->context_by_key ? ui_node_by_id(s, s->focus) : NULL;
       const ui_node *from = focus && ui_within(focus, n) ? focus : n;
-      ui_popup_show(ui, id, UI_PLACE_BELOW, from->id, from->rect);
+      ui_popup_show(ui, id, UI_PLACE_APART, from->id, from->rect);
     }
   }
   menu_call c = {.ui = ui, .base = ui_popup_index(s, id)};

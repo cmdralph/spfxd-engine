@@ -176,6 +176,9 @@ and answers at once, from the last layout, whether the UI takes it; a game drops
   popup takes everything outside itself. Tooltips look at the front-most box under the pointer either way.
 * A press captures the pointer to its box until release; activation needs the release inside. Releases are
   always delivered to whoever got the press. Window focus loss releases everything without activating.
+* On macOS a primary press with Ctrl held, and without Cmd, is a secondary press for the UI, as everywhere on
+  that system; its release stays one if Ctrl is let go in between. A press the UI does not take is still a
+  primary press for the game behind it, which gets the events unchanged.
 * Drag starts after 4 pt (mouse) or 8 pt (finger). Double click comes from the platform's click count.
 * Scroll goes to the innermost box under the pointer that can move that way. An open menu swallows scroll
   outside itself. Context requests rise to the nearest box with a context menu.
@@ -332,6 +335,9 @@ visibly, so source cannot lie about its order. Gutter marks show errors and brea
 * A context menu opens at the pointer only for a secondary click (`spfx_ui_signal.at_pointer`). For the Menu key
   and the pad it hangs below the focused box, and for `SPFX_UI_ACT_MENU` (a "..." button, a screen reader) below
   the box it was asked of; a box larger than the view counts as the part that shows.
+* Menus and popups that hang from a box in these ways, or through `spfx_ui_popup_open` without a pointer, keep
+  `SPFX_UI_N_SPACE_S` from it, above it as well as below. The lists of selects, submenus and the menu bar's
+  menus touch what they hang from, and what opens at the pointer starts at the pointer.
 * An item's `tip` shows beside the menu, also when the item is disabled, so a menu can say why something can't be
   done now. Arrows reach such an item without being able to choose it; a disabled item without a tip is passed
   by. A disabled menu-bar title with a tip is walked over in the same way. Type-ahead skips disabled items.

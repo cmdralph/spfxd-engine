@@ -319,7 +319,15 @@ static bool feed(spfx_ui *ui, ui_surface *s, const spfx_ui_event *event) {
   e->dy = sane(e->dy) / (wheel ? 1 : s->scale);
   if (e->key >= 'A' && e->key <= 'Z') e->key += 'a' - 'A';
   spfx_vec2 at = {e->x, e->y};
-  uint8_t bit = (uint8_t)(e->button <= 2 ? 1u << e->button : 0);
+  uint8_t bit = (uint8_t)(e->button <= 2 ? 1u << e->button : 0); // Of the button that is really held.
+#ifdef __APPLE__
+  // Everywhere on this system, Ctrl and the primary button are a secondary press. Only the press needs
+  // telling: a secondary press holds no box, so the moves and the release after it do nothing, whether or not
+  // Ctrl is still down. They are taken like the press because `bit` is the primary button's either way.
+  if (e->type == SPFX_UI_EVENT_POINTER_DOWN && e->button == 0 && (e->mods & SPFX_UI_MOD_CTRL) &&
+      !(e->mods & SPFX_UI_MOD_SUPER))
+    e->button = 1;
+#endif
   switch (e->type) {
   case SPFX_UI_EVENT_POINTER_MOVE:
   case SPFX_UI_EVENT_SCROLL: {
