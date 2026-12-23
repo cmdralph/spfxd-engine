@@ -191,6 +191,26 @@ TEST(the_closed_strip_says_what_is_wrong_with_what_was_gone_to) {
   desk_close(&d);
 }
 
+// "Expected the end of the file" doesn't say of which one, and its place was only in the open list.
+TEST(the_closed_strip_says_where_it_is_and_leads_there) {
+  desk d;
+  if (!desk_open_sized(&d, "strip-place", LOOK_BENCH, 900, 700)) return;
+  spfx_rect what, place, fix, row;
+  if (desk_find(&d, "latest/what", &what) && desk_find(&d, "latest/place/go", &place) &&
+      desk_find(&d, "latest/fix", &fix) && desk_find(&d, "strip/latest", &row)) {
+    CHECK(what.x + what.w <= place.x && place.x + place.w <= fix.x && fix.x + fix.w <= row.x + row.w);
+  }
+  CHECK(desk_shows(&d, "Show Signpost"));
+  CHECK(desk_press(&d, "latest/place/go"));
+  desk_frames(&d, 4);
+  CHECK_STR(desk_chosen(&d), "Signpost");
+  CHECK(!d.look->strip_open); // The rest of the line opens it.
+  lost(&d, "Problem B.");
+  redraw(&d);
+  CHECK(desk_shows(&d, "Problem B.") && !desk_has(&d, "latest/place/go")); // Nothing leads there.
+  desk_close(&d);
+}
+
 TEST(the_only_problem_is_brought_back_into_view_each_time) {
   desk d;
   if (!desk_open(&d, "again", LOOK_BENCH, LOOK_LIGHT, 1)) return;

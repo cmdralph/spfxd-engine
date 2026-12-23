@@ -205,7 +205,7 @@ Details:
 * On macOS, Ctrl and a click is a secondary click, from the press to the release. A running game gets it as it is.
 * It opens at the pointer after a secondary click, below the button for "…", and below the thing for a key.
 * "…" at the end of a line says that a list or a click in the scene comes next.
-* Names in a menu line are cut after 24 characters.
+* Names in a menu line are cut after 24 characters. Where the line would end with "…" as well, one of them is enough.
 
 ## 3. The notice line
 
