@@ -209,3 +209,21 @@ TEST(a_view_in_depth_shows_its_axes) {
   desk_picture(&d, "axes");
   desk_close(&d);
 }
+
+// While playing, the scene's name says what it said before, in the same place and as clearly. It opens
+// nothing.
+TEST(the_name_of_the_scene_stays_while_playing) {
+  desk d;
+  if (!desk_open(&d, "name", LOOK_BENCH, LOOK_DARK, 1)) return;
+  spfx_rect before, after;
+  CHECK(desk_find(&d, "scenes", &before));
+  desk_play(&d);
+  CHECK(desk_find(&d, "scenes", &after));
+  CHECK_NEAR(after.x, before.x, 0.5);
+  CHECK_NEAR(after.w, before.w, 0.5);
+  desk_click(&d, after.x + after.w / 2, after.y + after.h / 2);
+  desk_frames(&d, 10);
+  CHECK(!desk_has(&d, "all scenes"));
+  desk_picture(&d, "bench-name-playing");
+  desk_close(&d);
+}

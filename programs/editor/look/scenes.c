@@ -44,13 +44,20 @@ static size_t lines(look *l, look_pick **out) {
 
 void look_scene_name(look *l, float most) {
   const char *name = ses_scene_name(l->ses);
-  bool can = look_can(l, LOOK_DO_SCENES, NULL);
+  // While playing it is still the scene's name, and no less true than before. It only opens nothing.
+  if (!look_can(l, LOOK_DO_SCENES, NULL)) {
+    spfx_ui_label(l->ui, name[0] ? name : "No scene",
+                  &(spfx_ui_box){.id = "scenes",
+                                 .tip = look_tip(l, LOOK_DO_SCENES, name),
+                                 .pad_x = LOOK_TOKEN(SPACE_S),
+                                 .width = {.kind = SPFX_UI_SIZE_FIT, .max = most}});
+    return;
+  }
   if (spfx_ui_button(l->ui, name[0] ? name : "No scene",
                      &(spfx_ui_box){.id = "scenes",
                                     .label = look_text(l, "The scene %s", name),
                                     .tip = look_tip(l, LOOK_DO_SCENES, "The scenes, and saving"),
                                     .style = SPFX_UI_STYLE_QUIET,
-                                    .flags = can ? 0 : SPFX_UI_DISABLED,
                                     .width = {.kind = SPFX_UI_SIZE_FIT, .max = most}}))
     look_ask(l, LOOK_DO_SCENES, 0);
   look_scene_list(l);

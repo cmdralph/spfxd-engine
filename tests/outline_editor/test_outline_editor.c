@@ -94,10 +94,10 @@ TEST(a_component_is_added_from_the_table_like_from_any_button) {
   desk d;
   if (!desk_open(&d, "row", LOOK_BENCH, LOOK_DARK, 1)) return;
   desk_select(&d, "Night");
-  spfx_rect row = {0}, words = {0}, label = {0};
-  CHECK(desk_find(&d, "add part", &row) && desk_find(&d, "add part/words", &words) &&
+  spfx_rect row = {0}, plus = {0}, label = {0};
+  CHECK(desk_find(&d, "add part", &row) && desk_find(&d, "add part/plus", &plus) &&
         desk_find(&d, "table/label", &label));
-  CHECK_NEAR(words.x, label.x, 0.5);
+  CHECK_NEAR(plus.x, label.x, 0.5); // Nothing in the table begins further left than its labels.
   CHECK_NEAR(row.h, spfx_ui_points(d.look->ui, SPFX_UI_N_ROW_H), 0.1);
   CHECK(desk_press(&d, "add part"));
   desk_frames(&d, 10);
