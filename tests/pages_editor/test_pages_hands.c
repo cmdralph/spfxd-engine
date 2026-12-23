@@ -541,7 +541,10 @@ TEST(a_name_that_leads_a_page_is_cut_after_three_lines) {
         desk_frames(&d, 2);
       }
       spfx_rect r;
-      if (desk_find(&d, "page/title/name", &r)) CHECK_NEAR(r.h, line * (float)names[i].lines, 2.5);
+      // A name that is cut has two more points, by which the page knows that it is.
+      float high = names[i].cut ? 3 * line + 2 : ceilf(line * scales[k]) / scales[k] * (float)names[i].lines;
+      if (desk_find(&d, "page/title/name", &r))
+        CHECK_NEAR(r.h, ceilf(high * scales[k] - 0.01f) / scales[k], 0.02);
       if (d.look->name_cut != names[i].cut)
         test_fail(__FILE__, __LINE__, "%s, at %g: cut is %d", names[i].name, (double)scales[k],
                   d.look->name_cut);
