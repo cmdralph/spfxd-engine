@@ -53,6 +53,10 @@ void look_scene_name(look *l, float most) {
                                     .flags = can ? 0 : SPFX_UI_DISABLED,
                                     .width = {.kind = SPFX_UI_SIZE_FIT, .max = most}}))
     look_ask(l, LOOK_DO_SCENES, 0);
+  look_scene_list(l);
+}
+
+void look_scene_list(look *l) {
   bool open = look_list_opens(l, LOOK_LIST_SCENES);
   int64_t chosen = look_pick_list(l, &(look_pick_desc){.name = "all scenes",
                                                        .open = open,

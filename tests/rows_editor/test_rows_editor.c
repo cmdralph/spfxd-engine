@@ -135,3 +135,31 @@ TEST(the_chosen_row_is_clear_of_the_fade) {
     desk_close(&d);
   }
 }
+
+// A sentence says where a thing stands as a person would, and depth only where there is any.
+TEST(a_sentence_leaves_out_what_a_flat_view_has_not) {
+  desk d;
+  if (!desk_open(&d, "said", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  static const char x[] = "transform.position/Position X", y[] = "transform.position/Position Y",
+                    z[] = "transform.position/Position Z";
+  desk_select(&d, "Fox");
+  spfx_rect a, b, comma;
+  CHECK(desk_find(&d, x, &a) && desk_find(&d, y, &b) && desk_find(&d, "transform.position/comma", &comma));
+  CHECK(comma.x >= a.x + a.w - 0.5f && b.x >= comma.x + comma.w);
+  CHECK(!desk_has(&d, z));
+  desk_check_picture(&d, "said");
+
+  desk_select(&d, "Hills"); // They stand far behind.
+  CHECK(desk_has(&d, z));
+  desk_select(&d, "Fox");
+  ses_view_set_mode(d.ses, SES_VIEW_3D);
+  desk_frames(&d, 10);
+  CHECK(desk_has(&d, z));
+  ses_view_set_mode(d.ses, SES_VIEW_2D);
+
+  // What was typed there reaches the scene as before.
+  desk_frames(&d, 10);
+  desk_type_number(&d, x, "2");
+  CHECK_NEAR(desk_number(&d, "transform.position"), 2, 1e-6);
+  desk_close(&d);
+}
