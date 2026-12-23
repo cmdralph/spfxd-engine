@@ -352,7 +352,7 @@ void spfx_ui_tree_begin(spfx_ui *ui, const char *name, spfx_ui_tree *tree, const
     ui_rows_keep(&v->rows, v->heir);
     if (s->focus_visible) ui_rows_show(n, height, v->heir);
   }
-  if (held) ui_rows_keep(&v->rows, cursor);
+  if (held || ui_rows_await(s, n)) ui_rows_keep(&v->rows, cursor);
   ui_rows_keep(&v->rows, v->target - 1);
   ui_rows_keep(&v->rows, ui_tree_row_of(tree, edited_node, -1));
   ui_tree_drag_show(ui, s, n, v);

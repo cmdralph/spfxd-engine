@@ -125,7 +125,7 @@ typedef enum spfx_ui_select_mode {
 
 // The caller's hierarchy. Node 0 is the invisible root; the others are stable non-zero ids. The tree never
 // edits it itself: it asks for a move, and the program does it. A callback may be asked about a node that has
-// just gone, and returns zero.
+// just gone, and returns zero. All up to `select` are needed.
 typedef struct spfx_ui_tree_model {
   void *user;
   uint64_t version; // Change it when children or their order change; 0: read again every build.

@@ -44,6 +44,7 @@ static void set_classes(look *l) {
 
   // In a sentence a value weighs as much as the words. Its fill is all that says it can be changed.
   spfx_ui_style word = text;
+  if (l->way == LOOK_PAGES) word.text_size = SPFX_UI_TOKEN(TEXT_L);
   word.normal = (spfx_ui_look){.fill = INK(SURFACE_2), .text = INK(TEXT)};
   word.hover.border = word.pressed.border = INK(BORDER_FIELD);
   if (edges) word.normal.border = INK(BORDER_FIELD);
