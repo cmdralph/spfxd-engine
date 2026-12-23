@@ -32,17 +32,20 @@ build_for() {
   configure "$p"
   names=$(ctest --test-dir "build/$p" -N -R "$1" | sed -n 's/^ *Test *#[0-9]*: *//p')
   [ -n "$names" ] || { echo "No test matches \"$1\"." >&2; exit 1; }
-  # On GitHub some programs run in parts, "canvas_editor" and "canvas_editor_2". All of them are one program.
+  # Some programs run in parts, "canvas_editor" and "canvas_editor_2". All of them are one program.
   build "$p" $(echo "$names" | sed -e 's/_[0-9][0-9]*$//' -e '/^fuzz_/!s/^/test_/' | sort -u)
 }
+# Where programs run in parts, "^canvas_editor$" means all of them.
+with_parts() { echo "$1" | sed 's/\$$/(_[0-9]+)?$/'; }
 run_tests() { p=$1; shift; ctest --test-dir "build/$p" --output-on-failure --no-tests=error -j 4 ${1:+-R "$1"}; }
 
 command=${1:-help}
 [ $# -gt 0 ] && shift
 case $command in
   check) build dev; run_tests dev ;;
-  asan) build_for asan "$@"; run_tests asan "$@" ;;
-  tsan) build_for tsan "$@"; run_tests tsan "$@" ;;
+  asan|tsan)
+    [ $# -eq 0 ] || set -- "$(with_parts "$1")"
+    build_for "$command" "$@"; run_tests "$command" "$@" ;;
   release) build release "$@" ;;
   bench)
     names=$(ls bench/*.c | sed 's|.*/||; s|\.c$||' | grep -E "${1:-.}") || { echo "No benchmark matches \"$1\"." >&2; exit 1; }

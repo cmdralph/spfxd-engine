@@ -10,9 +10,10 @@ target_include_directories(test_private INTERFACE
 target_link_libraries(test_private INTERFACE spfx_flags spfx_tools spfx
   dep::sdl dep::luau_tools dep::freetype dep::harfbuzz dep::tomlc17)
 
-# On GitHub's machines the processor draws, and some programs take longer than one test may. There they run in parts:
-# "canvas_editor", "canvas_editor_2" and so on. Everywhere else a name stands for the whole program.
-if(DEFINED ENV{CI})
+# On GitHub's machines the processor draws, and the sanitizers make everything slower, so that some programs take longer
+# than one test may. There they run in parts: "canvas_editor", "canvas_editor_2" and so on. Everywhere else a name
+# stands for the whole program.
+if(DEFINED ENV{CI} OR SPFX_SANITIZE)
   set(parts_app 2)
   set(parts_bench_editor 3)
   set(parts_canvas_editor 3)
@@ -20,6 +21,7 @@ if(DEFINED ENV{CI})
   set(parts_editor 2)
   set(parts_limits_editor 2)
   set(parts_pages_editor 3)
+  set(parts_project 2)
   set(parts_scene_editor 2)
   set(parts_scenes_editor 2)
   set(parts_view_editor 2)
