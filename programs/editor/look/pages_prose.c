@@ -8,6 +8,7 @@
 // the others.
 #define LINE_H     21.0f
 #define WORD_GAP   5.0f
+#define EDGE_GAP   2.0f  // Between the edge of a value and a comma.
 #define LINKS_GAP  12.0f // Before links behind a sentence, and between them.
 #define SHORT_WORD 5     // Bytes: "m/s²" takes them all.
 
@@ -200,6 +201,10 @@ static void says_words(look *l, const char *from, const char *to) {
   words_to(l, from, to, 0, LOOK_SAYS_H);
 }
 
+void look_prose_clear(look *l) {
+  if (l->prefs.high_contrast) room_behind(l, EDGE_GAP);
+}
+
 // What a tried value was, and both ways out, behind the sentence it belongs to: the eye is there already.
 static void tried(look *l, const look_prop *p) {
   if (!p->tuned || l->held == p->id) return;
@@ -234,6 +239,7 @@ static void tried(look *l, const look_prop *p) {
 // What a sentence goes on with behind its value. A short word there is most often the unit, and stays with
 // its number.
 static void behind_value(look *l, const char *text) {
+  if (text[0] != ' ') look_prose_clear(l);
   const char *end = text[0] == ' ' ? text + 1 + strcspn(text + 1, " ") : text;
   size_t length = (size_t)(end - text);
   if (length > 1 && length <= SHORT_WORD + 1) {
@@ -252,7 +258,7 @@ static void sentence(look *l, const look_prop *p, const char *says) {
   look_value_ways(l, p); // It takes the line that has just begun.
   says_words(l, says, hole);
   look_value(l, p, LOOK_IN_SENTENCE);
-  if (*hole) behind_value(l, hole + 2);
+  behind_value(l, *hole ? hole + 2 : hole);
   // A box to tick ends no sentence.
   if (p->p.info->kind != SPFX_KIND_BOOL || (*hole && hole[2])) word(l, ".", 1, 0, true, LOOK_SAYS_H);
   tried(l, p);

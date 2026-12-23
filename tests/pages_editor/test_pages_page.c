@@ -672,6 +672,25 @@ TEST(lines_of_a_page_are_as_far_apart_with_and_without_a_field) {
   desk_close(&d);
 }
 
+// With high contrast a value has an edge, which a comma or a full stop would touch.
+TEST(punctuation_stands_clear_of_the_edge_of_a_value) {
+  desk d;
+  if (!desk_open_sized(&d, "edge", LOOK_PAGES, 900, 700)) return;
+  desk_select(&d, "Camera");
+  for (int contrast = 0; contrast < 2; contrast++) {
+    app_prefs_take(d.app, &(app_prefs){.high_contrast = contrast});
+    desk_frames(&d, 4);
+    spfx_rect x = {0}, comma = {0}, lens = {0}, stop = {0};
+    CHECK(desk_find(&d, "transform.position/Position X", &x));
+    CHECK(desk_find(&d, "transform.position/comma", &comma));
+    CHECK_NEAR(comma.x - (x.x + x.w), contrast ? 2 : 0, 0.01);
+    CHECK(desk_find(&d, "camera.projection/Projection", &lens));
+    CHECK(desk_find(&d, "camera.projection/.", &stop));
+    CHECK_NEAR(stop.x - (lens.x + lens.w), contrast ? 2 : 0, 0.01);
+  }
+  desk_close(&d);
+}
+
 TEST(of_very_many_parts_the_first_24_are_named) {
   desk d;
   if (!desk_open(&d, "many-parts", LOOK_PAGES, LOOK_LIGHT, 1)) return;

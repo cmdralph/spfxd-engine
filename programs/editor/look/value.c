@@ -171,6 +171,7 @@ const char *look_as_said(look *l, const look_prop *p, const char *text) {
 }
 
 static void comma(look *l) {
+  look_prose_clear(l);
   spfx_ui_label(l->ui, ",",
                 &(spfx_ui_box){.id = "comma", .role = SPFX_UI_ROLE_HIDDEN, .flags = SPFX_UI_GLUE});
 }

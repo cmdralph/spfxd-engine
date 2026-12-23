@@ -60,6 +60,8 @@ Common rules are in `../design.md`. This file says only what is different here.
 * **Every line of these sentences is 25 high**, with a value in it or not, so there are two distances and no more: 30
   from line to line where a sentence goes on, 37 where the next one begins. In a window of 900 × 700 eight sentences of
   the fox's script stand there whole.
+* With high contrast a value has an edge. A comma or a full stop behind it stands 2 away from that, or it would look like
+  a part of it.
 * A sentence comes from the field's `says` pattern, which has neither unit nor full stop: the value brings its unit.
   Without a pattern the line is "Label [value]", with values on one edge. A page may mix both and must still look
   deliberate.
