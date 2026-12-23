@@ -12,6 +12,7 @@
 typedef struct ins_change {
   bas_arena memory;   // The copies the property points into.
   spfx_id stable;     // Zero: made while playing.
+  bool placed;        // It was in a scene when the value was first tried.
   spfx_entity entity; // The one the value was last written to.
   const char *entity_name;
   const char *type_name; // The registry's name, which finds the type again in any world.

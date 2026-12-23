@@ -112,7 +112,8 @@ static const char *prepare(spfx_inspector *inspector, const ins_change *change, 
     return "The project was opened read-only, so nothing can be written.";
   if (change->gone) return "The game no longer has this field.";
   if (!change->stable.value || !ins_document_object(inspector, change->stable, &out->at))
-    return "It was made while the game was running, so there is nowhere to keep it.";
+    return change->placed ? "It is no longer in its scene, so there is nowhere to keep it."
+                          : "It was made while the game was running, so there is nowhere to keep it.";
   spfx_id script = ins_script_of(change->type_name);
   if (script.value) {
     char slot[128];

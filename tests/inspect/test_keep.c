@@ -112,6 +112,21 @@ TEST(what_was_made_while_playing_has_nowhere_to_be_kept) {
   fixture_close(f);
 }
 
+TEST(what_was_deleted_since_says_so) {
+  fixture *f = fixture_open_project(false);
+  spfx_at fox = fixture_object(f, f->fox);
+  tune(f, f->fox, "feel.speed", &(float){9});
+  CHECK_STR(why_not(f), "");
+  CHECK(spfx_doc_remove(store(f), fox));
+  CHECK_STR(why_not(f), "It is no longer in its scene, so there is nowhere to keep it.");
+  CHECK(!spfx_tune_keep(f->inspector, 0));
+  CHECK(spfx_doc_undo(store(f), (spfx_id){0}));
+  CHECK_STR(why_not(f), ""); // It is back, and so is the place to keep it.
+  CHECK(spfx_tune_keep(f->inspector, 0));
+  CHECK_STR(written(f, "feel.speed"), "9.0");
+  fixture_close(f);
+}
+
 TEST(keeping_all_leaves_what_cannot_be_kept) {
   fixture *f = fixture_open_project(false);
   spfx_entity passing = fixture_spawn(f, (spfx_id){0});
