@@ -185,7 +185,8 @@ and answers at once, from the last layout, whether the UI takes it; a game drops
 * Scroll goes to the innermost box under the pointer that can move that way. An open menu swallows scroll
   outside itself. Context requests rise to the nearest box with a context menu.
 * **Keys** go to the focused field, then to the focused control (Enter, Space, arrows), then to shortcuts from
-  the innermost focus scope outwards, then to navigation.
+  the innermost focus scope outwards, then to navigation. While a popup is open, plain keys (also with Shift) stay
+  in it: shortcuts of what lies behind it fire only with Ctrl, Cmd or Alt, or as function keys.
 * Events taken: pointer events over a box that takes the pointer, or while captured; keys and nav only while the
   surface has a focused box that uses them; matched shortcuts. A game keeps its movement keys unless a menu or
   field has focus. Tab with nothing focused is taken only by `on_demand` surfaces.
