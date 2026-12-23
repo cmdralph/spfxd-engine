@@ -468,6 +468,8 @@ void prj_draft_restore(spfx_project *project);
 void prj_draft_saved(spfx_project *project, spfx_id doc);
 typedef enum prj_keep_when {
   PRJ_KEEP_BEFORE_SAVE, // So that a crash on the way can't bring back anything older. Says nothing.
+  // One of several files can't be replaced, and nothing but this holds what is unsaved in it. Says nothing.
+  PRJ_KEEP_REFUSED,
   PRJ_KEEP_AFTER_SAVE,
   PRJ_KEEP_AT_CLOSE
 } prj_keep_when;

@@ -4,43 +4,7 @@
 #include "faulty_os.h"
 #include "project/draft_fixture.h"
 
-#define SECOND   ((uint64_t)1000000000)
-#define OTHER_ID "1fv4dk79q9g9"
-
-// Two scenes in a folder that has the paths a/game and b/game: on two disks, or as `os` says otherwise.
-// Only a/game is there.
-static void two_places(fixture *f, odd_os *os, const char *name) {
-  fixture_new(f, name);
-  put(f, TWO, TWO_HEAD "speed = 1\n");
-  *os = (odd_os){.disks = {"/a/game", "/b/game"}};
-  f->os = odd_os_table(os);
-  char game[sizeof(f->root)];
-  snprintf(game, sizeof(game), "%s", f->root);
-  go_to(f, "a/game");
-  copy_folder(game, f->root);
-}
-
-static void keep(fixture *f, const char *id, int speed) {
-  open_keeping(f);
-  set_in(f, id, "speed", speed);
-  fixture_close(f);
-}
-
-// Puts a copy of the project's folder in its place, which so gets another number.
-static void replace_folder(const fixture *f, int time) {
-  char old[32];
-  snprintf(old, sizeof(old), "old%d", time);
-  rename_in(f, "game", old);
-  char from[sizeof(f->root)];
-  snprintf(from, sizeof(from), "%s/%s", f->base, old);
-  copy_folder(from, f->root);
-  remove_folder(f, old);
-}
-
-static bool open_shows(fixture *f, int speed) {
-  open_keeping(f);
-  return value_of(f, "speed") == speed;
-}
+#define SECOND ((uint64_t)1000000000)
 
 // ---- One folder by two paths, one path to two folders ----
 
@@ -176,14 +140,15 @@ TEST(a_disk_that_numbers_folders_anew_does_not_bring_old_edits_again) {
 TEST(edits_that_a_first_copy_dealt_with_do_not_come_to_a_second_one) {
   for (int saved = 0; saved < 2; saved++) { // As something else, or taken back first.
     fixture f;
-    fixture_new(&f, "rule-copies");
+    odd_os os;
+    two_places(&f, &os, "rule-copies");
     keep(&f, SCENE_ID, 7);
-    replace_folder(&f, 1);
+    os.number = 1;
     CHECK(open_shows(&f, 7));
     set(&f, "speed", saved ? 9 : 1);
     CHECK(spfx_project_save(f.project));
     fixture_close(&f);
-    replace_folder(&f, 2);
+    os.number = 2; // A real file system may give the number of the first one again.
     CHECK(open_shows(&f, saved ? 9 : 1));
     CHECK(!dirty(&f));
     CHECK_STR(f.said, "");
@@ -200,7 +165,7 @@ TEST(a_folder_replaced_while_it_is_open_does_not_hide_its_edits) {
     open_keeping(&f);
     set(&f, "speed", 8);
     other = f;
-    replace_folder(&f, 1);
+    replace_folder(&f);
     CHECK(open_shows(&other, kept ? 7 : 1));
     set_in(&other, TWO_ID, "speed", 3);
     fixture_close(&other);
@@ -227,7 +192,7 @@ TEST(what_a_folder_had_to_say_is_said_in_the_one_that_replaced_it) {
   open_keeping(&other);
   set(&other, "speed", 8);
   fixture_close(&other); // It is copied, and only a list apart says so.
-  replace_folder(&f, 1);
+  replace_folder(&f);
   fixture_close(&f);
   open_keeping(&f);
   CHECK(said(&f, "project.kept-changes-closing"));
@@ -383,7 +348,7 @@ TEST(borrowed_edits_that_will_come_again_are_said) {
   keep(&f, SCENE_ID, 7);
   char name[PRJ_USER_NAME];
   find_list(&f, name);
-  replace_folder(&f, 1);
+  replace_folder(&f);
   CHECK(open_shows(&f, 7));
   odd_os os = {.held = ".draft", .held_firmly = true};
   f.project->os = odd_os_table(&os);
@@ -399,7 +364,7 @@ TEST(an_empty_list_does_not_hide_that_another_one_is_not_named) {
   fixture f, other;
   fixture_new(&f, "rule-not-named");
   keep(&f, SCENE_ID, 7);
-  replace_folder(&f, 1);
+  replace_folder(&f);
   CHECK(open_shows(&f, 7));
   CHECK(spfx_project_save(f.project));
   fixture_close(&f); // Leaves an empty list, which names the borrowed one.

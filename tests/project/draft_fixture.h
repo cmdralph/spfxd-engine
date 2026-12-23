@@ -9,6 +9,7 @@
 
 #define TWO      "scenes/two.scene.toml"
 #define TWO_ID   "1fv4dk79q9g8"
+#define OTHER_ID "1fv4dk79q9g9" // Of another project.
 #define TWO_HEAD "spfx = \"scene 1\"\nid = \"" TWO_ID "\"\n"
 
 // Every message and hint since the last opening, one on each line.
@@ -300,6 +301,40 @@ static inline tls_os odd_os_table(odd_os *o) {
   os.clock_ns = odd_os_clock;
   os.user = o;
   return os;
+}
+
+// Two scenes in a folder that has the paths a/game and b/game: on two disks, or as `os` says otherwise.
+// Only a/game is there.
+static inline void two_places(fixture *f, odd_os *os, const char *name) {
+  fixture_new(f, name);
+  put(f, TWO, TWO_HEAD "speed = 1\n");
+  *os = (odd_os){.disks = {"/a/game", "/b/game"}};
+  f->os = odd_os_table(os);
+  char game[sizeof(f->root)];
+  snprintf(game, sizeof(game), "%s", f->root);
+  go_to(f, "a/game");
+  copy_folder(game, f->root);
+}
+
+static inline void keep(fixture *f, const char *id, int speed) {
+  open_keeping(f);
+  set_in(f, id, "speed", speed);
+  fixture_close(f);
+}
+
+// Puts a copy of the project's folder in its place. It has another number, because both are there for a
+// while. Not to be done twice: the third folder may get the number of the first.
+static inline void replace_folder(const fixture *f) {
+  char old[sizeof(f->root)];
+  rename_in(f, "game", "old");
+  snprintf(old, sizeof(old), "%s/old", f->base);
+  copy_folder(old, f->root);
+  remove_folder(f, "old");
+}
+
+static inline bool open_shows(fixture *f, int speed) {
+  open_keeping(f);
+  return value_of(f, "speed") == speed;
 }
 
 static inline spfx_id new_scene(fixture *f, const char *path, int speed) {

@@ -263,7 +263,7 @@ void prj_draft_keep(spfx_project *project, prj_keep_when when) {
   keeping k = {.project = project,
                .state = state,
                .outer = project->outer_diag,
-               .quiet = when == PRJ_KEEP_BEFORE_SAVE,
+               .quiet = when == PRJ_KEEP_BEFORE_SAVE || when == PRJ_KEEP_REFUSED,
                .draft = {.project = project->id, .focus = project->focus, .root = state->root}};
   if (closing) {
     project->outer_diag = (spfx_diag_sink){hear, &k};
