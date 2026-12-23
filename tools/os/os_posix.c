@@ -444,11 +444,15 @@ struct tls_os_lock {
   int fd;
 };
 
+enum { LOCK_ATTEMPTS = 64 }; // Each takes microseconds.
+
 static tls_os_status lock_at(const place *at, int *out) {
   // The last holder may remove the file between our open and our lock. A lock on a removed file protects
   // nothing, so check and start again.
-  for (int attempt = 0; attempt < 8; attempt++) {
+  for (int attempt = 0; attempt < LOCK_ATTEMPTS; attempt++) {
     int fd = openat(at->dir, at->name, O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0666);
+    // macOS says so if the file is removed while it is opened. The last time it is the folder that is gone.
+    if (fd < 0 && errno == ENOENT && attempt < LOCK_ATTEMPTS - 1) continue;
     if (fd < 0) return status_of(errno);
     struct stat held, named;
     tls_os_status status = TLS_OS_OK;
