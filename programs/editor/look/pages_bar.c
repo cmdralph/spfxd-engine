@@ -2,19 +2,30 @@
 // game runs, the tools leave, because none of them does anything then (docs/design/pages.md).
 #include "look/parts.h"
 
-#define NUMBER_W 56.0f // The room of the size of a step, and of the zoom (parts.c).
-#define WORD_W   80.0f // More than "problem" and "problems" take.
-#define LEVELS   4     // Of what can leave.
+#define NUMBER_W     56.0f // The room of the size of a step, and of the zoom (parts.c).
+#define WORD_W       80.0f // More than "problem" and "problems" take.
+#define COPY_IN_TEXT 8.0f  // More than "Playing a copy" takes, in heights of its text.
 
-// What leaves a line that is too narrow, one after the other: the size of a step and the zoom, undo and redo,
-// the magnet, and last the word behind the number of problems.
+// What leaves a line that is too narrow, one after the other. "Playing a copy" is only there while the game
+// runs, the three after it only while editing.
+typedef enum leaves {
+  LEAVES_COPY = 1, // The button says Stop, which says it too.
+  LEAVES_SIZES,    // The size of a step and the zoom.
+  LEAVES_HISTORY,  // Undo and redo.
+  LEAVES_SNAP,     // The magnet.
+  LEAVES_WORD      // The word behind the number of problems.
+} leaves;
+
+// How much room it takes to have back what left at this level. 0 if it isn't there at all just now.
 static float freed_by(look *l, int level) {
   float control = spfx_ui_points(l->ui, SPFX_UI_N_CONTROL_H), gap = spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S);
+  bool playing = l->play != SES_EDITING;
   switch (level) {
-  case 1: return 2 * (NUMBER_W + gap);
-  case 2: return 2 * (control + gap);
-  case 3: return control + gap;
-  default: return WORD_W;
+  case LEAVES_COPY: return playing ? COPY_IN_TEXT * spfx_ui_points(l->ui, SPFX_UI_N_TEXT_M) + gap : 0;
+  case LEAVES_SIZES: return playing ? 0 : 2 * (NUMBER_W + gap);
+  case LEAVES_HISTORY: return playing ? 0 : 2 * (control + gap);
+  case LEAVES_SNAP: return playing ? 0 : control + gap;
+  default: return l->trouble_count ? WORD_W : 0;
   }
 }
 
@@ -27,7 +38,7 @@ static void room(look *l) {
   spfx_rect space = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui));
   if (space.h <= 0) return; // Not laid out yet.
   int level = l->bar_level;
-  if (space.w < 1 && level < LEVELS)
+  if (space.w < 1 && level < LEAVES_WORD)
     level++;
   else if (level > 0 && space.w >= freed_by(l, level) + 1)
     level--;
@@ -55,7 +66,7 @@ static void problems(look *l) {
   if (!l->trouble_count) return;
   bool unseen = look_unseen(l); // Red only until it has been looked at.
   const char *all = l->trouble_count == 1 ? "1 problem" : look_text(l, "%zu problems", l->trouble_count);
-  bool short_of_room = l->bar_level >= 4;
+  bool short_of_room = l->bar_level >= LEAVES_WORD;
   if (spfx_ui_button(l->ui, short_of_room ? look_text(l, "%zu", l->trouble_count) : all,
                      &(spfx_ui_box){.id = "problems",
                                     .label = all,
@@ -67,11 +78,11 @@ static void problems(look *l) {
 
 static void tools(look *l) {
   look_add_button(l);
-  if (l->bar_level < 2) look_history(l);
-  if (l->bar_level < 1) {
+  if (l->bar_level < LEAVES_HISTORY) look_history(l);
+  if (l->bar_level < LEAVES_SIZES) {
     look_snap(l, true); // The step is there always, dimmed while nothing snaps, so there is no hole.
     look_zoom(l);
-  } else if (l->bar_level < 3) {
+  } else if (l->bar_level < LEAVES_SNAP) {
     look_icon_button(l, SPFX_UI_ICON_SNAP, "Snap to steps", LOOK_DO_SNAP, ses_view_snap(l->ses) > 0);
   }
   look_scene_more(l);
@@ -91,7 +102,8 @@ void look_pages_bar(look *l) {
                                       .flags = SPFX_UI_CLIP});
   look_transport(l, true, true);
   if (playing) {
-    spfx_ui_label(l->ui, "Playing a copy", &(spfx_ui_box){.id = "copy", .style = SPFX_UI_STYLE_MUTED});
+    if (l->bar_level < LEAVES_COPY)
+      spfx_ui_label(l->ui, "Playing a copy", &(spfx_ui_box){.id = "copy", .style = SPFX_UI_STYLE_MUTED});
     spfx_ui_label(l->ui, look_play_time(l),
                   &(spfx_ui_box){.id = "time", .style = SPFX_UI_STYLE_MUTED, .flags = SPFX_UI_TABULAR});
   }

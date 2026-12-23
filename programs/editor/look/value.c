@@ -4,6 +4,10 @@
 
 #include <stdint.h>
 
+// A text in a sentence is as wide as what it says, between these.
+#define WORDS_LEAST 40.0f  // Or an empty one couldn't be clicked.
+#define WORDS_MOST  280.0f // The widest a value gets on a page (rows.c).
+
 // ---- Telling the session ----
 
 void look_tell(look *l, const look_prop *p, uint32_t phases, const void *value) {
@@ -257,10 +261,13 @@ static void words(look *l, const look_prop *p, look_shape shape) {
   char *text = look_keep(l, size);
   memcpy(text, p->value, size);
   text[size - 1] = 0;
-  uint32_t phases = spfx_ui_field(l->ui, p->p.label, text, size,
-                                  &(spfx_ui_field_desc){.box = {.style = class_of(l, p, shape),
-                                                                .width = SPFX_UI_GROW,
-                                                                .flags = p->mixed ? SPFX_UI_MIXED : 0}});
+  spfx_ui_size width = SPFX_UI_GROW;
+  if (shape == LOOK_IN_SENTENCE)
+    width = (spfx_ui_size){.kind = SPFX_UI_SIZE_FIT, .min = WORDS_LEAST, .max = WORDS_MOST};
+  uint32_t phases = spfx_ui_field(
+      l->ui, p->p.label, text, size,
+      &(spfx_ui_field_desc){
+          .box = {.style = class_of(l, p, shape), .width = width, .flags = p->mixed ? SPFX_UI_MIXED : 0}});
   if (phases) look_tell(l, p, phases, text);
 }
 
@@ -271,12 +278,21 @@ void look_plain_value(look *l, const char *text, const spfx_ui_box *box) {
   spfx_ui_label(l->ui, text, &b);
 }
 
+// A value that can't be changed here. In a sentence it is a part of it, in its size and as wide as it is.
+static void only_shown(look *l, const char *text, look_shape shape) {
+  if (shape != LOOK_IN_SENTENCE) {
+    look_plain_value(l, text, NULL);
+    return;
+  }
+  look_plain_value(l, text, &(spfx_ui_box){.text_size = look_prose_size(l)});
+}
+
 void look_value(look *l, const look_prop *p, look_shape shape) {
   if (!p->value) return;
   if (p->p.info->count > 1) { // Lists can't be changed here yet, so they don't look as if they could.
     const char *text = look_formatted(l, &p->p, p->value);
     bool empty = !text[strspn(text, "\", ")] || !strcmp(text, "nothing"); // Only quotes: all are empty.
-    look_plain_value(l, empty ? "None" : text, NULL);
+    only_shown(l, empty ? "None" : text, shape);
     return;
   }
   switch (p->p.info->kind) {
@@ -285,7 +301,7 @@ void look_value(look *l, const look_prop *p, look_shape shape) {
   case SPFX_KIND_COLOR: look_color(l, p, shape); break;
   case SPFX_KIND_ASSET: file_of(l, p, shape); break;
   case SPFX_KIND_STRING: words(l, p, shape); break;
-  case SPFX_KIND_ENTITY: look_plain_value(l, look_formatted(l, &p->p, p->value), NULL); break;
+  case SPFX_KIND_ENTITY: only_shown(l, look_formatted(l, &p->p, p->value), shape); break;
   case SPFX_KIND_NONE: break;
   default: numbers(l, p, shape); break;
   }

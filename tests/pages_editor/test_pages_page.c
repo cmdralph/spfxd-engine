@@ -417,6 +417,140 @@ TEST(of_many_problems_five_are_lines_and_the_rest_is_gone_to) {
   desk_close(&d);
 }
 
+// One wrong line in each of the sample's five scripts, which with the signpost makes six problems, and five
+// of them about a file.
+static void break_scripts(desk *d) {
+  static const char *const scripts[] = {"camera", "fox", "lantern", "parallax", "solid"};
+  for (size_t i = 0; i < LOOK_COUNT(scripts); i++) {
+    char path[1000];
+    snprintf(path, sizeof(path), "%s/scripts/%s.luau", d->root, scripts[i]);
+    size_t size = 0;
+    char *file = SDL_LoadFile(path, &size);
+    CHECK(file != NULL);
+    if (!file) continue;
+    char *more = SDL_malloc(size + 40);
+    size_t length = (size_t)snprintf(more, size + 40, "%s\nlocal broken = = 1\n", file);
+    CHECK(SDL_SaveFile(path, more, length));
+    SDL_free(more);
+    SDL_free(file);
+  }
+}
+
+static const ses_problem *open_problem(const desk *d) {
+  for (size_t i = 0; i < d->look->problem_count; i++)
+    if (d->look->problems[i].key == d->look->problem_open) return &d->look->problems[i];
+  return NULL;
+}
+
+TEST(a_problem_about_a_file_can_be_read_however_far_down_the_list_it_is) {
+  desk d;
+  if (!desk_open(&d, "wrong-files", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  break_scripts(&d);
+  if (!desk_open_again(&d)) return;
+  CHECK_INT(d.look->trouble_count, 6);
+  CHECK(desk_has(&d, "wrong/1 more"));
+  press(&d, "wrong/1 more");
+  int files = 0;
+  for (int i = 0; i < 12; i++) {
+    const ses_problem *p = open_problem(&d);
+    CHECK(p != NULL);
+    // One about a thing is read on that thing's page; one about a file has only the scene's.
+    if (p && !d.look->chosen_count) {
+      files++;
+      // All of them say the same words, so it is the link to its file and line that tells them apart.
+      char link[200];
+      snprintf(link, sizeof(link), "Open %s", p->where);
+      CHECK(p->goes && desk_shows(&d, link));
+      CHECK(desk_has(&d, "wrong/1 more")); // Five lines and the count, as before.
+    } else if (p) {
+      pages_choose_nothing(&d);
+    }
+    desk_do(&d, LOOK_DO_PROBLEM);
+    desk_frames(&d, 10);
+  }
+  CHECK(files >= 10); // All five of them were gone to, twice.
+  desk_close(&d);
+}
+
+// A thing with a script whose values are words and a thing, said in sentences and as a label.
+static void add_a_note(desk *d) {
+  char path[1000];
+  snprintf(path, sizeof(path), "%s/scripts/note.luau", d->root);
+  static const char script[] = "-- spfx:id 5q6r7s8t9v0w\n"
+                               "--!strict\n"
+                               "local fields = spfx.fields({\n"
+                               "    -- Is called {} by everyone.\n"
+                               "    called = spfx.text(\"Rex\", 200),\n"
+                               "    -- Follows {} wherever it goes.\n"
+                               "    follows = spfx.entity(),\n"
+                               "    nickname = spfx.text(\"\", 40),\n"
+                               "})\n"
+                               "return { fields = fields }\n";
+  CHECK(SDL_SaveFile(path, script, strlen(script)));
+  snprintf(path, sizeof(path), "%s/scenes/dusk.scene.toml", d->root);
+  size_t size = 0;
+  char *file = SDL_LoadFile(path, &size);
+  CHECK(file != NULL);
+  if (!file) return;
+  char *more = SDL_malloc(size + 300);
+  size_t length = (size_t)snprintf(more, size + 300,
+                                   "%s\n[entity.9a8b7c6d5e4f] # Note\nname = \"Note\"\n"
+                                   "script.note.source = \"@5q6r7s8t9v0w scripts/note.luau\"\n",
+                                   file);
+  CHECK(SDL_SaveFile(path, more, length));
+  SDL_free(more);
+  SDL_free(file);
+}
+
+static spfx_rect box_of(desk *d, const char *path) {
+  spfx_rect r = {0};
+  desk_find(d, path, &r);
+  return r;
+}
+
+static bool on_one_line(spfx_rect a, spfx_rect b) {
+  return a.y < b.y + b.h / 2 && b.y < a.y + a.h / 2;
+}
+
+TEST(a_text_and_a_reference_stand_in_their_sentence) {
+  desk d;
+  if (!desk_open(&d, "note", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  add_a_note(&d);
+  if (!desk_open_again(&d)) return;
+  desk_select(&d, "Note");
+  spfx_rect called = box_of(&d, "script.note.called/Called"), is = box_of(&d, "script.note.called/called"),
+            by = box_of(&d, "script.note.called/by");
+  CHECK(on_one_line(called, is));
+  CHECK(on_one_line(called, by));
+  CHECK_NEAR(by.x - called.x - called.w, 5, 0.5); // As far apart as words are.
+  CHECK(called.w >= 40 && called.w < 100);        // As wide as what it says.
+  spfx_rect follows = box_of(&d, "script.note.follows/nothing"),
+            word = box_of(&d, "script.note.follows/Follows"),
+            where = box_of(&d, "script.note.follows/wherever");
+  CHECK(on_one_line(follows, word));
+  CHECK(on_one_line(follows, where));
+  CHECK_NEAR(follows.h, word.h, 0.5); // In the text's size.
+  // Without a sentence it stands beside its label, also while it is empty.
+  spfx_rect label = box_of(&d, "script.note.nickname/label"),
+            nickname = box_of(&d, "script.note.nickname/Nickname");
+  CHECK(on_one_line(label, nickname));
+  CHECK(nickname.x >= label.x + label.w);
+  CHECK(nickname.w >= 40 && nickname.w < 100);
+
+  // A long one stops growing where a value does on a page, and the sentence goes on around it.
+  desk_click(&d, called.x + called.w / 2, called.y + called.h / 2);
+  desk_key(&d, SPFX_UI_MOD_PRIMARY, 'a');
+  desk_type(&d, "Bartholomew the very long named keeper of the lantern at the far end of the hollow");
+  desk_key(&d, 0, SPFX_UI_KEY_ENTER);
+  desk_frames(&d, 10);
+  spfx_rect line = box_of(&d, "script.note.called");
+  called = box_of(&d, "script.note.called/Called");
+  CHECK_NEAR(called.w, 280, 0.5);
+  CHECK(called.x + called.w <= line.x + line.w + 0.5f);
+  CHECK(desk_picture(&d, "pages-sentences") > 20);
+  desk_close(&d);
+}
+
 TEST(of_very_many_parts_the_first_24_are_named) {
   desk d;
   if (!desk_open(&d, "many-parts", LOOK_PAGES, LOOK_LIGHT, 1)) return;
@@ -440,21 +574,35 @@ static void settle(desk *d) {
   desk_frames(d, 20);
 }
 
+static void scroll_the_page(desk *d) {
+  desk_move(d, 1000, 300);
+  for (int i = 0; i < 10; i++) desk_wheel(d, 0, -3);
+  desk_frames(d, 10);
+}
+
+static void choose_without_waiting(desk *d, const char *name) {
+  ses_select_item(d->ses, desk_item(d, name), SES_SELECT_ONLY);
+  spfx_ui_invalidate(d->look->ui, d->look->screen);
+  desk_frames(d, 2);
+}
+
 TEST(another_thing_s_page_comes_in_and_starts_at_its_top) {
   desk d;
-  if (!desk_open(&d, "coming", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  // So low that both pages are longer than the window: a short one is at its top whatever is done.
+  if (!desk_open_sized(&d, "coming", LOOK_PAGES, 1440, 500)) return;
   desk_select(&d, "Fox");
-  spfx_rect top, now;
+  spfx_rect top = {0}, now = {0};
   CHECK(desk_find(&d, "title", &top));
-  desk_move(&d, 1000, 500);
-  for (int i = 0; i < 10; i++) desk_wheel(&d, 0, -3);
-  desk_frames(&d, 10);
-  CHECK(!desk_has(&d, "title") || (desk_find(&d, "title", &now) && now.y < top.y));
-  ses_select_item(d.ses, desk_item(&d, "Well"), SES_SELECT_ONLY);
-  spfx_ui_invalidate(d.look->ui, d.look->screen);
-  desk_frames(&d, 2);
+  scroll_the_page(&d);
+  CHECK(desk_find(&d, "title", &now) && now.y < top.y - 100);
+  choose_without_waiting(&d, "Well");
   CHECK(desk_changed_by(&d, (spfx_rect){840, 40, 520, 400}, settle) > 0.01f); // It was still coming in,
   if (desk_find(&d, "title", &now)) CHECK_NEAR(now.y, top.y, 0.5);            // at its top.
+  scroll_the_page(&d);
+  CHECK(desk_find(&d, "title", &now) && now.y < top.y - 40); // It can be scrolled, too.
+  choose_without_waiting(&d, "Fox");                         // Back to one that was left further down.
+  desk_frames(&d, 20);
+  if (desk_find(&d, "title", &now)) CHECK_NEAR(now.y, top.y, 0.5);
   desk_close(&d);
 }
 

@@ -70,6 +70,43 @@ TEST(the_lines_between_drag_and_stop_where_they_should) {
   desk_close(&d);
 }
 
+static void press_on(desk *d, uint8_t mods, uint32_t key, float becomes) {
+  desk_key(d, mods, key);
+  desk_frames(d, 4);
+  CHECK_NEAR(list_height(d), becomes, 0.5);
+}
+
+// With Tab, as someone who has no pointer gets there.
+static void go_to(desk *d, const char *name) {
+  for (int i = 0; i < 200; i++) {
+    spfx_ui_id id = spfx_ui_find(d->look->ui, d->look->screen, name);
+    if (spfx_ui_get_signal(d->look->ui, id).focused) return;
+    desk_key(d, 0, SPFX_UI_KEY_TAB);
+  }
+  test_fail(__FILE__, __LINE__, "Tab never gets to \"%s\"", name);
+}
+
+TEST(the_height_of_the_index_goes_by_rows_with_the_keys) {
+  desk d;
+  if (!desk_open(&d, "keys-rows", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  CHECK_NEAR(list_height(&d), 240, 0.5);
+  go_to(&d, "Height of the index");
+  press_on(&d, 0, SPFX_UI_KEY_UP, 270);
+  press_on(&d, 0, SPFX_UI_KEY_UP, 300);
+  press_on(&d, 0, SPFX_UI_KEY_DOWN, 270);
+  press_on(&d, SPFX_UI_MOD_SHIFT, SPFX_UI_KEY_UP, 300); // There is nothing finer than a row to move by.
+  press_on(&d, SPFX_UI_MOD_SHIFT, SPFX_UI_KEY_DOWN, 270);
+  for (int i = 0; i < 8; i++) desk_key(&d, 0, SPFX_UI_KEY_DOWN);
+  desk_frames(&d, 4);
+  CHECK_NEAR(list_height(&d), 90, 0.5); // It stops where the pointer stops,
+  press_on(&d, 0, SPFX_UI_KEY_UP, 120); // and comes back with one press.
+  // A drag still goes to the nearest row, however little it moves.
+  spfx_rect line;
+  if (desk_find(&d, "Height of the index", &line)) drag_line(&d, "Height of the index", NAN, line.y - 8);
+  CHECK_NEAR(list_height(&d), 120, 0.5);
+  desk_close(&d);
+}
+
 static spfx_rect rect_of(desk *d, const char *path) {
   spfx_rect r = {0};
   desk_find(d, path, &r);
@@ -225,6 +262,14 @@ TEST(finding_takes_its_field_from_the_list_and_rests_on_whole_rows) {
   desk_select(&d, "Far coin"); // At the end of the list, which is scrolled there.
   desk_frames(&d, 30);
   desk_do(&d, LOOK_DO_FIND);
+  desk_frames(&d, 10);
+  // Looked through by hand with the field open: what is then typed is still read from its first match.
+  if (desk_find(&d, "Everything in the scene", &list)) {
+    desk_move(&d, list.x + list.w / 2, list.y + list.h / 2);
+    for (int i = 0; i < 3; i++) desk_wheel(&d, 0, -1);
+    desk_frames(&d, 40);
+    CHECK(found_scroll(&d, list) > 30);
+  }
   desk_type(&d, "a"); // More than fit.
   desk_frames(&d, 20);
   if (desk_find(&d, "scene", &after)) CHECK_NEAR(after.h, scene.h, 0.5);
@@ -351,5 +396,158 @@ TEST(a_long_name_stays_on_the_page) {
   desk_select(&d, "Lantern"); // It lies in the fox.
   spfx_rect where;
   if (desk_find(&d, "where", &where)) CHECK(desk_has(&d, "where/The fox that carries th…"));
+  desk_close(&d);
+}
+
+// As a person resizes the editor's window. A hidden window has no handle that the system could resize, so
+// the app is told its new size the way it is told at the start.
+static void resize(desk *d, int width, int height) {
+  CHECK_INT(d->scale, 1); // Points are pixels.
+  spfx_window_info *info = &d->app->window.info;
+  info->width = info->pixel_width = d->width = width;
+  info->height = info->pixel_height = d->height = height;
+  app_ui_resize(d->app);
+  d->app->stale = true;
+  desk_frames(d, 12);
+}
+
+// Everything that can stand in the line under the scene, from the left. "step#1" is the size of a step.
+static const char *const in_line[] = {"controls/transport/play", "controls/transport/pause",
+                                      "controls/transport/step", "controls/copy",
+                                      "controls/time",           "controls/tried",
+                                      "controls/Keep all",       "controls/Discard all",
+                                      "controls/problems",       "controls/add",
+                                      "controls/undo",           "controls/redo",
+                                      "controls/snap",           "controls/step#1",
+                                      "controls/zoom",           "controls/Everything you can do"};
+enum { COPY = 3, TIME = 4, TRIED = 5, IN_LINE = LOOK_COUNT(in_line) };
+
+// How wide the words are when there is all the room in the world. 0: not there.
+typedef struct whole {
+  float time, tried;
+} whole;
+
+static whole words_of_the_line(desk *d) {
+  whole w = {0};
+  if (desk_has(d, in_line[TIME])) w.time = rect_of(d, in_line[TIME]).w;
+  if (desk_has(d, in_line[TRIED])) w.tried = rect_of(d, in_line[TRIED]).w;
+  return w;
+}
+
+// Nothing lies over anything else or outside the line, and the time of the game and the number of tried
+// values can be read.
+static void line_is_sound(desk *d, const char *when, whole full) {
+  spfx_rect bar = rect_of(d, "controls"), before = {0};
+  const char *last = NULL;
+  int width = d->width;
+  float page = desk_has(d, "Width of the page") ? (float)width - page_from(d) : 0;
+  for (int i = 0; i < IN_LINE; i++) {
+    if (!desk_has(d, in_line[i])) continue;
+    spfx_rect r = rect_of(d, in_line[i]);
+    if (last && r.x < before.x + before.w - 0.5f)
+      test_fail(__FILE__, __LINE__, "%s, %d wide, page %.0f: \"%s\" lies over \"%s\" by %.0f", when, width,
+                (double)page, in_line[i], last, (double)(before.x + before.w - r.x));
+    if (r.x < bar.x - 0.5f || r.x + r.w > bar.x + bar.w + 0.5f)
+      test_fail(__FILE__, __LINE__, "%s, %d wide, page %.0f: \"%s\" ends %.0f outside the line", when, width,
+                (double)page, in_line[i], (double)(r.x + r.w - bar.x - bar.w));
+    before = r;
+    last = in_line[i];
+  }
+  // "Playing a copy" is the first to leave: while it is there, the problems still have their word.
+  if (desk_has(d, in_line[COPY]) && desk_has(d, "controls/problems") &&
+      rect_of(d, "controls/problems").w <= 60)
+    test_fail(__FILE__, __LINE__, "%s, %d wide, page %.0f: the word left before \"Playing a copy\"", when,
+              width, (double)page);
+  whole now = words_of_the_line(d);
+  if (now.time < full.time - 0.5f)
+    test_fail(__FILE__, __LINE__, "%s, %d wide, page %.0f: the time has %.0f of %.0f", when, width,
+              (double)page, (double)now.time, (double)full.time);
+  if (now.tried < full.tried - 0.5f)
+    test_fail(__FILE__, __LINE__, "%s, %d wide, page %.0f: the tried values have %.0f of %.0f", when, width,
+              (double)page, (double)now.tried, (double)full.tried);
+}
+
+// The line in windows from 900 wide on, with the page as it comes, as narrow and as wide as it goes. The
+// width that was dragged to is kept while the window gets smaller.
+static void sweep(desk *d, const char *when) {
+  static const int widths[] = {1440, 1280, 1110, 1000, 999, 900};
+  resize(d, 1440, 700);
+  double_click_line(d, "Width of the page");
+  whole full = words_of_the_line(d);
+  // All of it is back once there is room again.
+  CHECK(desk_has(d, in_line[COPY]) == (d->look->play != SES_EDITING));
+  static const float drags[] = {NAN, 1430, 10}; // As it comes, narrowest, widest.
+  for (size_t p = 0; p < LOOK_COUNT(drags); p++) {
+    resize(d, 1440, 700);
+    if (!isnan(drags[p])) drag_line(d, "Width of the page", drags[p], NAN);
+    for (size_t i = 0; i < LOOK_COUNT(widths); i++) {
+      resize(d, widths[i], 700);
+      line_is_sound(d, when, full);
+    }
+    // And the widest the page can be made in the narrowest window with two halves.
+    resize(d, 1000, 700);
+    if (!isnan(drags[p])) drag_line(d, "Width of the page", drags[p] > 1000 ? 990 : drags[p], NAN);
+    line_is_sound(d, when, full);
+  }
+}
+
+// Tries another value for each of these numbers of the fox, as a person who tunes it does.
+static void tune(desk *d) {
+  static const char *const keys[] = {"speed",       "acceleration", "braking",  "jump_height",
+                                     "gravity",     "fall_gravity", "jump_cut", "coyote_time",
+                                     "jump_buffer", "width",        "height"};
+  desk_select(d, "Fox");
+  for (size_t k = 0; k < LOOK_COUNT(keys); k++) {
+    char key[60];
+    snprintf(key, sizeof(key), "script.fox.%s", keys[k]);
+    double value = desk_number(d, key) * 1.1;
+    float small = (float)value;
+    for (size_t i = 0; i < d->look->prop_count; i++) {
+      const spfx_property *p = &d->look->props[i].p;
+      if (strcmp(p->key, key)) continue;
+      CHECK(ses_property_set(d->ses, p, p->info->kind == SPFX_KIND_F64 ? (void *)&value : (void *)&small,
+                             SES_EDIT_DONE));
+    }
+  }
+  pages_choose_nothing(d);
+}
+
+TEST(nothing_in_the_line_under_the_scene_lies_over_anything_else) {
+  desk d;
+  if (!desk_open(&d, "sweep", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  sweep(&d, "editing");
+  resize(&d, 1440, 700);
+  desk_play(&d);
+  sweep(&d, "playing");
+  tune(&d);
+  CHECK_INT(d.look->tried_count, 11);
+  sweep(&d, "playing with tried values");
+  desk_do(&d, LOOK_DO_PAUSE);
+  sweep(&d, "paused with tried values");
+  desk_stop(&d);
+  sweep(&d, "stopped with tried values");
+  desk_close(&d);
+}
+
+TEST(a_click_on_step_steps_however_wide_the_page_was_made) {
+  desk d;
+  if (!desk_open_sized(&d, "step", LOOK_PAGES, 1000, 700)) return;
+  drag_line(&d, "Width of the page", 10, NAN);
+  desk_play(&d);
+  desk_select(&d, "Fox");
+  double seven = 7;
+  for (size_t i = 0; i < d.look->prop_count; i++)
+    if (!strcmp(d.look->props[i].p.key, JUMP))
+      CHECK(ses_property_set(d.ses, &d.look->props[i].p, &seven, SES_EDIT_DONE));
+  desk_do(&d, LOOK_DO_PAUSE);
+  pages_choose_nothing(&d);
+  double before = ses_play_time(d.ses);
+  CHECK(desk_press(&d, "controls/transport/step"));
+  desk_frames(&d, 10);
+  CHECK(ses_play_time(d.ses) > before);
+  CHECK_INT(d.look->tried_count, 1); // Neither kept nor discarded.
+  desk_stop(&d);
+  desk_select(&d, "Fox");
+  CHECK_NEAR(desk_number(&d, JUMP), 2.5, 1e-6);
   desk_close(&d);
 }

@@ -88,17 +88,23 @@ static void one_wrong(look *l, size_t index) {
   look_saw(l, p->key);
 }
 
+// The first five are lines. One that was gone to further down stands in place of the fifth: what is about a
+// file has no other page on which it could be read.
 static void wrong(look *l) {
-  size_t count = 0, shown = 0;
-  for (size_t i = 0; i < l->problem_count; i++) count += l->problems[i].severity != SPFX_NOTE;
+  size_t count = 0, shown = 0, open = l->problem_count;
+  for (size_t i = 0; i < l->problem_count; i++) {
+    if (l->problems[i].severity == SPFX_NOTE) continue;
+    if (count >= MOST_WRONG && l->problems[i].key == l->problem_open) open = i;
+    count++;
+  }
   if (!count) return;
   look_prose_part(l, "wrong", 0);
   look_prose_above(l);
   look_prose_heading(l, "What is wrong");
   for (size_t i = 0; i < l->problem_count && shown < MOST_WRONG; i++) {
     if (l->problems[i].severity == SPFX_NOTE) continue;
-    one_wrong(l, i);
     shown++;
+    one_wrong(l, shown == MOST_WRONG && open < l->problem_count ? open : i);
   }
   if (count > shown) {
     look_prose_begin(l, "rest", "More problems");
