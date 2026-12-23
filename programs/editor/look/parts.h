@@ -536,6 +536,7 @@ bool look_place_free(const look *l, spfx_vec2 pixel);
 void look_cover(look *l); // The box built last lies over the scene.
 
 void look_add_part(look *l, uint16_t style);  // "Add a component", with its list.
+void look_part_list(look *l);                 // That list alone. It hangs from the box built last.
 void look_part_act(look *l);                  // Adds what was chosen there.
 void look_part_find(look *l);                 // Once everything is read: opens what is new.
 void look_part_seen(look *l, spfx_type type); // Behind a section: scrolls to it if it is that one.

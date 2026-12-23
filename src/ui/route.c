@@ -90,7 +90,7 @@ static void route_move(spfx_ui *ui, ui_surface *s, const spfx_ui_event *e) {
     ui_pan_move(s, delta);
   } else if (s->bar_node) {
     ui_bar_drag(ui, s);
-  } else if (s->touch && s->pan_node && !s->pointer_locked) {
+  } else if (s->touch && s->pan_node && !s->pointer_locked && !s->carrying) {
     const ui_node *active = ui_node_by_id(s, s->active);
     ui_node *pressed = ui_node_by_id(s, s->pan_node);
     spfx_vec2 moved = {s->pointer.x - s->press_at.x, s->pointer.y - s->press_at.y};
@@ -118,6 +118,7 @@ static bool route_press(spfx_ui *ui, ui_surface *s, const ui_event *ev) {
   point(s, e);
   s->gliding = false;
   s->focus_visible = false;
+  if (!s->panning) s->pan_node = 0; // Left from a glide. This press may be none of that list's business.
   if (!ev->taken) {
     if (!s->game_drag) s->through = ui_through(s, s->pointer);
     s->game_drag = true;

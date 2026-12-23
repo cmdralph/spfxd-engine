@@ -30,8 +30,12 @@ Common rules are in `../design.md`. This file says only what is different here.
   which stays at the right end when "Keep 3" and "Discard all" come before it. Then one table over all components:
   * label | value while editing.
   * label | **Now** | **Saved** while playing. The second column was there all along, empty and unlabelled, so the values
-    don't move when play starts. Where both agree, Saved is muted. Where they differ, the row gets the changed wash; a
-    click on the saved value goes back to it, and a click on the check mark beside it keeps the new one.
+    don't move when play starts. **Saved shows a value only where it differs**, or the one that does would have to be
+    searched among thirty that don't. What the game itself changed has its saved value muted. What the person changed
+    gets the changed wash; a click on the saved value goes back to it, and a click on the check mark beside it keeps
+    the new one.
+  * The title over the values is "Value" while editing: there is nothing to tell apart, and what isn't saved yet isn't
+    "Saved". With tried values left it is "Saved", beside "Tried".
   * **Section names stay in view** (`SPFX_UI_STICKY`): the band with the name lies at the top of the table for as long as
     a row of its section is in view, and the next band pushes it out. It keeps its fill (`LOOK_BAND`) and gets the
     hairline under it that every row has. It never lies over the focus: what the keyboard reaches scrolls clear of it.
@@ -46,6 +50,7 @@ Common rules are in `../design.md`. This file says only what is different here.
     equal width, `12.4 s`, in the column of the signs (48 wide); at the right end the place as a link, "player.luau, line
     12". The same line again counts up, "× 12", instead of filling the list. Long lines are cut, with all of it in the
     tooltip.
+  * Problems come first, newest on top, then what was printed, play by play.
   * Under everything that a play printed, a line across the list says "Played at 14:02" in `TEXT_S`, because the newest
     is on top. What the play before printed comes below that line and goes with the next play.
   * Its head says "2 problems, 14 printed lines", only what there is, or "No problems", with "Clear" at the right for the
@@ -61,9 +66,9 @@ Common rules are in `../design.md`. This file says only what is different here.
 ## Playing and problems
 
 * The outline keeps its rows and order. Things made by the game come at the end, with a muted name.
-* All changes together: "Discard all" and "Keep 3" stand in the header of the properties, before its "…", also when what
-  was changed is about other things or nothing is chosen. Nothing appears in the table for it, so no row moves. The name
-  gets shorter for them, but keeps 64.
+* All changes together: "Discard all" and "Keep 3" stand in the header of the properties, before its "…" (with only
+  one, "Discard" and "Keep"), also when what was changed is about other things or nothing is chosen. Nothing appears in
+  the table for it, so no row moves. The name gets shorter for them, but keeps 64.
 * A new problem never opens the strip. Its line in the closed strip turns to the danger colour and stays until seen.
 
 ## Motion
@@ -82,7 +87,8 @@ hairlines, no shadows, corners of 4 on controls and none on panels.
 * 900 × 700: outline 180, properties 280, the scene keeps 440. In between, up to 1280, the
   same two widths as here; from 1440, those of "The screen".
 * Nothing leaves the top bar while there is room. What would come closer than 16 to Play goes: at the right the step of
-  the magnet, at the left the word after the scene's name. Both are still in the menu and in the window's title. It is
+  the magnet, at the left the word after the scene's name. The magnet is still in the menu, "unsaved" in the
+  window's title, and the frame around the scene says that a copy plays. It is
   reckoned with the widest words there can be ("Playing a copy 1:00:00"), so that nothing comes and goes by itself.
 * From 1700 the scene takes the extra width. At 2560 × 1440 nothing else changes: the panels don't grow, because the eye
   would have to travel from a name to its value.

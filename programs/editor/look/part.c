@@ -70,6 +70,10 @@ void look_add_part(look *l, uint16_t style) {
                      .flags = can ? 0 : SPFX_UI_DISABLED};
   if (l->way == LOOK_BENCH ? table_row(l, &box) : spfx_ui_button(l->ui, "Add a component", &box))
     look_ask(l, LOOK_DO_ADD_PART, 0);
+  look_part_list(l);
+}
+
+void look_part_list(look *l) {
   bool open = look_list_opens(l, LOOK_LIST_PART);
   int64_t chosen = look_pick_list(
       l, &(look_pick_desc){

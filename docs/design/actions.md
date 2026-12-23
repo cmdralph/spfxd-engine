@@ -224,7 +224,8 @@ never asks anything and never reports a success that can be seen.
 * Every component has its name's row: the name, for a script also the script icon and the word "script", and at the
   right end "…" (24 square, muted, the text's colour when pointed at). A script or a sheet has "open" (the icon of
   opening elsewhere) before that, because opening it is what people do most.
-* Under the last component stands "Add a component", a quiet button with a plus. Its list looks like that for adding
+* Under the last component stands "Add a component", a quiet button with a plus (in Pages the link "another component" in
+  its last paragraph, and no button). Its list looks like that for adding
   things: the kinds with their icon, then the project's scripts and sheets. The tooltip of a row is what the component
   does. Choosing one adds it to everything chosen, opens its section and scrolls it into view.
 * Removing happens at once and undoes in one step.
