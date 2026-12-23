@@ -196,10 +196,15 @@ TEST(long_names_push_nothing_out) {
     CHECK_STR(desk_chosen(&d), LONG);
     desk_do(&d, LOOK_DO_SWITCH); // So that everything that can stand behind it does.
     spfx_rect head, more, off;
-    if (desk_find(&d, heads[way], &head) && desk_find(&d, at_head((look_way)way, "more"), &more) &&
-        desk_find(&d, at_head((look_way)way, "off"), &off)) {
+    // Pages says it in the sentence under the name, with the way out as a link.
+    const char *says_off = way == LOOK_PAGES ? "top/what/switch" : at_head((look_way)way, "off");
+    if (desk_find(&d, heads[way], &head) && desk_find(&d, says_off, &off) &&
+        desk_find(&d, at_head((look_way)way, "more"), &more)) {
       CHECK(more.x + more.w <= head.x + head.w + 0.5f && more.w >= 20);
-      CHECK(off.x + off.w <= more.x + 0.5f && off.w > 30);
+      if (way == LOOK_PAGES)
+        CHECK(off.x >= head.x - 0.5f && off.x + off.w <= head.x + head.w + 0.5f);
+      else
+        CHECK(off.x + off.w <= more.x + 0.5f && off.w > 30);
     }
     desk_picture(&d, way == 0 ? "long-canvas" : way == 1 ? "long-bench" : "long-pages");
     desk_close(&d);

@@ -120,17 +120,39 @@ TEST(a_thing_is_switched_off_and_on_again) {
     CHECK(!desk_has(&d, "off"));
     desk_do(&d, LOOK_DO_SWITCH);
     CHECK_STR(ses_undo_label(d.ses), "Switch off Coins");
-    CHECK(desk_has(&d, "off")); // At its name,
+    if (way == LOOK_PAGES) { // The sentence under the name says it, and takes it back.
+      CHECK(desk_shows(&d, "A group. It is off, so the game doesn't have it. Switch it on."));
+      CHECK(desk_press(&d, "top/what/switch"));
+      desk_frames(&d, 4);
+      CHECK(!desk_row(&d, "Coins").off);
+      desk_do(&d, LOOK_DO_SWITCH);
+    } else {
+      CHECK(desk_has(&d, "off")); // At its name,
+    }
     CHECK(desk_has(&d, "eye")); // and in the list.
 
     desk_select(&d, "Path coin"); // Off as well, but not itself.
     CHECK(!desk_row(&d, "Path coin").off && !desk_row(&d, "Path coin").active);
-    CHECK(desk_shows(&d, "Off"));
+    if (way == LOOK_PAGES)
+      CHECK(desk_shows(&d,
+                       "A sprite with the script Coin. It is off because Coins is off, so the game doesn't "
+                       "have it. Switch Coins on."));
+    else
+      CHECK(desk_shows(&d, "Off"));
     desk_do(&d, LOOK_DO_SWITCH);
     CHECK(desk_row(&d, "Path coin").off);
     desk_do(&d, LOOK_DO_SWITCH);
     CHECK(!desk_row(&d, "Path coin").off);
     desk_check_says(&d, "Path coin is on, but Coins, which it lies in, is still off.");
+    if (way == LOOK_PAGES) { // The way out of it is the pointer's too.
+      CHECK(desk_press(&d, "top/what/switch"));
+      desk_frames(&d, 4);
+      CHECK(!desk_row(&d, "Coins").off);
+      CHECK_STR(desk_chosen(&d), "Path coin");
+      desk_do(&d, LOOK_DO_UNDO);
+      desk_frames(&d, 4);
+      CHECK(desk_row(&d, "Coins").off);
+    }
 
     CHECK(desk_press(&d, "eye")); // The crossed eye switches that thing on, and nothing else is chosen.
     desk_frames(&d, 4);
