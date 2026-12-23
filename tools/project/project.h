@@ -140,7 +140,8 @@ struct spfx_project {
   prj_index index;       // Of the last time, until then.
   tls_sha256 index_hash; // Of the index as it is on disk.
   tls_os os;
-  char *root, *user_dir; // user_dir is NULL if there is none.
+  char *root, *user_dir;   // user_dir is NULL if there is none.
+  uint64_t device, number; // Of the folder that was opened. Another one may stand at `root` by now.
   bool read_only;
   spfx_id id; // Of project.toml.
   spfx_store *store;
@@ -193,6 +194,10 @@ spfx_project *prj_open_on(const spfx_project_desc *desc, const tls_os *os);
 void prj_own_schema(spfx_project *project, const spfx_doc_schema *schema,
                     void (*destroy)(const spfx_doc_schema *schema));
 bool prj_create_on(const char *root, const char *name, spfx_diag_sink diag, const tls_os *os);
+
+// Whether the folder that was opened is still where it was. If not, nothing may be written there: making the
+// folder anew would leave a stranger in its place, and another one there is somebody else's.
+bool prj_in_place(const spfx_project *project);
 
 // Where the project's messages go. Errors sent there count for spfx_project_check.
 spfx_diag_sink prj_diag(const spfx_project *project);
@@ -265,6 +270,9 @@ const char *prj_keep_type(spfx_project *project, const char *type);
 // Reads type and ID from the text of a document, script or sidecar. Mistakes further down in a document whose
 // beginning is fine are not looked for.
 prj_identity prj_identify(spfx_project *project, const char *path, const void *text, size_t size);
+// The ID of a project with this in its project.toml, also if none is written there. False if it is no
+// project.
+bool prj_project_id(const prj_identity *found, spfx_id *out);
 // The ID of a file that has none written.
 spfx_id prj_derived_id(const spfx_project *project, const char *path);
 // The text with the file's ID written into it, in place of any other, and for a sidecar the size and hash of
@@ -475,7 +483,11 @@ size_t prj_settings_read_on(const tls_os *os, const char *program, char *out, si
 bool prj_settings_write_on(const tls_os *os, const char *program, const char *text, spfx_diag_sink diag);
 
 // The path of this project's own file in a folder of the user folder. False if there is no user folder.
-bool prj_user_file(spfx_project *project, const char *folder, const char *ending, char out[PRJ_USER_NAME]);
+bool prj_user_name(const spfx_project *project, const char *folder, const char *ending,
+                   char out[PRJ_USER_NAME]);
+// The same, but also false once the project's folder is gone: for files that say what is in that folder.
+bool prj_user_file(const spfx_project *project, const char *folder, const char *ending,
+                   char out[PRJ_USER_NAME]);
 
 // The manifest of a save, in the user folder, and the lock that goes with it.
 typedef struct prj_save_lock {
@@ -485,9 +497,9 @@ typedef struct prj_save_lock {
 // Whether a save of this project was cut off, or is going on in another program.
 bool prj_save_pending(spfx_project *project);
 // Waits a moment for another program that is saving this project. False, with a diagnostic, if that doesn't
-// end or there is no user folder.
+// end, there is no user folder or the project's own folder is gone.
 bool prj_save_lock_take(spfx_project *project, prj_save_lock *lock);
-// The same without a word.
+// The same without a word, and also for a project whose folder is gone.
 tls_os_status prj_save_lock_try(spfx_project *project, prj_save_lock *lock);
 void prj_save_lock_drop(spfx_project *project, prj_save_lock *lock);
 // Finishes a save that was cut off after it was decided. True if nothing is left to do.
@@ -498,7 +510,8 @@ void prj_sync_folder_of(spfx_project *project, const char *path);
 // Puts text into the backup folder. False, with a diagnostic, if that fails.
 bool prj_backup(spfx_project *project, const char *path, const void *text, size_t size);
 #define PRJ_BACKUP_PATH (TLS_PATH_MAX + 128)
-// The same without a word. target is where in the project it lies, or would have.
+// The same without a word. target is where in the project it lies, or would have. NOT_FOUND if the project's
+// folder is gone.
 tls_os_status prj_backup_as(spfx_project *project, const char *path, const void *text, size_t size,
                             char target[PRJ_BACKUP_PATH]);
 

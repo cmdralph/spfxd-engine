@@ -412,10 +412,8 @@ static void restore_list(spfx_project *project, prj_draft_named *list) {
 // could be kept. It holds no words: whoever made the project could have written them. And it carries the
 // number of the folder, so that one which came with a download means nothing here.
 static bool mark_name(const spfx_project *project, char out[64]) {
-  tls_os_info info;
-  if (project->os.info(project->os.user, project->root, "", &info) != TLS_OS_OK) return false;
-  SDL_snprintf(out, 64, ".spfx/unkept-%016llx", (unsigned long long)info.file);
-  return true;
+  SDL_snprintf(out, 64, ".spfx/unkept-%016llx", (unsigned long long)project->number);
+  return prj_in_place(project);
 }
 
 static void leave_mark(spfx_project *project, kept_state *state) {

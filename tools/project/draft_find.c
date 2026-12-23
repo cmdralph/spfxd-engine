@@ -60,7 +60,7 @@ bool prj_draft_name(spfx_project *project, bool beside, char out[PRJ_USER_NAME])
     if (project->os.random_u64(project->os.user, &number) != TLS_OS_OK) return false;
     SDL_snprintf(ending, sizeof(ending), "-%016llx" ENDING, (unsigned long long)number);
   }
-  return prj_user_file(project, FOLDER, ending, out);
+  return prj_user_name(project, FOLDER, ending, out);
 }
 
 // ---- The folder a list was written for ----
