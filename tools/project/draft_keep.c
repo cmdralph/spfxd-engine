@@ -149,7 +149,7 @@ static bool drop_old(const keeping *k) {
 static bool write_next(keeping *k, prj_draft *draft) {
   prj_draft_state *state = k->state;
   prj_draft_list next;
-  uint32_t turn = state->turn + (state->turn < UINT32_MAX); // Whose name is hostile, but names decide.
+  uint32_t turn = state->turn + 1; // After the highest one it lies apart, which does as well.
   if (!prj_draft_name(k->project, turn, &next) || !write_list(k, draft, &next)) return false;
   if (state->list.path[0]) BAS_PUSH(k->project->allocator, &state->old, state->list);
   state->list = next;

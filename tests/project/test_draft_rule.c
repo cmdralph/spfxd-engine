@@ -4,7 +4,8 @@
 #include "faulty_os.h"
 #include "project/draft_fixture.h"
 
-#define SECOND ((uint64_t)1000000000)
+#define SECOND   ((uint64_t)1000000000)
+#define OTHER_ID "1fv4dk79q9g9"
 
 // Two scenes in a folder that has the paths a/game and b/game: on two disks, or as `os` says otherwise.
 // Only a/game is there.
@@ -97,6 +98,23 @@ TEST(edits_on_a_disk_that_had_another_name_for_a_while_are_copied) {
   fixture_end(&f);
 }
 
+TEST(older_edits_that_were_saved_are_no_news) {
+  fixture f;
+  odd_os os;
+  two_places(&f, &os, "rule-no-news");
+  keep(&f, SCENE_ID, 7);
+  rename_in(&f, "a", "b");
+  go_to(&f, "b/game");
+  keep(&f, SCENE_ID, 9);
+  put(&f, ONE, HEAD "speed = 9\n");
+  rename_in(&f, "b", "a");
+  go_to(&f, "a/game");
+  CHECK(open_shows(&f, 7));
+  CHECK(!backed_up(&f, "speed = 9"));
+  CHECK(!said(&f, "project.kept-changes-aside"));
+  fixture_end(&f);
+}
+
 TEST(another_disk_with_the_name_of_this_one_does_not_hide_its_edits) {
   for (int project = 0; project < 2; project++) { // Whether there is another project on that disk.
     fixture f;
@@ -106,7 +124,7 @@ TEST(another_disk_with_the_name_of_this_one_does_not_hide_its_edits) {
     rename_in(&f, "a", "b");
     go_to(&f, "a/game");
     CHECK_INT(f.os.make_folders(f.os.user, f.root, ""), TLS_OS_OK);
-    if (project) put(&f, "project.toml", "spfx = \"project 1\"\nid = \"" TWO_ID "\"\nname = \"Other\"\n");
+    if (project) put(&f, "project.toml", "spfx = \"project 1\"\nid = \"" OTHER_ID "\"\nname = \"Other\"\n");
     go_to(&f, "b/game");
     CHECK(open_shows(&f, 7));
     CHECK(said(&f, "project.kept-changes"));
@@ -228,7 +246,7 @@ TEST(a_project_whose_id_changes_while_it_is_open_keeps_all_edits) {
     put(&f, TWO, TWO_HEAD "speed = 1\n");
     open_keeping(&f);
     set(&f, "speed", 7);
-    put(&f, "project.toml", "spfx = \"project 1\"\nid = \"" TWO_ID "\"\nname = \"Test\"\n");
+    put(&f, "project.toml", "spfx = \"project 1\"\nid = \"" OTHER_ID "\"\nname = \"Test\"\n");
     other = f;
     open_keeping(&other);
     CHECK(
@@ -253,7 +271,7 @@ TEST(messages_do_not_hide_edits_kept_under_another_id) {
   put(&f, TWO, TWO_HEAD "speed = 1\n");
   open_keeping(&f);
   set(&f, "speed", 7);
-  put(&f, "project.toml", "spfx = \"project 1\"\nid = \"" TWO_ID "\"\nname = \"Test\"\n");
+  put(&f, "project.toml", "spfx = \"project 1\"\nid = \"" OTHER_ID "\"\nname = \"Test\"\n");
   second = third = f;
   open_keeping(&second);
   open_keeping(&third);
@@ -265,6 +283,29 @@ TEST(messages_do_not_hide_edits_kept_under_another_id) {
   CHECK(open_shows(&f, 7));
   CHECK(said(&f, "project.kept-changes-closing"));
   CHECK(backed_up(&f, "speed = 5"));
+  fixture_end(&f);
+}
+
+// Whose turn is higher than that of any list which was read as this folder's own.
+TEST(a_list_that_was_left_alone_does_not_come_before_newer_ones) {
+  fixture f;
+  fixture_new(&f, "rule-left-alone");
+  put(&f, TWO, TWO_HEAD "speed = 1\n");
+  for (int i = 0; i < 3; i++) keep(&f, SCENE_ID, 5 + i);
+  // Another branch, in which the project has another ID and not that scene.
+  put(&f, "project.toml", "spfx = \"project 1\"\nid = \"" OTHER_ID "\"\nname = \"Test\"\n");
+  rename_in(&f, "game/" ONE, "away.toml");
+  open_keeping(&f);
+  CHECK(said(&f, "project.kept-changes-elsewhere"));
+  set_in(&f, TWO_ID, "speed", 3);
+  fixture_close(&f);
+  CHECK_INT(drafts(&f), 2);
+  rename_in(&f, "away.toml", "game/" ONE);
+  open_keeping(&f);
+  CHECK_INT(value_in(&f, TWO_ID, "speed"), 3);
+  CHECK_INT(value_of(&f, "speed"), 1);
+  CHECK(backed_up(&f, "speed = 7"));
+  CHECK(heard_words("because others come first"));
   fixture_end(&f);
 }
 
@@ -351,6 +392,33 @@ TEST(borrowed_edits_that_will_come_again_are_said) {
   CHECK(said(&f, "project.kept-changes-stale"));
   CHECK(heard_words(name));
   CHECK(heard_words("no longer needed")); // It may be the only copy that folder has.
+  fixture_end(&f);
+}
+
+TEST(an_empty_list_does_not_hide_that_another_one_is_not_named) {
+  fixture f, other;
+  fixture_new(&f, "rule-not-named");
+  keep(&f, SCENE_ID, 7);
+  replace_folder(&f, 1);
+  CHECK(open_shows(&f, 7));
+  CHECK(spfx_project_save(f.project));
+  fixture_close(&f); // Leaves an empty list, which names the borrowed one.
+  open_keeping(&f);
+  other = f;
+  open_keeping(&other);
+  put_bytes(f.root, ".spfx/backup", "not a folder", 12); // So that the edit goes into a list apart.
+  set(&other, "speed", 5);
+  fixture_close(&other);
+  fixture_close(&f);
+  drop(&f, ".spfx/backup");
+  odd_os os = {.held = ".apart"};
+  f.os = odd_os_table(&os);
+  CHECK(open_shows(&f, 5));
+  set(&f, "speed", 7); // Taken back.
+  fixture_close(&f);
+  CHECK(open_shows(&f, 7));
+  CHECK(!dirty(&f));
+  CHECK_STR(f.said, "");
   fixture_end(&f);
 }
 
@@ -514,17 +582,17 @@ TEST(edits_of_two_other_folders_are_not_mixed) {
   fixture_end(&f);
 }
 
-TEST(a_file_merged_with_kept_edits_is_not_taken_in_again) {
+TEST(a_file_that_refused_kept_edits_is_still_followed) {
   fixture f;
-  fixture_new(&f, "rule-hash");
+  fixture_new(&f, "rule-refused");
   keep(&f, SCENE_ID, 7);
-  put(&f, ONE, HEAD "speed = 1\nsize = 5\n");
-  CHECK(open_shows(&f, 7));
-  CHECK_INT(value_of(&f, "size"), 5);
-  const prj_file *file = prj_file_of(f.project, id_of(SCENE_ID));
-  const char *text = text_of(&f, ONE);
-  tls_sha256 hash = tls_sha256_of(text, strlen(text));
-  CHECK(!memcmp(&file->hash, &hash, sizeof(hash)));
+  put(&f, ONE, "spfx = \"prefab 1\"\nid = \"" SCENE_ID "\"\nspeed = 4\n"); // Now of another kind.
+  CHECK(open_shows(&f, 4));
+  CHECK(backed_up(&f, "speed = 7"));
+  put(&f, ONE, HEAD "speed = 1\n");
+  prj_sync(f.project, (const char *const[]){""}, 1);
+  spfx_project_update(f.project);
+  CHECK_INT(value_of(&f, "speed"), 1);
   fixture_end(&f);
 }
 
