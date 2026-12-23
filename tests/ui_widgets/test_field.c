@@ -61,7 +61,7 @@ TEST(a_field_reports_began_changed_and_committed) {
   CHECK(spfx_ui_is_editing(f.ui));
   press(&f, SPFX_UI_KEY_ENTER, 0);
   settle(&f);
-  CHECK_STR(a.name_story.text, "BC C K");
+  CHECK_STR(a.name_story.text, "BC C KE");
   CHECK(!spfx_ui_is_editing(f.ui));
   LACKS(&f, "focused"); // It was clicked into, so Enter gives the keys back.
   CHECK(a.stops > 0);
@@ -92,7 +92,7 @@ TEST(tab_to_a_field_selects_all_and_keeps_the_focus_after_enter) {
   press(&f, SPFX_UI_KEY_ENTER, 0);
   settle(&f);
   CHECK_STR(a.name, "new");
-  CHECK_STR(a.name_story.text, "BC K");
+  CHECK_STR(a.name_story.text, "BC KE");
   SEES(&f, "textfield \"Name\" value=\"new\" focused");
   ui_fixture_close(&f);
 }
@@ -235,6 +235,48 @@ TEST(a_performed_value_is_a_whole_edit) {
   CHECK(act(&f, "Name", SPFX_UI_ACT_SET_VALUE, "set by a test"));
   CHECK_STR(a.name, "set by "); // Cut to fit.
   CHECK_STR(a.name_story.text, "BCK");
+  ui_fixture_close(&f);
+}
+
+// Enter is told whether or not anything was changed, and no other way of ending an edit is taken for it.
+TEST(enter_is_told_apart_from_every_other_way_an_edit_ends) {
+  form a = {.name = "old"};
+  ui_fixture f;
+  open_form(&f, &a);
+  click(&f, "Name");
+  press(&f, SPFX_UI_KEY_ENTER, 0);
+  settle(&f);
+  CHECK_STR(a.name_story.text, "E");
+  a.name_story = (story){0};
+
+  click(&f, "Name");
+  nav(&f, SPFX_UI_NAV_ACCEPT); // A pad's accept is its Enter.
+  settle(&f);
+  CHECK_STR(a.name_story.text, "E");
+  a.name_story = (story){0};
+
+  click(&f, "Name");
+  write_text(&f, "a");
+  press(&f, SPFX_UI_KEY_TAB, 0);
+  settle(&f);
+  CHECK_STR(a.name_story.text, "BC K");
+  a.name_story = (story){0};
+
+  click(&f, "Name");
+  press(&f, SPFX_UI_KEY_ESCAPE, 0);
+  settle(&f);
+  click(&f, "Name");
+  write_text(&f, "b");
+  press(&f, SPFX_UI_KEY_ESCAPE, 0);
+  settle(&f);
+  CHECK_STR(a.name_story.text, "BC CX");
+  a.name_story = (story){0};
+
+  click(&f, "Name");
+  write_text(&f, "c");
+  click(&f, "Other");
+  CHECK(act(&f, "Name", SPFX_UI_ACT_SET_VALUE, "set")); // A tool sets a value; it presses nothing.
+  CHECK_STR(a.name_story.text, "BC K BCK");
   ui_fixture_close(&f);
 }
 

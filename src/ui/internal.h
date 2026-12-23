@@ -66,7 +66,9 @@ enum {
   UI_KEYS_Y = 4,        // Up and down.
   UI_KEYS_PAGES = 8,    // Home, End, Page Up and Page Down.
   UI_KEYS_TEXT = 16,    // Text, compositions, pastes and editing keys.
-  UI_KEYS_FIND = 32     // Typed characters, to find a row by name.
+  UI_KEYS_FIND = 32,    // Typed characters, to find a row by name.
+  // A field inside a row: up, down, the pages and Escape are its own too, so that the row never sees them.
+  UI_KEYS_ROW = 64
 };
 
 typedef enum ui_place { // Where a popup goes. The layout flips and clamps it to stay inside the surface.
@@ -96,6 +98,8 @@ typedef struct ui_decl {
   uint16_t actions;    // Bit 1 << spfx_ui_action for those it handles besides activate, focus, show and menu.
   bool no_tab;         // Focusable, but Tab passes it by: rows of a list.
   bool drags;          // Uses drags itself, so a finger moving on it doesn't scroll.
+  bool chevron;        // Opens and closes its row of a tree.
+  bool reachable;      // Disabled, but the focus can stand on it, to read why.
   bool context_menu;   // Takes secondary clicks.
   bool no_click_focus; // A press never gives it the focus, so the keyboard stays with a game being tuned.
   bool cancels;        // While it is edited, Escape goes to it, whatever has the focus.
@@ -275,6 +279,7 @@ struct ui_surface {
 
   // Set by each build for a row that is being dragged: Escape gives it up, and the cursor says whether the
   // place it is over takes it.
+  bool context_by_key; // This build's context request came from the Menu key or the pad.
   uint64_t carrying;
   uint8_t drag_cursor; // spfx_ui_cursor; 0: nothing is dragged.
 
@@ -428,6 +433,8 @@ ui_node *ui_context_target(const ui_surface *surface,
                            ui_node *hit);        // Innermost with a context menu, or NULL.
 void ui_hover(spfx_ui *ui, ui_surface *surface); // Finds `hot` and `over` in the current layout.
 
+// What a focused box does with keys; nothing while it is disabled or hidden. NULL is allowed.
+uint8_t ui_keys_of(const ui_node *focus);
 typedef enum ui_use { // What a key or pad press does, decided the same way when fed and when routed.
   UI_USE_NONE = 0,
   UI_USE_FOCUS,   // The focused box handles it itself.

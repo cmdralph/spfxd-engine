@@ -191,6 +191,12 @@ ui_node *ui_rows_open(spfx_ui *ui, const ui_rows *rows, int64_t row, spfx_ui_box
 bool ui_rows_show(ui_node *container, double height, int64_t row);
 // The row of the container, in the last build, that is the box `id` or holds it.
 ui_node *ui_rows_holding(const ui_surface *surface, const ui_node *container, uint64_t id);
+// The id of the row of a list or tree around the box being built, or 0.
+uint64_t ui_row_around(const spfx_ui *ui);
+// Gives the focus back to `row`, the one numbered `at`, if a field in it has been scrolled wholly out of
+// view.
+void ui_rows_leave(ui_surface *surface, const ui_node *container, const ui_node *row, int64_t at,
+                   double height);
 // Where Up, Down, Home, End and the page keys or the pad lead from `row`, or -1.
 int64_t ui_rows_step(const ui_rows *rows, const ui_node *container, const spfx_ui_event *event, int64_t row);
 // Starts a list just opened with its cursor on `row` and that row in view.

@@ -229,8 +229,8 @@ static void tree_input(spfx_ui *ui, ui_surface *s, ui_node *n, ui_tree_view *v) 
   int64_t near = v->rows.height > 0 ? llround(row_node->decl.at / v->rows.height) : 0;
   int64_t row = ui_tree_row_of(v->tree, row_node->decl.box.key, near);
   if (row < 0) return;
-  if (told != row_node) { // The chevron.
-    if (ui_signal_of(s, told).activated)
+  if (told != row_node) { // Of what a row holds, only the chevron is the tree's.
+    if (told->decl.chevron && ui_signal_of(s, told).activated)
       spfx_ui_tree_set_open(v->tree, v->tree->rows.items[row].node, !v->tree->rows.items[row].open);
     return;
   }
@@ -329,6 +329,7 @@ void spfx_ui_tree_begin(spfx_ui *ui, const char *name, spfx_ui_tree *tree, const
   }
   v->cursor = BAS_MAX(cursor, 0);
   if (v->anchor.held && count) ui_anchor_hold(&v->anchor, n, top_row(v), height);
+  if (held && cursor >= 0) ui_rows_leave(s, n, held, cursor, height);
   if (v->reveal && n->size[UI_Y] > 0) {
     ui_rows_show(n, height, v->reveal - 1);
     v->reveal = 0;
@@ -411,14 +412,16 @@ bool spfx_ui_tree_next(spfx_ui *ui, spfx_ui_tree_row *row) {
     float indent = (float)entry.depth * spfx_ui_points(ui, SPFX_UI_N_INDENT);
     ui_part(ui, (spfx_ui_box){.width = SPFX_UI_PT(indent)});
   }
-  spfx_ui_box chevron = {.id = "chevron", .width = SPFX_UI_TOKEN(MARK)};
+  spfx_ui_box chevron = {.id = "chevron", .width = SPFX_UI_TOKEN(MARK), .role = SPFX_UI_ROLE_HIDDEN};
   if (entry.has_children) {
     chevron.height = SPFX_UI_GROW;
     chevron.flags = SPFX_UI_CLICKABLE;
     chevron.style = SPFX_UI_STYLE_MUTED;
     chevron.icon = entry.open ? SPFX_UI_ICON_CHEVRON_DOWN : SPFX_UI_ICON_CHEVRON_RIGHT;
   }
-  ui_part(ui, chevron);
+  ui_node *mark = ui_open(ui, &chevron, UI_W_BOX, NULL);
+  if (mark->id) mark->decl.chevron = entry.has_children;
+  ui_close(ui);
   return true;
 }
 
