@@ -191,6 +191,31 @@ TEST(tried_values_of_several_things_go_together) {
   rig_end(&r);
 }
 
+static spfx_vec3 scale_of(rig *r, const char *object) {
+  spfx_property p;
+  select_only(r, object);
+  CHECK(property_of(r, "transform.scale", &p));
+  const spfx_vec3 *scale = ses_property_get(r->ses, &p, NULL);
+  return scale ? *scale : (spfx_vec3){0};
+}
+
+// The one that is shown is at the default already, which says nothing about the others.
+TEST(resetting_reaches_every_chosen_thing_while_playing) {
+  rig r;
+  start(&r, "reset-several");
+  play(&r);
+  spfx_property p;
+  select_only(&r, FOX);
+  CHECK(property_of(&r, "transform.scale", &p));
+  CHECK(ses_property_set(r.ses, &p, &(spfx_vec3){2, 1, 3}, SES_EDIT_DONE));
+  select_also(&r, ELM);
+  CHECK(ses_property_reset(r.ses, &p));
+  spfx_vec3 fox = scale_of(&r, FOX), elm = scale_of(&r, ELM);
+  CHECK(fox.x == 1 && fox.y == 1 && fox.z == 1);
+  CHECK(elm.x == 1 && elm.y == 1 && elm.z == 1);
+  rig_end(&r);
+}
+
 TEST(a_saved_reference_is_the_running_thing) {
   rig r;
   start(&r, "saved-reference");
