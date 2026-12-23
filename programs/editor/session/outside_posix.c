@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdlib.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -12,6 +13,11 @@ int ses_minute_now(void) {
   time_t now = time(NULL);
   struct tm local;
   return localtime_r(&now, &local) ? local.tm_hour * 60 + local.tm_min : -1;
+}
+
+const char *ses_wanted_editor(ses_session *ses) {
+  (void)ses;
+  return getenv("SPFX_EDITOR");
 }
 
 bool ses_start_program(const char *const *argv) {
