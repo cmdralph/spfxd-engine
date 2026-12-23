@@ -204,6 +204,11 @@ TEST(a_reference_that_the_game_changed_is_shown_by_name) {
   CHECK(desk_has(&d, "table/Other/other/saved"));
   CHECK(desk_shows(&d, "Signpost"));
   CHECK(desk_shows(&d, "nothing"));
+  // The scene still says Signpost when the game has removed it.
+  desk_do(&d, LOOK_DO_PAUSE);
+  spfx_despawn(ses_world(d.ses), desk_item(&d, "Signpost").entity);
+  redraw(&d);
+  CHECK(desk_shows(&d, "Signpost"));
   desk_close(&d);
 }
 

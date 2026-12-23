@@ -3,6 +3,7 @@
 
 #include <spfx/light.h>
 #include <spfx/transform.h>
+#include <stdlib.h>
 
 #define GUIDE_ID "3pm5q1nxw1rn"
 
@@ -191,6 +192,104 @@ TEST(tried_values_of_several_things_go_together) {
   rig_end(&r);
 }
 
+// A script's place in a thing has the name its file had when it got there, which may have changed since.
+TEST(one_script_in_two_things_is_one_value_whatever_its_places_are_called) {
+  rig r;
+  rig_start_with(&r, "slots",
+                 "\n[entity." FOX "]\nname = \"Fox\"\nscript.drift.source = \"@" WALKER
+                 " scripts/walker.luau\"\nscript.drift.speed = 3.0\n"
+                 "\n[entity." ELM "]\nname = \"Walker\"\nscript.walker.source = \"@" WALKER
+                 " scripts/walker.luau\"\nscript.walker.speed = 4.0\n");
+  rig_ready(&r);
+  rig_play(&r);
+  select_only(&r, FOX);
+  select_also(&r, ELM);
+  play(&r);
+  spfx_property p;
+  size_t at[4];
+  CHECK(property_of(&r, "script.walker.speed", &p));
+  double speed = 9;
+  CHECK(ses_property_set(r.ses, &p, &speed, SES_EDIT_DONE));
+  CHECK_INT(ses_property_tuned(r.ses, &p, at, 4), 2);
+  select_only(&r, FOX); // Alone it is called something else, and has its tried value all the same.
+  spfx_property own;
+  CHECK(property_of(&r, "script.drift.speed", &own));
+  CHECK_INT(ses_property_tuned(r.ses, &own, at, 4), 1);
+  CHECK_INT(ses_property_tuned(r.ses, &p, at, 4), 1);
+  select_also(&r, ELM);
+  CHECK(ses_property_keep(r.ses, &p));
+  CHECK_INT(spfx_tune_list(ses_inspector(r.ses), NULL, 0), 0);
+  ses_play_stop(r.ses);
+  char *text = scene_text(&r);
+  CHECK(text && strstr(text, "script.drift.speed = 9.0"));
+  CHECK(text && strstr(text, "script.walker.speed = 9.0"));
+  free(text);
+  rig_end(&r);
+}
+
+TEST(a_tried_value_says_whether_the_chosen_things_agree) {
+  rig r;
+  start(&r, "agree");
+  select_only(&r, FOX);
+  select_also(&r, ELM);
+  play(&r);
+  spfx_property p;
+  CHECK(property_of(&r, "script.walker.speed", &p));
+  CHECK(!ses_property_tuned_state(r.ses, &p).differ); // Nothing was tried.
+  try_speed(&r, 9);
+  CHECK(ses_property_tuned_state(r.ses, &p).differ); // They had 3 and 4.
+  CHECK(!ses_property_tuned_state(r.ses, &p).saved_is_another);
+  select_only(&r, ELM);
+  CHECK(!ses_property_tuned_state(r.ses, &p).differ);
+  // The game made 50 of the 4 that is saved, and then a person tried 8.
+  ses_property_discard(r.ses, &p);
+  spfx_world *world = ses_world(r.ses);
+  double fast = 50;
+  size_t count;
+  spfx_entity elm = ses_chosen(r.ses, &count)[0].entity;
+  memcpy((char *)spfx_edit(world, elm, p.type) + p.info->offset, &fast, sizeof(fast));
+  try_speed(&r, 8);
+  CHECK(ses_property_tuned_state(r.ses, &p).saved_is_another);
+  ses_play_stop(r.ses);
+  CHECK(property_of(&r, "script.walker.speed", &p));
+  CHECK(!ses_property_tuned_state(r.ses, &p).saved_is_another);
+  select_also(&r, FOX); // It has 9 left over, and the other one 8.
+  CHECK(ses_property_tuned_state(r.ses, &p).differ);
+  // One that nothing was tried on counts with what it has.
+  ses_tune_discard(r.ses, SPFX_TUNED_ALL);
+  select_only(&r, FOX);
+  play(&r);
+  try_speed(&r, 4);
+  ses_play_stop(r.ses);
+  select_also(&r, ELM);
+  CHECK(property_of(&r, "script.walker.speed", &p));
+  CHECK(!ses_property_tuned_state(r.ses, &p).differ); // It has 4 as well.
+  rig_end(&r);
+}
+
+TEST(a_change_ends_when_the_game_removes_a_thing_it_is_for) {
+  rig r;
+  start(&r, "removed");
+  select_only(&r, ELM);
+  select_also(&r, FOX);
+  play(&r);
+  spfx_property p;
+  CHECK(property_of(&r, "transform.position", &p));
+  CHECK(ses_property_set(r.ses, &p, &(spfx_vec3){5, 0, 0}, SES_EDIT_LIVE));
+  size_t count;
+  spfx_entity elm = ses_chosen(r.ses, &count)[0].entity;
+  CHECK_INT(count, 2);
+  spfx_despawn(ses_world(r.ses), elm);
+  rig_frames(&r, 3);
+  CHECK(!r.ses->live.on);
+  // What comes next is a change of its own: Escape goes back to where the drag had come.
+  CHECK(ses_property_set(r.ses, &p, &(spfx_vec3){9, 0, 0}, SES_EDIT_LIVE));
+  CHECK(ses_property_set(r.ses, &p, NULL, SES_EDIT_CANCEL));
+  const spfx_vec3 *now = ses_property_get(r.ses, &p, NULL);
+  CHECK_NEAR(now ? now->x : 0, 5, 0.5); // It goes on walking by itself.
+  rig_end(&r);
+}
+
 static spfx_vec3 scale_of(rig *r, const char *object) {
   spfx_property p;
   select_only(r, object);
@@ -229,6 +328,28 @@ TEST(a_saved_reference_is_the_running_thing) {
   CHECK(saved && spfx_alive(ses_world(r.ses), *saved));
   rig_frames(&r, 10);
   CHECK_NEAR(saved_number(&r, "script.guide.count"), 0, 0);
+  rig_end(&r);
+}
+
+TEST(a_saved_reference_keeps_its_name_when_the_game_removes_the_thing) {
+  rig r;
+  start(&r, "named");
+  select_only(&r, TREES);
+  play(&r);
+  spfx_property p;
+  CHECK(property_of(&r, "script.guide.follows", &p));
+  CHECK_STR(ses_property_saved_name(r.ses, &p, 0), "Fox");
+  CHECK(!ses_property_saved_name(r.ses, &p, 1));
+  spfx_entity fox = ses_entity(r.ses, item_of(FOX));
+  CHECK(spfx_alive(ses_world(r.ses), fox));
+  spfx_despawn(ses_world(r.ses), fox);
+  rig_frames(&r, 3);
+  CHECK(!spfx_alive(ses_world(r.ses), fox));
+  CHECK_STR(ses_property_saved_name(r.ses, &p, 0), "Fox");
+  ses_play_stop(r.ses);
+  CHECK_STR(ses_property_saved_name(r.ses, &p, 0), "Fox");
+  CHECK(property_of(&r, "script.guide.count", &p));
+  CHECK(!ses_property_saved_name(r.ses, &p, 0)); // No reference.
   rig_end(&r);
 }
 

@@ -35,7 +35,7 @@ static int printed(rig *r, const char *what, bool earlier, ses_problem *out) {
   size_t count = ses_problems(r->ses, all, 16);
   int found = 0;
   for (size_t i = 0; i < count && i < 16; i++)
-    if (all[i].severity == SPFX_NOTE && all[i].earlier == earlier && !strcmp(all[i].what, what)) {
+    if (all[i].printed && all[i].earlier == earlier && !strcmp(all[i].what, what)) {
       *out = all[i];
       found++;
     }
@@ -105,6 +105,51 @@ TEST(printed_lines_can_be_cleared_and_problems_stay) {
   rig_frames(&r, 5);
   CHECK_INT(printed(&r, "Step", false, &line), 1); // The game goes on printing.
   CHECK(line.count <= 6);
+  rig_end(&r);
+}
+
+static bool noted(rig *r, const char *what, ses_problem *out) {
+  ses_problem all[16];
+  size_t count = ses_problems(r->ses, all, 16);
+  for (size_t i = 0; i < count && i < 16; i++)
+    if (all[i].severity == SPFX_NOTE && !all[i].printed && !strcmp(all[i].what, what)) {
+      *out = all[i];
+      return true;
+    }
+  return false;
+}
+
+TEST(only_what_a_script_printed_is_a_printed_line) {
+  rig r;
+  start(&r, "printed-notes");
+  play(&r);
+  rig_frames(&r, 5);
+  spfx_diag_sink diag = ses_diag(r.ses);
+  diag.fn(diag.user, &(spfx_diag){.severity = SPFX_NOTE,
+                                  .code = "script.field-removed",
+                                  .message = "This field is gone.",
+                                  .hint = "Its values stay in the scene."});
+  diag.fn(diag.user, &(spfx_diag){.severity = SPFX_NOTE,
+                                  .code = "gfx.software-driver",
+                                  .message = "The processor draws the graphics, which is slow."});
+  ses_problem note, line;
+  CHECK(noted(&r, "This field is gone.", &note));
+  CHECK_STR(note.hint, "Its values stay in the scene.");
+  CHECK_INT(printed(&r, "This field is gone.", false, &line), 0);
+  ses_play_stop(r.ses);
+  play(&r); // It was about the play before, which is no longer spoken of but for what it printed.
+  CHECK(!noted(&r, "This field is gone.", &note));
+  CHECK_INT(printed(&r, "Good evening", true, &line), 1);
+  CHECK(noted(&r, "The processor draws the graphics, which is slow.", &note));
+  ses_play_stop(r.ses);
+  diag.fn(diag.user,
+          &(spfx_diag){.severity = SPFX_NOTE, .code = "save.backup", .message = "A copy was made."});
+  CHECK(ses_can_clear_notes(r.ses));
+  CHECK(ses_clear_notes(r.ses));
+  CHECK(!noted(&r, "A copy was made.", &note));
+  CHECK_INT(printed(&r, "Good evening", false, &line), 0);
+  CHECK(noted(&r, "The processor draws the graphics, which is slow.", &note)); // As true as before.
+  CHECK(!ses_can_clear_notes(r.ses));
   rig_end(&r);
 }
 

@@ -118,6 +118,44 @@ TEST(the_problem_after_a_solved_one_in_the_middle_is_next) {
   desk_close(&d);
 }
 
+// The scene's file is another one from now on: the first `from` in it became `to`.
+static void change_scene(desk *d, const char *from, const char *to) {
+  char file[1000];
+  snprintf(file, sizeof(file), "%s/scenes/dusk.scene.toml", d->root);
+  char *scene = SDL_LoadFile(file, NULL), *at = scene ? strstr(scene, from) : NULL;
+  CHECK(at != NULL);
+  if (at) {
+    size_t size = strlen(scene) + strlen(to) + 1;
+    char *text = SDL_malloc(size);
+    snprintf(text, size, "%.*s%s%s", (int)(at - scene), scene, to, at + strlen(from));
+    CHECK(SDL_SaveFile(file, text, strlen(text)));
+    SDL_free(text);
+  }
+  SDL_free(scene);
+}
+
+// A thing with two problems takes both of them along. The next one is what came after them, and not the first
+// of the list again.
+TEST(the_next_problem_is_right_when_several_go_at_once) {
+  desk d;
+  if (!desk_open(&d, "at-once", LOOK_BENCH, LOOK_LIGHT, 1)) return;
+  change_scene(&d, "name = \"Lantern\"\n", "name = \"Lantern\"\nlight.colour = 3\nlight.rnge = 3\n");
+  if (!desk_open_again(&d)) return;
+  lost(&d, "Problem C.");
+  redraw(&d);
+  CHECK_INT(d.look->trouble_count, 4);
+  for (int i = 0; i < 5 && strcmp(desk_chosen(&d), "Lantern") != 0; i++) next(&d);
+  CHECK_STR(desk_chosen(&d), "Lantern");
+  CHECK(d.look->problem_at > 0);
+  CHECK(ses_delete_selection(d.ses));
+  redraw(&d);
+  CHECK_INT(d.look->trouble_count, 2);
+  next(&d);
+  CHECK(d.look->problem_at < d.look->problem_count);
+  CHECK_STR(d.look->problems[d.look->problem_at].what, "Problem C.");
+  desk_close(&d);
+}
+
 TEST(the_closed_strip_says_what_is_wrong_with_what_was_gone_to) {
   desk d;
   if (!desk_open(&d, "closed", LOOK_BENCH, LOOK_LIGHT, 1)) return;
@@ -200,6 +238,31 @@ TEST(unfolding_the_tried_values_leaves_the_strip_closed) {
   look_set_way(d.look, LOOK_BENCH);
   redraw(&d);
   CHECK(!desk_has(&d, "strip/lines"));
+  desk_close(&d);
+}
+
+TEST(a_note_that_nobody_printed_is_a_sentence_with_its_hint) {
+  desk d;
+  if (!desk_open(&d, "note", LOOK_BENCH, LOOK_LIGHT, 1)) return;
+  char from[1000], to[1000];
+  snprintf(from, sizeof(from), "%s/art/coin.png", d.root);
+  snprintf(to, sizeof(to), "%s/art/gold.png", d.root);
+  CHECK(SDL_RenamePath(from, to)); // As in the file manager.
+  if (!desk_open_again(&d)) return;
+  desk_settle(&d);
+  bool found = false;
+  for (size_t i = 0; i < d.look->problem_count; i++)
+    found |= !strcmp(d.look->problems[i].where ? d.look->problems[i].where : "", "gold.png");
+  CHECK(found);
+  CHECK_INT(d.look->printed_count, 0);
+  CHECK(desk_press(&d, "strip/latest"));
+  desk_frames(&d, 4);
+  CHECK(desk_shows(&d, "1 problem")); // The signpost's, and no printed line.
+  CHECK(desk_shows(&d, "Saving moves its settings file too."));
+  CHECK(desk_press(&d, "latest/clear"));
+  desk_frames(&d, 4);
+  CHECK(!desk_shows(&d, "Saving moves its settings file too."));
+  CHECK(!desk_has(&d, "latest/clear"));
   desk_close(&d);
 }
 

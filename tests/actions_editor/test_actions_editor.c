@@ -471,7 +471,7 @@ static void everything(look_way way) {
   looking(&d);
   playing(&d, way);
   // These have tests of their own: test_ways.c keeps, discards, shows and fixes in all three,
-  // test_values.c goes back to the saved value, and test_scenes.c opens another scene.
+  // test_tried.c goes back to the saved value, and test_scenes.c opens another scene.
   static const look_do elsewhere[] = {LOOK_DO_KEEP,     LOOK_DO_DISCARD,     LOOK_DO_RESTORE,
                                       LOOK_DO_KEEP_ALL, LOOK_DO_DISCARD_ALL, LOOK_DO_GO,
                                       LOOK_DO_FIX,      LOOK_DO_OPEN_SCENE};
