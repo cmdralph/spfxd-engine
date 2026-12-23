@@ -53,7 +53,7 @@ static const look_action actions[LOOK_DO_COUNT] = {
     [LOOK_DO_ADD_PART] = {"add-part", "Add a component…", {{0, 'c'}}, false},
     [LOOK_DO_REMOVE_PART] = {"remove-part", "Remove the component", {{0}}, false},
     [LOOK_DO_OPEN_FILE] = {"open-file", "Open the script", {{0, 'e'}}, true},
-    [LOOK_DO_RESET] = {"reset", "Reset", {{0}}, false},
+    [LOOK_DO_RESET] = {"reset", "Reset", {{CMD, 'u'}}, true}, // look_value_ways asks for the key.
 
     [LOOK_DO_FRAME] = {"frame", "Show everything", {{0, 'f'}}, false},
     [LOOK_DO_HOME] = {"home", "Show what the game sees", {{SHIFT, 'f'}}, false},
@@ -231,6 +231,11 @@ static const char *why_not(const look *l, look_do what) {
   case LOOK_DO_DISCARD_ALL: return l->tried_count ? NULL : "Nothing was tried.";
   default: return NULL;
   }
+}
+
+const char *look_why_no_reset(const look *l, const look_prop *p) {
+  // What a running game has made of a value is known only once it is asked for (act.c).
+  return l->play == SES_EDITING && !p->set ? LOOK_IS_DEFAULT : NULL;
 }
 
 bool look_can(const look *l, look_do what, const char **why) {

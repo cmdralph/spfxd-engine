@@ -191,7 +191,7 @@ shown in the gallery.
 | Field | one line of text | empty with a hint, editing, refused with the reason under it |
 | Number | drag, type or calculate | set, default (muted), mixed ("—"), live, changed, at a limit; range line on hover |
 | Choice, Switch, Color, Asset | the other kinds of value | same height, edge and states as a number |
-| Property row | label, value, and what's special about it | default, set (dot before the label, click resets), changed, disabled with the reason |
+| Property row | label, value, and what's special about it | default, set (dot before the label; a click on it, ⌘U or the menu of the line resets), changed, disabled with the reason |
 | Section | one component and its fields | open, folded, "9 more"; at the right end "…", for a script "open" before it |
 | Outline row | one thing in the scene | kind icon, name, crossed eye, problem sign; selected, hovered from the scene, off itself, off through its parent, made by the game, being renamed, carried |
 | Name | what a thing is called, where it leads | the edge of a field when pointed at, a field while renaming; "Off" behind it; "…" at the end |

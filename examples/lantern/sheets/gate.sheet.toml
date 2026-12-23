@@ -1,14 +1,17 @@
 spfx = "sheet 1"
 id = "2g8e3m6n1r9z"
 
+# Opens with {} coins.
 [variable.1b5d9f3h7j1k] # coins_needed
 name = "coins_needed"
 value = 3
 
+# Sinks {} m into the ground.
 [variable.2c6e0g4j8k2m] # open_depth
 name = "open_depth"
 value = 3.0
 
+# Sinks at {} m/s.
 [variable.3d7f1h5k9m3n] # sink_speed
 name = "sink_speed"
 value = 2.0
@@ -16,10 +19,12 @@ value = 2.0
 [variable.4e8g2j6m0n4p] # open
 name = "open"
 value = false
+show = false
 
 [variable.5f9h3k7n1p5q] # closed_y
 name = "closed_y"
 value = 0.0
+show = false
 
 [row.6g0j4m8p2q6r] # start
 on = "start"
