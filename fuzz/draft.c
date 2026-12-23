@@ -4,6 +4,13 @@
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
+static void left_out(void *user, const prj_draft_item *item, const char *why) {
+  (void)user;
+  (void)item;
+  (void)why;
+  __builtin_trap(); // What was read can be written.
+}
+
 static void decode(const uint8_t *data, size_t size) {
   spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
   prj_draft draft;
@@ -14,7 +21,7 @@ static void decode(const uint8_t *data, size_t size) {
     if (tls_path_normalise(bas_str(path), normal) || strcmp(path, normal) != 0) __builtin_trap();
   }
   tls_os_data again;
-  prj_draft_encode(heap, &draft, &again);
+  prj_draft_encode(heap, &draft, &again, left_out, NULL);
   if (again.size != size || memcmp(again.bytes, data, size) != 0) __builtin_trap();
   tls_os_data_free(heap, &again);
   prj_draft_free(heap, &draft);

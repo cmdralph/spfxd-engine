@@ -414,7 +414,13 @@ typedef struct prj_draft {
   BAS_ARRAY(prj_draft_item) items;
 } prj_draft;
 
-void prj_draft_encode(spfx_allocator a, const prj_draft *draft, tls_os_data *out);
+// Told of each item that the list can't hold, with why: it ends a sentence that begins "Your unsaved changes
+// to X".
+typedef void (*prj_draft_left)(void *user, const prj_draft_item *item, const char *why);
+// Writes the list of every item it can hold and leaves out the others, so that what is written always reads
+// back.
+void prj_draft_encode(spfx_allocator a, const prj_draft *draft, tls_os_data *out, prj_draft_left left,
+                      void *user);
 // False if the bytes are not exactly one whole list with usable paths. Fuzzed.
 bool prj_draft_decode(spfx_allocator a, const void *data, size_t size, prj_draft *out);
 void prj_draft_free(spfx_allocator a, prj_draft *draft);
