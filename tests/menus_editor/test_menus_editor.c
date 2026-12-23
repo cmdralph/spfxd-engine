@@ -13,11 +13,22 @@ static const char *const thing_lines[] = {"Open fox.luau",
                                           "Order",
                                           "Bring Fox into view",
                                           "Delete"};
-static const char *const scene_lines[] = {
-    "Add something…", "Paste",         "Choose everything", "Find a thing",
-    "Undo",           "Redo",          "Show everything",   "Show what the game sees",
-    "Grid",           "Snap to steps", "3D view",           "Zoom",
-    "Another scene…", "Save",          "Arrangement"};
+static const char *const scene_lines[] = {"Add something…",
+                                          "Paste",
+                                          "Choose everything",
+                                          "Find a thing",
+                                          "Undo",
+                                          "Redo",
+                                          "Show everything",
+                                          "Show what the game sees",
+                                          "Grid",
+                                          "Snap to steps",
+                                          "3D view",
+                                          "Zoom",
+                                          "Another scene…",
+                                          "Save",
+                                          "Go back to the saved version",
+                                          "Arrangement"};
 
 static void check_lines(desk *d, const char *const *lines, size_t count) {
   spfx_rect before = {0}, now;
@@ -170,6 +181,36 @@ TEST(what_a_menu_cannot_do_says_why) {
   }
   close(&d);
   desk_close(&d);
+}
+
+// Keys without Ctrl or Cmd are the menu's as long as it is open, not the scene's behind it.
+TEST(an_open_menu_has_the_keyboard_to_itself) {
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    desk d;
+    if (!desk_open(&d, "keys", (look_way)way, LOOK_DARK, 1)) return;
+    desk_select(&d, "Fox");
+    size_t things = desk_things(&d);
+    double x = desk_number(&d, "transform.position");
+    spfx_vec2 origin = desk_place(&d, 0, 0);
+    float zoom = ses_view_zoom(d.ses);
+    desk_do(&d, LOOK_DO_MENU);
+    static const uint32_t keys[] = {SPFX_UI_KEY_DOWN,   SPFX_UI_KEY_DOWN,     SPFX_UI_KEY_UP, 'h', 'f', 'g',
+                                    SPFX_UI_KEY_DELETE, SPFX_UI_KEY_BACKSPACE};
+    for (size_t i = 0; i < LOOK_COUNT(keys); i++) desk_key(&d, 0, keys[i]);
+    desk_key(&d, SPFX_UI_MOD_SHIFT, SPFX_UI_KEY_RIGHT);
+    desk_frames(&d, 20);
+    CHECK(desk_has(&d, "Menu/Rename"));
+    CHECK_NEAR(desk_number(&d, "transform.position"), x, 1e-9);
+    CHECK_INT(desk_things(&d), things);
+    CHECK(!desk_row(&d, "Fox").off);
+    CHECK(!d.look->grid);
+    CHECK(ses_undo_label(d.ses) == NULL);
+    CHECK_NEAR(desk_place(&d, 0, 0).x, origin.x, 1e-3);
+    CHECK_NEAR(desk_place(&d, 0, 0).y, origin.y, 1e-3);
+    CHECK_NEAR(ses_view_zoom(d.ses), zoom, 1e-6);
+    close(&d);
+    desk_close(&d);
+  }
 }
 
 TEST(the_menu_of_several_is_about_all_of_them) {

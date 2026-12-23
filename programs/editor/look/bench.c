@@ -239,16 +239,12 @@ static void properties(look *l) {
     if (things)
       spfx_ui_label(l->ui, things == 1 ? "1 thing" : look_text(l, "%zu things", things),
                     &(spfx_ui_box){.id = "things", .style = SPFX_UI_STYLE_MUTED});
-    spfx_ui_label(
-        l->ui,
-        things ? "Choose something in the scene or in the outline to see its values."
-               : "Nothing is in this scene yet.",
-        &(spfx_ui_box){
-            .id = "how", .style = SPFX_UI_STYLE_MUTED, .flags = SPFX_UI_WRAP, .width = SPFX_UI_GROW});
+    if (things)
+      spfx_ui_label(
+          l->ui, "Choose something in the scene or in the outline to see its values.",
+          &(spfx_ui_box){
+              .id = "how", .style = SPFX_UI_STYLE_MUTED, .flags = SPFX_UI_WRAP, .width = SPFX_UI_GROW});
     look_start_with(l);
-    if (!things && l->play == SES_EDITING &&
-        spfx_ui_button(l->ui, "Add something", &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))
-      look_ask(l, LOOK_DO_ADD, 0);
     spfx_ui_end(l->ui);
   }
   for (size_t i = 0; i < l->section_count; i++) {

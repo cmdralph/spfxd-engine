@@ -107,6 +107,9 @@ void look_zoom(look *l) {
 }
 
 void look_start_with(look *l) {
+  if (l->node_count < 2 && look_can(l, LOOK_DO_ADD, NULL) &&
+      spfx_ui_button(l->ui, "Add something", &(spfx_ui_box){.id = "add first", .style = SPFX_UI_STYLE_LINK}))
+    look_ask(l, LOOK_DO_ADD, 0);
   ses_item player = ses_player(l->ses);
   ses_row row;
   if (!look_node_id(player) || !ses_row_of(l->ses, player, &row)) return;

@@ -58,7 +58,7 @@ void look_scene_name(look *l, float most) {
                                                        .open = open,
                                                        .lines = lines,
                                                        .empty = "This project has no scene yet.",
-                                                       .last = LOOK_DO_SAVE});
+                                                       .last = {LOOK_DO_SAVE, LOOK_DO_REVERT}});
   size_t count;
   const spfx_asset_info *all = chosen < 0 ? NULL : scenes(l, &count);
   if (!all || (size_t)chosen >= count) return;

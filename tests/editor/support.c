@@ -68,7 +68,7 @@ static bool open_there(desk *d, look_way way, look_shade shade) {
     test_fail(__FILE__, __LINE__, "the project in %s does not open", d->root);
     return false;
   }
-  d->look = look_create(&(look_desc){.session = d->ses, .way = way, .shade = shade});
+  d->look = look_create(&(look_desc){.session = d->ses, .way = way, .shade = shade, .kept = &d->kept});
   d->app = spfx_app_create(&(spfx_app_desc){.title = "Editor",
                                             .width = d->width,
                                             .height = d->height,
@@ -134,6 +134,7 @@ bool desk_open_sized(desk *d, const char *name, look_way way, int width, int hei
 bool desk_open_again(desk *d) {
   look_way way = look_get_way(d->look);
   look_shade shade = d->look->shade;
+  look_get_kept(d->look, &d->kept);
   desk_close(d);
   d->app = NULL;
   d->look = NULL;

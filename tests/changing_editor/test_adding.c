@@ -214,7 +214,9 @@ TEST(an_empty_scene_says_how_to_begin) {
     desk_do(&d, LOOK_DO_ALL);
     desk_do(&d, LOOK_DO_DELETE);
     CHECK_INT(desk_things(&d), 0);
+    if (way == LOOK_CANVAS) desk_do(&d, LOOK_DO_LIST);
     desk_frames(&d, 20);
+    CHECK(desk_shows(&d, "Nothing here yet."));
     desk_picture(&d, way == 0 ? "empty-canvas" : way == 1 ? "empty-bench" : "empty-pages");
     CHECK(desk_press(&d, "empty scene/Add something"));
     desk_frames(&d, 5);

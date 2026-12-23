@@ -21,7 +21,8 @@ Common rules are in `../design.md`. This file says only what is different here.
   * Right: undo, redo; 8; grid, magnet, the step (56, always there, muted and disabled while nothing snaps), 2D or 3D,
     zoom, "…" (the menu of the scene).
 * **Outline**, left, 232 (180 to 400). On top the filter field, always there, and +. Typing leaves only matching things
-  and their parents; the row of the first match lights up, and Enter chooses it. Right end of each row: the crossed eye
+  and their parents; the row of the first match lights up, and Enter chooses it and empties the
+  filter, so that it stands among its neighbours. Right end of each row: the crossed eye
   of what is off, then the sign of a problem, each in its own column of 22, so that they line up. While nothing is off
   and nothing is wrong the names have that room.
 * **Scene**, middle, takes what is left.

@@ -242,6 +242,19 @@ static void name_field(look *l) {
   spfx_ui_end(l->ui);
 }
 
+void look_list_empty(look *l) {
+  if (l->nodes[0].shown) return;
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "empty",
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .pad_x = LOOK_TOKEN(SPACE_M),
+                                      .width = SPFX_UI_GROW,
+                                      .height = LOOK_TOKEN(ROW_H)});
+  spfx_ui_label(l->ui, l->filter[0] ? "Nothing is called that." : "Nothing here yet.",
+                &(spfx_ui_box){.id = "words", .style = SPFX_UI_STYLE_MUTED});
+  spfx_ui_end(l->ui);
+}
+
 void look_outline(look *l, const spfx_ui_box *box) {
   spfx_ui_tree_model model = {.user = l,
                               .version = l->matched,
@@ -256,6 +269,7 @@ void look_outline(look *l, const spfx_ui_box *box) {
                               .no_find = true};
   uint64_t lit = look_lit(l);
   ses_item under = {0};
+  look_list_empty(l);
   spfx_ui_tree_begin(l->ui, "Outline", l->tree, &model, box);
   spfx_ui_tree_row row;
   while (spfx_ui_tree_next(l->ui, &row)) {
@@ -325,9 +339,12 @@ void look_filter(look *l) {
   }
   if (did & SPFX_UI_EDIT_ENTERED) {
     const look_node *first = l->filter[0] ? first_match(l, l->nodes) : NULL;
-    if (first) {
+    if (first) { // Found, so the list is whole again and shows it among its neighbours.
       l->wanted = first->row.item;
       look_ask(l, LOOK_DO_CHOOSE, 0);
+      l->filter[0] = 0;
+      l->finding = false;
+      did |= SPFX_UI_EDIT_CHANGED;
     }
   }
   if (!(did & (SPFX_UI_EDIT_CHANGED | SPFX_UI_EDIT_CANCELLED))) return;

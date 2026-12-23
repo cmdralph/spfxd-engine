@@ -48,7 +48,27 @@ static void next_problem(look *l) {
   if (to == l->problem_count) return;
   l->problem_open = (int)to + 1;
   l->seen_problem = l->problems[to].key;
-  if (ses_go_to_problem(l->ses, to)) show_chosen(l);
+  l->trouble_open = false;
+  const look_node *thing = look_node_of(l, look_node_id(l->problems[to].item));
+  if (thing) {
+    ses_select_item(l->ses, thing->row.item, SES_SELECT_ONLY);
+    show_chosen(l);
+  } else if (l->way == LOOK_BENCH) {
+    l->strip_open = true; // It is about a file. Opening that is for whoever has read what is wrong.
+  } else {
+    ses_select_none(l->ses);
+    l->trouble_open = l->way == LOOK_CANVAS;
+  }
+}
+
+// It asks nothing first, so it says how to take it back: what changed may well be out of sight.
+static void revert(look *l) {
+  look_rename_stop(l, false);
+  look_place_stop(l);
+  if (ses_revert(l->ses))
+    look_say(l, "%s is as it was saved. Undo brings your changes back.", ses_scene_name(l->ses));
+  else
+    look_say(l, "The saved version couldn't be read. The problems say why.");
 }
 
 static void play(look *l) {
@@ -158,6 +178,7 @@ static void do_it(look *l, look_do what, size_t index) {
   case LOOK_DO_SAVE:
     if (!ses_save(ses)) look_say(l, "It couldn't be saved. The problems say why.");
     break;
+  case LOOK_DO_REVERT: revert(l); break;
   case LOOK_DO_SCENES: open_list(l, LOOK_LIST_SCENES, (ses_item){0}); break;
   case LOOK_DO_OPEN_SCENE:
     if (l->wanted_scene.value == ses_scene(ses).value) { // Then it is the scene itself that is meant.
@@ -219,7 +240,10 @@ static void do_it(look *l, look_do what, size_t index) {
   case LOOK_DO_PROBLEM: next_problem(l); break;
   case LOOK_DO_GO:
     if (index < l->problem_count) l->seen_problem = l->problems[index].key;
-    if (ses_go_to_problem(ses, index)) show_chosen(l);
+    if (ses_go_to_problem(ses, index))
+      show_chosen(l);
+    else
+      look_say(l, "It couldn't be opened. The problems say why.");
     break;
   case LOOK_DO_FIX:
     ses_fix_problem(ses, index);
@@ -261,7 +285,9 @@ static void escape(look *l) {
     look_rename_stop(l, true);
   } else if (l->placing.name[0]) {
     look_place_stop(l);
-  } else if (l->finding) {
+  } else if (l->trouble_open) {
+    l->trouble_open = false;
+  } else if (l->finding || l->filter[0]) {
     l->finding = false;
     l->filter[0] = 0;
   } else if (l->outline_open) {

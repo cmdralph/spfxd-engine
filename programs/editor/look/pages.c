@@ -121,8 +121,11 @@ static void part_begin(look *l, const char *id, uint64_t key) {
 }
 
 static const char *what_it_is(look *l) {
+  size_t things = l->node_count - 1;
+  if (!l->chosen_count && !things) return look_text(l, "An empty scene of %s.", ses_project_name(l->ses));
   if (!l->chosen_count)
-    return look_text(l, "A scene of %s with %zu things in it.", ses_project_name(l->ses), l->node_count - 1);
+    return look_text(l, "A scene of %s with %s in it.", ses_project_name(l->ses),
+                     things == 1 ? "one thing" : look_text(l, "%zu things", things));
   if (l->chosen_count > 1) return "What they share. A change reaches all of them.";
   const char *kind = look_kind_word(l, l->chosen_row.kind), *text = NULL;
   for (size_t i = 0; i < l->section_count; i++)
@@ -311,8 +314,9 @@ static void page(look *l, bool below) {
   troubles(l);
   if (!l->chosen_count) {
     part_begin(l, "nothing", 0);
-    spfx_ui_label(l->ui, "Choose something in the scene, or in the list below it, to read about it here.",
-                  &(spfx_ui_box){.id = "how", .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP});
+    if (l->node_count > 1)
+      spfx_ui_label(l->ui, "Choose something in the scene, or in the list below it, to read about it here.",
+                    &(spfx_ui_box){.id = "how", .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP});
     look_start_with(l);
     spfx_ui_end(l->ui);
     lively(l);
@@ -519,6 +523,7 @@ static void things(look *l, float width, float height) {
                                       .pad_y = LOOK_TOKEN(SPACE_S),
                                       .width = SPFX_UI_GROW,
                                       .height = SPFX_UI_PT(height)});
+  look_list_empty(l);
   spfx_ui_list_begin(l->ui, "Everything in the scene",
                      &(spfx_ui_list_desc){.count = (int64_t)rows,
                                           .box = {.style = l->classes[LOOK_SIDE],

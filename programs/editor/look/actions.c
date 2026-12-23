@@ -28,6 +28,7 @@ static const look_action actions[LOOK_DO_COUNT] = {
     [LOOK_DO_UNDO] = {"undo", "Undo", {{CMD, 'z'}}, false},
     [LOOK_DO_REDO] = {"redo", "Redo", {REDO_KEYS}, false},
     [LOOK_DO_SAVE] = {"save", "Save", {{CMD, 's'}}, true},
+    [LOOK_DO_REVERT] = {"revert", "Go back to the saved version", {{0}}, false},
     [LOOK_DO_SCENES] = {"scenes", "Another scene…", {{CMD, 'o'}}, false},
     [LOOK_DO_OPEN_SCENE] = {"open-scene", "Open the scene", {{0}}, false},
 
@@ -181,6 +182,11 @@ static const char *why_not(const look *l, look_do what) {
   case LOOK_DO_UNDO: return ses_undo_label(l->ses) ? NULL : "There is nothing to take back.";
   case LOOK_DO_REDO: return ses_redo_label(l->ses) ? NULL : "There is nothing to do again.";
   case LOOK_DO_SAVE: return ses_unsaved(l->ses) ? NULL : "Everything is saved.";
+  case LOOK_DO_REVERT:
+    if (ses_can_revert(l->ses)) return NULL;
+    return ses_file_unsaved(l->ses, ses_scene(l->ses))
+               ? "It was never saved, so there is nothing to go back to."
+               : "This scene is as it was saved.";
   case LOOK_DO_RENAME: return !chosen ? CHOOSE_FIRST : chosen > 1 ? "Rename them one by one." : NULL;
   case LOOK_DO_PASTE: return ses_can_paste(l->ses) ? NULL : "Nothing was copied yet.";
   case LOOK_DO_ADD_INSIDE:

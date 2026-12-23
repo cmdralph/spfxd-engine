@@ -73,7 +73,6 @@ static int64_t rows(look *l, const look_pick_desc *d, const look_pick *all, cons
 }
 
 static void last(look *l, look_do what) {
-  spfx_ui_separator(l->ui);
   const char *words = look_words(l, what);
   const char *why = NULL, *keys = look_chord(l, what);
   bool can = look_can(l, what, &why);
@@ -144,7 +143,8 @@ int64_t look_pick_list(look *l, const look_pick_desc *d) {
     quiet_line(l, "none", count ? "Nothing is called that." : d->empty);
   if (take_first && kept) chosen = (int64_t)shown[0];
   if (d->below) quiet_line(l, "below", d->below);
-  if (d->last) last(l, d->last);
+  if (d->last[0]) spfx_ui_separator(l->ui);
+  for (size_t i = 0; i < LOOK_COUNT(d->last) && d->last[i]; i++) last(l, d->last[i]);
   bool let_go = d->carry && d->carry->on && !d->carry->held;
   if (chosen >= 0 || let_go) spfx_ui_popup_close(l->ui);
   spfx_ui_popup_end(l->ui);

@@ -126,6 +126,23 @@ static void changes(look *l) {
   l->low = fmaxf(l->low, MARGIN + PILL_H + 8 + spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui)).h);
 }
 
+// A script that can't be read, for example. What is wrong with a thing stands on its card.
+static void trouble(look *l) {
+  if (l->chosen_count) l->trouble_open = false;
+  size_t at = 0;
+  while (at < l->problem_count && l->problems[at].key != l->seen_problem) at++;
+  if (!l->trouble_open || at == l->problem_count) return;
+  spfx_ui_box box = floating(l, "trouble", "What is wrong", BAR_WIDE);
+  box.anchor = SPFX_UI_BOTTOM;
+  box.offset = (spfx_vec2){0, -(l->low + 8)};
+  box.pad_x = box.pad_y = LOOK_TOKEN(SPACE_M);
+  spfx_ui_begin(l->ui, &box);
+  look_problem(l, at, true);
+  spfx_ui_end(l->ui);
+  look_cover(l);
+  l->low += 8 + spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui)).h;
+}
+
 // ---- The outline ----
 
 // How many rows show below a node, or `most` if there are more, so that a large scene isn't counted.
@@ -241,6 +258,14 @@ static void place_card(look *l, uint64_t now, spfx_vec2 size) {
   }
 }
 
+// Its place is remembered as it was chosen, also in a larger window, and only shown further in. So it is back
+// where it was once there is room again.
+static spfx_vec2 in_view(const look *l, spfx_vec2 at) {
+  float edge = l->card.moved ? 0 : MARGIN, foot = l->card.moved ? 0 : 2 * MARGIN + PILL_H;
+  return (spfx_vec2){clamped(at.x, edge, fmaxf(l->scene.w - CARD_W - edge, edge)),
+                     clamped(at.y, edge, fmaxf(l->scene.h - l->card_size.y - foot, edge))};
+}
+
 static void card_head(look *l) {
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "head",
                                       .label = l->title,
@@ -262,13 +287,12 @@ static void card_head(look *l) {
   look_thing_more(l);
   spfx_ui_end(l->ui);
   spfx_ui_signal s = spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui));
-  if (s.pressed || name.pressed) l->card.grabbed = l->card.at;
+  if (s.pressed || name.pressed) l->card.grabbed = in_view(l, l->card.at);
   spfx_vec2 drag = name.dragging ? name.drag : s.drag; // The name moves the card like the rest of the header.
   if (s.dragging || name.dragging) {
     l->card.moved = true;
     l->card.most = 0;
-    l->card.at = (spfx_vec2){clamped(l->card.grabbed.x + drag.x, 0, l->scene.w - CARD_W),
-                             clamped(l->card.grabbed.y + drag.y, 0, l->scene.h - 48)};
+    l->card.at = in_view(l, (spfx_vec2){l->card.grabbed.x + drag.x, l->card.grabbed.y + drag.y});
   }
   if (s.double_clicked) l->card.moved = l->card.placed = false;
 }
@@ -285,7 +309,7 @@ static void card(look *l) {
 
   spfx_ui_box box = floating(l, "card", l->title, CARD_W);
   box.key = now;
-  box.offset = l->card.at;
+  box.offset = in_view(l, l->card.at);
   box.pad_x = box.pad_y = LOOK_TOKEN(SPACE_S);
   // Until its height is known it can't be placed, and while the thing is carried it would be in the way.
   bool cut_next = !known && l->card.most > 0; // It gets its height with the next frame.
@@ -344,8 +368,6 @@ static void card(look *l) {
   if (!grew) return;
   // Once more with the height it turned out to have, still inside the window.
   if (!known) l->card.placed = false;
-  if (!l->card.moved && r.h > 0)
-    l->card.at.y = clamped(l->card.at.y, MARGIN, l->scene.h - r.h - 2 * MARGIN - PILL_H);
   spfx_ui_invalidate(l->ui, l->screen);
 }
 
@@ -355,4 +377,5 @@ void look_canvas(look *l) {
   card(l);
   pill(l);
   changes(l);
+  trouble(l);
 }

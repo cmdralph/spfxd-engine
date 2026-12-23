@@ -18,6 +18,7 @@ typedef struct desk {
   int scale, width, height;
   int updates; // Since it was opened. Only every tenth is drawn, and what a test looks at.
   bool uncooked;
+  look_kept kept; // What the editor remembers from the last time.
   spfx_graphics graphics;
 } desk;
 
@@ -30,7 +31,8 @@ bool desk_open_on(desk *d, const char *name, look_way way, look_shade shade, int
 bool desk_open_uncooked(desk *d, const char *name, look_way way);
 // In a window of another size, light.
 bool desk_open_sized(desk *d, const char *name, look_way way, int width, int height);
-// Closes everything and opens the same folder once more, as on the next day.
+// Closes everything and opens the same folder once more, as on the next day. Another width and height may be
+// set before.
 bool desk_open_again(desk *d);
 void desk_close(desk *d);
 void desk_frames(desk *d, int count);

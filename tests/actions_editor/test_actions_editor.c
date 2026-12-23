@@ -240,11 +240,10 @@ static void choosing(desk *d, look_way way) {
   desk_key(d, 0, SPFX_UI_KEY_ENTER);
   desk_frames(d, 4);
   CHECK_STR(desk_chosen(d), "Well");
-  desk_key(d, SPFX_UI_MOD_PRIMARY, 'a');
-  desk_key(d, 0, SPFX_UI_KEY_BACKSPACE);
+  CHECK(!d->look->filter[0] && !d->look->finding); // Found, so the list is whole again.
   spfx_ui_focus(d->look->ui, (spfx_ui_id){0});
-  escape(d);
-  d->look->finding = d->look->outline_open = false;
+  if (way == LOOK_CANVAS) escape(d);
+  CHECK(!d->look->outline_open);
   desk_select(d, "Fox");
 }
 
@@ -406,6 +405,12 @@ static void looking(desk *d) {
 static void playing(desk *d, look_way way) {
   desk_select(d, "Fox");
   act(d, LOOK_DO_NUDGE);
+  CHECK(ses_unsaved(d->ses));
+  desk_do(d, LOOK_DO_SCENES);
+  did[LOOK_DO_REVERT] = true;
+  press_line(d, "all scenes/revert"); // Too rare for a key.
+  CHECK(!ses_unsaved(d->ses));
+  desk_do(d, LOOK_DO_UNDO);
   CHECK(ses_unsaved(d->ses));
   act(d, LOOK_DO_SAVE);
   CHECK(!ses_unsaved(d->ses));

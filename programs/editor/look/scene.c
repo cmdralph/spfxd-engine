@@ -75,10 +75,15 @@ static void read_trail(look *l, int run, trail *out, float k) {
 }
 
 static void read_markers(look *l, overlay *o, float k) {
-  size_t count = ses_view_markers(l->ses, NULL, 0);
-  o->markers = look_keep(l, (count + 1) * sizeof(*o->markers));
-  size_t got = ses_view_markers(l->ses, o->markers, count);
-  if (got < count) count = got;
+  // This goes through the whole scene, so it isn't asked for the count first unless there are more than
+  // before.
+  size_t count, room = l->marker_room;
+  for (;;) {
+    o->markers = look_keep(l, (room + 1) * sizeof(*o->markers));
+    count = ses_view_markers(l->ses, o->markers, room);
+    if (count <= room) break;
+    room = l->marker_room = count + count / 4;
+  }
   o->marker_size = spfx_ui_points(l->ui, SPFX_UI_N_MARK) - 2;
   o->lit = look_node_id(ses_hovered(l->ses));
   for (size_t i = 0; i < count; i++) {

@@ -102,6 +102,7 @@ static lines scene_lines(look *l) {
   gap(&m);
   line(&m, LOOK_DO_SCENES);
   line(&m, LOOK_DO_SAVE);
+  line(&m, LOOK_DO_REVERT);
   gap(&m);
   for (int way = 0; way < LOOK_WAYS; way++) {
     spfx_ui_menu_item *item = add(&ways, LOOK_DO_WAY, (size_t)way, names[way]);

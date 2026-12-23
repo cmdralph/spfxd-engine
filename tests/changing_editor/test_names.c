@@ -152,6 +152,37 @@ TEST(the_card_is_moved_by_its_name) {
   desk_close(&d);
 }
 
+// The place a person gave it is kept, and in a smaller window it is shown as far in as it has to be.
+TEST(a_card_comes_back_inside_a_smaller_window) {
+  desk d;
+  if (!open(&d, "smaller", LOOK_CANVAS)) return;
+  spfx_rect name, chosen, small, again;
+  if (!desk_find(&d, "card/head/name", &name) || !desk_find(&d, "card", &chosen)) return;
+  float x = name.x + 40, y = name.y + name.h / 2;
+  desk_drag(&d, x, y, x + 3000, y + 3000); // As far as it goes, which isn't out of the window.
+  desk_frames(&d, 5);
+  if (!desk_find(&d, "card", &chosen)) return;
+  CHECK_NEAR(chosen.x + chosen.w, 1440, 1);
+  CHECK_NEAR(chosen.y + chosen.h, 900, 1);
+  d.width = 900;
+  d.height = 700;
+  if (!desk_open_again(&d)) return;
+  desk_select(&d, "Hills");
+  desk_frames(&d, 5);
+  if (!desk_find(&d, "card", &small)) return;
+  CHECK_NEAR(small.x + small.w, 900, 1);
+  CHECK_NEAR(small.y + small.h, 700, 1);
+  d.width = 1440;
+  d.height = 900;
+  if (!desk_open_again(&d)) return;
+  desk_select(&d, "Hills");
+  desk_frames(&d, 5);
+  if (!desk_find(&d, "card", &again)) return;
+  CHECK_NEAR(again.x, chosen.x, 1);
+  CHECK_NEAR(again.y, chosen.y, 1);
+  desk_close(&d);
+}
+
 #define LONG "The very old and rather crooked signpost at the end of the long path to the well"
 
 TEST(long_names_push_nothing_out) {

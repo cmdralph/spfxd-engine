@@ -25,18 +25,21 @@ Common rules are in `../design.md`. This file says only what is different here.
     stepped. It is muted and needs no label: it runs.
 * **Card**, 304 wide, as high as its content, at most the window minus the pill. It never touches the outline of the
   thing it is about, with 12 points between them: where it stands above the thing it ends early and its values scroll,
-  also when a tried value adds a line. "All 32 values" stays in view under them. Its ground doesn't answer to the pointer. It opens on selection,
+  also when a tried value adds a line. "All 32 values" and "Add a component" stay in view under them. Its ground doesn't
+  answer to the pointer. It opens on selection,
   beside the thing or in a corner, wherever it hides least: each thing counts by how much of it would vanish,
   the chosen one and the last jump most, backdrops not at all. The middle counts against a place, because a card there
   cuts the picture in two. **The place is chosen once.** The card stays there while
   the same thing is chosen, while values change and while the game runs, because a hand goes back to where a thing was.
   Dragging its header moves it, and it opens there from then on, until a double click on the header sends it back.
+  In a smaller window it is shown as far in as it has to be, and back at its place once there is room again.
   Its ground takes the pointer: a click on it neither chooses nor lets go of anything in the scene.
   * Header, 32 high: kind icon, name (a click renames it), "Off" if it is, "…" for its menu. The rest of the header
     moves the card.
   * First the position, then the script's fields. Without a script, what was set of the thing's first component, such
     as a model's file. Every other component is one closed line, "Sprite, 4 set", with its own "…" once it is open.
-    Under the last one "Add a component". "All 32 values" opens everything.
+    The foot of the card, always in view, has "All 32 values" at the left, which opens everything, and "Add a
+    component" at the right.
 * **Outline**, a card of 264 at the left, 16 from both edges, by O or the pill. On top the filter, then as many rows as
   there are, at most down to 24 above the pill. Choosing something keeps it open. Escape or O closes it. ⌘F opens it with
   the keyboard in the filter. It stands before the card in the order of Tab.
@@ -75,7 +78,10 @@ one line of a menu and one small pin.
   chooses the thing, whose card has the problem with its ways out on top.
 * A sign keeps 4 points from the view's edges as long as its thing is in view, and lies over marks and outlines. More
   than 20 in view are only counted in the pill, or the scene would disappear behind them.
-* Problems with no place, or off the screen, are counted in the pill. F8 brings each into view.
+* Problems are counted in the pill. The number and F8 go to the next one: a thing is chosen and brought into view. What
+  has no thing, such as a script that can't be read, is said **over the pill**, 8 above it and as wide as the bar of
+  tried values: the sentence, what to do, the fix, and "Open fox.luau". It goes with Escape, with choosing something and
+  when it is solved. Going to a problem never starts another program; only "Open …" does.
 * A new problem opens nothing. The number in the pill turns to the colour of problems until it was looked at.
 
 ## Motion

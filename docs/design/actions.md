@@ -21,6 +21,7 @@ first."** goes before every other reason, and the actions marked ▶ also work w
 | `undo` | Undo: Move Fox | ⌘Z | Ctrl+Z | There is nothing to take back. |
 | `redo` | Redo: Move Fox | ⇧⌘Z | Ctrl+Y, Ctrl+Shift+Z | There is nothing to do again. |
 | `save` ▶ | Save | ⌘S | Ctrl+S | Everything is saved. |
+| `revert` | Go back to the saved version | | | This scene is as it was saved. / It was never saved, so there is nothing to go back to. |
 | `scenes` | Another scene… | ⌘O | Ctrl+O | |
 | `open-scene` | its name | | | |
 
@@ -86,14 +87,18 @@ first."** goes before every other reason, and the actions marked ▶ also work w
 
 Rules for keys:
 
-* A plain letter belongs to a field, a list that has the keyboard (it finds the next name with that letter) and the
-  running game, in this order, before it is a shortcut.
+* A plain letter belongs to a field and to the running game before it is a shortcut. A list of things that has the
+  keyboard leaves letters alone: ⌘F finds a name, and a letter that sometimes chose a thing and sometimes did something
+  would be learned by nobody.
 * While the game runs only the keys marked ▶ are the editor's. Every other key, also with Ctrl, goes to the game.
+* An open menu or list has every key without ⌘ or Ctrl to itself. Nothing behind it moves or goes.
+* With nothing chosen, the arrow keys move the keyboard's focus and say nothing.
 * Drop-downs, fields and dividers have their usual keys, which no shortcut takes away.
 * A shortcut is written as the system writes it, in the menu beside the words and at the end of a tooltip.
 
 **Turned down:** a command palette (a second list of the same things, and nothing here is more than one menu away),
-single letters for each kind of thing to add (nobody remembers them), Enter for renaming as in Finder (it brings into
+single letters for each kind of thing to add (nobody remembers them), a question at the start or before going back to
+the saved version (nothing is lost, so there is nothing to decide), Enter for renaming as in Finder (it brings into
 view what is chosen in a list), and a question before deleting (it undoes in one step).
 
 ## 2. Menus
@@ -143,6 +148,7 @@ Zoom                      ▸      Closer, Further away, Full size
 ────
 Another scene…            ⌘O
 Save                      ⌘S
+Go back to the saved version
 ────
 Arrangement               ▸      Canvas, Workbench, Pages, a check mark at the one that shows
 ```
@@ -156,6 +162,7 @@ Details:
   in its tooltip. Only "Open …" is left out, because a thing without a script has nothing to open.
 * A right button that is pressed and moved pans or turns the view. The menu opens when it is let go within 4 points of
   where it was pressed. In lists it opens on the press.
+* On macOS, Ctrl and a click is a secondary click, from the press to the release. A running game gets it as it is.
 * It opens at the pointer after a secondary click, below the button for "…", and below the thing for a key.
 * "…" at the end of a line says that a list or a click in the scene comes next.
 * Names in a menu line are cut after 24 characters.
@@ -163,14 +170,17 @@ Details:
 ## 3. The notice line
 
 One quiet sentence at the lower middle of the scene, for what a person couldn't know otherwise: why a key or a drop did
-nothing, and what a switched-on thing still waits for. It never asks anything and never reports a success that can be
-seen.
+nothing, what a switched-on thing still waits for, and how to take back something large that may lie out of sight. It
+never asks anything and never reports a success that can be seen.
 
 * Floating surface, `TEXT_M`, one line, 32 high, `SPACE_M` at both sides, at most as wide as the scene minus 2 × 16.
   16 above the lower edge of the scene; in Canvas 8 above the pill, or above the bar of tried values if that is open.
 * Fades in over 120 ms, stays 4 s, fades out over 120 ms. A new one takes its place at once. The next successful action,
   Escape, or playing takes it away. The pointer goes through it.
 * Its box has the sentence as its name, so a screen reader finds it.
+* **At the start**, if something isn't saved from last time: "Your changes from last time are here. They aren't saved
+  yet." It stays 8 s and also while a person already works, because whoever forgot them should read it once. Playing
+  takes it away. After that the dot beside the scene's name says it, as always.
 
 ## 4. Renaming in place
 
@@ -226,7 +236,8 @@ seen.
 
 * **In lists**: a crossed eye at the right end of the row and a muted name. What is off only because it lies in something
   that is off has the muted name and no eye. The eye is a button: a click switches the thing on again, "Switch on Fox".
-  A thing that is on shows nothing there, so a column of eyes doesn't stand beside every name.
+  A thing that is on shows nothing there, so a column of eyes doesn't stand beside every name. The click is about that
+  one thing and leaves what is chosen as it is.
 * **At the thing's name** (card, table, page): the word "Off" after the name, as a quiet button with the crossed eye.
   Off through a parent it is only text: "Off, because Coins is off".
 * **In the scene** it isn't drawn. A small crossed eye, half as strong as the marks of lights and cameras, stands where
@@ -241,9 +252,10 @@ seen.
 
 * **Dragging in a list** moves everything chosen. A line in the accent's colour shows between which rows it will land, a
   filled row that it goes into that one. A closed row opens after 600 ms, and the list scrolls at its edges. Escape
-  gives up. Where it can't go, there is no line, the pointer says no, and letting go says why in the notice line.
+  gives up. Where it can't go, there is no line and the pointer says no. If it isn't obvious why, the notice line says
+  it while the hand is still over that place, not only when it lets go.
 * **By keys**: ⌥↑ and ⌥↓ among its neighbours, ⌥→ into the one above it, ⌥← out, right behind what it lay in. The row
-  stays chosen and in view, and what it went into opens.
+  stays chosen and in view, and what it went into opens. Several with others between them stand together afterwards.
 * A thing keeps its place in the world. It is one step to undo, also for several things.
 * Several things that lie in different places can be dragged, not moved by key: "They lie in different places. Drag them
   instead."
@@ -260,6 +272,10 @@ seen.
 * Another scene opens at once, without a question: nothing is lost, and unsaved changes stay in the project until they
   are saved. It opens as it was left: chosen things aren't chosen any more, the view shows what the game's camera sees.
 * "Save" saves the whole project, because a change can touch several files.
+* **"Go back to the saved version"** stands right under "Save", in the list of scenes and in the menu of the scene. It
+  is about the open scene only. It has no key, because it is rare, and asks nothing, because it is one step that can be
+  undone. The notice line says so: "dusk is as it was saved. Undo brings your changes back."
+* Closing the editor asks nothing either. What isn't saved is there again at the next start, still unsaved.
 * Unsaved shows as a small dot after the scene's name, with "Changed and not saved yet" as its tooltip, and as
   "(unsaved)" in the window's title. The Workbench has room for the word instead of the dot.
 * A single scene: the list still opens and shows it, so that "Save" is always in the same place.
@@ -283,8 +299,9 @@ there is none, because X is always right and Y always up.
 ## 12. An empty scene, a full one, long names, small and large windows
 
 * **Nothing in the scene**: in the middle of it, on a floating surface, "Nothing is in this scene yet." and the main
-  button "Add something". The lists say "Nothing here yet." The first added thing takes both away.
-* **5,000 things**: the lists build only the rows in view, and nothing goes through all things unless the scene changed.
+  button "Add something". The lists say "Nothing here yet." where the first name would stand. The first added thing takes both
+  away.
+* **5,000 things**: the lists build only the rows in view, and go through all things only when the scene changed.
   Scrolling, choosing and tuning cost the same as in a small scene.
 * **80 characters**: a name is cut at its end with "…" and has all of it in its tooltip. The page's title wraps, at most
   three lines. Buttons at the right end of a row never move or shrink.

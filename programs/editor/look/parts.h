@@ -104,6 +104,7 @@ typedef enum look_do { // Everything a person can do here (actions.c, docs/desig
   LOOK_DO_UNDO,
   LOOK_DO_REDO,
   LOOK_DO_SAVE,
+  LOOK_DO_REVERT,
   LOOK_DO_SCENES,
   LOOK_DO_OPEN_SCENE, // The one in look.wanted_scene.
   // What is chosen.
@@ -326,7 +327,8 @@ struct look {
   uint64_t matched; // The version and the filter that `visible`, `shown` and `order` belong to.
   uint32_t *order;  // For every child its index, beside its siblings, the visible ones first.
   size_t match_room;
-  size_t matches; // How often all of them were gone through. For tests.
+  size_t marker_room; // How many marks of the scene there was room for the last time.
+  size_t matches;     // How often all of them were gone through. For tests.
   char *names;
   size_t names_used, names_room;
   spfx_ui_tree *tree;
@@ -360,6 +362,7 @@ struct look {
   int clicks;
   bool grid;
   uint64_t seen_problem; // The newest one a person has looked at.
+  bool trouble_open;     // Canvas: it is about a file, so it is said over the pill and not at a thing.
 
   // The arrangements' own.
   float side[LOOK_WAYS][2]; // Widths that a divider changes.
@@ -480,7 +483,7 @@ typedef struct look_pick_desc {
   size_t (*lines)(look *l, look_pick **out); // Only called while it is open.
   const char *above, *below;                 // Muted lines around it. NULL: none.
   const char *empty;                         // Instead of the lines, if there are none.
-  look_do last;                              // A button at its end.
+  look_do last[2];                           // Buttons at its end, below a line.
   look_carry *carry;                         // NULL: its lines can't be dragged.
 } look_pick_desc;
 
@@ -539,7 +542,8 @@ void look_history(look *l); // Undo and redo.
 // The magnet and the size of its steps. `always`: also while it is off, disabled.
 void look_snap(look *l, bool always);
 void look_snap_switch(look *l);
-// For when nothing is selected: a link to the thing a person plays.
+// For when nothing is selected: a link to the thing a person plays, or to adding something if there is
+// nothing.
 void look_start_with(look *l);
 
 // "Jump height 2.5 → 3.4", Keep, Discard.
@@ -551,6 +555,8 @@ void look_problem(look *l, size_t index, bool where);
 
 void look_outline_read(look *l);
 void look_outline(look *l, const spfx_ui_box *box);
+void look_list_empty(
+    look *l);              // Why no list of things has a row, where the first would be. Nothing if one has.
 void look_filter(look *l); // The field above it.
 const look_node *look_node_of(const look *l, uint64_t id);
 // The thing to light up in a list because the pointer is on it in the scene, or 0.

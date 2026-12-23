@@ -78,6 +78,41 @@ TEST(a_scene_that_went_missing_is_not_opened) {
   desk_close(&d);
 }
 
+TEST(a_scene_goes_back_to_what_was_saved) {
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    desk d;
+    if (!open_three(&d, "back", (look_way)way)) return;
+    desk_select(&d, "Fox");
+    size_t things = desk_things(&d);
+    double x = desk_number(&d, "transform.position");
+    desk_do(&d, LOOK_DO_SCENES);
+    CHECK(desk_press(&d, "all scenes/revert"));
+    CHECK(desk_has(&d, "all scenes")); // Nothing to go back from.
+    CHECK(ses_undo_label(d.ses) == NULL);
+    desk_key(&d, 0, SPFX_UI_KEY_ESCAPE);
+
+    desk_key(&d, SPFX_UI_MOD_SHIFT, SPFX_UI_KEY_RIGHT);
+    desk_do(&d, LOOK_DO_DUPLICATE);
+    CHECK(desk_things(&d) > things);
+    desk_do(&d, LOOK_DO_SCENES);
+    desk_frames(&d, 12);
+    desk_picture(&d, way == 0 ? "revert-canvas" : way == 1 ? "revert-bench" : "revert-pages");
+    CHECK(desk_press(&d, "all scenes/revert"));
+    desk_frames(&d, 5);
+    CHECK(!desk_has(&d, "all scenes"));
+    CHECK_INT(desk_things(&d), things);
+    CHECK(!ses_unsaved(d.ses));
+    CHECK(!desk_has(&d, "unsaved"));
+    CHECK(desk_shows(&d, "dusk is as it was saved. Undo brings your changes back."));
+    desk_do(&d, LOOK_DO_UNDO); // One step.
+    CHECK(desk_things(&d) > things);
+    CHECK(ses_unsaved(d.ses));
+    desk_select(&d, "Fox");
+    CHECK(desk_number(&d, "transform.position") > x);
+    desk_close(&d);
+  }
+}
+
 // ---- What is left from last time ----
 
 TEST(changes_from_last_time_are_pointed_out_once) {

@@ -54,7 +54,7 @@ Common rules are in `../design.md`. This file says only what is different here.
   worth knowing.
 * Several things: "3 coins", with what they share.
 * **Finding**: ⌘F, or "find a thing", opens a filter field on top of the index, 28 high, with the keyboard in it. The
-  index shows only what matches, without its parents and without indents. Enter goes to the page of the first match.
+  index shows only what matches, without its parents and without indents. Enter goes to the page of the first match and shows the whole index.
   Escape or emptying it brings back the whole index. At rest there is no field, because one page leads to the next.
 * **The index** is one stop for Tab. The arrow keys go to the entry above, below, left and right, Enter opens its page.
   Dragging an entry moves the thing, as in every list. A thing that is renamed there is a field in its place in the

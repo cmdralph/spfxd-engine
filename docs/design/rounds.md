@@ -44,3 +44,13 @@ Mockups don't count.
 | 2026-12-22 | Workbench, the outline | A box in a box around a lit row, and around a chosen one in high contrast | One, around the whole row |
 | 2026-12-22 | Workbench, a tried value | It began 9 points right of its title, and "Missing: well.gl..." was cut beside an empty column | One edge; the name uses the empty column |
 | 2026-12-22 | All three, a missing model | A dark yellow sign on a dark disc could not be seen in the light theme | A dark sign on a light disc in both |
+| 2026-12-23 | Workbench and Pages, adding a component | The list opened at a button far below the edge, so nothing seemed to happen | The button scrolls into view first, and the list opens once it rests |
+| 2026-12-23 | Canvas and Workbench, renaming | The field was half as wide as the name's row, and the page's title jumped | The field takes the whole row and has the height of the name |
+| 2026-12-23 | All three, the head of a thing | "…" stood at another edge than those of the components, and Redo touched Play | One right edge for all "…", and room before Play |
+| 2026-12-23 | All three, an 80-character name | It could have pushed "Off" and "…" out | It is cut in lists and at the card, and wraps on the page; the buttons keep their size |
+| 2026-12-23 | All three, an empty scene | The lists were blank, and the page asked to choose from a list with nothing in it | "Nothing here yet." where the first name would stand, and "Add something" on the page |
+| 2026-12-23 | Workbench, an empty scene | The same sentence stood twice | The middle of the scene says it, the table only has the link |
+| 2026-12-23 | Canvas, a script that can't be read | It was a number in the pill, and its words stood nowhere | They are said over the pill, with the way to the line |
+| 2026-12-23 | All three, finding a thing | After Enter the list still showed one row, and Escape let go of the thing | The list is whole again, with the thing among its neighbours |
+| 2026-12-23 | All three, a menu by keyboard | The arrow keys moved the thing behind the menu | They go through the menu |
+| 2026-12-23 | Canvas, a smaller window | A card put at the right lay outside of it | It is shown as far in as it has to be, and keeps its place for the large window |
