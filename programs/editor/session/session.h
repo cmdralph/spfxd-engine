@@ -169,7 +169,7 @@ bool ses_paste(ses_session *ses, const spfx_vec2 *pixel);
 
 // ---- Properties of the selection ----
 
-// Those of the thing selected last.
+// Those of the components that all selected things have, in the order of the one selected last.
 size_t ses_properties(ses_session *ses, spfx_property *out, size_t max);
 // The value in the edited scene, or in the running game while playing. `mixed`: selected things differ.
 const void *ses_property_get(ses_session *ses, const spfx_property *property, bool *mixed);
