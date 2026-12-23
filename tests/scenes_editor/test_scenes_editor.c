@@ -34,13 +34,17 @@ TEST(another_scene_opens_without_a_question) {
     desk_do(&d, LOOK_DO_DUPLICATE);
     size_t things = desk_things(&d);
     if (way == LOOK_PAGES) {
-      // On a thing's page the scene's name leads to the page of the scene, and there it opens the list.
+      // On a thing's page the scene's name leads to the page of the scene. There the name is the title, the
+      // other scenes are links, and the shortcut opens the list.
       CHECK(desk_press(&d, "scenes"));
       desk_frames(&d, 15);
       CHECK_INT(ses_selection(d.ses, NULL, 0), 0);
       CHECK(!desk_has(&d, "all scenes"));
+      CHECK(desk_has(&d, "others/cave"));
+      desk_do(&d, LOOK_DO_SCENES);
+    } else {
+      CHECK(desk_press(&d, "scenes"));
     }
-    CHECK(desk_press(&d, "scenes"));
     desk_frames(&d, 5);
     CHECK(desk_has(&d, "all scenes/cave"));
     CHECK(desk_has(&d, "all scenes/now")); // The check mark at the open one.
@@ -156,7 +160,7 @@ TEST(the_size_of_a_step_is_seen_and_changed) {
     char size[64], magnet[64];
     snprintf(size, sizeof(size), "%s/Size of a step", bars[way]);
     snprintf(magnet, sizeof(magnet), "%s/snap", bars[way]);
-    CHECK(desk_has(&d, size) == (way == LOOK_BENCH)); // It has the room, so nothing moves there.
+    CHECK(desk_has(&d, size) == (way != LOOK_CANVAS)); // They have the room, so nothing moves there.
     CHECK(desk_press(&d, magnet));
     desk_frames(&d, 4);
     CHECK_NEAR(ses_view_snap(d.ses), 1, 1e-6);
