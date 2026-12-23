@@ -410,14 +410,16 @@ static void notice(look *l) {
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,
                                       .pad_x = LOOK_TOKEN(SPACE_M),
-                                      .height = SPFX_UI_PT(NOTICE_H),
+                                      .pad_y = LOOK_TOKEN(SPACE_XS),
+                                      .height = {.kind = SPFX_UI_SIZE_FIT, .min = NOTICE_H},
                                       .width = {.kind = SPFX_UI_SIZE_FIT,
                                                 .max = fmaxf(l->scene.w - 2 * NOTICE_EDGE, 80)},
                                       .anchor = SPFX_UI_BOTTOM,
                                       .offset = {0, -fmaxf(l->low + 8, NOTICE_EDGE)},
                                       .fade = 1 - l->notice_shown,
                                       .flags = SPFX_UI_PASSTHROUGH});
-  spfx_ui_label(l->ui, text, &(spfx_ui_box){.id = "text"});
+  // What to do about it comes last, so a narrow scene must not cut it.
+  spfx_ui_label(l->ui, text, &(spfx_ui_box){.id = "text", .flags = SPFX_UI_WRAP});
   spfx_ui_end(l->ui);
 }
 
@@ -457,7 +459,7 @@ void look_scene(look *l, const spfx_ui_box *box) {
 }
 
 bool look_chosen_rect(look *l, spfx_rect *out) {
-  if (!l->chosen_count) return false;
+  if (!ses_selection(l->ses, NULL, 0)) return false; // As it is now, not as it was when the build began.
   float k = look_pixels_per_point(l);
   size_t count = ses_view_shapes(l->ses, NULL, 0);
   ses_outline_shape *shapes = look_keep(l, (count + 1) * sizeof(*shapes));

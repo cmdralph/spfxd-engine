@@ -121,7 +121,7 @@ static void greet(look *l) {
 static void say_what_came_back(look *l) {
   ses_back back = ses_came_back(l->ses);
   if (back == SES_BACK_FROM_WINDOW)
-    say_long(l, "The other window's unsaved changes are here now. Look them over, then save.");
+    say_long(l, "The other window's unsaved changes are here. Look them over, then save.");
   else if (back == SES_BACK_WITH_FILE)
     say_long(l, "A file is back, and with it your unsaved changes to it. Look them over, then save.");
 }

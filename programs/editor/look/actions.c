@@ -131,7 +131,11 @@ static const char *order_name(look *l, look_do what) {
 static const char *with_name(look *l, const char *format, const char *name, const char *otherwise) {
   const char *hole = strstr(format, "{}");
   if (!name || !hole) return otherwise;
-  return look_text(l, "%.*s%s%s", (int)(hole - format), format, name, hole + 2);
+  const char *rest = hole + 2, *more = "…";
+  size_t dots = strlen(more), letters = strlen(name);
+  // A name that is cut ends with it already.
+  if (!strcmp(rest, more) && letters >= dots && !strcmp(name + letters - dots, more)) rest += dots;
+  return look_text(l, "%.*s%s%s", (int)(hole - format), format, name, rest);
 }
 
 const char *look_words(look *l, look_do what) {

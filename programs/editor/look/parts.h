@@ -169,6 +169,9 @@ void look_unsaved_dot(look *l);               // Behind it. Nothing if everythin
 
 // ---- Names (name.c) ----
 
+#define LOOK_PAGE_LINE 1.5f  // How far apart the lines of a page are, times the size of the text.
+#define LOOK_NAME_H    42.0f // Where the name leads a page, also as a field, so that nothing moves.
+
 void look_rename(look *l);
 void look_rename_stop(look *l, bool by_key);
 void look_rename_act(look *l);  // Takes the new name, after the build.
@@ -219,8 +222,8 @@ void look_snap_by(look *l, float size); // Switches it on with steps of this siz
 // nothing.
 void look_start_with(look *l);
 
-// "Jump height 2.5 → 3.4", Keep, Discard.
-void look_change(look *l, size_t index, bool name);
+// "Jump height of Fox 2.5 → 3.4", Discard, Keep. Without "of Fox" while that alone is chosen.
+void look_change(look *l, size_t index);
 // The tooltips of "Keep" and "Discard" for a tuned property. `beside`: what it goes back to stands there.
 const char *look_keep_tip(look *l, const look_prop *p);
 const char *look_discard_tip(look *l, const look_prop *p, bool beside);

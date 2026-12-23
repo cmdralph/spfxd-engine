@@ -357,6 +357,7 @@ static void head(look *l) {
       l->strip_clear = true;
   } else {
     closed_words(l, row, shown, unseen);
+    if (shown) place(l, shown, (size_t)(shown - l->problems)); // "Expected an end" says nothing without it.
     if (shown && shown->fix && l->play == SES_EDITING &&
         spfx_ui_button(l->ui, shown->fix, &(spfx_ui_box){.id = "fix"}))
       look_ask(l, LOOK_DO_FIX, (size_t)(shown - l->problems));

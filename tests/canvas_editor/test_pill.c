@@ -1,5 +1,7 @@
 // Canvas: the pill, and the two bars that stand above it.
 #include "editor/support.h"
+
+#include "ui/internal.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>
 
@@ -201,5 +203,57 @@ TEST(tried_values_are_beside_their_fields_and_from_three_on_in_one_bar) {
   desk_frames(&d, 5);
   CHECK_INT(d.look->tried_count, 0);
   CHECK(!desk_has(&d, "changes"));
+  desk_close(&d);
+}
+
+static void check_line(desk *d, int line, const char *says) {
+  char path[80];
+  char row[32] = "changes/change"; // The first; "#1" is the second.
+  if (line > 1) snprintf(row, sizeof(row), "changes/change#%d", line - 1);
+  snprintf(path, sizeof(path), "%s/whose", row);
+  spfx_ui_id id = spfx_ui_find(d->look->ui, d->look->screen, path);
+  const ui_node *n = ui_find_node(d->look->ui, id.id, NULL);
+  if (!n) {
+    test_fail(__FILE__, __LINE__, "there is no %s", path);
+    return;
+  }
+  CHECK_STR(n->decl.box.text, says);
+  static const char *const in_order[] = {"whose", "before", "to", "now", "Discard", "Keep"};
+  float x = 0;
+  for (size_t i = 0; i < LOOK_COUNT(in_order); i++) {
+    snprintf(path, sizeof(path), "%s/%s", row, in_order[i]);
+    spfx_rect r = rect(d, path);
+    CHECK(r.w > 0 && r.x >= x - 0.5f);
+    id = spfx_ui_find(d->look->ui, d->look->screen, path);
+    n = ui_find_node(d->look->ui, id.id, NULL);
+    if (i && n) CHECK(r.w >= (float)n->fit[0] - 0.5f); // Only the name gives way.
+    x = r.x + r.w;
+  }
+  spfx_rect bar = rect(d, "changes");
+  CHECK(x <= bar.x + bar.w + 0.5f);
+}
+
+// Two coins have the same values, and a person has to know which of them "Keep" is about.
+TEST(a_tried_value_says_whose_it_is) {
+  desk d;
+  if (!desk_open_sized(&d, "pill-whose", LOOK_CANVAS, 900, 700)) return;
+  CHECK(ses_rename(d.ses, desk_item(&d, "High coin"), "The coin that lies highest of all of them"));
+  desk_select(&d, "Ledge coin");
+  desk_play(&d);
+  desk_type_number(&d, "card/script.coin.reach", "2");
+  desk_select(&d, "The coin that lies highest of all of them");
+  desk_type_number(&d, "card/script.coin.reach", "3");
+  desk_stop(&d);
+  ses_select_none(d.ses);
+  redraw(&d);
+  check_line(&d, 1, "Reach of Ledge coin");
+  check_line(&d, 2, "Reach of The coin that lies highest of all of them");
+  CHECK(rect(&d, "changes/change#1/Keep").y >
+        rect(&d, "changes/change/Keep").y + rect(&d, "changes/change/Keep").h + 2);
+  desk_picture(&d, "whose");
+  // The card's head says it for its own, so the other one is left, with its name.
+  desk_select(&d, "Ledge coin");
+  CHECK(!desk_has(&d, "changes/change#1"));
+  check_line(&d, 1, "Reach of The coin that lies highest of all of them");
   desk_close(&d);
 }

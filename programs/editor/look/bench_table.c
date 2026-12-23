@@ -12,14 +12,17 @@
 #define SLIM_OTHER 68.0f  // and the second column what a short value and its check mark take.
 
 typedef struct columns {
-  float label, other;
+  float label, now, other;
   spfx_ui_size pad; // Beside the words of the second column.
   float keep;       // The width of the check mark's button.
 } columns;
 
 static columns columns_of(float width) {
-  if (width < SLIM) return (columns){SLIM_LABEL, SLIM_OTHER, LOOK_TOKEN(SPACE_XS), KEEP_SLIM};
-  return (columns){floorf(width * 0.32f), floorf(width * 0.27f), LOOK_TOKEN(SPACE_S), KEEP_W};
+  if (width < SLIM)
+    return (columns){SLIM_LABEL, width - SLIM_LABEL - SLIM_OTHER, SLIM_OTHER, LOOK_TOKEN(SPACE_XS),
+                     KEEP_SLIM};
+  float label = floorf(width * 0.32f), other = floorf(width * 0.27f);
+  return (columns){label, width - label - other, other, LOOK_TOKEN(SPACE_S), KEEP_W};
 }
 
 // ---- Head ----
@@ -288,8 +291,16 @@ static float no_cell(const look *l, const look_prop *p) {
   return bare && p->p.info->count == 1 ? spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S) : 0;
 }
 
+// A place takes half of the empty second column while nobody plays and nothing is tried: three numbers with
+// their letters need it, and each gets as much room as one of two in the rows below, so that they line up.
+static bool goes_on(const look *l, const look_prop *p) {
+  return p->p.info->kind == SPFX_KIND_VEC3 && p->p.info->count == 1 && l->play == SES_EDITING &&
+         !l->tried_count;
+}
+
 static void table_row(look *l, size_t prop, columns c) {
   const look_prop *p = &l->props[prop];
+  bool wide = goes_on(l, p);
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = p->p.key,
                                       .label = p->p.label,
                                       .role = SPFX_UI_ROLE_GROUP,
@@ -311,12 +322,12 @@ static void table_row(look *l, size_t prop, columns c) {
                                       .key = look_chosen_key(l),
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,
-                                      .width = SPFX_UI_GROW});
+                                      .width = wide ? SPFX_UI_PT(c.now * 1.5f) : SPFX_UI_GROW});
   look_value(l, p, LOOK_IN_CELL);
   spfx_ui_end(l->ui);
   // While nothing stands there, the name of a file that is gone may use the empty column: it is what to look
   // for.
-  if (p->tuned || l->play != SES_EDITING || !look_file_gone(l, p)) other_cell(l, prop, c);
+  if (!wide && (p->tuned || l->play != SES_EDITING || !look_file_gone(l, p))) other_cell(l, prop, c);
   spfx_ui_end(l->ui);
   spfx_ui_separator(l->ui);
 }

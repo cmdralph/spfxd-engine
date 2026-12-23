@@ -219,8 +219,11 @@ const char *look_discard_tip(look *l, const look_prop *p, bool beside) {
                  : look_text(l, "Forget the tried value: %s", p->other);
 }
 
-void look_change(look *l, size_t index, bool name) {
+#define WHOSE_LEAST 120.0f
+
+void look_change(look *l, size_t index) {
   const look_tried *c = &l->tried[index];
+  const char *whose = look_text(l, "%s of %s", c->label, c->thing);
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "change",
                                       .key = index + 1,
                                       .label = c->label,
@@ -229,8 +232,13 @@ void look_change(look *l, size_t index, bool name) {
                                       .gap = LOOK_TOKEN(SPACE_S),
                                       .width = SPFX_UI_GROW,
                                       .height = LOOK_TOKEN(ROW_H)});
-  if (name)
-    spfx_ui_label(l->ui, c->label, &(spfx_ui_box){.tip = look_text(l, "%s of %s", c->label, c->thing)});
+  // Two coins have the same values. Only of the one thing that is chosen the card's head says whose they are.
+  bool known = (c->row && l->chosen_count == 1) || !c->thing[0];
+  // It has the room that the numbers leave, so that a long name is cut and never they.
+  spfx_ui_label(l->ui, known ? c->label : whose,
+                &(spfx_ui_box){.id = "whose",
+                               .tip = whose,
+                               .width = {.kind = SPFX_UI_SIZE_GROW, .value = 1, .min = WHOSE_LEAST}});
   spfx_ui_label(l->ui, c->before,
                 &(spfx_ui_box){.id = "before", .style = SPFX_UI_STYLE_MUTED, .flags = SPFX_UI_TABULAR});
   spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "to",
@@ -239,7 +247,6 @@ void look_change(look *l, size_t index, bool name) {
                                      .role = SPFX_UI_ROLE_HIDDEN});
   spfx_ui_label(l->ui, c->now,
                 &(spfx_ui_box){.id = "now", .style = SPFX_UI_STYLE_CHANGED, .flags = SPFX_UI_TABULAR});
-  look_space(l);
   if (spfx_ui_button(l->ui, "Discard", &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET}))
     look_ask(l, LOOK_DO_DISCARD, index);
   if (spfx_ui_button(l->ui, "Keep",
@@ -253,6 +260,8 @@ void look_change(look *l, size_t index, bool name) {
 
 void look_problem(look *l, size_t index, bool where) {
   const ses_problem *p = &l->problems[index];
+  // On a page it is read like everything around it, also like the shorter lines about the other problems.
+  float size = l->way == LOOK_PAGES ? look_prose_size(l) : 0;
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "problem",
                                       .key = p->key,
                                       .label = p->what,
@@ -262,15 +271,19 @@ void look_problem(look *l, size_t index, bool where) {
   spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "sign",
                                      .icon = SPFX_UI_ICON_PROBLEM,
                                      .style = l->classes[LOOK_ALARM],
-                                     .role = SPFX_UI_ROLE_HIDDEN});
+                                     .role = SPFX_UI_ROLE_HIDDEN,
+                                     .height = {.kind = SPFX_UI_SIZE_FIT, .min = size * LOOK_PAGE_LINE}});
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "words", .width = SPFX_UI_GROW, .gap = LOOK_TOKEN(SPACE_XS)});
-  spfx_ui_label(l->ui, p->count > 1 ? look_text(l, "%s (× %d)", p->what, p->count) : p->what,
-                &(spfx_ui_box){.id = "what", .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP});
+  spfx_ui_label(
+      l->ui, p->count > 1 ? look_text(l, "%s (× %d)", p->what, p->count) : p->what,
+      &(spfx_ui_box){.id = "what", .text_size = size, .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP});
   if (p->hint)
-    spfx_ui_label(
-        l->ui, p->hint,
-        &(spfx_ui_box){
-            .id = "hint", .style = SPFX_UI_STYLE_MUTED, .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP});
+    spfx_ui_label(l->ui, p->hint,
+                  &(spfx_ui_box){.id = "hint",
+                                 .style = SPFX_UI_STYLE_MUTED,
+                                 .text_size = size,
+                                 .width = SPFX_UI_GROW,
+                                 .flags = SPFX_UI_WRAP});
   bool named = p->where && p->where[0]; // What is missing altogether is nowhere to go to.
   bool goes = where && named && p->goes;
   const look_node *thing = look_node_of(l, look_node_id(p->item));
@@ -286,7 +299,10 @@ void look_problem(look *l, size_t index, bool where) {
     if (p->fix && spfx_ui_button(l->ui, p->fix, &(spfx_ui_box){.id = "fix"})) look_ask(l, LOOK_DO_FIX, index);
     // Alone, it is one more line of the words above it: it begins where they do and is as high.
     spfx_ui_box go = {.id = "go", .style = p->fix ? SPFX_UI_STYLE_QUIET : SPFX_UI_STYLE_LINK};
-    if (!p->fix) go.height = SPFX_UI_PT(18);
+    if (!p->fix) {
+      go.height = SPFX_UI_PT(size > 0 ? 21 : 18);
+      go.text_size = size;
+    }
     if (goes && spfx_ui_button(l->ui, name, &go)) look_ask(l, LOOK_DO_GO, index);
     spfx_ui_end(l->ui);
   }

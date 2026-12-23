@@ -210,3 +210,26 @@ TEST(long_names_push_nothing_out) {
     desk_close(&d);
   }
 }
+
+// A page has the room to type a long name in the size in which it is read, in a narrow window too.
+TEST(a_name_is_typed_over_the_whole_line_of_a_page) {
+  static const int widths[] = {900, 1440};
+  for (size_t i = 0; i < LOOK_COUNT(widths); i++) {
+    desk d;
+    if (!desk_open_sized(&d, "page-name", LOOK_PAGES, widths[i], 700)) return;
+    desk_select(&d, "Well");
+    spfx_rect name, below, field, more, after;
+    CHECK(desk_find(&d, "page/title/name", &name) && desk_find(&d, "page/top/what", &below));
+    desk_do(&d, LOOK_DO_RENAME);
+    desk_frames(&d, 10);
+    if (desk_find(&d, "page/title/rename", &field) && desk_find(&d, "page/title/more", &more)) {
+      CHECK_NEAR(field.x, name.x, 0.5);
+      CHECK_NEAR(field.w, name.w, 0.5);
+      CHECK(field.x + field.w <= more.x);
+      CHECK_NEAR(field.h, name.h, 4);
+    }
+    if (desk_find(&d, "page/top/what", &after)) CHECK_NEAR(after.y, below.y, 0.5); // Nothing moves.
+    desk_picture(&d, widths[i] == 900 ? "page-name-900" : "page-name-1440");
+    desk_close(&d);
+  }
+}

@@ -55,7 +55,8 @@ Common rules are in `../design.md`. This file says only what is different here.
 * **Outline**, a card of 264 at the left, 16 from both edges, by O or the pill. On top the filter, then as many rows as
   there are, at most down to 24 above the pill. Choosing something keeps it open. Escape or O closes it. ⌘F opens it with
   the keyboard in the filter. It stands before the card in the order of Tab. F brings things into the part of the scene
-  that the open outline leaves free.
+  that the open outline leaves free. Choosing a thing in it does so without zooming (`../design.md`, section
+  4), and the card comes once the view has arrived, or it could lie over the thing.
 * **Add** opens above its button in the pill, the **scenes** above the scene's name, both as a pick list.
 * Several things selected: one card with what they share, beside their common outline.
 
@@ -87,9 +88,10 @@ one line of a menu and one small pin.
 * While the game runs the card stays where it is and shows running values.
 * A changed value says so under its own field: "Was 2.5 m, Keep, Discard", and after Stop "Tried 3.4 m, Keep, Discard".
   With several things chosen that don't agree it is "Was —" and "Tried —". Changes the open card doesn't show gather
-  in **one bar** of 440 above the pill, one line each. From three on it folds to "3 values tried", Discard all, Keep all,
-  and opens on click. Then it has every one of them, also those the card shows, so that "Keep all" means the number
-  beside it.
+  in **one bar** of 440 above the pill, one line each, `SPACE_XS` apart, "Reach of High coin 0.9 > 2". Only what
+  belongs to the one thing that is chosen goes without its name, and a line without the room cuts the name, never a
+  number. From three on it folds to "3 values tried", Discard all, Keep all, and opens on click. Then it has every one
+  of them, also those the card shows, so that "Keep all" means the number beside it.
 * A problem with a thing shows **at the thing**: a sign of 18 on a disc of 24 in the colour of problems, at the
   upper right of the thing: its middle on the oval that fills the thing's bounds, halfway between top and right. Pictures
   are most often empty at their corners (a glow, a tree, a fox), and a sign there hangs in the air and seems to belong to

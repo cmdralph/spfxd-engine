@@ -88,14 +88,17 @@ TEST(a_link_makes_its_line_no_higher_and_two_scripts_are_both_named) {
   desk_close(&d);
 }
 
-TEST(of_several_things_it_speaks_of_them) {
+// The sentences come from the scripts, which say them of one thing: "Turns through 8 pictures a second."
+TEST(of_several_things_it_speaks_of_each_of_them) {
   desk d;
   if (!desk_open(&d, "them", LOOK_PAGES, LOOK_LIGHT, 1)) return;
   pages_choose_two(&d, "Ledge coin", "Path coin");
   says(&d, "2 things");
-  says(&d, "Where they are");
-  says(&d, "What they do");
-  says(&d, "How they look");
+  says(&d, "Where each is");
+  CHECK(desk_has(&d, "page/Stands") && !desk_has(&d, "page/Stand"));
+  says(&d, "What each does");
+  CHECK(desk_has(&d, "page/Turns"));
+  says(&d, "How each looks");
   says(&d, "What you can do with them");
   CHECK(!desk_shows(&d, "What is in it"));
   CHECK(!desk_shows(&d, "What you can do with it"));
@@ -477,7 +480,7 @@ TEST(a_problem_about_a_file_can_be_read_however_far_down_the_list_it_is) {
 // It stands at the top of the page of its thing, which may be scrolled down and doesn't change.
 TEST(going_to_a_problem_brings_it_into_view_on_the_page_that_is_open) {
   desk d;
-  if (!desk_open_sized(&d, "wrong-up", LOOK_PAGES, 900, 700)) return;
+  if (!desk_open_sized(&d, "wrong-up", LOOK_PAGES, 890, 700)) return;
   desk_select(&d, "Signpost");
   spfx_rect trouble = {0}, page = {0};
   CHECK(desk_find(&d, "page", &page));
@@ -496,10 +499,10 @@ TEST(going_to_a_problem_brings_it_into_view_on_the_page_that_is_open) {
   desk_close(&d);
 }
 
-// So low a window that what is wrong lies below the end of the scene's page.
+// So low a page that what is wrong lies below the end of the scene's page.
 TEST(going_to_a_problem_about_a_file_brings_it_into_view) {
   desk d;
-  if (!desk_open_sized(&d, "wrong-down", LOOK_PAGES, 900, 700)) return;
+  if (!desk_open_sized(&d, "wrong-down", LOOK_PAGES, 890, 700)) return;
   break_scripts(&d);
   if (!desk_open_again(&d)) return;
   spfx_rect full = {0}, page = {0};
@@ -513,6 +516,25 @@ TEST(going_to_a_problem_about_a_file_brings_it_into_view) {
     CHECK(desk_find(&d, "wrong/problem", &full));
     CHECK(full.h > 0 && full.y >= page.y && full.y + full.h <= page.y + page.h);
   }
+  desk_close(&d);
+}
+
+// It says more than the lines around it, so it must not be smaller than they are.
+TEST(the_problem_that_was_gone_to_is_as_large_as_the_others) {
+  desk d;
+  if (!desk_open(&d, "wrong-size", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  break_scripts(&d);
+  if (!desk_open_again(&d)) return;
+  for (int i = 0; i < 2; i++) {
+    desk_do(&d, LOOK_DO_PROBLEM);
+    desk_frames(&d, 20);
+  }
+  spfx_rect sign = {0}, what = {0};
+  CHECK(desk_find(&d, "wrong/problem/sign", &sign) && desk_find(&d, "wrong/problem/what", &what));
+  float line = LOOK_PAGE_LINE * look_prose_size(d.look);
+  CHECK_NEAR(what.h, line, 1);
+  CHECK_NEAR(sign.y + sign.h / 2, what.y + line / 2, 0.6);
+  desk_picture(&d, "wrong-size");
   desk_close(&d);
 }
 

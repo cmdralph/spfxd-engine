@@ -47,10 +47,10 @@ Common rules are in `../design.md`. This file says only what is different here.
     At its right end "open" for a script, and "…".
   * The last row of the table is "Add a component", as high as any row, with a plus where a section has its icon.
 * **Strip**, bottom, 26 high when closed. From the left: the sign and "3 problems", a hairline, the latest problem in
-  one line, and at the right end its fix and the arrow that opens it. Only the sign and
-  the number have the problem colour, until they were looked at; a single problem has no number, so then the sentence
-  has it. It opens to 180 (100 to
-  half the window) as a list with the newest on top. Two kinds of rows on the same three edges:
+  one line, and at the right end its place as a link ("fox.luau, line 139"), its fix and the arrow that opens it. Only
+  the sign and the number have the problem colour, until they were looked at; a single problem has no number, so then
+  the sentence has it. It opens to 180 (100 to half the window) as a list with the newest on top. Two kinds of rows on
+  the same three edges:
   * A problem takes two rows of 22: its sign, the sentence, and at the right end, in `TEXT_S`, the place ("dusk,
     Signpost") as a link; under the sentence, muted, what to do, and behind it the fix. A long sentence is cut, with all
     of it in the tooltip. Without anything to do there is no second row.
@@ -106,6 +106,9 @@ hairlines, no shadows, corners of 4 on controls and none on panels.
 * Properties narrower than 300: the labels have 96 and the second column 68, instead of 32% and 27% of the width; the
   room beside the words of that column is 4 instead of 8, and the check mark's button 18 instead of 22 wide. So a value
   still has its unit beside it.
+* While nobody plays and nothing is tried, the second column is empty. Three numbers with their letters take half of it
+  then, so "X -4.5" keeps its letter at 900 × 700, and X and Y stand above those of the rows with two. While the column
+  is in use, a long number may go without its letter: the place tells which one it is.
 * A box to tick and a colour begin where the words in the cells do, so that all values stand on one edge. Their labels
   get that room: "Flip horizontally" is whole in every width.
 * A number in the second column is never cut in its middle, because it would look like another one. Where room lacks,

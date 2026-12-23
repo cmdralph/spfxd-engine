@@ -1,6 +1,8 @@
 // The screen in windows of other sizes: what gives way, and that nothing is lost or pushed outside.
 #include "pages.h"
 
+#include "ui/internal.h"
+
 #include <math.h>
 #include <stdio.h>
 
@@ -14,7 +16,11 @@ TEST(the_page_takes_its_share_and_stops_growing) {
   static const struct {
     int width, height;
     float page, list; // The list is half a row, whole rows and half a row.
-  } sizes[] = {{1280, 720, 563, 210}, {1440, 900, 633, 240}, {2560, 1440, 700, 240}};
+  } sizes[] = {{900, 700, 344, 210},
+               {1000, 700, 440, 210},
+               {1280, 720, 563, 210},
+               {1440, 900, 633, 240},
+               {2560, 1440, 700, 240}};
   for (size_t i = 0; i < LOOK_COUNT(sizes); i++) {
     desk d;
     if (!desk_open_sized(&d, "wide", LOOK_PAGES, sizes[i].width, sizes[i].height)) return;
@@ -53,7 +59,7 @@ TEST(the_lines_between_drag_and_stop_where_they_should) {
   drag_line(&d, "Width of the page", 10, NAN); // No wider than its text and the two edges.
   CHECK_NEAR(1440 - page_from(&d), 700, 1);
   drag_line(&d, "Width of the page", 1430, NAN);
-  CHECK_NEAR(1440 - page_from(&d), 380, 1);
+  CHECK_NEAR(1440 - page_from(&d), 340, 1);
   double_click_line(&d, "Width of the page");
   CHECK_NEAR(1440 - page_from(&d), 633, 1);
 
@@ -133,7 +139,7 @@ static bool together(desk *d, const char *sentence, const char *first, const cha
 
 // Makes the page as narrow as it can be, step by step, and looks at what stands there.
 static void narrower(desk *d, float from, float step, void (*look_at)(desk *, int *), int *broke) {
-  for (float wide = from; wide >= 380; wide -= step) {
+  for (float wide = from; wide >= 340; wide -= step) {
     drag_line(d, "Width of the page", 1440 - wide, NAN);
     look_at(d, broke);
   }
@@ -228,7 +234,7 @@ static void check_rests(desk *d, const char *when) {
 
 TEST(the_index_rests_with_rows_cut_in_their_middle) {
   desk d;
-  if (!desk_open_sized(&d, "rests", LOOK_PAGES, 900, 700)) return;
+  if (!desk_open_sized(&d, "rests", LOOK_PAGES, 890, 700)) return;
   spfx_rect list, one;
   if (desk_find(&d, "Everything in the scene", &list) && desk_find(&d, "index/Camera", &one))
     CHECK_NEAR(one.y - list.y, 15, 0.5); // Three whole rows and half of the next.
@@ -321,9 +327,26 @@ TEST(a_scene_with_little_in_it_has_a_low_index_and_more_scene) {
   desk_close(&d);
 }
 
-TEST(under_1000_the_page_goes_under_the_scene) {
+// The words begin nearer to the edge of a narrow page, and nothing jumps while the page is made wider.
+TEST(a_narrow_page_gives_its_edges_to_the_words) {
   desk d;
-  if (!desk_open_sized(&d, "under", LOOK_PAGES, 900, 700)) return;
+  if (!desk_open_sized(&d, "edges", LOOK_PAGES, 1440, 900)) return;
+  desk_select(&d, "Fox");
+  float before = 0;
+  for (float wide = 340; wide <= 460; wide += 10) {
+    drag_line(&d, "Width of the page", 1440 - wide, NAN);
+    float from = page_from(&d), edge = rect_of(&d, "page/text").x - from;
+    if (wide == 340) CHECK_NEAR(edge, 24, 1);
+    if (wide >= 420) CHECK_NEAR(edge, 40, 1);
+    if (before > 0) CHECK(edge >= before - 0.5f && edge <= before + 3);
+    before = edge;
+  }
+  desk_close(&d);
+}
+
+TEST(under_900_the_page_goes_under_the_scene) {
+  desk d;
+  if (!desk_open_sized(&d, "under", LOOK_PAGES, 899, 700)) return;
   CHECK(!desk_has(&d, "Width of the page"));
   spfx_rect list, bar, text;
   if (desk_find(&d, "Everything in the scene", &list) && desk_find(&d, "controls", &bar) &&
@@ -332,7 +355,23 @@ TEST(under_1000_the_page_goes_under_the_scene) {
     CHECK_NEAR(list.h, 4 * 30, 0.5); // Three rows and two halves.
     CHECK(list.y >= bar.y + bar.h - 1);
     CHECK(text.y >= list.y + list.h);
-    CHECK(text.x + text.w <= 900);
+    CHECK(text.x + text.w <= 899);
+  }
+  desk_close(&d);
+}
+
+// In the smallest window that still has two halves a page shows most of what a script says.
+TEST(at_900_by_700_the_page_shows_most_of_what_the_fox_does) {
+  desk d;
+  if (!desk_open_sized(&d, "beside", LOOK_PAGES, 900, 700)) return;
+  desk_select(&d, "Fox");
+  static const char *const sentences[] = {"speed",   "acceleration", "braking",  "jump_height",
+                                          "gravity", "fall_gravity", "jump_cut", "coyote_time"};
+  for (size_t i = 0; i < LOOK_COUNT(sentences); i++) {
+    char path[60];
+    snprintf(path, sizeof(path), "script.fox.%s", sentences[i]);
+    spfx_rect line = rect_of(&d, path);
+    CHECK(line.h > 0 && line.y + line.h <= 700);
   }
   desk_close(&d);
 }
@@ -422,21 +461,17 @@ static const char *const in_line[] = {"controls/transport/play", "controls/trans
                                       "controls/zoom",           "controls/Everything you can do"};
 enum { COPY = 3, TIME = 4, TRIED = 5, IN_LINE = LOOK_COUNT(in_line) };
 
-// How wide the words are when there is all the room in the world. 0: not there.
-typedef struct whole {
-  float time, tried;
-} whole;
-
-static whole words_of_the_line(desk *d) {
-  whole w = {0};
-  if (desk_has(d, in_line[TIME])) w.time = rect_of(d, in_line[TIME]).w;
-  if (desk_has(d, in_line[TRIED])) w.tried = rect_of(d, in_line[TRIED]).w;
-  return w;
+// By how much these words are wider than the room they got. More than 0: they end in "…".
+static float cut_by(desk *d, const char *path) {
+  if (!desk_has(d, path)) return 0;
+  spfx_ui_id id = spfx_ui_find(d->look->ui, d->look->screen, path);
+  const ui_node *n = ui_find_node(d->look->ui, id.id, NULL);
+  return n ? (float)n->fit[0] - n->rect.w : 0;
 }
 
 // Nothing lies over anything else or outside the line, and the time of the game and the number of tried
 // values can be read.
-static void line_is_sound(desk *d, const char *when, whole full) {
+static void line_is_sound(desk *d, const char *when) {
   spfx_rect bar = rect_of(d, "controls"), before = {0};
   const char *last = NULL;
   int width = d->width;
@@ -458,22 +493,17 @@ static void line_is_sound(desk *d, const char *when, whole full) {
       rect_of(d, "controls/problems").w <= 60)
     test_fail(__FILE__, __LINE__, "%s, %d wide, page %.0f: the word left before \"Playing a copy\"", when,
               width, (double)page);
-  whole now = words_of_the_line(d);
-  if (now.time < full.time - 0.5f)
-    test_fail(__FILE__, __LINE__, "%s, %d wide, page %.0f: the time has %.0f of %.0f", when, width,
-              (double)page, (double)now.time, (double)full.time);
-  if (now.tried < full.tried - 0.5f)
-    test_fail(__FILE__, __LINE__, "%s, %d wide, page %.0f: the tried values have %.0f of %.0f", when, width,
-              (double)page, (double)now.tried, (double)full.tried);
+  if (cut_by(d, in_line[TIME]) > 0.5f || cut_by(d, in_line[TRIED]) > 0.5f)
+    test_fail(__FILE__, __LINE__, "%s, %d wide, page %.0f: the time is cut by %.0f, the tried values by %.0f",
+              when, width, (double)page, (double)cut_by(d, in_line[TIME]), (double)cut_by(d, in_line[TRIED]));
 }
 
 // The line in windows from 900 wide on, with the page as it comes, as narrow and as wide as it goes. The
 // width that was dragged to is kept while the window gets smaller.
 static void sweep(desk *d, const char *when) {
-  static const int widths[] = {1440, 1280, 1110, 1000, 999, 900};
+  static const int widths[] = {1440, 1280, 1110, 1000, 900, 899};
   resize(d, 1440, 700);
   double_click_line(d, "Width of the page");
-  whole full = words_of_the_line(d);
   // All of it is back once there is room again.
   CHECK(desk_has(d, in_line[COPY]) == (d->look->play != SES_EDITING));
   static const float drags[] = {NAN, 1430, 10}; // As it comes, narrowest, widest.
@@ -482,12 +512,12 @@ static void sweep(desk *d, const char *when) {
     if (!isnan(drags[p])) drag_line(d, "Width of the page", drags[p], NAN);
     for (size_t i = 0; i < LOOK_COUNT(widths); i++) {
       resize(d, widths[i], 700);
-      line_is_sound(d, when, full);
+      line_is_sound(d, when);
     }
     // And the widest the page can be made in the narrowest window with two halves.
-    resize(d, 1000, 700);
-    if (!isnan(drags[p])) drag_line(d, "Width of the page", drags[p] > 1000 ? 990 : drags[p], NAN);
-    line_is_sound(d, when, full);
+    resize(d, 900, 700);
+    if (!isnan(drags[p])) drag_line(d, "Width of the page", drags[p] > 900 ? 890 : drags[p], NAN);
+    line_is_sound(d, when);
   }
 }
 
@@ -531,7 +561,7 @@ TEST(nothing_in_the_line_under_the_scene_lies_over_anything_else) {
 
 TEST(a_click_on_step_steps_however_wide_the_page_was_made) {
   desk d;
-  if (!desk_open_sized(&d, "step", LOOK_PAGES, 1000, 700)) return;
+  if (!desk_open_sized(&d, "step", LOOK_PAGES, 900, 700)) return;
   drag_line(&d, "Width of the page", 10, NAN);
   desk_play(&d);
   desk_select(&d, "Fox");

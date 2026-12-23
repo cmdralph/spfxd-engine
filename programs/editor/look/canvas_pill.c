@@ -90,6 +90,7 @@ static void bar_begin(look *l, const char *id, const char *label, spfx_ui_size p
   spfx_ui_box box = canvas_bar(l, id, label, BAR_WIDE, l->low + CANVAS_GAP);
   box.pad_x = LOOK_TOKEN(SPACE_M);
   box.pad_y = pad_y;
+  box.gap = LOOK_TOKEN(SPACE_XS); // The buttons of two lines don't touch.
   spfx_ui_begin(l->ui, &box);
 }
 
@@ -131,7 +132,7 @@ void canvas_changes(look *l) {
   bar_begin(l, "changes", "Tried while playing", LOOK_TOKEN(SPACE_XS));
   if (many) all_of_them(l);
   if (!many || l->changes_open)
-    for (size_t i = 0; i < count; i++) look_change(l, shown[i], true);
+    for (size_t i = 0; i < count; i++) look_change(l, shown[i]);
   bar_end(l);
 }
 

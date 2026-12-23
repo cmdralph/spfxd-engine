@@ -30,7 +30,7 @@ Common rules are in `../design.md`. This file says only what is different here.
 * **Right**, one page about one thing, read from top to bottom:
   0. Where it lies, as links in `TEXT_S`: "dusk › Coins". The first one leads to the page of the scene, so that there is
      always a way back.
-  1. Its name in `TEXT_XL` (a click renames it) with "…" at the end of the column, beside the first line of a long one,
+  1. Its name in `TEXT_XL` (a click renames it, in a field as large as the name and as wide as the line) with "…" at the end of the column, beside the first line of a long one,
      and what it is in a line: "A sprite with the script player." If it is off, the line goes on, and no button stands
      beside the name: "It is off, so the game doesn't have it. *Switch it on*."
      If what it lies in is: "It is off because Coins is off, so the game doesn't have it. *Switch Coins on*."
@@ -73,7 +73,9 @@ Common rules are in `../design.md`. This file says only what is different here.
   *everything* at once. *Show the grid*, let things *snap to steps*, or look at it *in depth*." (or, once that is so, "*Hide the grid*, let
   things *move freely*, or look at it *flat*."); **The other scenes**,
   as links, at most 12, only if there are any; the few keys worth knowing.
-* Several things: "3 things", as in the other two, with what they share: "What they do", "How they look".
+* Several things: "3 things", as in the other two, with what they share. The sentences stay as they are, because their
+  authors wrote them about one thing: "Jumps 2.5 m high." The headings make that true: "Where each is", "What each
+  does", "How each looks".
 * **Finding**: ⌘F, or "find a thing", opens a filter field on top of the index, 28 high, at most 320 wide and 8 below
   the bar's line, with the keyboard in it, and the list 8 below that without room above its first row. The scene keeps
   its size. Whoever types reads from the first match on. The
@@ -91,10 +93,11 @@ Common rules are in `../design.md`. This file says only what is different here.
   the thing that has it, it stands on the ground of problems. On the page of the scene it is about something else, so
   it is a sign, the sentence and its links, without a ground. The sign stands beside the first line, the problems 8
   apart, at most five of them, then "and 3 more".
-* **"Next problem"** goes to the page of the thing. What is about a file has no page but the scene's, so there it is said
-  in full, as on the page of a thing: on the ground of problems, with what to do and "Open fox.luau, line 12". The
-  others stay lines. If it isn't among the first five it stands in place of the fifth. The page scrolls to it, and to
-  the problem at the top of a thing's page that was scrolled down, once: otherwise nothing seems to happen.
+* **"Next problem"** goes to the page of the thing. What is about a file has no page but the scene's, so there it is
+  said in full, as on the page of a thing: on the ground of problems, with what to do and "Open fox.luau, line 12", in
+  the size of the text around it. The others stay lines. If it isn't among the first five it stands in place of the
+  fifth. The page scrolls to it, and to the problem at the top of a thing's page that was scrolled down, once:
+  otherwise nothing seems to happen.
 * While the game runs the page says so under the name: "The game is running. What you change is only tried."
 * A change is said behind the sentence it belongs to, where the eye already is: "Jumps 3.4 m high. It was 2.5 m. Keep
   Discard". After Stop the sentence is true again: "Jumps 2.5 m high. You tried 3.4 m." It is added when the value is
@@ -106,7 +109,8 @@ Common rules are in `../design.md`. This file says only what is different here.
 ## Motion
 
 Choosing another thing fades the page's text over 120 ms, and it starts at its top. Sections open in 160 ms by moving
-what's below. The scene never moves. A link answers by its line getting stronger, nothing else.
+what's below. The scene only moves to
+show what was chosen out of view. A link answers by its line getting stronger, nothing else.
 
 ## Theme
 
@@ -117,18 +121,21 @@ of 1.5; names in weight 600. No shadows except on menus.
 ## Sizes
 
 * 1280 × 720: scene 716 wide, text 483, three columns in the index.
-* **The scene keeps 600**, whatever the page wants, because the line under it needs that for tried values and both ways
-  out of them, once all that may leave it has. (It is 40 times the size of its text, so it grows with larger text.) At
-  1000 the page has 399 instead of its 440, and at 1280 it can be dragged to 679 at most. What a person dragged is kept
-  for a wider window.
+* **The scene keeps 555**, whatever the page wants, because the line under it needs that for tried values and both ways
+  out of them, once all that may leave it has. (It is 37 times the size of its text, so it grows with larger text.) At
+  900 the page has 344 instead of its 396, and at 1280 it can be dragged to 700. What a person dragged is kept for a
+  wider window.
+* A page is 340 wide at the least. Its edges are 40 from a width of 420 on and shrink to 24 below that, evenly, so that
+  nothing jumps while the line is dragged.
 * **What leaves the line under the scene** when it gets narrow: while playing "Playing a copy", because "Stop" beside it
-  says so too; while editing the step and the zoom, then undo and redo, then the magnet, all of which are in "…". Last,
-  in both, the word behind the number of problems. The time of the game, the number of tried values and both ways out
-  never leave.
+  says so too; while editing the zoom, then the step, then undo and redo, then the magnet, all of which are in "…". Then,
+  in both, the word behind the number of problems, and last "values" in "2 values tried". The time of the game, the
+  number of tried values and both ways out never leave.
 * From 1590 the page stops growing (620 of text and 2 × 40) and the scene takes the rest. At 2560 × 1440 the index has
   eight columns and keeps its height: that is room for 56 things, and the rest belongs to the scene.
-* The index is as high as its rows need, at most 240 at 1440 × 900 and above, 210 at 1280 × 720 and 120 at 900 × 700.
-* Under 1000, also at 900 × 700, the page goes under the scene, with the index between them. Its first line is then 24
+* The index is as high as its rows need, at most 240 at 1440 × 900 and above, 210 at 1280 × 720 and
+  900 × 700, and 120 where the page is under the scene.
+* Under 900 the page goes under the scene, with the index between them. Its first line is then 24
   below the index, and the page of the scene has no empty line where a thing would say what it lies in.
 
 ## What it pays with

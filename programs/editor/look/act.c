@@ -56,8 +56,25 @@ static float in_time(const look *l) {
   return l->prefs.reduced_motion ? 0 : MOVE_S;
 }
 
+// How much of two stretches is the same.
+static float shared(float a, float a_size, float b, float b_size) {
+  return fmaxf(fminf(a + a_size, b + b_size) - fmaxf(a, b), 0);
+}
+
+// Whether what is chosen can be seen already: half of it, or as much as fills an eighth of the free part. A
+// sky or the ground never fits, and moving to its middle would only lose what somebody was looking at.
+static bool seen_well(look *l) {
+  spfx_rect r, free = look_free_pixels(l);
+  if (!look_chosen_rect(l, &r)) return false;
+  float k = look_pixels_per_point(l), w = fmaxf(r.w * k, 1), h = fmaxf(r.h * k, 1);
+  float seen = shared(r.x * k, w, free.x, free.w) * shared(r.y * k, h, free.y, free.h);
+  return seen >= w * h / 2 || seen >= free.w * free.h / 8;
+}
+
 void look_show_chosen(look *l) { // Without changing the zoom.
-  if (l->play == SES_EDITING) ses_view_frame(l->ses, look_free_pixels(l), false, in_time(l));
+  if (l->play != SES_EDITING || seen_well(l)) return;
+  ses_view_frame(l->ses, look_free_pixels(l), false, in_time(l));
+  if (ses_busy(l->ses)) l->card.waits = l->clock + (double)in_time(l);
 }
 
 // The way may lead into another scene, which opens only when a frame begins.

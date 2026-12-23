@@ -2,6 +2,7 @@
 #include "editor/support.h"
 
 #include "session/internal.h"
+#include "ui/internal.h"
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -221,6 +222,61 @@ TEST(the_first_view_ends_nowhere) {
     }
 }
 
+// Whoever goes on to the gate and past it sees the hills and the sky go on as well.
+TEST(the_sky_goes_on_behind_everything_in_the_level) {
+  static const char *const names[] = {"Arch",      "Gate",      "Bars",     "Far coin",
+                                      "Bent tree", "East edge", "West edge"};
+  static const int sizes[][2] = {{1440, 900}, {2560, 1080}};
+  for (size_t i = 0; i < LOOK_COUNT(sizes); i++) {
+    desk d;
+    if (!desk_open_sized(&d, "gate", LOOK_CANVAS, sizes[i][0], sizes[i][1])) return;
+    for (size_t n = 0; n < LOOK_COUNT(names); n++) {
+      desk_select(&d, names[n]);
+      desk_do(&d, LOOK_DO_FRAME);
+      desk_settle(&d);
+      spfx_rect scene = d.look->scene, sky = bounds_of(&d, "Sky"), hills = bounds_of(&d, "Hills");
+      float left = fmaxf(sky.x, hills.x), right = fminf(sky.x + sky.w, hills.x + hills.w);
+      if (left > scene.x || right < scene.x + scene.w || sky.y > scene.y)
+        test_fail(__FILE__, __LINE__, "%s at %d wide: the picture ends at %.0f, %.0f and %.0f", names[n],
+                  sizes[i][0], (double)left, (double)right, (double)sky.y);
+    }
+    desk_close(&d);
+  }
+}
+
+// The scene is narrower than the game's window in most arrangements, and nobody should have to look for the
+// fox in it.
+TEST(the_fox_stays_in_the_picture_up_to_both_ends) {
+  static const spfx_key ways_to_run[] = {SPFX_KEY_LEFT, SPFX_KEY_RIGHT};
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    desk d;
+    if (!desk_open(&d, "ends", (look_way)way, LOOK_DARK, 1)) return;
+    desk_play(&d);
+    for (size_t i = 0; i < LOOK_COUNT(ways_to_run); i++) {
+      spfx_world *world = ses_world(d.ses);
+      spfx_entity fox = spfx_find(world, (spfx_entity){0}, "Fox");
+      spfx_transform *at = spfx_transform_edit(world, fox);
+      if (i && at) at->position.x = 20; // Past the gate, which opens only for coins.
+      desk_hold(&d, ways_to_run[i], true);
+      desk_frames(&d, 180);
+      desk_hold(&d, ways_to_run[i], false);
+      desk_frames(&d, 60);
+      ses_lens lens = ses_lens_now(d.ses);
+      spfx_vec3 feet = spfx_world_position(world, fox);
+      spfx_vec2 left, right;
+      // What is drawn of it is 1.2 m wide.
+      CHECK(ses_lens_to_pixel(&lens, SPFX_VEC3(feet.x - 0.6f, feet.y, feet.z), &left));
+      CHECK(ses_lens_to_pixel(&lens, SPFX_VEC3(feet.x + 0.6f, feet.y, feet.z), &right));
+      if (left.x < lens.rect.x || right.x > lens.rect.x + lens.rect.w)
+        test_fail(__FILE__, __LINE__,
+                  "%s, %s: the fox at %.2f stands from %.0f to %.0f, the picture from %.0f to %.0f",
+                  desk_way_names[way], i ? "right" : "left", (double)feet.x, (double)left.x, (double)right.x,
+                  (double)lens.rect.x, (double)(lens.rect.x + lens.rect.w));
+    }
+    desk_close(&d);
+  }
+}
+
 // Also with a line more, for a value that was tried, and with all values open.
 TEST(the_card_never_touches_what_it_is_about) {
   static const int sizes[][2] = {{1440, 900}, {1280, 720}, {1600, 1000}, {900, 700}, {2560, 1440}};
@@ -337,14 +393,14 @@ TEST(changes_that_come_from_another_window_are_said_in_every_arrangement) {
     CHECK_INT(desk_things(&d), things - 1);
     desk_frames(&d, 10);
     CHECK(desk_has(&d, "scene/notice"));
-    CHECK_STR(d.look->notice.text,
-              "The other window's unsaved changes are here now. Look them over, then save.");
+    CHECK_STR(d.look->notice.text, "The other window's unsaved changes are here. Look them over, then save.");
     desk_check_picture(&d, "came-back");
     desk_close(&d);
   }
 }
 
-// Playing with a tried value has the most to say. Nothing of it may leave the bar.
+// Playing with a tried value has the most to say. Nothing of it may leave the bar but "Playing a copy", where
+// the scene is as narrow as it gets beside a page: the button says Stop, which says it too.
 TEST(the_bar_of_pages_fits_at_every_width) {
   static const int widths[] = {1440, 1280, 1040, 900};
   for (size_t i = 0; i < LOOK_COUNT(widths); i++) {
@@ -366,11 +422,40 @@ TEST(the_bar_of_pages_fits_at_every_width) {
                     playing);
       }
       CHECK(desk_has(&d, "controls/problems"));
-      CHECK(desk_has(&d, "controls/copy") == (playing != 0));
+      CHECK(desk_has(&d, "controls/copy") == (playing != 0 && widths[i] > 900));
     }
     char name[32];
     snprintf(name, sizeof(name), "bar-%d", widths[i]);
     desk_picture(&d, name);
+    desk_close(&d);
+  }
+}
+
+// What to do about it is the end of the sentence, so a narrow scene gives it a second line. One that has room
+// keeps its height and its place.
+TEST(a_sentence_over_a_narrow_scene_is_there_to_its_end) {
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    desk d;
+    if (!desk_open_sized(&d, "sentence", (look_way)way, 900, 700)) return;
+    look_say(d.look, "A file is back, and with it your unsaved changes to it. Look them over, then save.");
+    desk_frames(&d, 20);
+    spfx_rect scene, box, text;
+    if (desk_find(&d, "scene", &scene) && desk_find(&d, "scene/notice", &box) &&
+        desk_find(&d, "scene/notice/text", &text)) {
+      spfx_ui_id id = spfx_ui_find(d.look->ui, d.look->screen, "scene/notice/text");
+      const ui_node *n = ui_find_node(d.look->ui, id.id, NULL);
+      bool wide = (float)n->fit[0] > scene.w - 32 - (box.w - text.w);
+      if (way != LOOK_CANVAS) CHECK(wide);
+      CHECK_INT(n->text_lines, 0); // Every line that it wants.
+      if (wide) CHECK(n->decl.box.flags & SPFX_UI_WRAP && text.h > 30);
+      CHECK_NEAR(box.h, wide ? text.h + 8 : 32, 4.5);
+      CHECK(box.x >= scene.x + 15.5f && box.x + box.w <= scene.x + scene.w - 15.5f);
+      CHECK(box.y + box.h <= scene.y + scene.h - 15.5f);
+    }
+    desk_check_picture(&d, "sentence");
+    look_say(d.look, "A short one.");
+    desk_frames(&d, 20);
+    if (desk_find(&d, "scene/notice", &box)) CHECK_NEAR(box.h, 32, 0.5);
     desk_close(&d);
   }
 }

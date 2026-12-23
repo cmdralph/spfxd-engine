@@ -492,3 +492,17 @@ TEST(everything_works_on_the_workbench) {
 TEST(everything_works_on_pages) {
   everything(LOOK_PAGES);
 }
+
+// What a menu says of a name that is cut, whose end is the same sign as that of a line with a list behind it.
+TEST(a_cut_name_ends_a_menu_line_once) {
+  desk d;
+  if (!desk_open(&d, "cut-line", LOOK_CANVAS, LOOK_LIGHT, 1)) return;
+  desk_select(&d, "Well");
+  CHECK_STR(look_words(d.look, LOOK_DO_ADD_INSIDE), "Add inside Well…");
+  CHECK(ses_rename(d.ses, desk_item(&d, "Well"), "The old well at the edge of the hollow"));
+  spfx_ui_invalidate(d.look->ui, d.look->screen);
+  desk_frames(&d, 5);
+  CHECK_STR(look_words(d.look, LOOK_DO_ADD_INSIDE), "Add inside The old well at the edg…");
+  CHECK_STR(look_words(d.look, LOOK_DO_FRAME), "Bring The old well at the edg… into view");
+  desk_close(&d);
+}

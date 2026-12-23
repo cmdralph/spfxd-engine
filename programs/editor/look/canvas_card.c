@@ -433,7 +433,8 @@ static void floating(look *l, uint64_t now) {
   spfx_vec2 size = l->card_size;
   bool known = l->card_for == now && c->placed;
   make_way(l);
-  if ((known || size.y > 0) && !l->sides.sliding) place(l, now, size);
+  // Its place depends on where the thing is, so it comes once the view has arrived there.
+  if ((known || size.y > 0) && !l->sides.sliding && (known || l->clock >= c->waits)) place(l, now, size);
   bool ready = known && size.y > 0;
   float shown = ready ? spfx_ui_animate(l->ui, l->card_box, SHOWN, 1, SPFX_UI_D_FADE) : 0;
   // While the thing is carried it would be in the way.

@@ -205,7 +205,7 @@ Details:
 * On macOS, Ctrl and a click is a secondary click, from the press to the release. A running game gets it as it is.
 * It opens at the pointer after a secondary click, below the button for "…", and below the thing for a key.
 * "…" at the end of a line says that a list or a click in the scene comes next.
-* Names in a menu line are cut after 24 characters.
+* Names in a menu line are cut after 24 characters. Where the line would end with "…" as well, one of them is enough.
 
 ## 3. The notice line
 
@@ -214,6 +214,7 @@ nothing, what a switched-on thing still waits for, and how to take back somethin
 never asks anything and never reports a success that can be seen.
 
 * Floating surface, `TEXT_M`, one line, 32 high, `SPACE_M` at both sides, at most as wide as the scene minus 2 × 16.
+  Where a sentence is longer than that, it goes on in a second line and is never cut: what to do comes last in it.
   16 above the lower edge of the scene; in Canvas 8 above the pill, or above the bar of tried values if that is open.
 * Fades in over 120 ms, stays 4 s, fades out over 120 ms. A new one takes its place at once. The next successful action,
   Escape, or playing takes it away. The pointer goes through it.
@@ -222,7 +223,7 @@ never asks anything and never reports a success that can be seen.
   yet." It stays 8 s and also while a person already works, because whoever forgot them should read it once. Playing
   takes it away. After that the dot beside the scene's name says it, as always.
 * **Changes that come in by themselves** look as if nobody had made them, so they are said the same way: "The other
-  window's unsaved changes are here now. Look them over, then save." and "A file is back, and with it your unsaved
+  window's unsaved changes are here. Look them over, then save." and "A file is back, and with it your unsaved
   changes to it. Look them over, then save."
 
 ## 4. Renaming in place
@@ -348,7 +349,7 @@ there is none, because X is always right and Y always up.
 * **5,000 things**: the lists build only the rows in view, and go through all things only when the scene changed.
   Scrolling, choosing and tuning cost the same as in a small scene.
 * **80 characters**: a name is cut at its end with "…" and has all of it in its tooltip. The page's title wraps, at most
-  three lines. Buttons at the right end of a row never move or shrink.
+  three lines, and its tooltip has the name only if that cut it. Buttons at the right end of a row never move or shrink.
 * **900 × 700** and **2560 × 1440**: each arrangement says what gives way, and what gets the room.
 * **High contrast**: chosen rows, the place of a drop and values in sentences have an edge, not only a fill. The dashed
   outline is 2 points wide.
