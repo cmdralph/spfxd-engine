@@ -61,6 +61,8 @@ Common rules are in `../design.md`. This file says only what is different here.
   * **The one that "Next problem" went to** has the ground of problems behind its rows, from edge to edge, and a line
     around them with high contrast. Without it, going on among lines that are all in view changes nothing on the screen.
     It stays until the next one; what is wrong with a thing has it only while that thing is chosen.
+    Going to a problem about a file leaves nothing chosen, as in Canvas and Pages: the table would go on about a thing
+    that has nothing to do with it.
   * What is only good to know ("This file was "art/coin.png" before.") has the "i" in a circle, muted. The triangle, in
     whatever colour, says that something is wrong. It stands last, below what was printed.
   * Problems come first, newest on top, then what was printed, play by play.
