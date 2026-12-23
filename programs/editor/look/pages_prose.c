@@ -89,8 +89,10 @@ void look_prose_list(look *l, const look_verb *verbs, size_t count, bool first, 
     if (!i && first && !v.before) v.link = capital(l, v.link);
     if (i && i + 1 == count) look_prose(l, "or");
     if (v.before) look_prose(l, v.before);
-    const char *id = look_action_of(v.what)->id;
+    // Adding a component has one name in all arrangements, whether it is a button or this link.
+    const char *id = v.what == LOOK_DO_ADD_PART ? "add part" : look_action_of(v.what)->id;
     if (look_prose_link(l, id, 0, v.link, look_tip(l, v.what, look_words(l, v.what)))) look_ask(l, v.what, 0);
+    if (v.what == LOOK_DO_ADD_PART) look_part_list(l); // It hangs from its link.
     if (v.after) look_prose(l, v.after);
     // No comma between the last two, unless the sentence needs one to be read.
     if (i + 2 < count || (i + 2 == count && comma)) look_prose_word(l, ",", 1, true);

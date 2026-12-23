@@ -440,7 +440,6 @@ void look_pages_thing(look *l) {
   float open = opening(l);
   for (size_t i = 0; i < l->section_count; i++) section(l, &l->sections[i], scripts);
   inside(l);
-  if (l->chosen_count && l->play == SES_EDITING) look_add_part(l, SPFX_UI_STYLE_LINK);
   everything_else(l, open);
   what_can_be_done(l);
 }
