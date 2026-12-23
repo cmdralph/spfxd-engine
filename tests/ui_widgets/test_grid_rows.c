@@ -80,10 +80,66 @@ TEST(a_cell_without_that_is_another_box_in_another_row) {
   ui_fixture_close(&f);
 }
 
+// ---- What a cell holds ----
+
+typedef struct nest {
+  int first;
+  spfx_ui_id cell[4], part[4]; // Each cell, and what the first row of the list in it holds.
+} nest;
+
+static void nest_build(spfx_ui *ui, void *user) {
+  static const spfx_ui_menu_item items[] = {{.command = 1, .label = "One"},
+                                            {.command = 2, .label = "Two"},
+                                            {.command = 3, .label = "Three"},
+                                            {.command = 4, .label = "Four"}};
+  nest *g = user;
+  spfx_ui_list_begin(ui, "Items", &(spfx_ui_list_desc){.count = 4 - g->first, .keyed_cells = true});
+  int64_t row, part;
+  while (spfx_ui_list_next(ui, &row)) {
+    int cell = g->first + (int)row;
+    spfx_ui_begin(ui, UI_BOX(.id = "cell", .key = (uint64_t)cell + 1, .height = SPFX_UI_PT(50),
+                             .width = SPFX_UI_PT(200), .flags = SPFX_UI_CLICKABLE));
+    g->cell[cell] = spfx_ui_last_id(ui);
+    spfx_ui_list_begin(
+        ui, "Parts",
+        &(spfx_ui_list_desc){.box = {.height = SPFX_UI_PT(50), .width = SPFX_UI_PT(80)}, .count = 2});
+    while (spfx_ui_list_next(ui, &part)) {
+      spfx_ui_label(ui, "part", NULL);
+      if (!part) g->part[cell] = spfx_ui_last_id(ui);
+    }
+    spfx_ui_list_end(ui);
+    spfx_ui_context_menu(ui, g->cell[cell], items, 4);
+    spfx_ui_end(ui);
+  }
+  spfx_ui_list_end(ui);
+}
+
+TEST(what_a_list_or_a_menu_in_a_cell_holds_is_no_cell) {
+  nest g = {0};
+  ui_fixture f;
+  ui_fixture_open(&f, 300, 340, nest_build, &g);
+  settle(&f);
+  nest before = g;
+  CHECK(g.part[2].id != 0 && g.part[2].id != g.part[1].id && g.part[2].id != g.cell[0].id);
+  CHECK(spfx_ui_perform(f.ui, f.surface, g.cell[0], SPFX_UI_ACT_MENU, NULL));
+  settle(&f);
+  SEES(&f, "menuitem \"Four\"");
+  for (int i = 0; i < 4; i++) CHECK(g.cell[i].id == before.cell[i].id);
+  press(&f, SPFX_UI_KEY_ESCAPE, 0);
+  g.first = 1; // The rows of the lists within go up with their cells.
+  spfx_ui_invalidate(f.ui, f.surface);
+  settle(&f);
+  for (int i = 1; i < 4; i++) {
+    CHECK(g.cell[i].id == before.cell[i].id);
+    CHECK(g.part[i].id == before.part[i].id);
+  }
+  ui_fixture_close(&f);
+}
+
 // ---- A tooltip that only says the words again ----
 
 typedef struct words {
-  float width;
+  float width, height;
 } words;
 
 static void words_build(spfx_ui *ui, void *user) {
@@ -92,6 +148,10 @@ static void words_build(spfx_ui *ui, void *user) {
   spfx_ui_label(ui, "Massive iron door",
                 UI_BOX(.id = "name", .tip = "Massive iron door", .width = SPFX_UI_PT(w->width)));
   spfx_ui_label(ui, "F2", UI_BOX(.id = "key", .tip = "Rename", .width = SPFX_UI_PT(40)));
+  spfx_ui_size high = w->height > 0 ? SPFX_UI_PT(w->height) : (spfx_ui_size){0};
+  spfx_ui_label(ui, "A door of iron that nobody has opened for years",
+                UI_BOX(.id = "story", .tip = "A door of iron that nobody has opened for years",
+                       .width = SPFX_UI_PT(120), .height = high, .flags = SPFX_UI_WRAP));
   spfx_ui_end(ui);
 }
 
@@ -120,5 +180,12 @@ TEST(a_tip_that_repeats_the_words_shows_only_while_they_are_cut) {
   settle(&f);
   rest_on(&f, "name");
   LACKS(&f, "tooltip");
+  rest_on(&f, "story"); // On several lines, and all of them show.
+  LACKS(&f, "tooltip");
+  w.height = 20; // Room for the first of them.
+  spfx_ui_invalidate(f.ui, f.surface);
+  settle(&f);
+  rest_on(&f, "story");
+  SEES(&f, "tooltip \"A door of iron");
   ui_fixture_close(&f);
 }

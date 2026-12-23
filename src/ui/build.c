@@ -116,12 +116,13 @@ static ui_node *claim_node(spfx_ui *ui, ui_surface *s, uint64_t parent_id, uint6
 }
 
 // The list around the open row if its cells are known by their keys alone, or NULL. A row itself, whose
-// parent is the list, is not one of them.
+// parent is the list, is not one of them, and neither is what a list, a tree or a menu within a cell holds.
 static const ui_node *cells_of(const spfx_ui *ui, const ui_surface *s) {
-  for (int d = ui->depth - 1; d > 0; d--) {
+  for (int d = ui->depth; d > 0; d--) {
     const ui_node *n = ui_at(s, ui->stack[d]);
-    if (n->decl.widget == UI_W_LIST) return n->decl.keyed_cells ? n : NULL;
-    if (n->decl.widget == UI_W_POPUP || n->decl.widget == UI_W_MENU) break;
+    uint8_t widget = n->decl.widget;
+    if (widget == UI_W_LIST) return d < ui->depth && n->decl.keyed_cells ? n : NULL;
+    if (widget == UI_W_TREE || widget == UI_W_POPUP || widget == UI_W_MENU) break;
   }
   return NULL;
 }
