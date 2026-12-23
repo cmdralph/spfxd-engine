@@ -201,11 +201,17 @@ void look_color(look *l, const look_prop *p, look_shape shape) {
                                     .width = shape == LOOK_IN_SENTENCE ? SPFX_UI_PT(96) : SPFX_UI_GROW,
                                     .flags = SPFX_UI_TABULAR | (p->mixed ? SPFX_UI_MIXED : 0)},
                             .select_all_on_focus = true});
-  if (phases & SPFX_UI_EDIT_COMMITTED) {
+  if (phases) {
+    // It counts while it is typed, because a click in the scene takes the field away before it can say that
+    // it is done. What isn't a colour yet, or no longer, changes nothing.
     char quoted[24];
-    spfx_color to;
+    spfx_color to = now;
     snprintf(quoted, sizeof(quoted), "\"%s%s\"", text[0] == '#' ? "" : "#", text);
-    if (spfx_property_parse(&p->p, quoted, &to)) ses_property_set(l->ses, &p->p, &to, SES_EDIT_DONE);
+    if (!spfx_property_parse(&p->p, quoted, &to)) {
+      look_untell(l, p);
+      phases &= ~(uint32_t)SPFX_UI_EDIT_CHANGED;
+    }
+    look_tell(l, p, phases, &to);
   }
   if (spfx_ui_popup_begin(l->ui, "color",
                           &(spfx_ui_box){.gap = LOOK_TOKEN(SPACE_S),

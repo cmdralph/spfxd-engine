@@ -48,15 +48,21 @@ typedef enum look_class {
 
 // ---- What was read from the session ----
 
+#define LOOK_DIFFERENT "—"
+
 typedef struct look_prop {
   spfx_property p;
   uint64_t id; // Of its key.
   const void *value;
   bool mixed, set;
-  bool tuned;              // Tried while playing and neither kept nor discarded.
-  bool live;               // And that try is what the control shows, because the game still runs.
-  size_t change;           // Its place in look.tried.
-  const char *before;      // What a tuned one was, for people.
+  bool tuned;    // Tried while playing and neither kept nor discarded.
+  bool live;     // And that try is what the control shows, because the game still runs.
+  size_t change; // Its place in look.tried.
+  // What a tuned one was while the game runs, and what was tried after it, for people. LOOK_DIFFERENT if that
+  // isn't the same for all chosen things.
+  const char *other;
+  bool differ;             // It isn't.
+  bool restores;           // The saved value is another one than `other`, so there are two ways back.
   const char *cannot_keep; // Why a tuned one can't be kept for any of the chosen things. NULL: it can.
 } look_prop;
 
@@ -159,6 +165,7 @@ typedef enum look_do { // Everything a person can do here (actions.c, docs/desig
   LOOK_DO_FIX,     // It.
   LOOK_DO_KEEP,    // The tried value with the index.
   LOOK_DO_DISCARD, // The same.
+  LOOK_DO_RESTORE, // The saved value of the property with the index.
   LOOK_DO_KEEP_ALL,
   LOOK_DO_DISCARD_ALL,
   LOOK_DO_COUNT
@@ -210,6 +217,13 @@ typedef struct look_renaming {
   bool by_key;   // because of Enter, so the keyboard goes back to where it was.
   char name[512];
 } look_renaming;
+
+#define LOOK_SIGNS 20 // More would hide the scene. The bar counts all problems.
+
+typedef struct look_sign { // Of a problem, at its thing in the scene.
+  ses_item item;
+  spfx_ui_id box;
+} look_sign;
 
 typedef struct look_placing { // Something that is about to be added.
   char name[64];              // For ses_create. "": nothing.
@@ -320,7 +334,7 @@ struct look {
   size_t opened_count;
   look_do todo;
   size_t todo_index;
-  enum { LOOK_OF_ONE, LOOK_OF_ROW, LOOK_OF_SAVED } todo_of; // For "Keep" and "Discard": see look_ask_row.
+  bool todo_row; // For "Keep" and "Discard": see look_ask_row.
   ses_item wanted;
   spfx_id wanted_scene;
   bool opening;   // The wanted scene opens when the next frame begins.
@@ -339,6 +353,8 @@ struct look {
     spfx_ui_menu_item *item;
     int count;
   } thing_menu;
+  look_sign signs[LOOK_SIGNS]; // Those of the last build.
+  int sign_count;
   look_renaming renaming;
   look_placing placing;
   look_notice notice;
@@ -431,7 +447,7 @@ struct look {
   spfx_ui_id card_box;
   spfx_vec2 card_size;
   uint64_t problem_open; // The key of the one that "Next problem" went to last; 0: none.
-  size_t problem_at;     // Where it stood in the list then: it may have been solved since.
+  size_t problem_at;     // Where it stands in the list, or the one after it once it is solved.
   // The strip of the Workbench.
   bool strip_reveal; // Its list scrolls to problem_open.
   bool strip_clear;  // "Clear" was pressed; done once the strip is built.
@@ -499,6 +515,9 @@ bool look_shown(const look *l, const look_section *s, const look_prop *p);
 ses_choice *look_choices(look *l, const spfx_property *p, size_t *count);
 const char *look_readable(look *l, const spfx_property *p, const char *text);
 const char *look_formatted(look *l, const spfx_property *p, const void *value);
+// The same of what ses_property_saved gave: a thing in it is called what the scene calls it, even if the
+// running game has removed it.
+const char *look_formatted_saved(look *l, const spfx_property *p, const void *saved);
 
 // ---- Appearance (theme.c, theme_canvas.c, theme_pages.c) ----
 
@@ -514,6 +533,10 @@ typedef enum look_shape {
   LOOK_IN_SENTENCE   // As wide as what it says.
 } look_shape;
 
+// Tells the session what a field did with its value.
+void look_tell(look *l, const look_prop *p, uint32_t phases, const void *value);
+// What is being typed can't be read any more: the value goes back to what it was, and the typing goes on.
+void look_untell(look *l, const look_prop *p);
 // The control for a property's value. Everything a person does with it reaches the session at once.
 void look_value(look *l, const look_prop *p, look_shape shape);
 // Forgets that a field is being typed into. The session has every letter already and ends the change by
@@ -542,8 +565,8 @@ const char *look_why_no_reset(const look *l, const look_prop *p);
 // Remembers it for after the build, so that nothing changes under the rows that are still to come.
 void look_ask(look *l, look_do what, size_t index);
 // "Keep" or "Discard" for look.props[prop], and so for everything that is chosen. look_ask with the same
-// words is about one tried value. `to_saved`: back to what the scene says instead of what the game had.
-void look_ask_row(look *l, look_do what, size_t prop, bool to_saved);
+// words is about one tried value.
+void look_ask_row(look *l, look_do what, size_t prop);
 void look_act(look *l); // Does it.
 void look_go(look *l);  // To the problem in look.going, when a frame begins.
 // Brings what is chosen into the part of the scene that no panel covers, if it isn't there. Not while
@@ -686,13 +709,16 @@ void look_start_with(look *l);
 
 // "Jump height 2.5 → 3.4", Keep, Discard.
 void look_change(look *l, size_t index, bool name);
-// The other value of a tried one: what it was while the game runs, what was tried once it stopped.
-const char *look_other(look *l, const look_prop *p, const char **word);
-// `text` is another value of `p`, as look_other gives it. Leaves out the numbers that the sentence about `p`
-// leaves out, too, such as how deep a thing stands in a flat view.
+// The tooltips of "Keep" and "Discard" for a tuned property. `beside`: what it goes back to stands there.
+const char *look_keep_tip(look *l, const look_prop *p);
+const char *look_discard_tip(look *l, const look_prop *p, bool beside);
+// `text` is another value of `p`, as look_prop.other has it. Leaves out the numbers that the sentence about
+// `p` leaves out, too, such as how deep a thing stands in a flat view.
 const char *look_as_said(look *l, const look_prop *p, const char *text);
 // What went wrong, where, and the way out.
 void look_problem(look *l, size_t index, bool where);
+// Whether it is wrong with the thing whose properties are shown.
+bool look_about_chosen(const look *l, const ses_problem *p);
 
 void look_outline_read(look *l);
 void look_outline(look *l, const spfx_ui_box *box);
@@ -725,6 +751,8 @@ typedef struct look_line {
 // of the view would frame the view. Writes at most `count` lines and returns how many.
 int look_outline_lines(const ses_outline_point *point, size_t count, look_line *line);
 void look_scene_event(look *l, const spfx_event *event);
+// The thing whose sign was there in the last build. NULL: none.
+const ses_item *look_sign_at(const look *l, spfx_vec2 pixel);
 bool look_inside_scene(const look *l, spfx_vec2 pixel);
 // Whether it fills the view, like a sky. It is always under the pointer, so it isn't lit up.
 bool look_backdrop(const look *l, const ses_outline_shape *shape, float pixels_per_point);

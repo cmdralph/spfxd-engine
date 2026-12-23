@@ -204,10 +204,19 @@ void look_goes_back(look *l) {
 
 // ---- A value that is only tried ----
 
-const char *look_other(look *l, const look_prop *p, const char **word) {
-  const look_tried *c = &l->tried[p->change];
-  *word = p->live ? "was" : "tried";
-  return p->live ? c->before : c->now;
+const char *look_keep_tip(look *l, const look_prop *p) {
+  if (p->cannot_keep) return p->cannot_keep;
+  bool several = p->live ? p->mixed : p->differ;
+  return several                ? "Keep the tried values"
+         : l->way == LOOK_BENCH ? look_text(l, "Keep %s", l->tried[p->change].now)
+                                : "Write it into the scene";
+}
+
+const char *look_discard_tip(look *l, const look_prop *p, bool beside) {
+  if (p->differ) return p->live ? "Back to what each of them had" : "Forget the tried values";
+  if (beside) return NULL;
+  return p->live ? look_text(l, "Back to %s", p->other)
+                 : look_text(l, "Forget the tried value: %s", p->other);
 }
 
 void look_change(look *l, size_t index, bool name) {

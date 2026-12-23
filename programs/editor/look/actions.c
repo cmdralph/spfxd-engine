@@ -76,6 +76,7 @@ static const look_action actions[LOOK_DO_COUNT] = {
     [LOOK_DO_FIX] = {"fix", "Fix it", {{0}}, false},
     [LOOK_DO_KEEP] = {"keep", "Keep", {{0}}, true},
     [LOOK_DO_DISCARD] = {"discard", "Discard", {{0}}, true},
+    [LOOK_DO_RESTORE] = {"restore", "Go back to the saved value", {{0}}, true},
     [LOOK_DO_KEEP_ALL] = {"keep-all", "Keep all", {{0}}, true},
     [LOOK_DO_DISCARD_ALL] = {"discard-all", "Discard all", {{0}}, true},
 };

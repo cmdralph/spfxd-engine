@@ -18,14 +18,9 @@
 
 // The page of a thing says what is wrong with it on top. On the scene's page the problems are one line each,
 // further down (pages_scene.c).
-static bool about_page(const look *l, const ses_problem *p) {
-  if (p->severity == SPFX_NOTE || !l->chosen_count) return false;
-  return p->item.id.value && p->item.id.value == l->chosen.id.value;
-}
-
 static void troubles(look *l) {
   for (size_t i = 0; i < l->problem_count; i++) {
-    if (!about_page(l, &l->problems[i])) continue;
+    if (!look_about_chosen(l, &l->problems[i])) continue;
     spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "trouble",
                                         .key = l->problems[i].key,
                                         .style = l->classes[LOOK_TROUBLE],

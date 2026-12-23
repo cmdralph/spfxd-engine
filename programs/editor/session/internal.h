@@ -260,6 +260,8 @@ typedef struct ses_game {
 } ses_game;
 
 void ses_play_update(ses_session *ses);
+// Ends a change of a value once the game has removed one of the things it is for.
+void ses_live_update(ses_session *ses);
 void ses_trails_free(ses_session *ses, ses_trails *trails);
 
 // ---- Problems (problems.c) ----

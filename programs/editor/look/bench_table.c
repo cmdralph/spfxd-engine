@@ -66,7 +66,11 @@ static void head(look *l, columns c, float width) {
   if (l->tried_count) {
     bool one = l->tried_count == 1;
     if (spfx_ui_button(l->ui, one ? "Discard" : "Discard all",
-                       &(spfx_ui_box){.id = "Discard all", .style = SPFX_UI_STYLE_QUIET}))
+                       &(spfx_ui_box){.id = "Discard all",
+                                      .style = SPFX_UI_STYLE_QUIET,
+                                      .tip = one && l->play != SES_EDITING
+                                                 ? look_text(l, "Back to %s", l->tried[0].before)
+                                                 : NULL}))
       look_ask(l, LOOK_DO_DISCARD_ALL, 0);
     const char *tip = one ? "Keep the tried value"
                           : look_text(l, "Keep all %zu tried values, of every thing", l->tried_count);
@@ -211,8 +215,8 @@ static void saved_value(look *l, const look_prop *p, columns c) {
   if (!saved) return; // Made or added by the game.
   // Before any words are made, which for a file means going through all of the project's.
   if (!mixed && !p->mixed && p->value && ses_property_same(&p->p, saved, p->value)) return;
-  const char *text = mixed ? "—" : look_formatted(l, &p->p, saved);
-  const char *now = p->mixed ? "—" : look_formatted(l, &p->p, p->value);
+  const char *text = mixed ? LOOK_DIFFERENT : look_formatted_saved(l, &p->p, saved);
+  const char *now = p->mixed ? LOOK_DIFFERENT : look_formatted(l, &p->p, p->value);
   if (!strcmp(text, now)) return; // As they are written: a difference nobody can see is none.
   spfx_ui_label(l->ui, fitting(l, p, text, SPFX_UI_STYLE_MUTED, c.pad, c.other),
                 &(spfx_ui_box){.id = "saved",
@@ -224,44 +228,40 @@ static void saved_value(look *l, const look_prop *p, columns c) {
 }
 
 // The tried one, or the saved one while the game runs: a click goes back to it, and the check mark beside it
-// keeps what is new.
+// keeps what is new. What the game made has nothing saved, only what it had before the change.
 static void tried_value(look *l, size_t prop, columns col) {
   const look_prop *p = &l->props[prop];
-  const look_tried *c = &l->tried[p->change];
   bool mixed = false;
-  // Not what the value was before it was changed, which the game may have made out of the saved one.
   const void *saved = p->live ? ses_property_saved(l->ses, &p->p, &mixed) : NULL;
-  const char *back = mixed ? "—" : saved ? look_formatted(l, &p->p, saved) : c->before;
-  const char *other = p->live ? back : c->now;
-  const char *tip = !p->live ? "Forget the tried value"
-                    : mixed  ? "Go back to the saved values"
-                    : saved  ? "Go back to the saved value"
-                             : "Go back to what the game had"; // It made the thing, so nothing is saved.
+  const char *other = p->other, *tip = look_discard_tip(l, p, false);
+  if (saved) {
+    other = mixed ? LOOK_DIFFERENT : look_formatted_saved(l, &p->p, saved);
+    tip = mixed ? "Go back to the saved values" : look_text(l, "Go back to the saved value: %s", other);
+  }
   uint16_t style = l->classes[p->live ? LOOK_CELL : LOOK_CELL_CHANGED];
   float room = col.other - col.keep - BAR_ROOM;
   if (spfx_ui_button(l->ui, fitting(l, p, other, style, col.pad, room),
                      &(spfx_ui_box){.id = "back",
-                                    .label = mixed ? tip : look_text(l, "Go back to %s", back),
-                                    // With the value, which may be cut here.
-                                    .tip = mixed ? tip : look_text(l, "%s: %s", tip, other),
+                                    .label = tip,
+                                    .tip = tip, // With the value, which may be cut here.
                                     .style = style,
                                     .pad_x = col.pad,
                                     // No wider than its words, which a button has in its middle.
                                     .width = {.kind = SPFX_UI_SIZE_FIT, .max = room},
                                     .flags = SPFX_UI_TABULAR}))
-    look_ask_row(l, LOOK_DO_DISCARD, prop, p->live);
+    look_ask_row(l, saved ? LOOK_DO_RESTORE : LOOK_DO_DISCARD, prop);
   look_space(l);
   if (spfx_ui_button(l->ui, NULL,
                      &(spfx_ui_box){.id = "keep",
-                                    .label = look_text(l, "Keep %s", c->now),
-                                    .tip = p->cannot_keep ? p->cannot_keep : look_text(l, "Keep %s", c->now),
+                                    .label = "Keep",
+                                    .tip = look_keep_tip(l, p),
                                     .icon = SPFX_UI_ICON_CHECK,
                                     .style = SPFX_UI_STYLE_QUIET,
                                     .pad_x = SPFX_UI_PT(2),
                                     .width = SPFX_UI_PT(col.keep),
                                     .text_align = SPFX_UI_CENTER,
                                     .flags = p->cannot_keep ? SPFX_UI_DISABLED : 0}))
-    look_ask_row(l, LOOK_DO_KEEP, prop, false);
+    look_ask_row(l, LOOK_DO_KEEP, prop);
   look_gap(l, BAR_ROOM);
 }
 

@@ -363,6 +363,7 @@ size_t spfx_tune_list(const spfx_inspector *inspector, spfx_tuned *out, size_t m
     out[i] = (spfx_tuned){
         .entity = change->stable,
         .entity_name = change->entity_name,
+        .type_name = change->type_name,
         .property = change->property,
         .before = change->before,
         .now = change->now,

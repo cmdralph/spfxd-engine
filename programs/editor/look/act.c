@@ -14,18 +14,18 @@ void look_ask(look *l, look_do what, size_t index) {
   if (l->todo) return; // One press does one thing.
   l->todo = what;
   l->todo_index = index;
-  l->todo_of = LOOK_OF_ONE;
+  l->todo_row = false;
 }
 
-void look_ask_row(look *l, look_do what, size_t prop, bool to_saved) {
+void look_ask_row(look *l, look_do what, size_t prop) {
   if (l->todo) return;
   look_ask(l, what, prop);
-  l->todo_of = to_saved ? LOOK_OF_SAVED : LOOK_OF_ROW;
+  l->todo_row = true;
 }
 
 // For one tried value, or for a row, which stands for everything that is chosen.
 static void keep_or_discard(look *l, bool keep, size_t index) {
-  if (l->todo_of == LOOK_OF_ONE) {
+  if (!l->todo_row) {
     if (keep)
       ses_tune_keep(l->ses, index);
     else
@@ -36,8 +36,6 @@ static void keep_or_discard(look *l, bool keep, size_t index) {
   const spfx_property *p = &l->props[index].p;
   if (keep)
     ses_property_keep(l->ses, p);
-  else if (l->todo_of == LOOK_OF_SAVED)
-    ses_property_restore(l->ses, p);
   else
     ses_property_discard(l->ses, p);
 }
@@ -331,6 +329,9 @@ static void do_it(look *l, look_do what, size_t index) {
   case LOOK_DO_FIX: ses_fix_problem(ses, index); break;
   case LOOK_DO_KEEP: keep_or_discard(l, true, index); break;
   case LOOK_DO_DISCARD: keep_or_discard(l, false, index); break;
+  case LOOK_DO_RESTORE:
+    if (index < l->prop_count) ses_property_restore(ses, &l->props[index].p);
+    break;
   case LOOK_DO_KEEP_ALL: ses_tune_keep(ses, SPFX_TUNED_ALL); break;
   case LOOK_DO_DISCARD_ALL: ses_tune_discard(ses, SPFX_TUNED_ALL); break;
   }

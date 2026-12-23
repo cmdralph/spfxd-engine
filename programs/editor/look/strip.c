@@ -9,7 +9,7 @@
 #define BAR_ROOM 10.0f // For the scroll bar, so that the places don't lie under it.
 
 typedef enum part {
-  SAID,    // A problem's sentence, or one about this computer.
+  SAID,    // A problem's sentence, or a note's.
   REMEDY,  // Under it, what to do and the way out.
   PRINTED, // A line that a script printed.
   PLAYED   // Under everything of a play, when it began.
@@ -38,7 +38,7 @@ static const ses_problem *in_question(look *l) {
   const ses_problem *newest = latest(l);
   if (!l->problem_open || l->chosen_count != 1 || look_unseen(l)) return newest;
   for (size_t i = 0; i < l->problem_count; i++)
-    if (l->problems[i].key == l->problem_open && look_node_id(l->problems[i].item) == look_node_id(l->chosen))
+    if (l->problems[i].key == l->problem_open && look_about_chosen(l, &l->problems[i]))
       return &l->problems[i];
   return newest;
 }
@@ -115,8 +115,9 @@ static void sign_column(look *l, spfx_ui_icon icon, uint16_t style) {
 // ---- The rows ----
 
 static void said(look *l, spfx_ui_id row, const ses_problem *p, size_t index) {
-  sign_column(l, SPFX_UI_ICON_PROBLEM, p->computer ? SPFX_UI_STYLE_MUTED : l->classes[LOOK_ALARM]);
-  words_of(l, row, "what", p->what, p->computer ? SPFX_UI_STYLE_MUTED : 0);
+  sign_column(l, SPFX_UI_ICON_PROBLEM,
+              p->severity == SPFX_NOTE ? SPFX_UI_STYLE_MUTED : l->classes[LOOK_ALARM]);
+  words_of(l, row, "what", p->what, p->severity == SPFX_NOTE ? SPFX_UI_STYLE_MUTED : 0);
   count(l, p);
   rest_of(l, row);
   place(l, p, index);
@@ -181,14 +182,13 @@ static size_t lay_out(look *l, line *out) {
   for (int earlier = 0; earlier < 2; earlier++) {
     for (size_t i = l->problem_count; i-- > 0;) {
       const ses_problem *p = &l->problems[i];
-      if (p->severity == SPFX_NOTE && !p->computer && p->earlier == (earlier != 0))
-        add(out, &count, i, PRINTED);
+      if (p->printed && p->earlier == (earlier != 0)) add(out, &count, i, PRINTED);
     }
     if (!earlier && l->printed_count && ses_played_at(l->ses) >= 0) add(out, &count, 0, PLAYED);
   }
-  // Last, what is always so on this computer.
-  for (size_t i = 0; i < l->problem_count; i++) {
-    if (!l->problems[i].computer) continue;
+  // Last, what is only good to know.
+  for (size_t i = l->problem_count; i-- > 0;) {
+    if (l->problems[i].severity != SPFX_NOTE || l->problems[i].printed) continue;
     add(out, &count, i, SAID);
     if (l->problems[i].hint) add(out, &count, i, REMEDY);
   }
@@ -301,10 +301,11 @@ static void head(look *l) {
   if (l->strip_open) {
     spfx_ui_label(l->ui, head_words(l),
                   &(spfx_ui_box){.id = "what", .style = SPFX_UI_STYLE_MUTED, .width = SPFX_UI_GROW});
-    if (l->printed_count && spfx_ui_button(l->ui, "Clear",
-                                           &(spfx_ui_box){.id = "clear",
-                                                          .style = SPFX_UI_STYLE_QUIET,
-                                                          .tip = "Take away what scripts printed"}))
+    if (ses_can_clear_notes(l->ses) &&
+        spfx_ui_button(l->ui, "Clear",
+                       &(spfx_ui_box){.id = "clear",
+                                      .style = SPFX_UI_STYLE_QUIET,
+                                      .tip = "Take away the notes and what scripts printed"}))
       l->strip_clear = true;
   } else {
     closed_words(l, row, shown, unseen);
@@ -340,6 +341,6 @@ void look_strip(look *l, float height) {
   // Last, because it takes away what the rows above were made of.
   if (l->strip_clear) {
     l->strip_clear = false;
-    if (ses_clear_printed(l->ses)) spfx_ui_invalidate(l->ui, l->screen);
+    if (ses_clear_notes(l->ses)) spfx_ui_invalidate(l->ui, l->screen);
   }
 }

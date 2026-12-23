@@ -28,8 +28,6 @@ void look_set_mark(look *l, size_t prop) {
 // field.
 static void was_line(look *l, size_t prop) {
   const look_prop *p = &l->props[prop];
-  const char *word, *other = look_other(l, p, &word);
-  (void)word; // It begins a line here.
   float small = spfx_ui_points(l->ui, SPFX_UI_N_TEXT_S);
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "was",
                                       .layout = SPFX_UI_ROW,
@@ -38,7 +36,7 @@ static void was_line(look *l, size_t prop) {
                                       .height = LOOK_TOKEN(ROW_H)});
   look_gap(l, 14);
   spfx_ui_label(
-      l->ui, look_text(l, "%s %s", p->live ? "Was" : "Tried", other),
+      l->ui, look_text(l, "%s %s", p->live ? "Was" : "Tried", p->other),
       &(spfx_ui_box){.id = "before",
                      .style = p->live ? l->classes[LOOK_SMALL] : SPFX_UI_STYLE_CHANGED,
                      // Its buttons begin where the values do, unless three numbers need more.
@@ -47,11 +45,14 @@ static void was_line(look *l, size_t prop) {
   if (spfx_ui_button(l->ui, "Keep",
                      &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET,
                                     .text_size = small,
-                                    .tip = p->cannot_keep ? p->cannot_keep : "Write it into the scene",
+                                    .tip = look_keep_tip(l, p),
                                     .flags = p->cannot_keep ? SPFX_UI_DISABLED : 0}))
-    look_ask_row(l, LOOK_DO_KEEP, prop, false);
-  if (spfx_ui_button(l->ui, "Discard", &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET, .text_size = small}))
-    look_ask_row(l, LOOK_DO_DISCARD, prop, false);
+    look_ask_row(l, LOOK_DO_KEEP, prop);
+  if (spfx_ui_button(l->ui, "Discard",
+                     &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET,
+                                    .text_size = small,
+                                    .tip = look_discard_tip(l, p, true)}))
+    look_ask_row(l, LOOK_DO_DISCARD, prop);
   spfx_ui_end(l->ui);
 }
 

@@ -196,25 +196,29 @@ look_do look_para_show(look *l, const char *id, const look_para *p) {
 static void tried(look *l, const look_prop *p) {
   if (!p->tuned || l->held == p->id) return;
   size_t prop = (size_t)(p - l->props);
-  const char *what, *other = look_other(l, p, &what);
-  look_prose(l, p->live ? "It was" : "You tried");
-  spfx_ui_label(l->ui, look_text(l, "%s.", look_as_said(l, p, other)),
-                &(spfx_ui_box){.id = "other",
-                               .style = p->live ? 0 : SPFX_UI_STYLE_CHANGED,
-                               .text_size = look_prose_size(l)});
+  if (p->differ) {
+    look_prose(l, p->live ? "They were different before." : "You tried other values.");
+  } else {
+    look_prose(l, p->live ? "It was" : "You tried");
+    spfx_ui_label(l->ui, look_text(l, "%s.", look_as_said(l, p, p->other)),
+                  &(spfx_ui_box){.id = "other",
+                                 .style = p->live ? 0 : SPFX_UI_STYLE_CHANGED,
+                                 .text_size = look_prose_size(l)});
+  }
   look_prose_links_begin(l);
   if (spfx_ui_button(l->ui, "Keep",
                      &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK,
                                     .height = SPFX_UI_PT(LINE_H),
                                     .text_size = look_prose_size(l),
-                                    .tip = p->cannot_keep ? p->cannot_keep : "Write it into the scene",
+                                    .tip = look_keep_tip(l, p),
                                     .flags = p->cannot_keep ? SPFX_UI_DISABLED : 0}))
-    look_ask_row(l, LOOK_DO_KEEP, prop, false);
+    look_ask_row(l, LOOK_DO_KEEP, prop);
   if (spfx_ui_button(l->ui, "Discard",
                      &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK,
                                     .height = SPFX_UI_PT(LINE_H),
-                                    .text_size = look_prose_size(l)}))
-    look_ask_row(l, LOOK_DO_DISCARD, prop, false);
+                                    .text_size = look_prose_size(l),
+                                    .tip = look_discard_tip(l, p, true)}))
+    look_ask_row(l, LOOK_DO_DISCARD, prop);
   spfx_ui_end(l->ui);
 }
 

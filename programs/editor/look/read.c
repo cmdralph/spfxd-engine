@@ -169,6 +169,16 @@ const char *look_formatted(look *l, const spfx_property *p, const void *value) {
   return look_readable(l, p, text);
 }
 
+const char *look_formatted_saved(look *l, const spfx_property *p, const void *saved) {
+  if (p->info->kind != SPFX_KIND_ENTITY) return look_formatted(l, p, saved);
+  const char *out = "";
+  for (uint32_t i = 0; i < (p->info->count > 1 ? p->info->count : 1); i++) {
+    const char *name = ses_property_saved_name(l->ses, p, i);
+    if (name) out = look_text(l, "%s%s%s", out, out[0] ? ", " : "", name);
+  }
+  return out[0] ? out : "nothing";
+}
+
 // ---- What stays visible ----
 
 static bool was_seen(const look *l, uint64_t id) {
@@ -255,8 +265,17 @@ static void fill(look *l, look_prop *out, const spfx_property *p) {
     if (!i || !c->cannot_keep) out->cannot_keep = c->cannot_keep;
   }
   out->tuned = count > 0;
-  if (out->tuned) out->before = l->tried[out->change = at[0]].before;
-  out->live = out->tuned && l->play != SES_EDITING;
+  if (!out->tuned) return;
+  out->change = at[0];
+  out->live = l->play != SES_EDITING;
+  const look_tried *c = &l->tried[at[0]];
+  ses_tuned_state state = ses_property_tuned_state(l->ses, p);
+  out->differ = state.differ;
+  out->other = state.differ ? LOOK_DIFFERENT : out->live ? c->before : c->now;
+  out->restores = state.saved_is_another;
+  if (!out->restores || l->chosen_count != 1) return;
+  // A difference that nobody can see is none.
+  out->restores = strcmp(look_formatted_saved(l, p, ses_property_saved(l->ses, p, NULL)), c->before) != 0;
 }
 
 static void read_properties(look *l) {
@@ -292,6 +311,11 @@ static void read_properties(look *l) {
 // ---- All of it ----
 
 static void read_problems(look *l) {
+  // The problem that "Next problem" went to may be solved, and others with it. It goes on where the first of
+  // those that came after it stands now.
+  size_t after = l->problem_open && l->problem_at < l->problem_count ? l->problem_count - l->problem_at : 0;
+  uint64_t *keys = look_keep(l, (after + 1) * sizeof(*keys));
+  for (size_t i = 0; i < after; i++) keys[i] = l->problems[l->problem_at + i].key;
   size_t room = l->problem_count, count = ses_problems(l->ses, l->problems, room);
   if (count > room) {
     l->problems = look_grow(l->problems, count, sizeof(*l->problems));
@@ -300,10 +324,14 @@ static void read_problems(look *l) {
   l->problem_count = count;
   l->trouble_count = l->printed_count = 0;
   for (size_t i = 0; i < count; i++) {
-    bool note = l->problems[i].severity == SPFX_NOTE;
-    l->trouble_count += !note;
-    l->printed_count += note && !l->problems[i].computer;
+    l->trouble_count += l->problems[i].severity != SPFX_NOTE;
+    l->printed_count += l->problems[i].printed;
   }
+  if (!l->problem_open) return;
+  l->problem_at = count;
+  for (size_t k = 0; k < after && l->problem_at == count; k++)
+    for (size_t i = 0; i < count && l->problem_at == count; i++)
+      if (l->problems[i].key == keys[k]) l->problem_at = i;
 }
 
 static void read_tried(look *l) {

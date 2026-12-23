@@ -176,6 +176,9 @@ const void *ses_property_get(ses_session *ses, const spfx_property *property, bo
 // The value in the edited scene, also while playing: what a tried one goes back to. An entity in it is the
 // running game's. NULL if the scene has no such thing or component. Valid until the next update or change.
 const void *ses_property_saved(ses_session *ses, const spfx_property *property, bool *mixed);
+// What the edited scene calls the thing that element `index` of a saved reference points at, whatever the
+// running game has made of it. NULL if it points at nothing. Valid until the next change of the scene.
+const char *ses_property_saved_name(ses_session *ses, const spfx_property *property, size_t index);
 // Whether two values of a property are the same to the last bit.
 bool ses_property_same(const spfx_property *property, const void *a, const void *b);
 // True if it was set by hand rather than being the default.
@@ -243,6 +246,15 @@ void ses_tune_discard(ses_session *ses, size_t index);
 // On how many of the chosen things this property is among them, and where. The thing that is shown comes
 // first. Writes up to max.
 size_t ses_property_tuned(ses_session *ses, const spfx_property *property, size_t *out, size_t max);
+typedef struct ses_tuned_state {
+  // They didn't all have one value before the change, or, once the game is stopped, there isn't one that was
+  // tried on all. A thing whose value wasn't changed counts with the one it has.
+  bool differ;
+  // Only while the game runs: what one of them has in the scene isn't what it had before the change, because
+  // the game had changed it first.
+  bool saved_is_another;
+} ses_tuned_state;
+ses_tuned_state ses_property_tuned_state(ses_session *ses, const spfx_property *property);
 // Keeps or discards it for everything chosen. Keeping is one step; false if none of them could be kept.
 bool ses_property_keep(ses_session *ses, const spfx_property *property);
 void ses_property_discard(ses_session *ses, const spfx_property *property);
@@ -440,8 +452,8 @@ size_t ses_view_trail(ses_session *ses, int run, spfx_vec2 *out, size_t max);
 
 typedef struct ses_problem {
   uint64_t key;           // The same for as long as it's the same problem.
-  spfx_severity severity; // SPFX_NOTE: something a script printed, or `computer`.
-  bool computer;          // A note about this computer: it draws slowly, or lacks a font. Nobody printed it.
+  spfx_severity severity; // SPFX_NOTE: something a script printed, or that is only good to know.
+  bool printed;           // The first of these.
   bool earlier;           // Printed by the play before the last one.
   double time;            // Seconds into its play, of the last time it happened; 0 while editing.
   const char *what;       // A sentence or two that make sense alone, naming the thing and the field.
@@ -461,8 +473,11 @@ typedef struct ses_problem {
 size_t ses_problems(const ses_session *ses, ses_problem *out, size_t max);
 // In one step that can be undone.
 bool ses_fix_problem(ses_session *ses, size_t index);
-// Takes away what scripts printed, of every play. False if there was nothing.
-bool ses_clear_printed(ses_session *ses);
+// Takes away what scripts printed, in every play, and the other notes but those that stay true: that this
+// computer draws slowly, or lacks a font. False if there was nothing.
+bool ses_clear_notes(ses_session *ses);
+// Whether it would take something away.
+bool ses_can_clear_notes(const ses_session *ses);
 // Selects the thing it is about, in another scene after opening that one, and opens a script at its line in
 // the person's own editor. A sheet is shown by `look`, at the row given by `line`. False if there is nowhere
 // to go.

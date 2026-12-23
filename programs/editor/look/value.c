@@ -6,7 +6,7 @@
 
 // ---- Telling the session ----
 
-static void tell(look *l, const look_prop *p, uint32_t phases, const void *value) {
+void look_tell(look *l, const look_prop *p, uint32_t phases, const void *value) {
   if (phases & SPFX_UI_EDIT_BEGAN) {
     l->held = p->id;
     l->held_with = look_chosen_key(l);
@@ -21,6 +21,11 @@ static void tell(look *l, const look_prop *p, uint32_t phases, const void *value
   if (l->holding)
     ses_property_set(l->ses, &p->p, value, phases & SPFX_UI_EDIT_CANCELLED ? SES_EDIT_CANCEL : SES_EDIT_DONE);
   look_value_take(l);
+}
+
+void look_untell(look *l, const look_prop *p) {
+  if (l->holding) ses_property_set(l->ses, &p->p, p->value, SES_EDIT_CANCEL);
+  l->holding = false;
 }
 
 void look_value_take(look *l) {
@@ -173,7 +178,7 @@ static void numbers(look *l, const look_prop *p, look_shape shape) {
                                .unit = parts > 1 ? NULL : p->p.unit});
     if (!phases) continue;
     put_number(info, value, part, number);
-    tell(l, p, phases, value);
+    look_tell(l, p, phases, value);
   }
 }
 
@@ -256,7 +261,7 @@ static void words(look *l, const look_prop *p, look_shape shape) {
                                   &(spfx_ui_field_desc){.box = {.style = class_of(l, p, shape),
                                                                 .width = SPFX_UI_GROW,
                                                                 .flags = p->mixed ? SPFX_UI_MIXED : 0}});
-  if (phases) tell(l, p, phases, text);
+  if (phases) look_tell(l, p, phases, text);
 }
 
 void look_plain_value(look *l, const char *text, const spfx_ui_box *box) {

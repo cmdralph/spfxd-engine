@@ -279,7 +279,7 @@ static void head(look *l) {
 static void problems(look *l) {
   for (size_t i = 0; i < l->problem_count; i++) {
     const ses_problem *p = &l->problems[i];
-    if (p->severity == SPFX_NOTE || !p->item.id.value || p->item.id.value != l->chosen.id.value) continue;
+    if (!look_about_chosen(l, p)) continue;
     spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "trouble",
                                         .key = p->key,
                                         .style = l->classes[LOOK_TROUBLE],

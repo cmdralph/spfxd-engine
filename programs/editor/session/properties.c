@@ -161,6 +161,19 @@ const void *ses_property_saved(ses_session *ses, const spfx_property *property, 
   return value && property->info->kind == SPFX_KIND_ENTITY ? running_entities(ses, property, value) : value;
 }
 
+const char *ses_property_saved_name(ses_session *ses, const spfx_property *property, size_t index) {
+  ses_item item = shown(ses);
+  if (!ses->edit || !property || property->info->kind != SPFX_KIND_ENTITY) return NULL;
+  if (index >= (property->info->count ? property->info->count : 1)) return NULL;
+  spfx_entity entity = ses_running(ses) ? before_play(ses, item) : item.entity;
+  const spfx_property *p = entity.id ? edited(ses, entity, property) : NULL;
+  const void *value = p ? spfx_property_get(ses->edit, entity, p) : NULL;
+  if (!value) return NULL;
+  spfx_entity target;
+  memcpy(&target, (const spfx_entity *)value + index, sizeof(target));
+  return target.id ? spfx_entity_name(ses->edit, target) : NULL;
+}
+
 bool ses_property_is_set(ses_session *ses, const spfx_property *property) {
   ses_item item = shown(ses);
   if (!item.id.value || !property) return false;
@@ -221,6 +234,17 @@ void ses_settle(ses_session *ses) {
   if (held->hold == SES_HOLD_MOVE) ses_finish_drag(ses);
   held->hold = SES_HOLD_NONE;
   held->grab = SES_GRAB_NONE;
+}
+
+void ses_live_update(ses_session *ses) {
+  const ses_live *live = &ses->live;
+  if (!live->on || !live->playing) return;
+  // What is chosen is another set of things now, so the next edit has other values to start from.
+  for (size_t i = 0; i < live->items.count; i++)
+    if (!ses_entity(ses, live->items.items[i].item).id) {
+      finish_live(ses, true);
+      return;
+    }
 }
 
 static bool begin_live(ses_session *ses, const spfx_property *p, const ses_item *items, size_t count) {
@@ -488,30 +512,101 @@ void ses_tune_discard(ses_session *ses, size_t index) {
   spfx_tune_discard(ses->inspector, ses_running(ses) ? ses_world(ses) : NULL, index);
 }
 
-// Whether a tried value is this property of this thing.
-static bool is_tuned(ses_session *ses, const spfx_tuned *tuned, ses_item item, const spfx_property *p) {
-  if (strcmp(tuned->property.key, p->key) != 0) return false;
-  spfx_id stable = ses_stable(ses, item.id);
-  if (tuned->entity.value != stable.value) return false;
-  // Things made by the game have no lasting ID; their names are all there is to tell them by.
-  return stable.value || !strcmp(tuned->entity_name, spfx_entity_name(ses_world(ses), item.entity));
+// Whether a tried value is this property, of whatever thing. A script's key is no help: it is named after
+// what the file was called when the thing got it.
+static bool is_tuned(const spfx_tuned *tuned, const spfx_type_info *type, const spfx_property *p) {
+  return !strcmp(tuned->property.info->name, p->info->name) && !strcmp(tuned->type_name, type->name);
+}
+
+// Which tried value each chosen thing has of this property. SIZE_MAX: none.
+typedef struct tuned_items {
+  const ses_item *items;
+  size_t *at;
+  size_t count;
+  const spfx_tuned *list;
+} tuned_items;
+
+static tuned_items tuned_of(ses_session *ses, const spfx_property *property) {
+  size_t count, these = 0, listed = property ? spfx_tune_list(ses->inspector, NULL, 0) : 0;
+  ses_item *items = ses_chosen(ses, &count);
+  const spfx_type_info *type =
+      listed && count ? spfx_registry_type(spfx_world_registry(ses_world(ses)), property->type) : NULL;
+  if (!type) return (tuned_items){0};
+  spfx_tuned *list = ses_arena_alloc(ses->frame, listed * sizeof(*list));
+  size_t *of_this = ses_arena_alloc(ses->frame, listed * sizeof(*of_this));
+  size_t *at = ses_arena_alloc(ses->frame, count * sizeof(*at));
+  listed = spfx_tune_list(ses->inspector, list, listed);
+  for (size_t k = 0; k < listed; k++)
+    if (is_tuned(&list[k], type, property)) of_this[these++] = k;
+  if (!these) return (tuned_items){0};
+  for (size_t i = 0; i < count; i++) {
+    at[i] = SIZE_MAX;
+    if (!items[i].entity.id) continue;
+    spfx_id stable = ses_stable(ses, items[i].id);
+    // Things made by the game have no lasting ID; their names are all there is to tell them by.
+    const char *name = stable.value ? NULL : spfx_entity_name(ses_world(ses), items[i].entity);
+    for (size_t k = 0; at[i] == SIZE_MAX && k < these; k++) {
+      const spfx_tuned *t = &list[of_this[k]];
+      if (t->entity.value == stable.value && (!name || !strcmp(t->entity_name, name))) at[i] = of_this[k];
+    }
+  }
+  return (tuned_items){items, at, count, list};
 }
 
 size_t ses_property_tuned(ses_session *ses, const spfx_property *property, size_t *out, size_t max) {
-  size_t count, found = 0;
-  ses_item *items = ses_chosen(ses, &count);
-  size_t listed = property ? spfx_tune_list(ses->inspector, NULL, 0) : 0;
-  if (!listed || !count) return 0;
-  spfx_tuned *list = ses_arena_alloc(ses->frame, listed * sizeof(*list));
-  listed = spfx_tune_list(ses->inspector, list, listed);
-  for (size_t i = count; i-- > 0;)
-    for (size_t k = 0; items[i].entity.id && k < listed; k++) {
-      if (!is_tuned(ses, &list[k], items[i], property)) continue;
-      if (found < max) out[found] = k;
-      found++;
-      break;
-    }
+  tuned_items all = tuned_of(ses, property);
+  size_t found = 0;
+  for (size_t i = all.count; i-- > 0;) {
+    if (all.at[i] == SIZE_MAX) continue;
+    if (found < max) out[found] = all.at[i];
+    found++;
+  }
   return found;
+}
+
+// As a tried value is written, so that both can be compared.
+static const char *written(ses_session *ses, const spfx_world *world, const spfx_property *p,
+                           const void *value) {
+  if (!value) return "";
+  if (p->info->kind != SPFX_KIND_ENTITY) {
+    size_t length = spfx_property_format(p, value, NULL, 0);
+    char *text = ses_arena_alloc(ses->frame, length + 1);
+    spfx_property_format(p, value, text, length + 1);
+    return text;
+  }
+  const char *out = "";
+  for (uint32_t i = 0; i < (p->info->count > 1 ? p->info->count : 1); i++) {
+    spfx_entity entity;
+    memcpy(&entity, (const spfx_entity *)value + i, sizeof(entity));
+    char id[SPFX_ID_TEXT_SIZE] = "";
+    if (entity.id) spfx_id_format(spfx_stable_id(world, entity), id);
+    out = ses_text(ses->frame, "%s%s\"%s%s\"", out, i ? ", " : "", id[0] ? "#" : "", id);
+  }
+  return p->info->count > 1 ? ses_text(ses->frame, "[%s]", out) : out;
+}
+
+ses_tuned_state ses_property_tuned_state(ses_session *ses, const spfx_property *property) {
+  ses_tuned_state state = {0};
+  tuned_items all = tuned_of(ses, property);
+  const spfx_world *world = ses_world(ses);
+  const char *first = NULL;
+  const spfx_property *p = NULL;
+  for (size_t i = all.count; i-- > 0;) {
+    const spfx_tuned *t = all.at[i] == SIZE_MAX ? NULL : &all.list[all.at[i]];
+    // One that wasn't changed counts with the value it has.
+    const char *one =
+        !t ? written(ses, world, property, spfx_property_get(world, all.items[i].entity, property))
+        : ses_running(ses) ? t->before
+                           : t->now;
+    if (!first) first = one;
+    state.differ |= strcmp(first, one) != 0;
+    spfx_entity entity = t && ses_running(ses) ? before_play(ses, all.items[i]) : (spfx_entity){0};
+    if (!entity.id || state.saved_is_another) continue;
+    if (!p) p = edited(ses, entity, property);
+    const void *saved = p ? spfx_property_get(ses->edit, entity, p) : NULL;
+    state.saved_is_another = saved && strcmp(written(ses, ses->edit, p, saved), t->before) != 0;
+  }
+  return state;
 }
 
 static size_t *all_tuned(ses_session *ses, const spfx_property *property, size_t *count) {

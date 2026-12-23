@@ -89,7 +89,7 @@ TEST(what_the_play_before_printed_stays_for_one_more_play) {
 TEST(printed_lines_can_be_cleared_and_problems_stay) {
   rig r;
   start(&r, "printed-clear");
-  CHECK(!ses_clear_printed(r.ses));
+  CHECK(!ses_clear_notes(r.ses));
   play(&r);
   rig_frames(&r, 5);
   ses_problem line;
@@ -98,7 +98,7 @@ TEST(printed_lines_can_be_cleared_and_problems_stay) {
   diag.fn(diag.user, &(spfx_diag){.severity = SPFX_ERROR, .code = "test.wrong", .message = "It broke."});
   size_t count = ses_problems(r.ses, NULL, 0);
   uint64_t version = ses_version(r.ses);
-  CHECK(ses_clear_printed(r.ses));
+  CHECK(ses_clear_notes(r.ses));
   CHECK(ses_version(r.ses) != version);
   CHECK_INT(ses_problems(r.ses, NULL, 0), (int)count - 2);
   CHECK_INT(printed(&r, "Step", false, &line), 0);

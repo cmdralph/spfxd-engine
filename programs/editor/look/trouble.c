@@ -11,6 +11,11 @@ static bool is_trouble(const ses_problem *p) {
   return p->severity != SPFX_NOTE;
 }
 
+bool look_about_chosen(const look *l, const ses_problem *p) {
+  // Things made by the game have no lasting ID, and a problem may still know one that is gone.
+  return is_trouble(p) && p->item.entity.id && p->item.entity.id == l->chosen.entity.id;
+}
+
 void look_saw(look *l, uint64_t key) {
   if (looked_at(l, key)) return;
   if (l->looked_count == l->looked_room) {

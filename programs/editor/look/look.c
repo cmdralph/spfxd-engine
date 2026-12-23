@@ -121,6 +121,7 @@ static void build(spfx_ui *ui, void *user) {
     l->renaming.done = true;
   l->listed = false;
   l->covering_count = 0;
+  l->sign_count = 0;
   l->thing_menu.count = 0;
   greet(l);
   look_keys(l);

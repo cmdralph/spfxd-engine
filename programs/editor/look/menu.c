@@ -211,11 +211,22 @@ void look_value_ways(look *l, const look_prop *p) {
   bool asked = false;
   for (size_t i = 0; i < LOOK_COUNT(menu->keys); i++)
     if (menu->keys[i].key && spfx_ui_shortcut(l->ui, menu->keys[i].mods, menu->keys[i].key)) asked = true;
-  lines m = lines_for(l, 1);
+  lines m = lines_for(l, 5);
   spfx_ui_menu_item *item = add(&m, LOOK_DO_RESET, prop, look_text(l, "Reset %s", look_short(l, p->p.label)));
   const char *why = look_why_no_reset(l, p);
   if (why) item->disabled = true, item->tip = why;
-  give(l, box, &m);
+  if (p->tuned) {
+    gap(&m);
+    item = add(&m, LOOK_DO_KEEP, prop, NULL);
+    item->disabled = p->cannot_keep != NULL;
+    item->tip = look_keep_tip(l, p);
+    add(&m, LOOK_DO_DISCARD, prop, NULL)->tip = look_discard_tip(l, p, false);
+    bool several = false;
+    if (p->restores) ses_property_saved(l->ses, &p->p, &several);
+    if (p->restores) add(&m, LOOK_DO_RESTORE, prop, several ? "Go back to the saved values" : NULL);
+  }
+  uint32_t command = spfx_ui_context_menu(l->ui, box, m.item, m.count);
+  if (command) look_ask_row(l, (look_do)(command & 0xFF), command >> 8);
   if (asked) open_at(l, box); // Only a box that has been given its menu can open it.
 }
 

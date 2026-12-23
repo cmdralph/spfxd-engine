@@ -236,6 +236,7 @@ void ses_update(ses_session *ses, float dt) {
     spfx_world_frame_end(ses->edit);
   }
   ses_play_update(ses);
+  ses_live_update(ses);
   ses_selection_update(ses);
   ses_camera_update(ses, dt);
   if (ses->app && ses_busy(ses)) spfx_app_redraw(ses->app);

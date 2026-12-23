@@ -470,10 +470,11 @@ static void everything(look_way way) {
   making(&d);
   looking(&d);
   playing(&d, way);
-  // These have tests of their own: test_ways.c keeps, discards, shows and fixes in all three, and
-  // test_scenes.c opens another scene.
-  static const look_do elsewhere[] = {LOOK_DO_KEEP, LOOK_DO_DISCARD, LOOK_DO_KEEP_ALL,  LOOK_DO_DISCARD_ALL,
-                                      LOOK_DO_GO,   LOOK_DO_FIX,     LOOK_DO_OPEN_SCENE};
+  // These have tests of their own: test_ways.c keeps, discards, shows and fixes in all three,
+  // test_values.c goes back to the saved value, and test_scenes.c opens another scene.
+  static const look_do elsewhere[] = {LOOK_DO_KEEP,     LOOK_DO_DISCARD,     LOOK_DO_RESTORE,
+                                      LOOK_DO_KEEP_ALL, LOOK_DO_DISCARD_ALL, LOOK_DO_GO,
+                                      LOOK_DO_FIX,      LOOK_DO_OPEN_SCENE};
   for (size_t i = 0; i < LOOK_COUNT(elsewhere); i++) did[elsewhere[i]] = true;
   for (int what = 1; what < LOOK_DO_COUNT; what++)
     if (!did[what]) test_fail(__FILE__, __LINE__, "%s was not tried", look_action_of((look_do)what)->id);
