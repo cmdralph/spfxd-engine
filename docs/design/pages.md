@@ -58,6 +58,9 @@ Common rules are in `../design.md`. This file says only what is different here.
 * A sentence comes from the field's `says` pattern, which has neither unit nor full stop: the value brings its unit.
   Without a pattern the line is "Label [value]", with values on one edge. A page may mix both and must still look
   deliberate.
+* What belongs together goes to the next line together: a value with its comma, its full stop or its unit, also where
+  the unit is a word of the sentence ("0.9 m away"), and the links behind a sentence ("Keep Discard", "Rename to color
+  Show Signpost"). Only links that are longer than a line part from each other.
 * **Nothing selected: the page is about the scene.** From the top: "A scene of Lantern Hollow with 40 things in it.",
   and if so "It has changes that aren't saved. *Save* them, or *go back to the saved version*."; "Choose something in
   the scene, or in the list below it, to read about it here." with a link to the thing that is played; what has a

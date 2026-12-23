@@ -83,4 +83,5 @@ Mockups don't count.
 | 2026-12-23 | Pages, round 4 | "Everything else" ran across the whole page, and "You tried" had a third number that the sentence before it didn't have | Values at most 280 wide; a sentence and what was tried say the same parts |
 | 2026-12-23 | Canvas and Pages, a narrow bar | The size of a step could be changed only where the bar has room for it | The usual sizes, and the typed one among them, in the menu "…" |
 | 2026-12-23 | Canvas, round 4, after Stop | A card that had stepped aside for the outline stayed there when it was gone, across the jump that was tuned | It goes back when the outline closes; if play closed it, after Stop |
-| 2026-12-23 | Pages, round 5 | Nothing left that needs a change | |
+| 2026-12-23 | Pages, round 5, beside the other two | "Keep" ended a line and "Discard" stood alone on the next one | Links behind a sentence, and a number with its unit, go to the next line together |
+| 2026-12-23 | Workbench, 2560 wide and in high contrast, once more | Nothing that needs a change | |

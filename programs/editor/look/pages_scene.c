@@ -73,17 +73,16 @@ static void one_wrong(look *l, size_t index) {
                                      .height = SPFX_UI_PT(line)});
   look_prose_begin(l, "what", what);
   look_prose(l, what);
-  if (p->fix) {
-    look_gap(l, 2);
-    if (look_prose_link(l, "fix", 0, p->fix, NULL)) look_ask(l, LOOK_DO_FIX, index);
-  }
-  if (p->where && p->where[0] && p->goes) {
+  bool goes = p->where && p->where[0] && p->goes;
+  if (p->fix || goes) look_prose_links_begin(l);
+  if (p->fix && look_prose_link(l, "fix", 0, p->fix, NULL)) look_ask(l, LOOK_DO_FIX, index);
+  if (goes) {
     const look_node *thing = look_node_of(l, look_node_id(p->item));
     const char *name = look_short(l, thing ? thing->row.name : p->where);
-    look_gap(l, 2);
     if (look_prose_link(l, "go", 0, look_text(l, thing ? "Show %s" : "Open %s", name), NULL))
       look_ask(l, LOOK_DO_GO, index);
   }
+  if (p->fix || goes) spfx_ui_end(l->ui);
   spfx_ui_end(l->ui);
   spfx_ui_end(l->ui);
   look_saw(l, p->key);

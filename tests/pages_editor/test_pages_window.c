@@ -70,6 +70,95 @@ TEST(the_lines_between_drag_and_stop_where_they_should) {
   desk_close(&d);
 }
 
+static spfx_rect rect_of(desk *d, const char *path) {
+  spfx_rect r = {0};
+  desk_find(d, path, &r);
+  return r;
+}
+
+// Two links behind a sentence stand on one line, and begin it if they aren't on the sentence's own. True when
+// they went to the next one.
+static bool together(desk *d, const char *sentence, const char *first, const char *second) {
+  char path[120];
+  spfx_rect line = rect_of(d, sentence);
+  snprintf(path, sizeof(path), "%s/%s", sentence, first);
+  spfx_rect a = rect_of(d, path);
+  snprintf(path, sizeof(path), "%s/%s", sentence, second);
+  spfx_rect b = rect_of(d, path);
+  CHECK_NEAR(a.y, b.y, 0.5);
+  CHECK_NEAR(b.x - a.x - a.w, 12, 0.5);
+  CHECK(b.x + b.w <= line.x + line.w + 0.5f);
+  if (a.x > line.x + 0.5f) return false;
+  CHECK_NEAR(a.x, line.x, 0.5);
+  CHECK(a.y > line.y + 20);
+  return true;
+}
+
+// Makes the page as narrow as it can be, a little at a time, and looks at what stands there.
+static void at_every_width(desk *d, void (*look_at)(desk *, int *), int *broke) {
+  for (float wide = 700; wide >= 380; wide -= 8) {
+    drag_line(d, "Width of the page", 1440 - wide, NAN);
+    look_at(d, broke);
+  }
+}
+
+static void look_at_the_tried(desk *d, int *broke) {
+  *broke += together(d, JUMP, "Keep", "Discard") + together(d, "script.fox.gravity", "Keep", "Discard");
+}
+
+static void look_at_the_problem(desk *d, int *broke) {
+  *broke += together(d, "wrong/trouble/what", "fix", "go");
+}
+
+static void look_at_the_unit(desk *d, int *broke) {
+  spfx_rect line = rect_of(d, "script.coin.reach"), value = rect_of(d, "script.coin.reach/Reach"),
+            unit = rect_of(d, "script.coin.reach/m");
+  CHECK_NEAR(unit.x - value.x - value.w, 5, 0.5); // On one line, as far apart as words are.
+  CHECK(unit.y >= value.y && unit.y + unit.h <= value.y + value.h);
+  *broke += value.y > line.y + 20;
+}
+
+TEST(what_belongs_together_goes_to_the_next_line_together) {
+  desk d;
+  if (!desk_open(&d, "together", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  int broke = 0;
+  look_at_the_problem(&d, &broke);
+  CHECK_INT(broke, 1); // Where the window is as wide as it is at first.
+  at_every_width(&d, look_at_the_problem, &broke);
+  double_click_line(&d, "Width of the page");
+
+  desk_select(&d, "Fox");
+  desk_play(&d);
+  double jump = 3.4, gravity = 20;
+  for (size_t i = 0; i < d.look->prop_count; i++) {
+    const spfx_property *p = &d.look->props[i].p;
+    if (!strcmp(p->key, JUMP)) CHECK(ses_property_set(d.ses, p, &jump, SES_EDIT_DONE));
+    if (!strcmp(p->key, "script.fox.gravity")) CHECK(ses_property_set(d.ses, p, &gravity, SES_EDIT_DONE));
+  }
+  desk_do(&d, LOOK_DO_PAUSE);
+  desk_settle(&d);
+  broke = 0;
+  look_at_the_tried(&d, &broke);
+  CHECK_INT(broke, 1); // Gravity's. The other sentence has room behind it.
+  desk_stop(&d);
+  desk_settle(&d);
+  broke = 0;
+  look_at_the_tried(&d, &broke);
+  CHECK_INT(broke, 1);
+  at_every_width(&d, look_at_the_tried, &broke);
+
+  desk_select(&d, "Ledge coin"); // Its unit stands behind the value, as a word of the sentence.
+  double reach = 1234567890.12345;
+  for (size_t i = 0; i < d.look->prop_count; i++)
+    if (!strcmp(d.look->props[i].p.key, "script.coin.reach"))
+      CHECK(ses_property_set(d.ses, &d.look->props[i].p, &reach, SES_EDIT_DONE));
+  desk_settle(&d);
+  broke = 0;
+  at_every_width(&d, look_at_the_unit, &broke);
+  CHECK(broke > 0); // A number so long that it went to the next line, and its unit went along.
+  desk_close(&d);
+}
+
 // Whether this many entries further down the list another column begins: at the same height, to the right.
 static void column_begins(desk *d, const char *first, const char *after) {
   spfx_rect a, b;

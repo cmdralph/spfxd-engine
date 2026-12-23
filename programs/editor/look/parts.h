@@ -789,6 +789,9 @@ void look_prose(look *l, const char *text); // Word by word.
 bool look_prose_link(look *l, const char *id, uint64_t key, const char *text, const char *tip);
 // The same for the name of a thing or a scene, which is cut short if it is long.
 bool look_prose_name(look *l, uint64_t key, const char *name);
+// What can be done about a sentence, as links behind it that go to the next line together. Closed with
+// spfx_ui_end.
+void look_prose_links_begin(look *l);
 
 typedef struct look_piece { // Some words of a paragraph, or a link among them.
   const char *text;
