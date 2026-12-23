@@ -121,6 +121,30 @@ static bool written(desk *d, const char *row, const char *form) {
   return fabsf(rect(d, path).w - width) < 0.1f;
 }
 
+// A place has its letters in every window, and its numbers stand above those of the rows below. While there
+// is a second column it needs the room for that, and gives it back afterwards.
+TEST(a_place_has_room_for_its_letters) {
+  static const int sizes[][2] = {{900, 700}, {1280, 720}, {1440, 900}, {2560, 1440}};
+  for (size_t i = 0; i < LOOK_COUNT(sizes); i++) {
+    desk d;
+    if (!desk_open_sized(&d, "letters", LOOK_BENCH, sizes[i][0], sizes[i][1])) return;
+    desk_select(&d, "Fox");
+    try_numbers(&d, "transform.position", (spfx_vec3){-4.5f, 1, 0});
+    redraw(&d);
+    spfx_rect x = rect(&d, "table/Position/Position X"), y = rect(&d, "table/Position/Position Y"),
+              z = rect(&d, "table/Position/Position Z"), below = rect(&d, "table/Offset/Offset Y");
+    CHECK(x.w > 55); // "X -4.5" takes 50.
+    CHECK_NEAR(y.x, below.x, 1);
+    CHECK(z.x + z.w <= (float)sizes[i][0] - 10); // The scroll bar is there.
+    desk_play(&d);
+    spfx_rect playing = rect(&d, "table/Position/Position Z"), other = rect(&d, "table/Position/other");
+    CHECK(playing.x + playing.w <= other.x + 0.5f);
+    desk_stop(&d);
+    CHECK_NEAR(rect(&d, "table/Position/Position Z").x, z.x, 0.5);
+    desk_close(&d);
+  }
+}
+
 TEST(a_number_is_never_cut_in_its_middle) {
   desk d;
   if (!desk_open_sized(&d, "narrow", LOOK_BENCH, 900, 700)) return;

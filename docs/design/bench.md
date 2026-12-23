@@ -106,6 +106,9 @@ hairlines, no shadows, corners of 4 on controls and none on panels.
 * Properties narrower than 300: the labels have 96 and the second column 68, instead of 32% and 27% of the width; the
   room beside the words of that column is 4 instead of 8, and the check mark's button 18 instead of 22 wide. So a value
   still has its unit beside it.
+* While nobody plays and nothing is tried, the second column is empty. Three numbers with their letters take half of it
+  then, so "X -4.5" keeps its letter at 900 × 700, and X and Y stand above those of the rows with two. While the column
+  is in use, a long number may go without its letter: the place tells which one it is.
 * A box to tick and a colour begin where the words in the cells do, so that all values stand on one edge. Their labels
   get that room: "Flip horizontally" is whole in every width.
 * A number in the second column is never cut in its middle, because it would look like another one. Where room lacks,
