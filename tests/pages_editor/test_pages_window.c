@@ -70,6 +70,43 @@ TEST(the_lines_between_drag_and_stop_where_they_should) {
   desk_close(&d);
 }
 
+static void press_on(desk *d, uint8_t mods, uint32_t key, float becomes) {
+  desk_key(d, mods, key);
+  desk_frames(d, 4);
+  CHECK_NEAR(list_height(d), becomes, 0.5);
+}
+
+// With Tab, as someone who has no pointer gets there.
+static void go_to(desk *d, const char *name) {
+  for (int i = 0; i < 200; i++) {
+    spfx_ui_id id = spfx_ui_find(d->look->ui, d->look->screen, name);
+    if (spfx_ui_get_signal(d->look->ui, id).focused) return;
+    desk_key(d, 0, SPFX_UI_KEY_TAB);
+  }
+  test_fail(__FILE__, __LINE__, "Tab never gets to \"%s\"", name);
+}
+
+TEST(the_height_of_the_index_goes_by_rows_with_the_keys) {
+  desk d;
+  if (!desk_open(&d, "keys-rows", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  CHECK_NEAR(list_height(&d), 240, 0.5);
+  go_to(&d, "Height of the index");
+  press_on(&d, 0, SPFX_UI_KEY_UP, 270);
+  press_on(&d, 0, SPFX_UI_KEY_UP, 300);
+  press_on(&d, 0, SPFX_UI_KEY_DOWN, 270);
+  press_on(&d, SPFX_UI_MOD_SHIFT, SPFX_UI_KEY_UP, 300); // There is nothing finer than a row to move by.
+  press_on(&d, SPFX_UI_MOD_SHIFT, SPFX_UI_KEY_DOWN, 270);
+  for (int i = 0; i < 8; i++) desk_key(&d, 0, SPFX_UI_KEY_DOWN);
+  desk_frames(&d, 4);
+  CHECK_NEAR(list_height(&d), 90, 0.5); // It stops where the pointer stops,
+  press_on(&d, 0, SPFX_UI_KEY_UP, 120); // and comes back with one press.
+  // A drag still goes to the nearest row, however little it moves.
+  spfx_rect line;
+  if (desk_find(&d, "Height of the index", &line)) drag_line(&d, "Height of the index", NAN, line.y - 8);
+  CHECK_NEAR(list_height(&d), 120, 0.5);
+  desk_close(&d);
+}
+
 static spfx_rect rect_of(desk *d, const char *path) {
   spfx_rect r = {0};
   desk_find(d, path, &r);

@@ -89,6 +89,18 @@ static void one_below_the_other(look *l, float wide, float high, float fade) {
   page(l, SPFX_UI_GROW, fade, true);
 }
 
+// The divider above the index. The index is whole rows high, and a key moves the line by less than one, which
+// rounding would take back: so a key goes a row. A drag goes to the nearest one.
+static void index_divider(look *l, float *kept, float height, float row) {
+  float set = -1;
+  look_divider(l, "Height of the index", SPFX_UI_END, &set, height, INDEX_LEAST, INDEX_MOST);
+  if (set < 0) return;
+  spfx_ui_signal hand = spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui));
+  if (set > 0 && !hand.held && !hand.dragging && fabsf(set - height) < row)
+    set = height + (set > height ? row : -row);
+  *kept = set;
+}
+
 static void side_by_side(look *l, float wide, float high, float fade) {
   float *kept = l->side[LOOK_PAGES]; // The height of the index and the width of the page; 0: as it comes.
   // The page leaves the scene enough for the line under it, or its buttons would lie over each other. What
@@ -106,7 +118,7 @@ static void side_by_side(look *l, float wide, float high, float fade) {
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "left", .width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
   look_scene(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
   look_pages_bar(l);
-  look_divider(l, "Height of the index", SPFX_UI_END, &kept[0], height, INDEX_LEAST, INDEX_MOST);
+  index_divider(l, &kept[0], height, row);
   look_index(l, wide - page_width, height);
   spfx_ui_end(l->ui);
   look_divider(l, "Width of the page", SPFX_UI_END, &kept[1], page_width, PAGE_LEAST, most);
