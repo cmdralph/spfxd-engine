@@ -197,5 +197,6 @@ void look_canvas(look *l) {
   canvas_changes(l);
   canvas_trouble(l);
   if (l->sheet_shows) look_show_chosen(l);
-  l->sheet_shows = false;
+  if (l->card.crowded) look_make_room(l);
+  l->sheet_shows = l->card.crowded = false;
 }

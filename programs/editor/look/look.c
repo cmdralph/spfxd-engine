@@ -87,6 +87,7 @@ void look_set_way(look *l, look_way way) {
   if (way == LOOK_CANVAS && l->filter[0]) l->outline_open = true;
   l->low = 0;
   l->refit = true;
+  l->card.came_back = way == LOOK_CANVAS;
   l->stale_theme = true;
   if (l->app) spfx_app_redraw(l->app);
 }
@@ -219,13 +220,15 @@ static float way_into(float low, float high, float room) {
 
 #define SUBJECT_ROOM 48.0f // Points around the thing in question: enough to see what it stands on.
 
-// Moves the middle of the view that is to come so that what the work is about is in it, if it was before.
-static spfx_vec2 with_subject(look *l, const look_stretch *now, float unit) {
+// Moves the middle of the view that is to come so that what the work is about is in it, if it was before. If
+// all of it was and it would no longer fit, `zoom` gets smaller.
+static spfx_vec2 with_subject(look *l, const look_stretch *now, float *zoom) {
   const look_stretch *home = &l->home;
   spfx_vec2 middle = home->middle;
   spfx_rect thing, scene = l->scene;
   if (!look_subject_rect(l, &thing)) return middle;
-  float pixels = look_scene_pixels(l).w / scene.w, metres = pixels / now->unit, points = unit / pixels;
+  float pixels = look_scene_pixels(l).w / scene.w, metres = pixels / now->unit;
+  float points = now->unit * *zoom / now->zoom / pixels;
   // In the scene, where up is positive.
   float left = now->middle.x + (thing.x - scene.x - scene.w / 2) * metres;
   float top = now->middle.y - (thing.y - scene.y - scene.h / 2) * metres;
@@ -233,8 +236,14 @@ static spfx_vec2 with_subject(look *l, const look_stretch *now, float unit) {
   if (fabsf(left + w / 2 - middle.x) * points > scene.w / 2 ||
       fabsf(top - h / 2 - middle.y) * points * before > home->height / 2)
     return middle;
-  float x = (left - middle.x) * points + scene.w / 2, y = (middle.y - top) * points + scene.h / 2;
   const float room = SUBJECT_ROOM;
+  float most = scene.h - 2 * room, high = (fabsf(top - h / 2 - middle.y) + h / 2) * points * before;
+  bool lower = scene.h * home->width < home->height * scene.w;
+  if (lower && high <= home->height / 2 && h * points > most && most > 0) {
+    *zoom *= most / (h * points);
+    points = most / h;
+  }
+  float x = (left - middle.x) * points + scene.w / 2, y = (middle.y - top) * points + scene.h / 2;
   middle.x -= way_into(x - room, x + w * points + room, scene.w) / points;
   middle.y += way_into(y - room, y + h * points + room, scene.h) / points;
   return middle;
@@ -247,6 +256,9 @@ static void fit_view(look *l) {
   look_stretch now = stretch_in_view(l);
   if (!l->refit) {
     l->stretch = now;
+    if (!l->makes_room) return;
+    l->fitted = now; // Nobody's wish either, so going back still shows what was there before.
+    l->makes_room = ses_busy(l->ses);
     return;
   }
   if (l->built_way != l->way) return;
@@ -254,7 +266,7 @@ static void fit_view(look *l) {
   if (l->stretch.width <= 0 || now.width <= 0) return;
   if (!same_stretch(&l->stretch, &l->fitted)) l->home = l->stretch;
   float zoom = l->home.zoom * l->scene.w / l->home.width;
-  spfx_vec2 to = with_subject(l, &now, now.unit * zoom / now.zoom);
+  spfx_vec2 to = with_subject(l, &now, &zoom);
   ses_view_set_zoom(l->ses, zoom);
   now = stretch_in_view(l);
   if (now.width <= 0) return;
