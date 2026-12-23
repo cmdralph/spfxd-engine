@@ -259,7 +259,7 @@ TEST(a_tried_value_says_whose_it_is) {
   desk_select(&d, "Ledge coin");
   CHECK(!desk_has(&d, "changes/change#1"));
   check_line(&d, 1, "Reach of The coin that lies highest of all of them");
-  // A place has three numbers, and beside those no name has room.
+  // A place has three numbers, and beside long ones no name has room.
   ses_tune_discard(d.ses, SPFX_TUNED_ALL);
   desk_play(&d);
   desk_select(&d, "Well");

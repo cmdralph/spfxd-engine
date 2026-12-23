@@ -48,16 +48,6 @@ static void collect(look *l, const look_node *n, int depth) {
   }
 }
 
-// Entries that the index has when nothing is looked for.
-static size_t whole(const look *l, const look_node *n) {
-  size_t count = 0;
-  for (uint32_t i = 0; i < n->count; i++) {
-    const look_node *child = &l->nodes[n->first + i];
-    count += 1 + (is_heap(l, child) ? 0 : whole(l, child));
-  }
-  return count;
-}
-
 static uint64_t id_at(const look *l, size_t entry) {
   return l->nodes[l->entries[entry].node].id;
 }
@@ -90,7 +80,6 @@ static void read_entries(look *l) {
     }
     l->entry_count = 0;
     collect(l, l->nodes, 0);
-    l->index_whole = l->filter[0] ? whole(l, l->nodes) : l->entry_count;
   }
   l->entries_chosen = choice;
   l->entry_chosen = chosen ? entry_of(l, chosen) : l->entry_count;
@@ -227,6 +216,7 @@ static void choose(look *l, size_t entry, uint8_t mods) {
   l->index_cursor = id_at(l, entry);
   l->index_go = true;
   l->index_chose = true;
+  l->index_first = mods ? 0 : l->index_cursor;
   if ((mods & SPFX_UI_MOD_SHIFT) && l->chosen_count) {
     choose_range(l, l->entry_chosen < l->entry_count ? l->entry_chosen : entry, entry,
                  mods & SPFX_UI_MOD_PRIMARY);
@@ -238,6 +228,24 @@ static void choose(look *l, size_t entry, uint8_t mods) {
     look_ask(l, LOOK_DO_CHOOSE, 0);
   }
   spfx_ui_invalidate(l->ui, l->screen);
+}
+
+// The first click may have moved the rows: a cut one comes up whole, and the parts of what was chosen before
+// fold. The second one is about the same thing, whatever is under the pointer now.
+static bool second_click(look *l, spfx_ui_signal s) {
+  if (!s.double_clicked || s.mods || !l->index_first || l->chosen_count != 1 ||
+      look_node_id(l->chosen) != l->index_first)
+    return false;
+  l->index_cursor = l->index_first; // The press took the keyboard to where it landed.
+  l->index_go = true;
+  look_ask(l, LOOK_DO_FRAME, 0); // As in the outline.
+  return true;
+}
+
+// Where no entry is, a click is no first one.
+static void click_beside(look *l, spfx_ui_signal s, bool *held) {
+  *held |= s.held;
+  if (s.activated && !second_click(l, s)) l->index_first = 0;
 }
 
 static void name_of(look *l, const look_node *node, bool folded) {
@@ -311,12 +319,8 @@ static bool index_entry(look *l, size_t entry, uint64_t lit, float width, bool *
   }
   if (s.focused) l->index_on = id;
   if (s.focused && !l->index_go && !carried) l->index_cursor = node->id;
-  if (s.activated && !s.dragging) { // Letting go of what was dragged is no click.
-    if (s.double_clicked && chosen && !s.mods)
-      look_ask(l, LOOK_DO_FRAME, 0); // As in the outline.
-    else
-      choose(l, entry, s.mods);
-  }
+  if (s.activated && !s.dragging && !second_click(l, s)) // Letting go of what was dragged is no click.
+    choose(l, entry, s.mods);
   if (s.context) {
     if (!chosen) { // A menu is about what is chosen.
       ses_select_item(l->ses, row->item, SES_SELECT_ONLY);
@@ -337,11 +341,6 @@ static bool index_entry(look *l, size_t entry, uint64_t lit, float width, bool *
 }
 
 // ---- The field for finding ----
-
-size_t look_index_entries(look *l) {
-  read_entries(l);
-  return l->index_whole;
-}
 
 float look_index_find_height(look *l) {
   return spfx_ui_points(l->ui, SPFX_UI_N_CONTROL_H) + 2 * spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S);
@@ -382,8 +381,9 @@ static void arrive(look *l, spfx_ui_signal s, bool moved) {
 }
 
 // Rows are cut in their middle at both ends, which shows that there is more. Wherever the list was left by a
-// wheel or a finger, it moves on to where that is so, once it has come to rest.
-static void settle(look *l) {
+// wheel or a finger, it moves on to where that is so, once it has come to rest. Not while something in it is
+// `held`: the release would miss what was pressed.
+static void settle(look *l, bool held) {
   spfx_rect box = spfx_ui_rect_of(l->ui, l->index_at.list);
   float row = l->index_at.row, lead = lead_of(l), scrolled = box.y + lead - l->index_at.origin.y;
   if (fabsf(scrolled - l->index_scroll) > 0.5f || fabsf(box.h - l->index_high) > 0.5f) {
@@ -398,7 +398,8 @@ static void settle(look *l) {
   if (box.h <= 0 || over < 0.5f || over > row - 0.5f || scrolled > end - 0.5f || l->drag.id.id) return;
   // Where a point is no whole number of pixels, a row may never come to stand where it should.
   if (l->index_tries >= TRIES) return;
-  if (l->clock - l->index_still >= AT_REST && !spfx_ui_get_signal(l->ui, l->index_at.list).held) {
+  held |= spfx_ui_get_signal(l->ui, l->index_at.list).held;
+  if (l->clock - l->index_still >= AT_REST && !held) {
     l->index_tries++;
     // The row that is cut at the nearer end comes wholly into view, which moves the list that way. While
     // finding, the list is no whole number of rows high and rests counted from its top only.
@@ -482,7 +483,7 @@ void look_index(look *l, float width, float height) {
   bring_name(l);
   uint64_t lit = look_lit(l);
   ses_item under = {0};
-  bool unused = false, held = false; // Of the field for finding, and of an entry.
+  bool unused = false, held = false; // Of the field for finding, and of an entry or the room beside them.
   if (l->finding) {                  // The scene keeps its size: the field takes its room from the list.
     unused = find_field(l, found);
     height -= found;
@@ -492,8 +493,10 @@ void look_index(look *l, float width, float height) {
                                       .style = l->classes[LOOK_SIDE],
                                       .layout = SPFX_UI_STACK,
                                       .width = SPFX_UI_GROW,
-                                      .height = SPFX_UI_PT(height)});
+                                      .height = SPFX_UI_PT(height),
+                                      .flags = SPFX_UI_CLICKABLE}); // Above the first row and below the last.
   l->index_at.box = spfx_ui_last_id(l->ui);
+  click_beside(l, spfx_ui_get_signal(l->ui, l->index_at.box), &held);
   l->listed |= spfx_ui_get_signal(l->ui, l->index_at.box).focus_within;
   keys(l);
   look_index_drag(l);
@@ -510,7 +513,9 @@ void look_index(look *l, float width, float height) {
                                                   .pad_y = SPFX_UI_PT(lead_of(l))}});
   int64_t row, built = -1;
   while (spfx_ui_list_next(l->ui, &row)) {
-    arrive(l, spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui)), moved);
+    spfx_ui_signal cells = spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui)); // Those without an entry.
+    arrive(l, cells, moved);
+    click_beside(l, cells, &held);
     spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "row",
                                         .layout = SPFX_UI_ROW,
                                         .gap = LOOK_TOKEN(SPACE_S),
@@ -537,7 +542,7 @@ void look_index(look *l, float width, float height) {
     l->index_at.origin = (spfx_vec2){r.x, r.y - (float)built * l->index_at.row};
   }
   arrive(l, spfx_ui_get_signal(l->ui, l->index_at.list), moved); // Where Tab and the list's shortcut lead.
-  settle(l);
+  settle(l, held);
   follow(l, ids, (int64_t)rows);
   from_the_first(l, l->index_at.list); // After follow(), whose wish this overrules.
   if (l->index_go && count) {          // The row the keyboard goes to may not be built yet.

@@ -238,8 +238,9 @@ static void tried(look *l, const look_prop *p) {
 
 // What a sentence goes on with behind its value. A short word there is most often the unit, and stays with
 // its number.
-static void behind_value(look *l, const char *text) {
-  if (text[0] != ' ') look_prose_clear(l);
+static void behind_value(look *l, const look_prop *p, const char *text) {
+  bool words = p->p.info->count > 1 || p->p.info->kind == SPFX_KIND_ENTITY; // Those have no edge (value.c).
+  if (text[0] != ' ' && !words) look_prose_clear(l);
   const char *end = text[0] == ' ' ? text + 1 + strcspn(text + 1, " ") : text;
   size_t length = (size_t)(end - text);
   if (length > 1 && length <= SHORT_WORD + 1) {
@@ -258,7 +259,7 @@ static void sentence(look *l, const look_prop *p, const char *says) {
   look_value_ways(l, p); // It takes the line that has just begun.
   says_words(l, says, hole);
   look_value(l, p, LOOK_IN_SENTENCE);
-  behind_value(l, *hole ? hole + 2 : hole);
+  behind_value(l, p, *hole ? hole + 2 : hole);
   // A box to tick ends no sentence.
   if (p->p.info->kind != SPFX_KIND_BOOL || (*hole && hole[2])) word(l, ".", 1, 0, true, LOOK_SAYS_H);
   tried(l, p);

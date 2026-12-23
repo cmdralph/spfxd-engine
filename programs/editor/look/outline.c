@@ -205,7 +205,11 @@ static void choose(void *user, const uint64_t *nodes, int64_t count, spfx_ui_sel
     }
   }
   const look_node *one = mode == SPFX_UI_SELECT_SET && count == 1 ? look_node_of(l, nodes[0]) : NULL;
-  if (one) l->by_name = one->row.item;
+  if (!one) return;
+  l->by_name = one->row.item;
+  // For the keys the tree scrolls by itself. A row that was clicked stays under the pointer, for a second
+  // click.
+  l->revealed = one->id;
 }
 
 // The whole row around its name, from the last frame, because only the tree knows how it lays its rows out.
@@ -322,6 +326,7 @@ void look_outline(look *l, const spfx_ui_box *box) {
   const look_node *first = l->filter[0] ? first_match(l, l->nodes) : NULL;
   uint64_t lit = first ? first->id : look_lit(l);
   ses_item under = {0};
+  bool many = false;
   look_list_empty(l);
   bring_name(l);
   l->by_name = (ses_item){0};
@@ -333,6 +338,7 @@ void look_outline(look *l, const spfx_ui_box *box) {
     bool made = !n->row.item.id.value; // By the running game.
     spfx_ui_signal signal = spfx_ui_get_signal(l->ui, row.id);
     if (signal.hovered) under = n->row.item; // Then the tree lights it up itself.
+    many |= signal.double_clicked && signal.mods;
     if (signal.focused) l->listed = true;
     row_shape *shape = look_keep(l, sizeof(*shape));
     spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "kind",
@@ -361,7 +367,9 @@ void look_outline(look *l, const spfx_ui_box *box) {
   spfx_ui_tree_result result = spfx_ui_tree_end(l->ui);
   l->outline = spfx_ui_last_id(l->ui);
   const look_node *opened = look_node_of(l, result.activated);
-  if (opened) { // The same press may have chosen it just now, and only one wish is heard.
+  // The same press may have chosen it just now, and only one wish is heard. With a key held it changed what
+  // is chosen, twice, and is about no one thing.
+  if (opened && !many) {
     look_ask(l, LOOK_DO_FRAME, 0);
   } else if (look_node_id(l->by_name)) { // Whoever chooses a thing by its name wants to see it.
     l->wanted = l->by_name;

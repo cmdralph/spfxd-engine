@@ -220,16 +220,16 @@ bool look_shown(const look *l, const look_section *s, const look_prop *p) {
 
 // ---- Properties ----
 
-bool look_nowhere(look *l) {
-  size_t count = ses_selection(l->ses, NULL, 0);
-  ses_item *items = look_keep(l, (count + 1) * sizeof(*items));
+bool look_nowhere(const look *l) {
+  ses_item first;
+  size_t count = ses_selection(l->ses, &first, 1);
+  if (!count || !ses_nowhere(l->ses, first)) return false;
+  ses_item *items = look_grow(NULL, count, sizeof(*items));
   ses_selection(l->ses, items, count);
-  for (size_t i = 0; i < count; i++) {
-    ses_row row;
-    if (!ses_row_of(l->ses, items[i], &row) || row.kind != SES_KIND_ENVIRONMENT || row.has_children)
-      return false;
-  }
-  return count > 0;
+  bool all = true;
+  for (size_t i = 1; all && i < count; i++) all = ses_nowhere(l->ses, items[i]);
+  free(items);
+  return all;
 }
 
 static bool is_script(const spfx_property *p) {
@@ -321,7 +321,7 @@ static void read_properties(look *l) {
       s->count++;
       // A script's own fields are what its author wants to be changed, so all of them show.
       bool own = s->script && strcmp(p->p.info->name, "disabled") != 0;
-      bool told = p->set || is_position(&p->p);
+      bool told = p->set || is_position(&p->p) || (nowhere && !strncmp(p->p.key, "environment.", 12));
       if (own || p->tuned || (told && !(nowhere && is_transform(&p->p)))) see(l, p->id);
       if (!was_seen(l, p->id)) s->folded++;
     }

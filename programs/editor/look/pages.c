@@ -85,11 +85,12 @@ static void page(look *l, spfx_ui_size width, float edge, float fade, bool narro
   spfx_ui_end(l->ui);
 }
 
-// As high as its rows need and no higher than `most`, with half a row above the first and below the last. A
-// column is filled before the next begins, so only a scene with a handful of things needs less. Two rows at
-// the least, or finding would leave no row to show.
+// As high as a row for each thing needs and no higher than `most`, with half a row above the first and below
+// the last. A column is filled before the next begins, so only a scene with a handful of things needs less.
+// Parts that are one row count one by one, or the scene would jump whenever they fold. Two rows at the least,
+// or finding would leave no row to show.
 static float index_height(look *l, float most) {
-  float rows = fmaxf(2, (float)look_index_entries(l));
+  float rows = fmaxf(2, (float)l->node_count - 1);
   return fminf(most, (rows + 1) * spfx_ui_points(l->ui, SPFX_UI_N_ROW_H));
 }
 

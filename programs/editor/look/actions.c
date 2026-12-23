@@ -227,8 +227,10 @@ static const char *why_not(const look *l, look_do what) {
     const char *why = NULL;
     return look_order(l, what, &parent, &after, &why) ? NULL : why;
   }
-  case LOOK_DO_ALL:
-  case LOOK_DO_FRAME: return things ? NULL : "The scene is empty.";
+  case LOOK_DO_FRAME:
+    if (look_nowhere(l)) return "The surroundings are everywhere.";
+    return things ? NULL : "The scene is empty.";
+  case LOOK_DO_ALL: return things ? NULL : "The scene is empty.";
   case LOOK_DO_NOTHING: return chosen ? NULL : "Nothing is chosen.";
   case LOOK_DO_PIN_OUTLINE:
   case LOOK_DO_PIN_CARD: return why_no_pin(l, what);

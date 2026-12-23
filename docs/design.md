@@ -212,11 +212,13 @@ Details that make them feel right:
   coarse. The pointer stays where it was when the drag ends. Digits don't jump while the value changes.
 * **Outline**: names line up whether or not a row has children. Arrow keys select at once. A long name is cut at its end,
   with all of it in the tooltip.
-* **Choosing in a list shows the thing** in all three: if less than half of it can be seen, the view moves to it in 200 ms,
-  without zooming, into the part that nothing covers. What fills an eighth of the view, such as a sky, counts as seen,
-  and so do the surroundings, which are nowhere. Adding to what is chosen moves nothing.
-* **A double click in a list brings the thing close**, as F does, in all three. In the outline Enter does it too; on a
-  page's index Enter opens the page of what is chosen.
+* **Choosing in a list shows the thing** in all three: while editing, if less than half of it can be seen, the view moves
+  to it in 200 ms, without zooming, into the part that nothing covers. What fills an eighth of that part, such as a sky,
+  counts as seen, and so do surroundings with nothing in them, which are everywhere. Adding to what is chosen moves
+  nothing.
+* **A double click in a list brings the thing close**, as F does, in all three. It is about what the first click was on,
+  even if the rows have moved under the pointer since. With ⌘ or Shift held it only chooses. In the outline Enter brings
+  the thing close too; on a page's index Enter opens the page of what is chosen.
 * **Panels that float** never cover the selected thing or each other, stay in the window, and stay where the person put
   them. When there's no room they go to the edge, not over the thing.
 

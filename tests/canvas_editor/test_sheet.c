@@ -133,3 +133,35 @@ TEST(the_sheet_gets_out_of_the_way_of_what_is_dragged) {
   CHECK(desk_number(&d, "transform.position") > -6);
   desk_close(&d);
 }
+
+// Whoever moves the view has seen where the thing is then. Only what was carried comes out again.
+TEST(the_view_stays_where_a_hand_has_moved_it) {
+  static const float out[] = {0.1f, 0.3f, 0.45f};
+  desk d;
+  if (!desk_open_sized(&d, "sheet-moved", LOOK_CANVAS, 800, 700)) return;
+  for (int how = 0; how < 3; how++) // From beside it, and from the thing itself with either hand.
+    for (size_t i = 0; i < LOOK_COUNT(out); i++) {
+      desk_do(&d, LOOK_DO_HOME);
+      desk_select(&d, "Low ledge");
+      desk_settle(&d);
+      spfx_rect ledge, now;
+      CHECK(look_chosen_rect(d.look, &ledge));
+      float by = -ledge.x - ledge.w * out[i], x = ledge.x + ledge.w * 0.7f, y = ledge.y + ledge.h / 2;
+      if (!how) y -= 120;
+      if (how == 2) {
+        desk_hold(&d, SPFX_KEY_SPACE, true);
+        desk_drag(&d, x, y, x + by, y);
+        desk_hold(&d, SPFX_KEY_SPACE, false);
+      } else {
+        desk_right_drag(&d, x, y, x + by, y);
+      }
+      desk_settle(&d);
+      desk_frames(&d, 20);
+      CHECK_STR(desk_chosen(&d), "Low ledge");
+      CHECK(look_chosen_rect(d.look, &now));
+      if (fabsf(now.x - ledge.x - by) > 1)
+        test_fail(__FILE__, __LINE__, "%d: %.0f %% of it out, it went back from %.0f to %.0f", how,
+                  (double)(out[i] * 100), (double)(ledge.x + by), (double)now.x);
+    }
+  desk_close(&d);
+}

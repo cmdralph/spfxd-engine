@@ -327,10 +327,6 @@ static void do_it(look *l, look_do what, size_t index) {
   case LOOK_DO_RESET: reset(l, index); break;
 
   case LOOK_DO_FRAME:
-    if (look_nowhere(l)) {
-      look_say(l, "The surroundings are everywhere.");
-      break;
-    }
     ses_view_frame(ses, look_close_pixels(l), true, in_time(l));
     on_the_way(l);
     l->card.came_close = true;

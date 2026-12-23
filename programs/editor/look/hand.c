@@ -144,6 +144,8 @@ void look_scene_event(look *l, const spfx_event *event) {
       break;
     ses_pointer p = pointer_at(l, event->position, 0);
     l->grab = ses_view_move(l->ses, &p);
+    // What was carried may lie under the sheet now, and comes out of it like something that was just chosen.
+    if (l->scene_held && l->grab >= SES_GRAB_ITEM_MOVE && l->grab <= SES_GRAB_AXIS_Z) l->sheet_for = 0;
     l->over_scene = true;
     break;
   }

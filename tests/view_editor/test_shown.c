@@ -94,8 +94,8 @@ static void check_stays(desk *d, look_way way, const char *name) {
               (double)(now.x - before.x), (double)(now.y - before.y));
 }
 
-// A sky never fits, and the light of the evening is nowhere. Whoever chooses them, or something that is there
-// to be seen, loses nothing out of sight.
+// A sky never fits, and the light of the evening is everywhere. Whoever chooses them, or something that is
+// there to be seen, loses nothing out of sight.
 TEST(what_can_be_seen_already_moves_nothing) {
   desk d;
   if (!desk_open(&d, "seen", LOOK_CANVAS, LOOK_DARK, 1)) return;
@@ -142,6 +142,14 @@ TEST(a_double_click_or_enter_in_the_list_brings_it_close) {
       test_fail(__FILE__, __LINE__, "%s: a double click zooms to %g, F to %g", desk_way_names[way],
                 (double)ses_view_zoom(d.ses), (double)close);
     check_in_free_part(&d, (look_way)way, d.width);
+    if (way == LOOK_CANVAS) { // The card stands above it, and makes way once it has come close.
+      go_to(&d, LOOK_CANVAS);
+      choose_in_list(&d, LOOK_CANVAS, "Signpost");
+      desk_do(&d, LOOK_DO_FRAME);
+      arrive(&d);
+      desk_frames(&d, 20);
+      check_in_free_part(&d, LOOK_CANVAS, d.width);
+    }
     if (way != LOOK_BENCH) continue; // The tree is the same in Canvas, and in Pages Enter opens the page.
     go_to(&d, LOOK_BENCH);
     choose_in_list(&d, LOOK_BENCH, "Well");
@@ -164,6 +172,143 @@ TEST(a_double_click_or_enter_in_the_list_brings_it_close) {
   desk_close(&d);
 }
 
+// Wherever a hand has put it: it stays there, so what comes close goes to the larger side of it.
+TEST(what_is_brought_close_stays_clear_of_a_card_that_was_dragged) {
+  static const float places[] = {24, 60, 96, 700, 900};
+  desk d;
+  if (!desk_open_sized(&d, "dragged", LOOK_CANVAS, 1280, 800)) return;
+  for (size_t i = 0; i < LOOK_COUNT(places); i++) {
+    desk_do(&d, LOOK_DO_HOME);
+    arrive(&d);
+    desk_select(&d, "Fox");
+    spfx_rect card = {0}, now = {0}, fox;
+    if (!desk_find(&d, "card", &card)) break;
+    float x = card.x + 150, y = card.y + 20;
+    desk_drag(&d, x, y, x + places[i] - card.x, y + 100 - card.y);
+    desk_do(&d, LOOK_DO_FRAME);
+    arrive(&d);
+    desk_frames(&d, 20);
+    if (!desk_find(&d, "card", &now) || !chosen_at(&d, &fox)) break;
+    CHECK_NEAR(now.x, places[i], 1);
+    if (fox.x < now.x + now.w && now.x < fox.x + fox.w)
+      test_fail(__FILE__, __LINE__, "the card at %.0f to %.0f, the fox at %.0f to %.0f", (double)now.x,
+                (double)(now.x + now.w), (double)fox.x, (double)(fox.x + fox.w));
+  }
+  desk_close(&d);
+}
+
+// Beside the card there is no room for the ground, however small it gets. Then it has the card's side too.
+TEST(what_is_too_wide_for_the_rest_gets_the_side_of_the_card) {
+  desk d;
+  if (!desk_open_sized(&d, "wide", LOOK_CANVAS, 900, 700)) return;
+  go_to(&d, LOOK_CANVAS);
+  desk_select(&d, "Ground");
+  desk_do(&d, LOOK_DO_FRAME);
+  arrive(&d);
+  spfx_rect ground, free = free_part(&d);
+  if (chosen_at(&d, &ground) && (ground.x < free.x || ground.x + ground.w > free.x + free.w))
+    test_fail(__FILE__, __LINE__, "the ground is at %.0f to %.0f, the free part from %.0f to %.0f",
+              (double)ground.x, (double)(ground.x + ground.w), (double)free.x, (double)(free.x + free.w));
+  desk_close(&d);
+}
+
+// The first click leaves a cut row where it is, or the second one would land on the row below it.
+TEST(a_double_click_on_a_cut_row_means_that_row) {
+  desk d;
+  if (!desk_open_sized(&d, "cut", LOOK_BENCH, 1000, 458)) return;
+  spfx_rect row = {0}, tree = spfx_ui_rect_of(d.look->ui, d.look->outline);
+  CHECK(desk_find(&d, "Outline/Fox", &row));
+  float seen = tree.y + tree.h - row.y;
+  CHECK(seen > 2 && seen < row.h / 3);
+  float zoom = ses_view_zoom(d.ses);
+  desk_double_click_slowly(&d, row.x + row.w / 2, row.y + seen / 2, 10, 5);
+  arrive(&d);
+  CHECK_STR(desk_chosen(&d), "Fox");
+  CHECK(ses_view_zoom(d.ses) > zoom * 2);
+  desk_close(&d);
+}
+
+static uint8_t command(void) {
+#ifdef __APPLE__
+  return SPFX_UI_MOD_PRIMARY | SPFX_UI_MOD_SUPER;
+#else
+  return SPFX_UI_MOD_PRIMARY | SPFX_UI_MOD_CTRL;
+#endif
+}
+
+// It changes what is chosen, twice, and there is no one thing that it would be about.
+TEST(a_double_click_with_a_key_held_only_chooses) {
+  static const struct {
+    const char *before, *after;
+    bool shift;
+  } cases[] = {
+      {NULL, "", false}, {"Well", "Well", false}, {"Signpost", "Signpost", false}, {"Well", NULL, true}};
+  desk d;
+  if (!desk_open(&d, "command", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  for (int way = 0; way < LOOK_WAYS; way++)
+    for (size_t i = 0; i < LOOK_COUNT(cases); i++) {
+      go_to(&d, (look_way)way);
+      ses_select_none(d.ses);
+      desk_frames(&d, 15);
+      if (cases[i].before) choose_in_list(&d, (look_way)way, cases[i].before);
+      desk_frames(&d, 60); // So that the next click is no second one.
+      char path[96];
+      in_list((look_way)way, "Signpost", path);
+      spfx_rect row;
+      if (!desk_find(&d, path, &row)) continue;
+      float zoom = ses_view_zoom(d.ses);
+      d.mods = cases[i].shift ? SPFX_UI_MOD_SHIFT : command();
+      desk_double_click(&d, row.x + row.w / 2, row.y + row.h / 2);
+      d.mods = 0;
+      arrive(&d);
+      if (cases[i].after)
+        CHECK_STR(desk_chosen(&d), cases[i].after);
+      else
+        CHECK(ses_selection(d.ses, NULL, 0) > 1);
+      if (fabsf(ses_view_zoom(d.ses) - zoom) > 1e-4f)
+        test_fail(__FILE__, __LINE__, "%s, case %d: the zoom went from %g to %g", desk_way_names[way], (int)i,
+                  (double)zoom, (double)ses_view_zoom(d.ses));
+    }
+  desk_close(&d);
+}
+
+// The place that the light has in the file would pull the view away from the tree.
+TEST(the_surroundings_change_nothing_about_what_is_brought_close_with_them) {
+  desk d;
+  if (!desk_open(&d, "with-night", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    go_to(&d, (look_way)way);
+    desk_select(&d, "Bent tree");
+    desk_do(&d, LOOK_DO_FRAME);
+    arrive(&d);
+    float zoom = ses_view_zoom(d.ses);
+    ses_select_item(d.ses, desk_item(&d, "Night"), SES_SELECT_ADD);
+    desk_do(&d, LOOK_DO_FRAME);
+    arrive(&d);
+    CHECK_INT(ses_selection(d.ses, NULL, 0), 2);
+    if (fabsf(ses_view_zoom(d.ses) - zoom) > 1e-3f)
+      test_fail(__FILE__, __LINE__, "%s: %g with the tree alone, %g with the light", desk_way_names[way],
+                (double)zoom, (double)ses_view_zoom(d.ses));
+  }
+  desk_close(&d);
+}
+
+// The press that chooses the surroundings asks for F as well. The answer is about them, not about the fox
+// that was chosen until then.
+TEST(enter_on_the_surroundings_says_that_they_are_everywhere) {
+  desk d;
+  if (!desk_open(&d, "enter", LOOK_BENCH, LOOK_DARK, 1)) return;
+  choose_in_list(&d, LOOK_BENCH, "Night"); // The keyboard is on its row now, and stays there.
+  desk_select(&d, "Fox");
+  float zoom = ses_view_zoom(d.ses);
+  desk_key(&d, 0, SPFX_UI_KEY_ENTER);
+  arrive(&d);
+  CHECK_STR(desk_chosen(&d), "Night");
+  CHECK_NEAR(ses_view_zoom(d.ses), zoom, 1e-4);
+  desk_check_says(&d, "The surroundings are everywhere.");
+  desk_close(&d);
+}
+
 // Several things chosen with the command key are being gathered, which is not somewhere to go.
 TEST(adding_to_what_is_chosen_moves_nothing) {
   desk d;
@@ -171,11 +316,7 @@ TEST(adding_to_what_is_chosen_moves_nothing) {
   choose_in_list(&d, LOOK_BENCH, "Signpost");
   spfx_vec2 before = desk_place(&d, 0, 0);
   spfx_rect row;
-#ifdef __APPLE__
-  d.mods = SPFX_UI_MOD_PRIMARY | SPFX_UI_MOD_SUPER;
-#else
-  d.mods = SPFX_UI_MOD_PRIMARY | SPFX_UI_MOD_CTRL;
-#endif
+  d.mods = command();
   if (desk_find(&d, "Outline/East edge", &row)) desk_click(&d, row.x + row.w / 2, row.y + row.h / 2);
   d.mods = 0;
   desk_frames(&d, 40);
@@ -222,5 +363,28 @@ TEST(the_surroundings_do_not_begin_with_a_place) {
   desk_do(&d, LOOK_DO_FRAME);
   arrive(&d);
   CHECK(ses_view_zoom(d.ses) > zoom * 1.5f);
+  desk_close(&d);
+}
+
+// Also where nobody has changed it: new surroundings have the light that every scene has.
+TEST(new_surroundings_show_their_light) {
+  desk d;
+  if (!desk_open(&d, "new-light", LOOK_CANVAS, LOOK_LIGHT, 1)) return;
+  CHECK(ses_create(d.ses, "empty", (ses_item){0}, NULL));
+  desk_frames(&d, 4);
+  CHECK(ses_rename(d.ses, d.look->chosen, "Dawn"));
+  CHECK(ses_add_component(d.ses, "environment"));
+  CHECK(ses_save(d.ses));
+  if (!desk_open_again(&d)) return; // What was opened by adding it is closed again.
+  static const char *const about[] = {"card", NULL, "page"};
+  for (int way = 0; way < LOOK_WAYS; way += 2) {
+    look_set_way(d.look, (look_way)way);
+    desk_select(&d, "Dawn");
+    char light[64], place[64];
+    snprintf(light, sizeof(light), "%s/environment.ambient", about[way]);
+    snprintf(place, sizeof(place), "%s/transform.position", about[way]);
+    CHECK(desk_has(&d, light));
+    CHECK(!desk_has(&d, place));
+  }
   desk_close(&d);
 }

@@ -294,13 +294,20 @@ void desk_click(desk *d, float x, float y) {
 }
 
 void desk_double_click(desk *d, float x, float y) {
+  desk_double_click_slowly(d, x, y, 0, 0);
+}
+
+void desk_double_click_slowly(desk *d, float x, float y, int between, int held) {
   desk_move(d, x, y);
   for (int i = 1; i <= 2; i++) {
-    for (int down = 1; down >= 0; down--)
+    for (int down = 1; down >= 0; down--) {
       send(d, (app_event){.event = {.kind = down ? SPFX_EVENT_BUTTON_DOWN : SPFX_EVENT_BUTTON_UP,
                                     .button = SPFX_BUTTON_LEFT,
                                     .position = d->pointer},
                           .clicks = (uint8_t)i});
+      if (i == 2 && down) desk_frames(d, held);
+    }
+    if (i == 1) desk_frames(d, between);
   }
   desk_frames(d, 2);
 }

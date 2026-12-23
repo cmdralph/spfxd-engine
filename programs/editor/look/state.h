@@ -465,7 +465,6 @@ struct look {
   float bar_transport, bar_left, bar_right;
   bool bar_no_step; // The step of the magnet was left out of it.
   // Pages.
-  size_t index_whole;    // Entries of the index when nothing is looked for.
   uint64_t page_about;   // What the page is about, as a number,
   uint32_t page_turns;   // and how often that changed, which fades the text in.
   uint64_t all_parts;    // The thing all of whose parts are named.
@@ -482,6 +481,7 @@ struct look {
   bool index_go;         // It gets the keyboard with this build.
   bool index_chose;      // The next choice was made in the index, so the keyboard stays where it is.
   uint64_t index_anchor; // Where a range that is chosen with Shift starts.
+  uint64_t index_first;  // What a plain click there chose last, which a second one is about too. 0: none.
   spfx_ui_id index_on;   // The entry that had the keyboard last,
   size_t index_on_at, index_on_rows; // and where it stood.
   float index_scroll;                // How far the index is scrolled,

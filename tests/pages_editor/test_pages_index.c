@@ -46,6 +46,60 @@ void pages_click(desk *d, const char *name, uint8_t mods) {
   desk_frames(d, 4);
 }
 
+static void check_brought_close(desk *d, const char *chosen, const char *name, int between, int held) {
+  desk_select(d, chosen);
+  desk_do(d, LOOK_DO_HOME);
+  desk_frames(d, 20);
+  spfx_rect r = {0}, list = spfx_ui_rect_of(d->look->ui, d->look->index_at.list);
+  if (!pages_entry(d, name, &r)) return;
+  float top = fmaxf(r.y, list.y), bottom = fminf(r.y + r.h, list.y + list.h), zoom = ses_view_zoom(d->ses);
+  CHECK(bottom - top > 10);
+  desk_double_click_slowly(d, r.x + r.w / 2, (top + bottom) / 2, between, held);
+  desk_frames(d, 20);
+  if (strcmp(desk_chosen(d), name) != 0 || !(ses_view_zoom(d->ses) > zoom * 1.2f))
+    test_fail(__FILE__, __LINE__, "%s, after %s: %s is chosen, and the zoom went from %g to %g", name, chosen,
+              desk_chosen(d), (double)zoom, (double)ses_view_zoom(d->ses));
+  CHECK_INT(d->look->index_cursor, look_node_id(d->look->chosen)); // The keyboard is on it too.
+}
+
+// The first click chooses, and the rows move: a cut one comes up, and the pieces of the ground fold. The
+// second one means the same thing all the same, on whatever it lands, at any speed of the hand.
+TEST(a_double_click_means_what_the_first_click_was_on) {
+  static const struct {
+    const char *chosen, *name;
+  } cases[] = {
+      {"Camera", "High ledge"}, {"Grass 3", "Fox"}, {"Grass 3", "Ledge coin"}}; // Ends on an empty cell.
+  static const int hands[][2] = {{0, 0}, {5, 10}}; // The slow one holds while the list comes to rest.
+  desk d;
+  if (!desk_open(&d, "twice", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  for (size_t h = 0; h < LOOK_COUNT(hands); h++)
+    for (size_t i = 0; i < LOOK_COUNT(cases); i++)
+      check_brought_close(&d, cases[i].chosen, cases[i].name, hands[h][0], hands[h][1]);
+
+  // In a small scene the index would get lower when the ground folds, and be gone from under the pointer.
+  static const char *const gone[] = {"Camera",    "Hills",      "Night",     "Fox",       "Coins",
+                                     "Low ledge", "High ledge", "West edge", "East edge", "Arch",
+                                     "Gate",      "Well",       "Old tree",  "Bent tree"};
+  for (size_t i = 0; i < LOOK_COUNT(gone); i++)
+    ses_select_item(d.ses, desk_item(&d, gone[i]), i ? SES_SELECT_ADD : SES_SELECT_ONLY);
+  desk_do(&d, LOOK_DO_DELETE);
+  check_brought_close(&d, "Grass 3", "Signpost", 5, 10);
+  desk_do(&d, LOOK_DO_UNDO);
+
+  // Beside the entries there is nothing to bring close, whatever is chosen.
+  desk_select(&d, "Fox");
+  spfx_rect last, list = spfx_ui_rect_of(d.look->ui, d.look->index_at.list);
+  float zoom = ses_view_zoom(d.ses);
+  if (pages_entry(&d, "Far coin", &last)) {
+    CHECK(last.y + last.h * 1.5f < list.y + list.h);
+    desk_double_click(&d, last.x + last.w / 2, last.y + last.h * 1.5f);
+  }
+  desk_frames(&d, 20);
+  CHECK_STR(desk_chosen(&d), "Fox");
+  CHECK_NEAR(ses_view_zoom(d.ses), zoom, 1e-4);
+  desk_close(&d);
+}
+
 TEST(entries_are_dragged_to_another_place) {
   desk d;
   if (!desk_open(&d, "dragged", LOOK_PAGES, LOOK_LIGHT, 1)) return;
