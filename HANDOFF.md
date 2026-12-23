@@ -30,9 +30,9 @@ at, `docs/design/actions.md` everything that can be done, with its keys. The gam
    written on two local branches (`worktree-agent-a8f0cebb4ea54cea9`, `worktree-agent-a54298425aeff01a0`) and wait for
    the owner's decisions.
 
-What the design owner still finds weakest: Canvas's open outline lies over what stands at the left until it is pinned; at
-900 points the Workbench drops X, Y or Z in front of a longer number; Pages shows little of a thing at 900 x 700, and its
-"Everything else" reads like a form.
+What the design owner still finds weakest: Canvas's open outline lies over what stands at the left until it is pinned; in
+the Workbench at 900 x 700 the fox is out of view when the game starts, because a camera has no least width yet; in Pages
+at 900 x 700 a long page has to be scrolled.
 
 ## Decisions waiting for the owner
 

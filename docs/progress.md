@@ -75,8 +75,10 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 
 Found while building the sample:
 
-* A sprite can't repeat its picture, so the ground is 12 copies, and the sky and the hills end in the editor: with F on
-  something near the gate the sky's edge shows. A layer can't follow the camera at its own pace without a script.
+* A sprite can't repeat its picture, so the ground is 12 copies, and the sky and the hills are pictures as wide as the
+  level. A layer can't follow the camera at its own pace without a script.
+* A camera has a height but no least width. In a view that is taller than wide, such as the Workbench's at 900 x 700, the
+  sample's fox is out of view at the start of the game.
 * A scene can't hold prefabs yet, so the coins are copies.
 * Event sheets have no "any", "for each" or "where" and no tweens. Scripts can't listen to events.
 * New art gets its ID when the editor or a command first refers to it. A C programmer needs a command for that.
@@ -111,6 +113,7 @@ Found in project folders, all rare:
   same number. One could then finish or drop the other's.
 * If the project's folder goes in the middle of a save, a part of it may be made again.
 * Unsaved changes are also shown in a copy of the project while the folder they were made in can't be found, such as on
-  a disk that is away. A message names that folder, and it keeps them too.
+  a disk that is away. A message names that folder, and it keeps them too. The other limits are in `modules/documents.md`
+  section 10.
 * A file that another program changed and then changed back looks untouched to unsaved changes made before that, so they
   come back without a word about it.
