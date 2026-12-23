@@ -64,10 +64,10 @@ Common rules are in `../design.md`. This file says only what is different here.
   free. A card that was dragged stays, and the thing gets the larger side of it. Any other goes to a free place if it
   would lie over the thing. Where less than 280 of the scene would be left, or what is chosen doesn't get narrow enough, as
   the ground in a small window, it takes the side of the card too.
-* **Coming from another arrangement**, the card looks once more whether it is clear of its thing, because the view may
-  have moved while there was no card. If no place is clear, as after F there, the view makes room once, as F does here,
-  and the card comes when it has arrived. A dragged card stays; the view makes room for it only if the thing was just
-  brought close. Going back shows again what was there before.
+* **Another arrangement** shows a thing that F brought close as its own F would, and anything else as the same stretch
+  of the scene. Each keeps its view until somebody moves the view in one of them, so going back changes nothing.
+  The first frame is right already, and only the card fades in. One that wasn't dragged gets its place by the new view,
+  and if no place is clear, it goes where it hides least. In a narrow window what is chosen stands above the sheet.
 * **Add** opens above its button in the pill, the **scenes** above the scene's name, both as a pick list.
 * Several things selected: one card with what they share, beside their common outline.
 

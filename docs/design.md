@@ -146,9 +146,9 @@ A choice between them is a choice of structure. If someone can turn one into ano
 * In a component, fields that were set by hand come first and always show. Fields still at their default fold into
   "9 more", which stays open once opened. A script's own fields come right after the position, because they are what the
   person made. A field never disappears while the thing stays selected.
-* Another arrangement shows the same stretch of the scene. Where the scene gets lower, the chosen thing, or else the one
-  that is played, stays in view with the ground under it; if all of it was in view, all of it stays, smaller if need be.
-  Going back changes nothing.
+* Another arrangement shows the same stretch of the scene, and a thing that F brought close as its own F would. Where
+  the scene gets lower, the chosen thing, or else the one that is played, stays in view with the ground under it; if all
+  of it was in view, all of it stays, smaller if need be. Going back changes nothing.
 * A thing whose file is gone keeps its place in the scene as a warning sign on a light disc, the other way round from the
   marks of cameras and lights.
 * Pointing at a row lights the thing up in the scene, and the other way round.
