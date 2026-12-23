@@ -21,12 +21,13 @@ Common rules are in `../design.md`. This file says only what is different here.
   playing, everything right of the problems leaves, because nothing of it does anything then. In its place stand "Playing
   a copy 0:12" and how many values were tried. Under that the **index**:
   everything in the scene in rows of 30, in as many columns as fit, children after their parent. A scene with fewer
-  than 7 entries gets a lower one, but at least 90, so that finding keeps a row. It scrolls alone,
+  than 7 things gets a lower one, but at least 90, so that finding keeps a row. Parts that are one row count one by one
+  for that, or the scene would jump whenever they fold. It scrolls alone,
   between two hairlines, with 15 of room above the first row and below the last. As its height is a multiple of 30 and
   it comes to rest on one, the rows at both edges are cut in their middle where more follow, and never where nothing
   does. Nothing fades there: a pale row looks like one that is off. A chosen row comes up whole. Only an entry answers
-  to the pointer, not the row across all columns. Each level is 20 further in. More than six parts that are all
-  alike, such as pieces of ground, are one row, "Ground, 15 parts", and links on its own page.
+  to the pointer, not the row across all columns; but the second click of two counts wherever the rows have gone. Each
+  level is 20 further in. More than six parts that are all alike, such as pieces of ground, are one row, "Ground, 15 parts", and links on its own page.
 * **Right**, one page about one thing, read from top to bottom:
   0. Where it lies, as links in `TEXT_S`: "dusk › Coins". The first one leads to the page of the scene, so that there is
      always a way back.
@@ -57,11 +58,11 @@ Common rules are in `../design.md`. This file says only what is different here.
   true: a thing at the top of its list "can go *down*". Of
   several things: "They can be *duplicated*, …". The links do the same as the menu, and their tooltip has the key.
   While playing the paragraph is "Stop the game to change more than these values. *Stop*".
-* **Every line of these sentences is 25 high**, with a value in it or not, so there are two distances and no more: 30
-  from line to line where a sentence goes on, 37 where the next one begins. In a window of 900 × 700 eight sentences of
-  the fox's script stand there whole.
-* With high contrast a value has an edge. A comma or a full stop behind it stands 2 away from that, or it would look like
-  a part of it.
+* **Every line of these sentences is 25 high**, with a value in it or not, also with a box to tick, so there are two
+  distances and no more: 30 from line to line where a sentence goes on, 37 where the next one begins. In a window of
+  900 × 700 eight sentences of the fox's script stand there whole.
+* With high contrast a value that can be changed has an edge. A comma or a full stop behind it stands 2 away from that,
+  or it would look like a part of it.
 * A sentence comes from the field's `says` pattern, which has neither unit nor full stop: the value brings its unit.
   Without a pattern the line is "Label [value]", with values on one edge. A page may mix both and must still look
   deliberate.

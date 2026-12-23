@@ -42,7 +42,7 @@ Common rules are in `../design.md`. This file says only what is different here.
   * The title over the values is "Value" while editing: there is nothing to tell apart, and what isn't saved yet isn't
     "Saved". With tried values left it is "Saved", beside "Tried".
   * The transform comes first, then scripts, then the rest. For surroundings with nothing in them it comes last, as a
-    place means nothing there. It isn't left out as in Canvas and Pages: this table promises every value of a thing, and
+    place means nothing there. It isn't put away as in Canvas and Pages: this table promises every value of a thing, and
     one that is missing would have to be looked for.
   * **Section names stay in view** (`SPFX_UI_STICKY`): the band with the name lies at the top of the table for as long as
     a row of its section is in view, and the next band pushes it out. It keeps its fill (`LOOK_BAND`) and gets the
