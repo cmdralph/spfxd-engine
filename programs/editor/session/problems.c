@@ -689,6 +689,7 @@ bool ses_go_to_problem(ses_session *ses, size_t index) {
   ses_item item = to == TO_SCENE ? (ses_item){.id = p.object} : thing_of(ses, &p);
   bool there = ses_entity(ses, item).id != 0;
   if (there) ses_select_item(ses, item, SES_SELECT_ONLY);
+  if (there && to == TO_SCENE) ses->view.seeking = true;
   spfx_asset_info info;
   if (to != TO_FILE || !spfx_project_asset(ses->project, p.file, &info) || strcmp(info.type, "script"))
     return true;
