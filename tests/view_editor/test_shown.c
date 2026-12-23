@@ -164,6 +164,46 @@ TEST(a_double_click_or_enter_in_the_list_brings_it_close) {
   desk_close(&d);
 }
 
+// Wherever a hand has put it: it stays there, so what comes close goes to the larger side of it.
+TEST(what_is_brought_close_stays_clear_of_a_card_that_was_dragged) {
+  static const float places[] = {24, 60, 96, 700, 900};
+  desk d;
+  if (!desk_open_sized(&d, "dragged", LOOK_CANVAS, 1280, 800)) return;
+  for (size_t i = 0; i < LOOK_COUNT(places); i++) {
+    desk_do(&d, LOOK_DO_HOME);
+    arrive(&d);
+    desk_select(&d, "Fox");
+    spfx_rect card = {0}, now = {0}, fox;
+    if (!desk_find(&d, "card", &card)) break;
+    float x = card.x + 150, y = card.y + 20;
+    desk_drag(&d, x, y, x + places[i] - card.x, y + 100 - card.y);
+    desk_do(&d, LOOK_DO_FRAME);
+    arrive(&d);
+    desk_frames(&d, 20);
+    if (!desk_find(&d, "card", &now) || !chosen_at(&d, &fox)) break;
+    CHECK_NEAR(now.x, places[i], 1);
+    if (fox.x < now.x + now.w && now.x < fox.x + fox.w)
+      test_fail(__FILE__, __LINE__, "the card at %.0f to %.0f, the fox at %.0f to %.0f", (double)now.x,
+                (double)(now.x + now.w), (double)fox.x, (double)(fox.x + fox.w));
+  }
+  desk_close(&d);
+}
+
+// Beside the card there is no room for the ground, however small it gets. Then it has the card's side too.
+TEST(what_is_too_wide_for_the_rest_gets_the_side_of_the_card) {
+  desk d;
+  if (!desk_open_sized(&d, "wide", LOOK_CANVAS, 900, 700)) return;
+  go_to(&d, LOOK_CANVAS);
+  desk_select(&d, "Ground");
+  desk_do(&d, LOOK_DO_FRAME);
+  arrive(&d);
+  spfx_rect ground, free = free_part(&d);
+  if (chosen_at(&d, &ground) && (ground.x < free.x || ground.x + ground.w > free.x + free.w))
+    test_fail(__FILE__, __LINE__, "the ground is at %.0f to %.0f, the free part from %.0f to %.0f",
+              (double)ground.x, (double)(ground.x + ground.w), (double)free.x, (double)(free.x + free.w));
+  desk_close(&d);
+}
+
 // The place that the light has in the file would pull the view away from the tree.
 TEST(the_surroundings_change_nothing_about_what_is_brought_close_with_them) {
   desk d;

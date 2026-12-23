@@ -278,7 +278,7 @@ bool look_steps_show(const look *l);
 spfx_rect look_scene_pixels(const look *l);
 spfx_rect look_free_pixels(const look *l); // Without what the open outline and the panels below cover.
 // The same without the side that the card takes. For what is chosen, when it is shown as large as it gets.
-spfx_rect look_close_pixels(const look *l);
+spfx_rect look_close_pixels(look *l);
 // Whether only surroundings with nothing in them are chosen (ses_nowhere), now and not when the build began.
 bool look_nowhere(const look *l);
 // The part of the scene the selected things cover, in points. False: nothing is selected or it isn't in view.

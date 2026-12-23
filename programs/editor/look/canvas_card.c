@@ -118,16 +118,44 @@ static void place(look *l, uint64_t now, spfx_vec2 size) {
   }
 }
 
-// The card needs a side of its own beside what is shown as large as it gets: the one where it stands, or else
-// the right. Beside a pinned outline a small window has no such room.
-spfx_rect look_close_pixels(const look *l) {
+// Its place is remembered as it was chosen, also in a larger window, and only shown further in. So it is back
+// where it was once there is room again.
+static spfx_vec2 in_view(const look *l, spfx_vec2 at) {
+  spfx_rect room = canvas_room(l);
+  float edge = l->card.moved ? 0 : CANVAS_MARGIN,
+        foot = l->card.moved ? 0 : 2 * CANVAS_MARGIN + CANVAS_PILL_H;
+  return (spfx_vec2){canvas_clamp(at.x, edge, fmaxf(room.w - CANVAS_CARD_W - edge, edge)),
+                     canvas_clamp(at.y, edge, fmaxf(room.h - l->card_size.y - foot, edge))};
+}
+
+// Whether what is chosen fits into this width once it is as small as the view gets.
+static bool gets_as_narrow(look *l, float pixels) {
+  spfx_rect thing;
+  if (ses_view_get_mode(l->ses) != SES_VIEW_2D || !look_chosen_rect(l, &thing)) return true;
+  float least = ses_view_feel(l->ses)->zoom_min / ses_view_zoom(l->ses);
+  return thing.w * look_pixels_per_point(l) * least <= pixels;
+}
+
+// The card needs a side of its own beside what is shown as large as it gets. One that was dragged stays where
+// it is, so what is shown gets the larger side of it. Any other goes to a free place if it has to
+// (make_way_once), and has the left side if it stands there, or else the right one. Beside a pinned outline a
+// small window has no such room, and what is very wide needs all there is.
+spfx_rect look_close_pixels(look *l) {
   spfx_rect free = look_free_pixels(l);
-  float k = look_pixels_per_point(l), take = (CANVAS_CARD_W + CANVAS_MARGIN) * k;
-  if (l->way != LOOK_CANVAS || l->sides.sheet || l->sides.right > 0 || !ses_selection(l->ses, NULL, 0) ||
-      free.w - take < CLOSE_LEAST * k)
+  float k = look_pixels_per_point(l), left = canvas_left(l), right = canvas_room(l).w;
+  if (l->way != LOOK_CANVAS || l->sides.sheet || l->sides.right > 0 || !ses_selection(l->ses, NULL, 0))
     return free;
-  free.w -= take;
-  if (l->card.placed && l->card.at.x <= fmaxf(canvas_left(l), CANVAS_MARGIN)) free.x += take;
+  bool at_left = l->card.placed && l->card.at.x <= fmaxf(left, CANVAS_MARGIN);
+  float take = CANVAS_CARD_W + CANVAS_MARGIN;
+  if (l->card.placed && l->card.moved) {
+    float at = fmaxf(in_view(l, l->card.at).x, left);
+    at_left = at + CANVAS_CARD_W / 2 < (left + right) / 2;
+    take = at_left ? at + CANVAS_CARD_W - left : right - at;
+  }
+  float rest = free.w - take * k;
+  if (rest < CLOSE_LEAST * k || !gets_as_narrow(l, rest)) return free;
+  if (at_left) free.x += take * k;
+  free.w = rest;
   return free;
 }
 
@@ -140,16 +168,6 @@ static void make_way_once(look *l) {
   if (!c->placed || c->moved || !chosen_rect(l, &thing) || !touches(here, thing, 0)) return;
   c->placed = false;
   c->slides = true;
-}
-
-// Its place is remembered as it was chosen, also in a larger window, and only shown further in. So it is back
-// where it was once there is room again.
-static spfx_vec2 in_view(const look *l, spfx_vec2 at) {
-  spfx_rect room = canvas_room(l);
-  float edge = l->card.moved ? 0 : CANVAS_MARGIN,
-        foot = l->card.moved ? 0 : 2 * CANVAS_MARGIN + CANVAS_PILL_H;
-  return (spfx_vec2){canvas_clamp(at.x, edge, fmaxf(room.w - CANVAS_CARD_W - edge, edge)),
-                     canvas_clamp(at.y, edge, fmaxf(room.h - l->card_size.y - foot, edge))};
 }
 
 // The outline opens where the card may stand. Then the card steps aside until the outline closes: one that
@@ -447,7 +465,6 @@ static void sheet(look *l, uint64_t now) {
     return;
   }
   // What was chosen may lie where the sheet is now. Once, and not under a hand that still holds it.
-  if (l->scene_held) l->sheet_for = 0;
   if (l->scene_held || l->sheet_for == now) return;
   l->sheet_for = now;
   l->sheet_shows = true; // Once the pill stands on it.
