@@ -50,6 +50,8 @@ Common rules are in `../design.md`. This file says only what is different here.
     moves the card.
   * First the position, then the script's fields. Without a script, what was set of the thing's first component, such
     as a model's file. Every other component is one closed line, "Sprite, 4 set", with its own "…" once it is open.
+    Surroundings with nothing in them have no place, so their card begins with their light. Theirs is in "All 5 values",
+    last and with its name.
     The foot of the card, always in view, has "All 32 values" at the left, which opens everything, and "Add a
     component" at the right.
 * **Outline**, a card of 264 at the left, 16 from both edges, by O or the pill. On top the filter, then as many rows as

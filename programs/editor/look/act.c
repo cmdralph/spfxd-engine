@@ -61,24 +61,12 @@ static float shared(float a, float a_size, float b, float b_size) {
   return fmaxf(fminf(a + a_size, b + b_size) - fmaxf(a, b), 0);
 }
 
-// The surroundings are everywhere: whoever chooses them wants to see their light where the view is now.
-static bool is_nowhere(look *l) {
-  size_t count = ses_selection(l->ses, NULL, 0);
-  ses_item *items = look_keep(l, (count + 1) * sizeof(*items));
-  ses_selection(l->ses, items, count);
-  for (size_t i = 0; i < count; i++) {
-    const look_node *n = look_node_of(l, look_node_id(items[i]));
-    if (!n || n->row.kind != SES_KIND_ENVIRONMENT) return false;
-  }
-  return count > 0;
-}
-
 // Whether what is chosen can be seen already: half of it, or as much as fills an eighth of the free part. A
 // sky or the ground never fits, and moving to its middle would only lose what somebody was looking at. From
 // under the sheet a thing comes out altogether, if there is room for it.
 static bool seen_well(look *l) {
   spfx_rect r, free = look_free_pixels(l);
-  if (!look_chosen_rect(l, &r)) return is_nowhere(l);
+  if (!look_chosen_rect(l, &r)) return look_nowhere(l); // The light of those shows where the view is now.
   float k = look_pixels_per_point(l), w = fmaxf(r.w * k, 1), h = fmaxf(r.h * k, 1);
   if (l->sheet_shows && w <= free.w && h <= free.h) return false;
   float seen = shared(r.x * k, w, free.x, free.w) * shared(r.y * k, h, free.y, free.h);
@@ -339,7 +327,7 @@ static void do_it(look *l, look_do what, size_t index) {
   case LOOK_DO_RESET: reset(l, index); break;
 
   case LOOK_DO_FRAME:
-    if (is_nowhere(l)) {
+    if (look_nowhere(l)) {
       look_say(l, "The surroundings are everywhere.");
       break;
     }

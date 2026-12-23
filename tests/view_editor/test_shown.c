@@ -183,3 +183,44 @@ TEST(adding_to_what_is_chosen_moves_nothing) {
   CHECK_NEAR(desk_place(&d, 0, 0).x, before.x, 0.5);
   desk_close(&d);
 }
+
+static bool above(desk *d, const char *a, const char *b) {
+  spfx_rect first = {0}, second = {0};
+  return desk_find(d, a, &first) && desk_find(d, b, &second) && first.y < second.y;
+}
+
+// A light that is everywhere has a position in the file all the same, as everything has. Where all values
+// are, it comes last, and nowhere does a person meet it first.
+TEST(the_surroundings_do_not_begin_with_a_place) {
+  static const char *const about[LOOK_WAYS] = {"card", "table", "page"};
+  desk d;
+  if (!desk_open(&d, "no-place", LOOK_CANVAS, LOOK_LIGHT, 1)) return;
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    look_set_way(d.look, (look_way)way);
+    d.look->all_open = false;
+    desk_select(&d, "Night");
+    char light[64], place[64];
+    snprintf(light, sizeof(light), "%s/environment.ambient", about[way]);
+    snprintf(place, sizeof(place), "%s/transform.position", about[way]);
+    CHECK(desk_has(&d, light));
+    CHECK(desk_has(&d, place) == (way == LOOK_BENCH)); // Its table always has every value.
+    d.look->all_open = true;
+    spfx_ui_invalidate(d.look->ui, d.look->screen);
+    desk_frames(&d, 20);
+    if (!above(&d, light, place))
+      test_fail(__FILE__, __LINE__, "%s: the place isn't below the light", desk_way_names[way]);
+    CHECK(desk_shows(&d, "Transform")); // Below other values it needs its name.
+  }
+  // What is in them has a place that theirs moves.
+  d.look->all_open = false;
+  look_set_way(d.look, LOOK_CANVAS);
+  CHECK(ses_move_item(d.ses, desk_item(&d, "Signpost"), desk_item(&d, "Night"), (ses_item){0}));
+  desk_frames(&d, 4);
+  desk_select(&d, "Night");
+  CHECK(above(&d, "card/transform.position", "card/environment.ambient"));
+  float zoom = ses_view_zoom(d.ses);
+  desk_do(&d, LOOK_DO_FRAME);
+  arrive(&d);
+  CHECK(ses_view_zoom(d.ses) > zoom * 1.5f);
+  desk_close(&d);
+}

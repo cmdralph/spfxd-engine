@@ -279,6 +279,9 @@ spfx_rect look_scene_pixels(const look *l);
 spfx_rect look_free_pixels(const look *l); // Without what the open outline and the panels below cover.
 // The same without the side that the card takes. For what is chosen, when it is shown as large as it gets.
 spfx_rect look_close_pixels(const look *l);
+// Whether only surroundings are chosen, with nothing in them. They are everywhere, so that a place, also the
+// one that they have in the file, means nothing for them.
+bool look_nowhere(look *l);
 // The part of the scene the selected things cover, in points. False: nothing is selected or it isn't in view.
 bool look_chosen_rect(look *l, spfx_rect *out);
 // The same for what the work is about: the selected things, or else what a person plays.

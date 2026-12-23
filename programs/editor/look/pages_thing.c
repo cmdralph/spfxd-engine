@@ -339,7 +339,7 @@ static void group_name(look *l, const look_section *s, bool near) {
                                       .height = SPFX_UI_PT(GROUP_H)});
   spfx_ui_label(l->ui, s->name, &(spfx_ui_box){.id = "title"});
   // A component without a sentence has its "..." here, or it couldn't be taken off.
-  if (!said_count(l, s) && !s->script) part_ways(l, s, near);
+  if (!said_count(l, s) && !s->script && !is_place(l, s)) part_ways(l, s, near);
   spfx_ui_end(l->ui);
 }
 
@@ -350,7 +350,7 @@ static void rest_of(look *l, const look_section *s) {
     if (!began) {
       began = true;
       bool near = part_begin(l, "rest", s->type, s->name, LOOK_TOKEN(SPACE_XS));
-      if (!is_place(l, s)) group_name(l, s, near);
+      if (!is_place(l, s) || s != l->sections) group_name(l, s, near); // On top a place needs no name.
       spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "rows", .width = SPFX_UI_GROW, .gap = LOOK_TOKEN(SPACE_S)});
     }
     if (!is_rest(l, l->props[p].id) && l->rest_count < LOOK_COUNT(l->rest))
