@@ -75,12 +75,29 @@ static bool is_unsaved_too(const spfx_project *project, const prj_draft_item *it
   return same;
 }
 
+// Whether the item was saved, so that its file says just that.
+static bool is_saved(const spfx_project *project, const prj_draft_item *item) {
+  const tls_os *os = &project->os;
+  const prj_file *file = prj_file_of(project, item->doc);
+  char path[TLS_PATH_BUFFER];
+  tls_os_data text;
+  if (!file || prj_file_missing(file) ||
+      os->read_file(os->user, project->root, prj_text_path(file, path), PRJ_MAX_TEXT, project->allocator,
+                    &text) != TLS_OS_OK)
+    return false;
+  bool same = text.size == item->mine.size && !memcmp(text.bytes, item->mine.bytes, text.size);
+  tls_os_data_free(project->allocator, &text);
+  return same;
+}
+
+#define REPLACED "were replaced by newer ones"
+
 // Copies an item that is the older version of its document, or lets it wait for the next try.
-static void set_older(spfx_project *project, prj_draft_item *item) {
+static void set_older(spfx_project *project, prj_draft_item *item, const char *why) {
   item->told &= item->older;
   item->older = true;
-  if (is_unsaved_too(project, item) ||
-      prj_set_item_aside(project, item, "were replaced by newer ones", item->told ? NULL : PRJ_THEY_STAY))
+  if (is_unsaved_too(project, item) || is_saved(project, item) ||
+      prj_set_item_aside(project, item, why, item->told ? NULL : PRJ_THEY_STAY))
     return;
   item->told = true;
   prj_draft_hold(project, item);
@@ -95,7 +112,7 @@ void prj_draft_settle(spfx_project *project, bool quiet) {
     bool newly = !item->older && is_newer_here(project, item);
     if (quiet && newly) item->older = true, item->told = false;
     if (!quiet && (newly || item->older))
-      set_older(project, item);
+      set_older(project, item, REPLACED);
     else
       prj_draft_hold(project, item);
   }
@@ -168,7 +185,7 @@ static void try_waiting(spfx_project *project, prj_draft_state *state) {
     if (item->older)
       prj_draft_hold(project, item);
     else if (is_newer_here(project, item))
-      set_older(project, item);
+      set_older(project, item, REPLACED);
     else
       bring_back(project, item);
   }
@@ -196,10 +213,15 @@ static void pass_on_notes(spfx_project *project, const prj_draft *draft) {
   }
 }
 
-// Deals with an item from a list. `seen` has the documents that a newer list had something to say of.
-static void take_item(spfx_project *project, prj_draft_state *state, prj_draft_item *item, bas_map *seen) {
+// Deals with an item from a list. `seen` has the documents that a list before it had something to say of.
+static void take_item(spfx_project *project, prj_draft_state *state, bool older, prj_draft_item *item,
+                      bas_map *seen) {
+  if (older) {
+    set_older(project, item, "were not put back, because others come first");
+    return;
+  }
   if (item->older || bas_map_get(seen, item->doc.value, NULL) || is_newer_here(project, item)) {
-    set_older(project, item);
+    set_older(project, item, REPLACED);
     return;
   }
   bas_map_set(seen, item->doc.value, 1);
@@ -218,7 +240,8 @@ static void take_over(spfx_project *project, prj_draft_state *state, prj_drafts 
     prj_draft *draft = &lists->items[i];
     pass_on_notes(project, draft);
     if (!project->focus.value) project->focus = draft->focus;
-    for (int k = 0; k < draft->items.count; k++) take_item(project, state, &draft->items.items[k], &seen);
+    for (int k = 0; k < draft->items.count; k++)
+      take_item(project, state, draft->older, &draft->items.items[k], &seen);
     prj_draft_free(project->allocator, draft);
   }
   BAS_ARRAY_FREE(project->allocator, lists);
@@ -247,14 +270,15 @@ static void say_taken(const spfx_project *project, prj_draft_state *state) {
 }
 
 static void say_unreadable(const spfx_project *project, prj_draft_state *state, tls_os_status status,
-                           const char *path) {
-  char hint[TLS_PATH_BUFFER * 4 + 128];
+                           const char *where) {
+  char hint[PRJ_DRAFT_WHERE + 128];
   state->unclaimed = "were not kept for the next start, because the earlier ones can't be read";
-  if (state->said_failing) return;
-  state->said_failing = true;
+  if (state->said_unread) return;
+  state->said_unread = true;
   SDL_snprintf(hint, sizeof(hint),
-               "They stay in \"%s/%s\" and come back once that can be read. Check that you may open it.",
-               project->user_dir, path);
+               "They stay in your user folder and come back once \"%s\" can be read. Check that you may "
+               "open it.",
+               where);
   bas_report(project->diag, (spfx_diag){.severity = SPFX_ERROR, .code = "project.kept-changes", .hint = hint},
              "The unsaved changes from last time can't be read: %s.", tls_os_explain(status));
 }
@@ -271,16 +295,16 @@ static void say_unusable(const spfx_project *project, prj_draft_state *state, tl
       "Unsaved changes can't be kept or brought back right now: %s.", tls_os_explain(status));
 }
 
-// Named after the folder and not after its path or the project's ID, which may both change while it is open.
+// Named like the lists, so that whoever writes those has the same lock. The number of the disk is not in it:
+// two computers give one network disk different ones.
 static tls_os_status take_lock(const spfx_project *project, prj_draft_state *state) {
   const tls_os *os = &project->os;
-  SDL_snprintf(state->lock_name, sizeof(state->lock_name), "drafts/%016llx-%016llx.lock",
-               (unsigned long long)project->device, (unsigned long long)project->number);
+  prj_user_name(project, "drafts", ".lock", state->lock_name);
   tls_os_status status = os->make_folders(os->user, project->user_dir, "drafts");
   return status == TLS_OS_OK ? os->lock(os->user, project->user_dir, state->lock_name, &state->lock) : status;
 }
 
-// The file goes with the lock: disks get new numbers, so they would pile up.
+// The file goes with the lock, so that they don't pile up.
 static void drop_lock(const spfx_project *project, prj_draft_state *state) {
   const tls_os *os = &project->os;
   if (!state->lock) return;
@@ -293,21 +317,23 @@ bool prj_draft_claim(spfx_project *project) {
   prj_draft_state *state = prj_draft_state_of(project);
   if (state->lock) return true;
   state->unclaimed = PRJ_UNWRITTEN;
+  state->elsewhere = false;
   if (!project->user_dir) return false; // Which was said when it was looked for.
   state->tried_ns = clock_of(project);
   tls_os_status status = take_lock(project, state);
   if (status != TLS_OS_OK) {
-    if (status == TLS_OS_BUSY)
+    state->elsewhere = status == TLS_OS_BUSY;
+    if (state->elsewhere)
       say_taken(project, state);
     else
       say_unusable(project, state, status);
     return false;
   }
   prj_drafts lists;
-  char path[PRJ_USER_NAME];
-  status = prj_draft_find(project, &lists, path);
+  char where[PRJ_DRAFT_WHERE];
+  status = prj_draft_find(project, &lists, where);
   if (status != TLS_OS_OK) {
-    say_unreadable(project, state, status, path);
+    say_unreadable(project, state, status, where);
     drop_lock(project, state);
     return false;
   }
@@ -315,6 +341,7 @@ bool prj_draft_claim(spfx_project *project) {
   // says the same now.
   if (state->opened && !state->closing && lists.count) prj_sync(project, (const char *const[]){""}, 1);
   take_over(project, state, &lists);
+  prj_user_sweep(project);
   return true;
 }
 
@@ -334,6 +361,7 @@ static void forget_state(spfx_project *project, void *data) {
   if (state->root) bas_free(a, state->root, strlen(state->root) + 1);
   prj_draft_items_free(a, &state->held);
   BAS_ARRAY_FREE(a, &state->old);
+  BAS_ARRAY_FREE(a, &state->borrowed);
   bas_map_free(&state->saved);
   bas_map_free(&state->replaced);
   BAS_DELETE(a, state);

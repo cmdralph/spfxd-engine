@@ -15,8 +15,7 @@
 // A list in the user folder.
 typedef struct prj_draft_list {
   char path[PRJ_USER_NAME];
-  uint64_t apart; // Its own number if it lies apart, else zero.
-  bool stays;     // It may hold something that nobody has read or copied, so it is not to be removed.
+  uint64_t number; // Its own, by which other lists name it.
 } prj_draft_list;
 
 // Kept on a project that keeps its unsaved edits.
@@ -26,13 +25,16 @@ typedef struct prj_draft_state {
   char lock_name[PRJ_USER_NAME];
   uint64_t tried_ns;             // When the claim was last tried.
   const char *unclaimed;         // Why there is none, to end "Your unsaved changes to X".
-  bool said_taken, said_failing; // That another window has it, and that it can't be had.
+  bool elsewhere;                // Another window has it.
+  bool said_taken, said_failing; // That, and that it can't be had.
+  bool said_unread;              // That a list can't be read.
 
-  prj_draft_list list;           // The newest one, which counts. Without a path if there is none.
-  uint32_t turn;                 // The highest number of any.
-  bool over;                     // `list` says that nothing is kept, and there is nothing newer to say.
-  bool borrowed;                 // See prj_draft.
-  BAS_ARRAY(prj_draft_list) old; // Those that count for nothing, or will with the next one. All are to go.
+  // Lists that were dealt with. Each new one names all of them, so that none is looked at again.
+  prj_draft_list list;                // The newest of this folder. Without a path if there is none.
+  BAS_ARRAY(prj_draft_list) old;      // Others of this folder, which are to go.
+  BAS_ARRAY(prj_draft_list) borrowed; // Those of other folders, which stay.
+  uint32_t turn;                      // The highest of any.
+  bool over;                          // `list` keeps nothing and names all there are.
 
   prj_draft_items held;      // Items that wait for their file or can't be copied. They go into every list.
   uint64_t waiting_seen;     // What the files looked like that they wait for, when they were last tried.
@@ -80,13 +82,15 @@ void prj_draft_hold(spfx_project *project, prj_draft_item *item);
 // ---- The files (draft_find.c) ----
 
 typedef BAS_ARRAY(prj_draft) prj_drafts;
-// Reads what was kept for this project's folder, or else for one it was copied from, and notes in the state
-// which files those are. What counts comes first, then what lies apart from the newest down. Free each. Not
-// OK, with nothing noted, if something that may count can't be read now; path is then its name.
-tls_os_status prj_draft_find(spfx_project *project, prj_drafts *out, char path[PRJ_USER_NAME]);
-// The name of a new list with this number, or of one apart if that is zero. False if there is no user folder.
+#define PRJ_DRAFT_WHERE (PRJ_DRAFT_ROOT_MAX + 1)
+// Reads the lists that nobody has dealt with, in the order in which that is to be done, and notes in the
+// state which files there are. Free each. Not OK if one that may be this folder's can't be read or judged
+// now: nothing is dealt with then, and `where` is the file or folder that is in the way.
+tls_os_status prj_draft_find(spfx_project *project, prj_drafts *out, char where[PRJ_DRAFT_WHERE]);
+// The name of a new list with this turn, or of one apart if that is zero. False if there is no user folder.
 bool prj_draft_name(const spfx_project *project, uint32_t turn, prj_draft_list *out);
-// The absolute path of the project's folder with every link in it followed. NULL if that can't be had.
+// The absolute path of the project's folder, on Windows without following drive letters that stand for
+// another path. NULL if that can't be had.
 char *prj_draft_root(const spfx_project *project);
 
 // Says once that something could not be kept at the last close, if the project folder says so.

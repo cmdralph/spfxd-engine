@@ -1,19 +1,19 @@
 // The bytes of a list of unsaved edits (draft.c), and what may stand in one.
 //
-//   magic, project, focus, number of items, of notes, of bytes of the root folder and of lists taken in,
-//   flags, root folder, number of each list taken in, notes, items, SHA-256 of all before it
+//   magic, project, focus, number of items, of notes, of bytes of the root folder and of lists dealt with,
+//   root folder, number of each list dealt with, notes, items, SHA-256 of all before it
 #include "project/project.h"
 
 #include <SDL3/SDL.h>
 
-#define MAGIC      "SPFXDRF4"
+#define MAGIC      "SPFXDRF5"
 #define MAGIC_SIZE 8
-#define HEAD       (MAGIC_SIZE + 8 + 8 + 4 + 4 + 2 + 2 + 1)
+#define HEAD       (MAGIC_SIZE + 8 + 8 + 4 + 4 + 2 + 2)
 #define NOTE_HEAD  (1 + 8 + 2 + 2 + 2)     // Then the path, what happened and what to do.
 #define ITEM_HEAD  (8 + 1 + 1 + 2 + 4 + 4) // Then the type, the path and the two texts.
 #define MOST_TYPE  31
 #define MOST_NOTES 200
-#define MOST_TAKEN 128
+#define MOST_TAKEN 1024
 #define MOST_WORDS 2000 // Bytes of one text of a note.
 // Kept free of items, so that there is always room to say what became of them.
 #define NOTES_ROOM ((size_t)2 << 20)
@@ -23,7 +23,6 @@ _Static_assert(MOST_NOTES *(NOTE_HEAD + 2 * MOST_WORDS + TLS_PATH_MAX) + PRJ_DRA
                "notes need more room");
 
 enum { BASED = 1, CONFLICTED = 2, TOLD = 4, OLDER = 8 }; // Of an item.
-enum { BORROWED = 1 };                                   // Of a list.
 
 static void put(uint8_t **at, uint64_t value, int bytes) {
   for (int i = 0; i < bytes; i++) *(*at)++ = (uint8_t)(value >> (8 * i));
@@ -234,7 +233,6 @@ void prj_draft_encode(spfx_allocator a, const prj_draft *draft, tls_os_data *out
   put(&at, notes, 4);
   put(&at, root, 2);
   put(&at, (uint64_t)taken, 2);
-  put(&at, draft->borrowed ? BORROWED : 0, 1);
   put_text(&at, draft->root, root);
   for (int i = 0; i < taken; i++) put(&at, draft->taken.items[i], 8);
   for (int i = 0; notes; i++) {
@@ -317,11 +315,9 @@ static bool read_body(spfx_allocator a, const uint8_t *at, const uint8_t *end, p
   out->focus.value = get(&at, 8);
   uint64_t items = get(&at, 4), notes = get(&at, 4);
   size_t root = (size_t)get(&at, 2), taken = (size_t)get(&at, 2);
-  uint64_t flags = get(&at, 1);
-  if (notes > MOST_NOTES || taken > MOST_TAKEN || flags > BORROWED || root + taken * 8 > (size_t)(end - at) ||
+  if (notes > MOST_NOTES || taken > MOST_TAKEN || root + taken * 8 > (size_t)(end - at) ||
       (root && !is_root((const char *)at, root)))
     return false;
-  out->borrowed = flags & BORROWED;
   if (root) out->root = text_copy(a, at, root);
   at += root;
   for (size_t i = 0; i < taken; i++) {

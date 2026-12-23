@@ -167,28 +167,26 @@ TEST(a_save_that_can_do_nothing_about_an_old_list_says_so) {
 TEST(a_list_in_use_does_not_undo_a_change_that_was_taken_back) {
   for (int all = 0; all < 2; all++) {
     fixture f;
-    fixture_new(&f, "windows-locked");
+    fixture_new(&f, "windows-in-use");
     open_keeping(&f);
     set(&f, "speed", 7);
     fixture_close(&f);
+    odd_os os = {.held = ".draft"};
+    f.os = odd_os_table(&os);
     open_keeping(&f);
     set(&f, "speed", 1);
     if (!all) set(&f, "size", 5);
-    char name[PRJ_USER_NAME + 8], own[PRJ_USER_NAME];
-    CHECK(prj_user_file(f.project, "saves", ".save", own));
-    snprintf(name, sizeof(name), "%s.lock", own);
-    tls_os_lock *lock;
-    CHECK_INT(f.os.make_folders(f.os.user, f.user, "saves"), TLS_OS_OK);
-    CHECK_INT(f.os.lock(f.os.user, f.user, name, &lock), TLS_OS_OK);
     fixture_close(&f);
-    f.os.unlock(f.os.user, lock);
     CHECK_STR(f.said, "");
-    open_keeping(&f);
-    CHECK_INT(value_of(&f, "speed"), 1);
-    CHECK_INT(value_of(&f, "size"), all ? -1 : 5);
-    CHECK_INT(dirty(&f), !all);
-    CHECK_STR(f.said, "");
-    fixture_close(&f);
+    for (int i = 0; i < 2; i++) { // While it is in use, and afterwards.
+      open_keeping(&f);
+      CHECK_INT(value_of(&f, "speed"), 1);
+      CHECK_INT(value_of(&f, "size"), all ? -1 : 5);
+      CHECK_INT(dirty(&f), !all);
+      CHECK_STR(f.said, "");
+      fixture_close(&f);
+      os.held = NULL;
+    }
     CHECK_INT(drafts(&f), !all);
     fixture_end(&f);
   }

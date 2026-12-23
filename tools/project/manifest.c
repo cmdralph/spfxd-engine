@@ -115,6 +115,35 @@ bool prj_user_file(const spfx_project *project, const char *folder, const char *
   return prj_in_place(project) && prj_user_name(project, folder, ending, out);
 }
 
+static bool no_folder(void *user, const char *path) {
+  (void)user;
+  (void)path;
+  return false;
+}
+
+tls_os_status prj_user_list(const spfx_project *project, const char *folder, tls_os_list *out) {
+  return project->os.list(project->os.user, project->user_dir, folder,
+                          &(tls_os_list_desc){.enter = no_folder}, project->allocator, out);
+}
+
+void prj_user_sweep(const spfx_project *project) {
+  static const char *const folders[] = {"drafts", "saves", "index"};
+  const tls_os *os = &project->os;
+  SDL_Time now;
+  if (!SDL_GetCurrentTime(&now)) return;
+  for (int i = 0; i < BAS_COUNT(folders); i++) {
+    char start[PRJ_USER_NAME];
+    tls_os_list list;
+    if (!prj_user_name(project, folders[i], "", start) ||
+        prj_user_list(project, folders[i], &list) != TLS_OS_OK)
+      continue;
+    for (int k = 0; k < list.count; k++)
+      if (!strncmp(list.items[k].path, start, strlen(start)) && prj_is_stray(&list.items[k], now))
+        os->remove_path(os->user, project->user_dir, list.items[k].path);
+    tls_os_list_free(&list);
+  }
+}
+
 bool prj_save_pending(spfx_project *project) {
   char name[PRJ_USER_NAME];
   tls_os_info info;
@@ -144,7 +173,7 @@ static tls_os_status try_lock(spfx_project *project, prj_save_lock *lock) {
   const tls_os *os = &project->os;
   tls_os_status status = os->make_folders(os->user, project->user_dir, "saves");
   if (status != TLS_OS_OK) return status;
-  char name[80];
+  char name[PRJ_USER_NAME + 8];
   SDL_snprintf(name, sizeof(name), "%s.lock", lock->name);
   Uint64 start = SDL_GetTicks();
   for (;;) {

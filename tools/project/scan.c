@@ -150,13 +150,16 @@ static void add_found(sync *s, const char *path, const tls_os_info *info, prj_pr
 }
 
 // Temporary files of a save belong to it or to its manifest. After a day neither will come back for them.
-static void note_stray(spfx_project *project, const tls_os_entry *entry, SDL_Time now) {
+bool prj_is_stray(const tls_os_entry *entry, int64_t now) {
   size_t len = strlen(entry->path), suffix = sizeof(TLS_TEMP_SUFFIX) - 1;
-  if (!entry->usable || entry->info.kind != TLS_KIND_FILE || len <= suffix ||
-      strcmp(entry->path + len - suffix, TLS_TEMP_SUFFIX) != 0 ||
-      entry->info.modified_ns > now - (int64_t)86400 * 1000000000)
-    return;
-  const char *path = bas_arena_strdup(&project->stray_names, (spfx_str){entry->path, len});
+  return entry->usable && entry->info.kind == TLS_KIND_FILE && len > suffix &&
+         !strcmp(entry->path + len - suffix, TLS_TEMP_SUFFIX) &&
+         entry->info.modified_ns <= now - (int64_t)86400 * 1000000000;
+}
+
+static void note_stray(spfx_project *project, const tls_os_entry *entry, SDL_Time now) {
+  if (!prj_is_stray(entry, now)) return;
+  const char *path = bas_arena_strdup(&project->stray_names, bas_str(entry->path));
   BAS_PUSH(project->allocator, &project->strays, path);
 }
 
