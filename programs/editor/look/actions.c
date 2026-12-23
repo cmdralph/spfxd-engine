@@ -59,6 +59,7 @@ static const look_action actions[LOOK_DO_COUNT] = {
     [LOOK_DO_HOME] = {"home", "Show what the game sees", {{SHIFT, 'f'}}, false},
     [LOOK_DO_GRID] = {"grid", "Grid", {{0, 'g'}}, false},
     [LOOK_DO_SNAP] = {"snap", "Snap to steps", {{SHIFT, 'g'}}, false},
+    [LOOK_DO_SNAP_SIZE] = {"snap-size", "Size of a step", {{0}}, false},
     [LOOK_DO_MODE] = {"mode", "3D view", {{0, 'd'}}, false},
     [LOOK_DO_CLOSER] = {"closer", "Closer", {{CMD, '+'}, {CMD, '='}, {CMD | SHIFT, '='}}, false},
     [LOOK_DO_FURTHER] = {"further", "Further away", {{CMD, '-'}}, false},
