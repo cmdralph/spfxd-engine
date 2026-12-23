@@ -60,7 +60,11 @@ bool prj_draft_name(const spfx_project *project, const char *root, bool beside, 
   uint64_t number = 0;
   if (beside && project->os.random_u64(project->os.user, &number) != TLS_OS_OK) return false;
   if (!beside && root) {
-    tls_sha256 hash = tls_sha256_of(root, strlen(root));
+    char folded[PRJ_DRAFT_ROOT_MAX + 1];
+    SDL_strlcpy(folded, root, sizeof(folded));
+    // Windows finds a folder under every spelling, and two windows must not take one for two.
+    for (char *c = folded; *root != '/' && *c; c++) *c = (char)SDL_tolower((unsigned char)*c);
+    tls_sha256 hash = tls_sha256_of(folded, strlen(folded));
     for (int i = 0; i < 8; i++) number = number << 8 | hash.bytes[i];
   }
   if (beside || root) SDL_snprintf(ending, sizeof(ending), "-%016llx" ENDING, (unsigned long long)number);

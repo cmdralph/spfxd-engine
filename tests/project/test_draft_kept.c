@@ -225,7 +225,7 @@ TEST(edits_follow_a_project_that_was_copied_and_removed) {
   remove_folder(&f, "game");
   snprintf(f.root, sizeof(f.root), "%s", to);
   open_keeping(&f);
-  CHECK(heard_words("/game"));
+  CHECK(heard_folder("/game", "\""));
   CHECK_INT(value_of(&f, "speed"), 7);
   CHECK(dirty(&f));
   fixture_close(&f);
@@ -279,10 +279,10 @@ TEST(of_several_lists_the_newest_is_taken_and_the_others_are_named) {
   open_keeping(&f); // The third is newer, but still there.
   CHECK_INT(value_of(&f, "speed"), 12);
   CHECK(heard_words("made in"));
-  CHECK(heard_words("/second"));
+  CHECK(heard_folder("/second", "\""));
   CHECK(said(&f, "project.kept-changes-elsewhere"));
-  CHECK(heard_words("/first\". They are in"));
-  CHECK(!heard_words("/third"));
+  CHECK(heard_folder("/first", "\". They are in"));
+  CHECK(!heard_folder("/third", "\""));
   CHECK(spfx_project_save(f.project));
   fixture_close(&f);
   CHECK_INT(drafts(&f), 2);

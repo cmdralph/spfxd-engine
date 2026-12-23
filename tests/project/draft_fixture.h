@@ -25,6 +25,19 @@ static inline bool heard_words(const char *words) {
   return strstr(draft_heard, words) != NULL;
 }
 
+// Whether a folder was named by its full path, of which this is the end, with these words after it. The path
+// is given with "/" and looked for as the system shows it.
+static inline bool heard_folder(const char *end, const char *after) {
+  char shown[256];
+  snprintf(shown, sizeof(shown), "%s", end);
+#ifdef _WIN32
+  for (char *c = shown; *c; c++)
+    if (*c == '/') *c = '\\';
+#endif
+  snprintf(shown + strlen(shown), sizeof(shown) - strlen(shown), "%s", after);
+  return heard_words(shown);
+}
+
 static inline spfx_project *open_keeping(fixture *f) {
   spfx_project_desc desc = {.root = f->root,
                             .user_dir = f->user,

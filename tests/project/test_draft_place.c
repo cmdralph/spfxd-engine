@@ -86,7 +86,7 @@ TEST(a_save_makes_no_folder_where_the_project_was) {
     f.said[0] = 0;
     CHECK(!spfx_project_save(f.project));
     CHECK(said(&f, "save.no-folder"));
-    CHECK(strstr(f.message, "/game") != NULL);
+    CHECK(strstr(f.message, "game\"") != NULL); // As it was opened, so with either separator.
     fixture_close(&f);
     CHECK(!is_in(&f, taken ? "game/scenes/new.scene.toml" : "game"));
     go_to(&f, "renamed");
@@ -115,7 +115,7 @@ TEST(a_copy_does_not_take_the_edits_of_a_disk_that_is_away) {
     open_keeping(&f);
     CHECK_INT(value_of(&f, "speed"), 1);
     CHECK(said(&f, "project.kept-changes-elsewhere"));
-    CHECK(heard_words("disk")); // Where they were made.
+    CHECK(heard_folder("/volumes/disk/game", "\"")); // Where they were made.
     set(&f, "size", 5 + i);
     fixture_close(&f);
     CHECK_INT(drafts(&f), 2);
@@ -273,6 +273,19 @@ TEST(a_list_with_a_name_of_before_belongs_to_the_folder_that_stands_in_it) {
     CHECK_INT(drafts(&a), 2); // Now under its new name.
   }
   fixture_end(&a);
+}
+
+TEST(the_name_of_a_list_follows_letter_case_only_where_folders_do) {
+  fixture f;
+  fixture_new(&f, "place-spelling");
+  open_keeping(&f);
+  char names[4][PRJ_USER_NAME];
+  static const char *const roots[] = {"C:\\Games\\Fox", "c:\\games\\fox", "/games/Fox", "/games/fox"};
+  for (int i = 0; i < 4; i++) CHECK(prj_draft_name(f.project, roots[i], false, names[i]));
+  CHECK_STR(names[0], names[1]);
+  CHECK(strcmp(names[2], names[3]) != 0);
+  CHECK(strcmp(names[1], names[3]) != 0);
+  fixture_end(&f);
 }
 
 TEST(edits_follow_a_folder_that_was_renamed_while_it_was_closed) {
