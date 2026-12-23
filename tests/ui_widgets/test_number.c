@@ -443,3 +443,36 @@ TEST(escape_lets_go_of_a_handle_that_was_only_held) {
   CHECK_STR(a.slider.text, "");
   ui_fixture_close(&f);
 }
+
+// The line for where a number is in its range, as it was drawn: low, in the accent colour, at the lower edge.
+static bool line_drawn(ui_fixture *f, const char *path) {
+  const ui_draw_list *list = ui_surface_list(f->ui, f->surface);
+  spfx_color accent = ui_color(f->ui, SPFX_UI_C_ACCENT);
+  spfx_rect r = spfx_ui_rect_of(f->ui, ui_id_at(f, path));
+  for (uint32_t i = 0; i < list->quad_count; i++) {
+    const ui_quad *q = &list->quads[i];
+    if (q->rect[0] == r.x && q->rect[3] == r.y + r.h && q->rect[3] - q->rect[1] < 4 &&
+        fabs(q->color[0] - (double)accent.r * 255) < 1.5 && fabs(q->color[2] - (double)accent.b * 255) < 1.5)
+      return true;
+  }
+  return false;
+}
+
+TEST(a_narrow_number_shows_its_range_only_while_it_is_dragged) {
+  static const float widths[] = {160, 40};
+  for (int narrow = 0; narrow < 2; narrow++) {
+    panel a = {.value = 5, .desc = {.min = 0, .max = 10, .box = {.width = SPFX_UI_PT(widths[narrow])}}};
+    ui_fixture f;
+    open_panel(&f, &a);
+    CHECK(!line_drawn(&f, "Speed"));
+    spfx_vec2 p = middle_of(&f, "Speed");
+    pointer(&f, SPFX_UI_EVENT_POINTER_MOVE, p.x, p.y);
+    settle(&f);
+    CHECK(line_drawn(&f, "Speed") == !narrow);
+    drag_to(&f, p, 10);
+    settle(&f);
+    CHECK(line_drawn(&f, "Speed"));
+    pointer(&f, SPFX_UI_EVENT_POINTER_UP, p.x + 10, p.y);
+    ui_fixture_close(&f);
+  }
+}
