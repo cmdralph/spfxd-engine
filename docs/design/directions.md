@@ -15,8 +15,9 @@ elsewhere. Everything else is one small bar at the bottom.
 **Best at** seeing and trying the game. The scene is always as large as the window, playing changes nothing around it,
 and a beginner meets one thing at a time.
 
-**Gives up** the overview. What is in the scene shows only when the outline is opened, and the card opens
-where it hides least, so for another thing it can be in another place until it is dragged to a fixed one. Comparing two things means going back and forth.
+**Gives up** the overview. What is in the scene shows only when the outline is opened, and the card opens where it
+hides least, so for another thing it can be in another place until it is dragged to a fixed one. Comparing two things
+means going back and forth. While the game runs the card stays where it is, and the level can pass behind it.
 
 ## Workbench
 

@@ -64,6 +64,6 @@ at. The game alone: `./dev build example_lantern && build/dev/bin/lantern exampl
 ## Commands
 
 `CLAUDE.md` lists them. The sanitizers aren't part of `./dev check`: run `./dev asan` and `./dev tsan` before a pass
-ends. Under `tsan` ten programs need longer than their limit (`slice`, the four `*editor` programs, `session`,
-`document`, `text`, `ui_gallery`, `world`, and `fuzz_sheet`), so run them directly from `build/tsan/bin` with
-`SPFX_TEST_OUTPUT` set to a folder. They take one to two minutes each.
+ends. On a quiet Mac all programs keep their limit of a minute under `tsan`. On a busy one the slow ones (`slice`, the
+four `*editor` programs, `session`, `document`, `text`, `ui_gallery`, `world`, `fuzz_sheet`) may not: run those
+directly from `build/tsan/bin`, in the main folder and with `SPFX_TEST_OUTPUT` set to a folder.
