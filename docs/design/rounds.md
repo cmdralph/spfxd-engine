@@ -82,3 +82,5 @@ Mockups don't count.
 | 2026-12-23 | Pages, round 3 | The find field pushed the scene up, and a line with a link was higher than its neighbours | The scene keeps its size, the list begins at the first match, every line of a paragraph has one height |
 | 2026-12-23 | Pages, round 4 | "Everything else" ran across the whole page, and "You tried" had a third number that the sentence before it didn't have | Values at most 280 wide; a sentence and what was tried say the same parts |
 | 2026-12-23 | Canvas and Pages, a narrow bar | The size of a step could be changed only where the bar has room for it | The usual sizes, and the typed one among them, in the menu "…" |
+| 2026-12-23 | Canvas, round 4, after Stop | A card that had stepped aside for the outline stayed there when it was gone, across the jump that was tuned | It goes back when the outline closes; if play closed it, after Stop |
+| 2026-12-23 | Pages, round 5 | Nothing left that needs a change | |

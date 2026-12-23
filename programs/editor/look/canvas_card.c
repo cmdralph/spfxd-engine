@@ -72,6 +72,7 @@ static void place(look *l, uint64_t now, spfx_vec2 size) {
   card->most = 0;
   if (card->moved) return;
   spfx_rect room = canvas_room(l);
+  card->aside = canvas_left(l) > CANVAS_MARGIN;
   float left = fmaxf(canvas_left(l), CANVAS_MARGIN), right = room.w - CANVAS_CARD_W - CANVAS_MARGIN;
   float high = size.y + spfx_ui_points(l->ui, SPFX_UI_N_ROW_H); // A tried value takes a line.
   float foot = room.h - 2 * CANVAS_MARGIN - CANVAS_PILL_H, lowest = fmaxf(CANVAS_MARGIN, foot - high);
@@ -123,15 +124,17 @@ static spfx_vec2 in_view(const look *l, spfx_vec2 at) {
                      canvas_clamp(at.y, edge, fmaxf(room.h - l->card_size.y - foot, edge))};
 }
 
-// The outline opens where the card may stand. Then a card that was moved by hand steps aside until the
-// outline closes, and any other gets a new place.
+// The outline opens where the card may stand. Then the card steps aside until the outline closes: one that
+// was moved by hand is back at its place then, and any other gets a new one. The outline also closes when
+// play starts, but then nothing moves, so the card waits until the game has stopped.
 static void make_way(look *l) {
   look_card *c = &l->card;
   float least = canvas_left(l);
-  if (least == c->least) return;
+  bool closed = least < c->least;
+  if (least == c->least || (closed && l->play != SES_EDITING)) return;
   c->least = least;
   c->slides = true;
-  if (!c->moved && c->at.x < least) c->placed = false;
+  if (!c->moved && (closed ? c->aside : c->at.x < least)) c->placed = false;
 }
 
 static spfx_vec2 on_its_way(look *l, spfx_vec2 to) {

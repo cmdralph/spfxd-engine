@@ -1,6 +1,7 @@
 // Canvas: the outline and the card float, or stay at the sides of the window.
 #include "editor/support.h"
 #include "session/internal.h"
+#include <SDL3/SDL.h>
 #include <stdio.h>
 
 #define OUTLINE_PIN "outline/tools/pin"
@@ -289,6 +290,68 @@ TEST(a_card_makes_way_for_the_outline) {
   desk_do(&d, LOOK_DO_LIST);
   desk_frames(&d, 30);
   CHECK_NEAR(card_of(&d).x, put.x, 0.5); // Back where the hand had put it.
+  desk_close(&d);
+}
+
+// Whether the last jump goes through the card.
+static bool over_the_jump(desk *d) {
+  spfx_rect card = card_of(d);
+  size_t count = ses_view_trail(d->ses, 0, NULL, 0);
+  spfx_vec2 *points = SDL_calloc(count + 1, sizeof(*points));
+  count = SDL_min(ses_view_trail(d->ses, 0, points, count), count);
+  CHECK(count > 10);
+  bool over = false;
+  float k = look_pixels_per_point(d->look);
+  for (size_t i = 0; i < count; i++) {
+    float x = points[i].x / k, y = points[i].y / k;
+    over = over || (x > card.x && x < card.x + card.w && y > card.y && y < card.y + card.h);
+  }
+  SDL_free(points);
+  return over;
+}
+
+// Nothing moves when play starts, although the outline closes then. After Stop the card goes back, or it
+// would lie over the very jump that was tuned.
+TEST(a_card_that_stepped_aside_goes_back_when_the_outline_is_gone) {
+  desk d;
+  if (!open(&d, "outline-back", 1440, 900)) return;
+  desk_choose_fox(&d);
+  desk_settle(&d);
+  float home = card_of(&d).x;
+  desk_do(&d, LOOK_DO_LIST);
+  desk_frames(&d, 30);
+  float aside = card_of(&d).x;
+  CHECK(aside >= 16 + 264 + 16 && home < aside);
+  desk_do(&d, LOOK_DO_LIST);
+  desk_frames(&d, 30);
+  CHECK_NEAR(card_of(&d).x, home, 0.5);
+
+  desk_do(&d, LOOK_DO_LIST);
+  desk_frames(&d, 30);
+  CHECK_NEAR(card_of(&d).x, aside, 0.5);
+  desk_play(&d);
+  desk_frames(&d, 30);
+  CHECK(!d.look->outline_open);
+  CHECK_NEAR(card_of(&d).x, aside, 0.5);
+  desk_run_and_jump(&d);
+  desk_stop(&d);
+  desk_frames(&d, 40);
+  CHECK_NEAR(card_of(&d).x, home, 0.5);
+  CHECK(!over_the_jump(&d));
+  desk_close(&d);
+
+  // One that opened far from the outline has no reason to move.
+  if (!open(&d, "outline-far", 1440, 900)) return;
+  desk_select(&d, "High ledge");
+  desk_settle(&d);
+  float far_away = card_of(&d).x;
+  CHECK(far_away >= 16 + 264 + 16);
+  desk_do(&d, LOOK_DO_LIST);
+  desk_frames(&d, 30);
+  CHECK_NEAR(card_of(&d).x, far_away, 0.5);
+  desk_do(&d, LOOK_DO_LIST);
+  desk_frames(&d, 30);
+  CHECK_NEAR(card_of(&d).x, far_away, 0.5);
   desk_close(&d);
 }
 

@@ -243,6 +243,7 @@ typedef struct look_card { // A floating panel's place, in points of the room th
   bool to_edge; // Letting go now pins it.
   float least;  // How far to the left it may stand, in the last build.
   bool slides;  // On its way to another place, because the outline needs this one.
+  bool aside;   // Its place was chosen beside the open outline.
   float read;   // The height that the last build went by. -1: none did.
 } look_card;
 
