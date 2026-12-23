@@ -174,6 +174,18 @@ typedef struct spfx_cook_target {
 // give the same bytes. Writes nothing if check or a cook fails.
 SPFX_API bool spfx_project_pack(spfx_project *project, const spfx_cook_target *target, const char *out_path);
 
+// ---- What a program remembers ----
+
+// One small text file for each program in the person's own folder, outside every project. `program` is its
+// name: fewer than 64 letters, digits, '-' and '_'; anything else is refused.
+
+// Copies the text, cut to capacity - 1 bytes and ending in a NUL, and returns its whole length. 0 if nothing
+// was kept yet, which is no error, and 0, reported, if it can't be read or is larger than 64 KB.
+SPFX_API size_t spfx_settings_read(const char *program, char *out, size_t capacity, spfx_diag_sink diag);
+// Replaces the text as a whole, so that a crash leaves the old one or the new one. False, reported, if the
+// text is larger than 64 KB or can't be written; the old one then stays.
+SPFX_API bool spfx_settings_write(const char *program, const char *text, spfx_diag_sink diag);
+
 // ---- Live worlds ----
 
 // Fills world from a scene and keeps applying every document edit to it: previews, undo and outside

@@ -59,7 +59,7 @@ const char *const gen_engine_names[] = {
     "scripts_load", "scripts_restart", "scripts_resume", "scripts_stats", "scripts_tick", "scripts_type",
     "send", "set_active", "set_active_at", "set_fullscreen", "set_name", "set_name_at", "set_parent",
     "set_parent_at", "set_paused", "set_title", "set_title_bar", "settings_action", "settings_binding",
-    "settings_payload", "severity", "shader_geometry", "shader_header", "shader_kind", "shader_param",
+    "settings_payload", "settings_read", "settings_write", "severity", "shader_geometry", "shader_header", "shader_kind", "shader_param",
     "shader_param_type", "shader_pass", "shader_stage", "shader_stage_kind", "shader_target",
     "shader_texture_kind", "shader_variant", "sheet_compile", "sheet_param", "sheet_param_kind",
     "sheet_role", "sheet_sentence", "sheet_verb", "sheet_verbs", "site", "span", "spawn", "spawn_at",

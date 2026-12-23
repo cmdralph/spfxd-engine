@@ -423,6 +423,13 @@ void prj_draft_free(spfx_allocator a, prj_draft *draft);
 void prj_draft_restore(spfx_project *project);
 void prj_draft_keep(spfx_project *project);
 
+// ---- What a program remembers (settings.c) ----
+
+// spfx_settings_read and spfx_settings_write with the system to use.
+size_t prj_settings_read_on(const tls_os *os, const char *program, char *out, size_t capacity,
+                            spfx_diag_sink diag);
+bool prj_settings_write_on(const tls_os *os, const char *program, const char *text, spfx_diag_sink diag);
+
 #define PRJ_USER_NAME 64
 // The path of this project's own file in a folder of the user folder. False if there is no user folder.
 bool prj_user_file(spfx_project *project, const char *folder, const char *ending, char out[PRJ_USER_NAME]);
