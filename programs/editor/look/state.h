@@ -255,16 +255,13 @@ typedef struct look_card { // A floating panel's place, in points of the room th
   spfx_vec2 from;   // Its corner in the window when the drag began,
   spfx_vec2 before; // and what is right again if that is given up.
   bool had_moved, had_pinned;
-  bool to_edge; // Letting go now pins it.
-  float least;  // How far to the left it may stand, in the last build.
-  bool slides;  // On its way to another place, because the outline needs this one.
-  bool aside;   // Its place was chosen beside the open outline.
-  float read;   // The height that the last build went by. -1: none did.
-  double waits; // Until then the view is on its way to what is chosen. By look.clock.
-  // The look_chosen_key of what gets larger on that way, so the card looks again whether it is clear of it.
-  uint64_t came_close;
-  bool came_back; // So it does after another arrangement: there was no card, and the view may have moved.
-  bool crowded;   // There is no clear place for it, so the view makes room once this build is done.
+  bool to_edge;    // Letting go now pins it.
+  float least;     // How far to the left it may stand, in the last build.
+  bool slides;     // On its way to another place, because the outline needs this one.
+  bool aside;      // Its place was chosen beside the open outline.
+  float read;      // The height that the last build went by. -1: none did.
+  double waits;    // Until then the view is on its way to what is chosen. By look.clock.
+  bool came_close; // The thing gets larger on that way, so the card looks again whether it is clear of it.
 } look_card;
 
 // Where a list of values may end while more of them follow: in the middle of a row, so that it doesn't look
@@ -290,11 +287,14 @@ typedef struct look_hsv { // Hue, how strong, how bright: 0 to 1.
   float h, s, v;
 } look_hsv;
 
-typedef struct look_stretch { // Of a flat scene. Zeroed: nothing is known.
-  spfx_vec2 middle;           // In the scene.
-  float zoom, unit;           // `unit`: pixels for each metre.
-  float width, height;        // Of the scene's box, in points.
-} look_stretch;
+typedef struct look_view { // What an arrangement shows of the scene. Zeroed: nothing is known.
+  ses_pose pose;
+  ses_view_mode mode;
+  float width, height; // Of the scene's box, in points.
+  look_way way;
+  spfx_id scene;
+  uint64_t chosen; // look_chosen_key
+} look_view;
 
 struct look {
   ses_session *ses;
@@ -307,11 +307,12 @@ struct look {
   float zoom; // Of the UI.
   uint16_t classes[LOOK_CLASSES];
   double clock;
-  look_stretch stretch;      // What the view shows while editing.
-  look_stretch home, fitted; // Before the arrangement changed, and what was made of it.
-  bool refit;                // The arrangement changed, and the view has yet to follow.
-  bool makes_room;           // It is on its way to where the card has room, too.
-  look_way built_way;        // The arrangement `scene` was measured in.
+  // What the view shows while editing; what somebody last chose to see; what F showed last; and what the last
+  // change of the arrangement made of it, to tell whether anybody has moved it since (fit_view).
+  look_view shown, home, close, fitted;
+  look_view views[LOOK_WAYS]; // What each arrangement showed last, until the view is moved in another.
+  bool refit;                 // The arrangement changed, and the view has yet to follow.
+  look_way built_way;         // The arrangement of the last build, and so of `scene_box`.
   bool stale_theme;
   uint64_t named; // The window's title, as a number.
   uint64_t news;  // What there was to tell when the last frame was made.

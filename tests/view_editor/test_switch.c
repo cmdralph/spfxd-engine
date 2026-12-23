@@ -1,0 +1,321 @@
+// From one arrangement to another: what the view shows there, where the card stands, and that going back
+// changes nothing.
+#include "look/canvas.h"
+#include "view_editor/switch.h"
+
+#include <math.h>
+#include <stdio.h>
+
+typedef struct switched {
+  int w, h;
+  const char *name;
+  look_way from;
+  bool close, before; // Brought close there. Chosen in Canvas before.
+  float dragged;      // Where a hand had put the card, from the left. 0: nowhere.
+} switched;
+
+static void check_clear(desk *d, const switched *c) {
+  look_set_way(d->look, LOOK_CANVAS);
+  ses_select_none(d->ses);
+  desk_do(d, LOOK_DO_HOME);
+  if (c->before || c->dragged > 0) desk_select(d, c->name);
+  desk_frames(d, 20);
+  if (c->dragged > 0) {
+    spfx_rect card = card_at(d);
+    desk_drag(d, card.x + 150, card.y + 20, c->dragged + 150, 120);
+    CHECK_NEAR(card_at(d).x, c->dragged, 1);
+  }
+  look_set_way(d->look, c->from);
+  desk_select(d, c->name);
+  if (c->close) desk_do(d, LOOK_DO_FRAME);
+  desk_frames(d, 20);
+  float zoom = ses_view_zoom(d->ses);
+  spfx_rect thing = {0}, again = {0};
+  CHECK(look_chosen_rect(d->look, &thing));
+  look_set_way(d->look, LOOK_CANVAS);
+  desk_frames(d, 60);
+  if (touches_it(d))
+    test_fail(__FILE__, __LINE__, "%d x %d, %s from %s: the card touches it", c->w, c->h, c->name,
+              desk_way_names[c->from]);
+  if (c->dragged > 0) CHECK_NEAR(card_at(d).x, c->dragged, 1); // It stays, and the view makes room.
+  CHECK(look_chosen_rect(d->look, &again));
+  if (c->close && (again.y < 0 || again.y + again.h > (float)c->h))
+    test_fail(__FILE__, __LINE__, "%d x %d, %s from %s is cut off: %.0f to %.0f", c->w, c->h, c->name,
+              desk_way_names[c->from], (double)again.y, (double)(again.y + again.h));
+  // The way back shows what was there before.
+  look_set_way(d->look, c->from);
+  desk_frames(d, 20);
+  CHECK_NEAR(ses_view_zoom(d->ses), zoom, zoom * 2e-3f);
+  CHECK(look_chosen_rect(d->look, &again));
+  CHECK_NEAR(again.x, thing.x, 1.5);
+  CHECK_NEAR(again.y, thing.y, 1.5);
+}
+
+// The view gets another size with the arrangement, and what was brought close there left the card no room.
+TEST(the_card_is_clear_of_its_thing_after_another_arrangement) {
+  static const switched cases[] = {{1440, 900, "Fox", LOOK_PAGES, true, false, 0},
+                                   {1440, 900, "Fox", LOOK_PAGES, true, true, 0},
+                                   {1440, 900, "High coin", LOOK_BENCH, false, false, 0},
+                                   {1440, 900, "Signpost", LOOK_PAGES, true, false, 0},
+                                   {1440, 900, "Fox", LOOK_BENCH, true, false, 560},
+                                   {900, 700, "Well", LOOK_BENCH, true, false, 0},
+                                   {2560, 1440, "Fox", LOOK_BENCH, true, false, 0},
+                                   {2560, 1440, "Well", LOOK_BENCH, true, false, 0}};
+  desk d;
+  for (size_t i = 0; i < LOOK_COUNT(cases); i++) {
+    bool same = i && cases[i].w == cases[i - 1].w && !(cases[i - 1].dragged > 0);
+    if (i && !same) desk_close(&d);
+    if (!same && !desk_open_sized(&d, "another", LOOK_CANVAS, cases[i].w, cases[i].h)) return;
+    check_clear(&d, &cases[i]);
+  }
+  desk_close(&d);
+}
+
+// Another thing was brought close, so the hand that put the card there has the last word.
+TEST(a_dragged_card_may_lie_over_what_nobody_brought_close) {
+  desk d;
+  if (!desk_open_sized(&d, "stays", LOOK_CANVAS, 900, 700)) return;
+  desk_select(&d, "Fox");
+  spfx_rect card = card_at(&d);
+  desk_drag(&d, card.x + 150, card.y + 20, 298 + 150, 120);
+  CHECK_NEAR(card_at(&d).x, 298, 1);
+  look_set_way(d.look, LOOK_BENCH);
+  desk_do(&d, LOOK_DO_FRAME);
+  desk_do(&d, LOOK_DO_HOME);
+  desk_select(&d, "Signpost");
+  look_set_way(d.look, LOOK_CANVAS);
+  desk_frames(&d, 60);
+  CHECK_NEAR(card_at(&d).x, 298, 1);
+  CHECK(touches_it(&d));
+  desk_close(&d);
+}
+
+// The card had its place already, and in the other arrangement the view went on.
+TEST(a_card_looks_again_where_its_thing_is_when_canvas_comes_back) {
+  desk d;
+  if (!desk_open_sized(&d, "back", LOOK_CANVAS, 900, 700)) return;
+  desk_select(&d, "Fox");
+  desk_frames(&d, 20);
+  look_set_way(d.look, LOOK_PAGES);
+  desk_frames(&d, 10);
+  spfx_rect scene = d.look->scene;
+  desk_right_drag(&d, scene.x + scene.w / 2, scene.y + 300, scene.x + scene.w / 2, scene.y + 160);
+  float zoom = ses_view_zoom(d.ses) / d.look->scene.w;
+  look_set_way(d.look, LOOK_CANVAS);
+  desk_frames(&d, 60);
+  CHECK(!touches_it(&d));
+  CHECK_NEAR(ses_view_zoom(d.ses) / d.look->scene.w, zoom,
+             zoom * 2e-3f); // There was room without moving the view.
+  desk_close(&d);
+}
+
+// ---- Nothing touched, nothing changed ----
+
+// Backdrops, a thing at the edge, and things that somebody has zoomed into: no place is clear of those.
+TEST(a_round_trip_changes_neither_the_view_nor_the_card) {
+  static const struct {
+    const char *name;
+    int closer; // Steps, after it was brought close. -1: it wasn't.
+  } things[] = {{"Sky", -1}, {"Hills", -1}, {"Fox", -1}, {"Fox", 0}, {"Well", 2}, {"High coin", 0}};
+  static const int sizes[][2] = {{1440, 900}, {900, 700}};
+  for (size_t s = 0; s < LOOK_COUNT(sizes); s++) {
+    desk d;
+    if (!desk_open_sized(&d, "round", LOOK_CANVAS, sizes[s][0], sizes[s][1])) return;
+    for (int deep = 0; deep < 2; deep++) {
+      if (deep) desk_do(&d, LOOK_DO_MODE);
+      for (size_t i = 0; i < LOOK_COUNT(things); i++)
+        for (int way = 0; way < LOOK_WAYS; way++) {
+          switch_to(&d, (look_way)way);
+          desk_do(&d, LOOK_DO_HOME);
+          desk_select(&d, things[i].name);
+          if (things[i].closer >= 0) desk_do(&d, LOOK_DO_FRAME);
+          desk_frames(&d, 16);
+          for (int n = 0; n < things[i].closer; n++) desk_do(&d, LOOK_DO_CLOSER);
+          desk_frames(&d, 30);
+          char what[80];
+          snprintf(what, sizeof(what), "%d wide, %s, %s, %d closer", sizes[s][0], deep ? "3D" : "2D",
+                   things[i].name, things[i].closer);
+          check_round_trips(&d, what);
+        }
+    }
+    desk_close(&d);
+  }
+}
+
+// ---- What was done long ago ----
+
+// With nothing chosen no card comes. What is chosen a while later must not pay for the change.
+TEST(a_click_long_after_a_switch_moves_nothing) {
+  desk d;
+  if (!desk_open(&d, "later", LOOK_PAGES, LOOK_DARK, 1)) return;
+  switch_to(&d, LOOK_CANVAS);
+  desk_right_drag(&d, 700, 300, 500, 340);
+  desk_frames(&d, 30);
+  seen before = seen_now(&d);
+  desk_click(&d, 720, 100);
+  CHECK_STR(desk_chosen(&d), "Sky");
+  desk_frames(&d, 60);
+  before.card = card_at(&d); // It comes, and the view has nothing to do with that.
+  check_same_view(&d, &before, "a click on the sky");
+  float middle = middle_of(&d);
+  switch_to(&d, LOOK_PAGES);
+  CHECK_NEAR(middle_of(&d), middle, 0.05); // What the hand did is not forgotten either.
+  desk_close(&d);
+}
+
+static void pin(desk *d, look_do what) { // No key does it.
+  look_ask(d->look, what, 0);
+  spfx_ui_invalidate(d->look->ui, d->look->screen);
+  desk_frames(d, 60);
+}
+
+static void pin_card(desk *d, bool pinned) {
+  pin(d, LOOK_DO_PIN_CARD);
+  CHECK(d->look->card_pinned == pinned);
+}
+
+TEST(a_card_that_is_let_go_after_a_switch_keeps_the_stretch) {
+  desk d;
+  if (!desk_open(&d, "let-go", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  desk_select(&d, "Well");
+  pin_card(&d, true);
+  switch_to(&d, LOOK_PAGES);
+  switch_to(&d, LOOK_CANVAS);
+  desk_do(&d, LOOK_DO_FRAME);
+  desk_frames(&d, 16);
+  for (int i = 0; i < 3; i++) desk_do(&d, LOOK_DO_CLOSER);
+  desk_frames(&d, 60);
+  float across = d.look->scene.w / ses_view_zoom(d.ses);
+  pin_card(&d, false);
+  CHECK_NEAR(d.look->scene.w / ses_view_zoom(d.ses), across, across * 2e-3f);
+  desk_close(&d);
+}
+
+// A panel at the side takes room from what Canvas shows, whatever it was in the arrangement before.
+TEST(a_card_that_is_pinned_after_a_switch_keeps_the_stretch_too) {
+  desk d;
+  if (!desk_open(&d, "pinned", LOOK_BENCH, LOOK_DARK, 1)) return;
+  desk_select(&d, "Fox");
+  desk_do(&d, LOOK_DO_FRAME);
+  switch_to(&d, LOOK_CANVAS);
+  seen before = seen_now(&d);
+  float across = d.look->scene.w / before.zoom;
+  pin_card(&d, true);
+  CHECK_NEAR(d.look->scene.w / ses_view_zoom(d.ses), across, across * 2e-3f);
+  pin_card(&d, false);
+  before.card = card_at(&d);
+  check_same_view(&d, &before, "let go again");
+  // It is still what was brought close.
+  switch_to(&d, LOOK_PAGES);
+  seen pages = seen_now(&d);
+  desk_do(&d, LOOK_DO_FRAME);
+  desk_frames(&d, 30);
+  check_same_view(&d, &pages, "F shows the same");
+  desk_close(&d);
+}
+
+// Somebody has gone back to the whole scene since, and a dragged card may lie over the thing then.
+TEST(what_was_brought_close_before_the_view_moved_on_counts_no_more) {
+  desk d;
+  if (!desk_open_sized(&d, "long-ago", LOOK_CANVAS, 900, 700)) return;
+  desk_select(&d, "Fox");
+  spfx_rect card = card_at(&d);
+  desk_drag(&d, card.x + 150, card.y + 20, 180 + 150, 340);
+  CHECK_NEAR(card_at(&d).x, 180, 1);
+  desk_frames(&d, 20);
+  seen before = seen_now(&d);
+  CHECK(touches_it(&d));
+  switch_to(&d, LOOK_BENCH);
+  desk_do(&d, LOOK_DO_FRAME);
+  desk_do(&d, LOOK_DO_HOME);
+  desk_frames(&d, 60);
+  switch_to(&d, LOOK_CANVAS);
+  CHECK_NEAR(seen_now(&d).card.x, before.card.x, 0.5);
+  CHECK_NEAR(ses_view_zoom(d.ses), before.zoom, before.zoom * 0.02f);
+  CHECK_NEAR(middle_of(&d), before.lens.position.x, 0.05);
+  desk_close(&d);
+}
+
+// ---- Brought close ----
+
+// Also with depth, and beside a card that was dragged. Twice, because the second time must be like the first.
+TEST(what_was_brought_close_is_so_in_every_arrangement) {
+  static const char *const names[] = {"Fox", "Well"};
+  desk d;
+  if (!desk_open_sized(&d, "close", LOOK_CANVAS, 1000, 700)) return;
+  for (int deep = 0; deep < 2; deep++) {
+    if (deep) desk_do(&d, LOOK_DO_MODE);
+    for (int dragged = 0; dragged < 2; dragged++)
+      for (size_t i = 0; i < LOOK_COUNT(names); i++) {
+        switch_to(&d, LOOK_CANVAS);
+        desk_select(&d, names[i]);
+        desk_frames(&d, 20);
+        spfx_rect card = card_at(&d);
+        if (dragged) desk_drag(&d, card.x + 150, card.y + 20, 640 + 150, 60);
+        switch_to(&d, LOOK_BENCH);
+        desk_do(&d, LOOK_DO_FRAME);
+        desk_frames(&d, 30);
+        seen bench = seen_now(&d), canvas = {0};
+        for (int n = 0; n < 2; n++) {
+          switch_to(&d, LOOK_CANVAS);
+          if (touches_it(&d))
+            test_fail(__FILE__, __LINE__, "%s, deep %d, dragged %d: the card touches it", names[i], deep,
+                      dragged);
+          if (n) check_same_view(&d, &canvas, "Canvas again");
+          canvas = seen_now(&d);
+          switch_to(&d, LOOK_PAGES);
+          switch_to(&d, LOOK_BENCH);
+          check_same_view(&d, &bench, names[i]);
+        }
+      }
+  }
+  desk_close(&d);
+}
+
+// ---- The sheet of a narrow window ----
+
+static void check_above_the_sheet(desk *d, const char *what) {
+  spfx_rect thing = {0}, pill = {0};
+  CHECK(look_chosen_rect(d->look, &thing) && desk_find(d, "pill", &pill));
+  if (thing.y < 0 || thing.y + thing.h > pill.y)
+    test_fail(__FILE__, __LINE__, "%s: it is at %.0f to %.0f, the pill at %.0f", what, (double)thing.y,
+              (double)(thing.y + thing.h), (double)pill.y);
+}
+
+// Chosen there, or chosen here and the view moved there since. The way back shows the old view.
+TEST(what_is_chosen_stands_above_the_sheet_after_a_switch) {
+  for (int before = 0; before < 2; before++)
+    for (int from = LOOK_BENCH; from < LOOK_WAYS; from++) {
+      desk d;
+      if (!desk_open_sized(&d, "sheet-switch", LOOK_CANVAS, 800, 700)) return;
+      if (before) desk_select(&d, "Fox");
+      switch_to(&d, (look_way)from);
+      if (before) {
+        spfx_rect s = d.look->scene;
+        desk_right_drag(&d, s.x + s.w / 2, s.y + 60, s.x + s.w / 2 + 10, s.y + 100);
+      } else {
+        desk_select(&d, "Fox");
+      }
+      desk_frames(&d, 30);
+      seen there = seen_now(&d);
+      switch_to(&d, LOOK_CANVAS);
+      check_above_the_sheet(&d, desk_way_names[from]);
+      seen here = seen_now(&d);
+      switch_to(&d, (look_way)from);
+      check_same_view(&d, &there, "the way back");
+      switch_to(&d, LOOK_CANVAS);
+      check_same_view(&d, &here, "Canvas again");
+      desk_close(&d);
+    }
+}
+
+TEST(a_view_that_a_hand_left_under_the_sheet_stays) {
+  desk d;
+  if (!desk_open_sized(&d, "sheet-left", LOOK_CANVAS, 800, 700)) return;
+  desk_select(&d, "Fox");
+  desk_settle(&d);
+  desk_right_drag(&d, 500, 60, 500, 260);
+  desk_frames(&d, 30);
+  check_round_trips(&d, "moved under the sheet");
+  desk_close(&d);
+}
