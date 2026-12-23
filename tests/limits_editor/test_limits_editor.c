@@ -114,7 +114,6 @@ TEST(a_whole_story_without_a_pointer) {
     CHECK(!d.look->filter[0]);
     spfx_ui_focus(d.look->ui, (spfx_ui_id){0});
     double x = desk_number(&d, "transform.position");
-    desk_do(&d, LOOK_DO_NUDGE);
     desk_key(&d, 0, SPFX_UI_KEY_RIGHT);
     CHECK(desk_number(&d, "transform.position") > x);
 

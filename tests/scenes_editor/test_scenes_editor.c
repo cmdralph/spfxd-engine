@@ -133,7 +133,6 @@ TEST(changes_from_last_time_are_pointed_out_once) {
     if (!desk_open(&d, "left", (look_way)way, LOOK_DARK, 1)) return;
     CHECK(!desk_has(&d, "scene/notice")); // Everything is saved.
     desk_select(&d, "Fox");
-    desk_do(&d, LOOK_DO_NUDGE);
     desk_key(&d, 0, SPFX_UI_KEY_RIGHT);
     CHECK(ses_unsaved(d.ses));
     if (!desk_open_again(&d)) return;

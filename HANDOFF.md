@@ -60,6 +60,9 @@ scrolled.
 * The limit for a test program is 60 seconds, and GitHub's machines draw without a graphics card, 30 ms a picture.
   Editor tests draw every tenth frame for that reason. Split a program rather than raise the limit.
 * Tests wait by the clock, never by counting updates, and never measure speed. That belongs in `bench/`.
+* `desk_do` in the editor's tests presses the action's key and fails if it has none. Use `look_ask` for those.
+* `tests/view_editor/test_wander.c` does things at random and asks what `design/canvas.md` promises. After a change of
+  how the view is kept, try many more seeds than the few it runs with.
 * A name added to a hand-written public header has to be added to `tools/schemagen/names.c` too.
 * `tests/script_tools/test_compile.c` holds a hash of a compiled script. It changes with Luau or with
   `walker.luau`, and has to be the same on every system.
