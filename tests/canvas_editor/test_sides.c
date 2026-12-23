@@ -254,6 +254,20 @@ TEST(the_card_is_pulled_off_the_edge_and_escape_puts_it_back) {
   desk_close(&d);
 }
 
+TEST(in_a_large_window_the_card_stands_near_its_thing) {
+  desk d;
+  if (!open(&d, "near", 2560, 1440)) return;
+  desk_choose_fox(&d);
+  desk_settle(&d);
+  ses_outline_shape fox;
+  CHECK(ses_view_shape(d.ses, desk_item(&d, "Fox"), &fox));
+  spfx_rect card = card_of(&d);
+  CHECK(card.y + card.h <= fox.bounds.y); // It hides nothing of it,
+  float away = fabsf(card.x + card.w / 2 - fox.bounds.x - fox.bounds.w / 2);
+  if (away > 200) test_fail(__FILE__, __LINE__, "the card is %.0f points beside the fox", (double)away);
+  desk_close(&d);
+}
+
 TEST(a_card_makes_way_for_the_outline) {
   desk d;
   if (!open(&d, "outline-way", 900, 700)) return;

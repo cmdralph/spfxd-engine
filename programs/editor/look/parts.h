@@ -240,6 +240,7 @@ typedef struct look_card { // A floating panel's place, in points of the room th
   bool to_edge; // Letting go now pins it.
   float least;  // How far to the left it may stand, in the last build.
   bool slides;  // On its way to another place, because the outline needs this one.
+  float read;   // The height that the last build went by. -1: none did.
 } look_card;
 
 // Where a list of values may end while more of them follow: in the middle of a row, so that it doesn't look
@@ -698,7 +699,8 @@ void look_set_mark(look *l, size_t prop);
 // ---- The three ----
 
 void look_canvas(look *l);
-bool look_card_stop(look *l); // Gives up dragging the card of Canvas. False if nobody does.
+bool look_card_stop(look *l);       // Gives up dragging the card of Canvas. False if nobody does.
+bool look_card_grew(const look *l); // Or shrank, so that where it stands was decided with its old height.
 void look_bench(look *l);
 void look_bench_table(look *l, float width); // Its properties: a head and the table (bench_table.c).
 void look_strip(look *l, float height);      // Its problems and printed lines; `height`: when open (strip.c).
