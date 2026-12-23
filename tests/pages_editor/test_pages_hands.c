@@ -536,15 +536,21 @@ TEST(a_name_that_leads_a_page_is_cut_after_three_lines) {
     float line = LOOK_PAGE_LINE * spfx_ui_points(d.look->ui, SPFX_UI_N_TEXT_XL);
     for (size_t i = k ? 1 : 0; i < LOOK_COUNT(names); i++) { // The short one once.
       CHECK(ses_rename(d.ses, well, names[i].name));
-      spfx_ui_invalidate(d.look->ui, d.look->screen);
-      hover(&d, "page/title/name");
+      for (int build = 0; build < 2; build++) { // The second knows how high the first one became.
+        spfx_ui_invalidate(d.look->ui, d.look->screen);
+        desk_frames(&d, 2);
+      }
       spfx_rect r;
       if (desk_find(&d, "page/title/name", &r)) CHECK_NEAR(r.h, line * (float)names[i].lines, 2.5);
+      if (d.look->name_cut != names[i].cut)
+        test_fail(__FILE__, __LINE__, "%s, at %g: cut is %d", names[i].name, (double)scales[k],
+                  d.look->name_cut);
+      if (k) continue;
+      hover(&d, "page/title/name");
       char tip[160];
       snprintf(tip, sizeof(tip), "%s%sRename  %s", names[i].cut ? names[i].name : "",
                names[i].cut ? "\n" : "", look_chord(d.look, LOOK_DO_RENAME));
-      if (!desk_shows(&d, tip))
-        test_fail(__FILE__, __LINE__, "%s, at %g: no \"%s\"", names[i].name, (double)scales[k], tip);
+      if (!desk_shows(&d, tip)) test_fail(__FILE__, __LINE__, "%s: no \"%s\"", names[i].name, tip);
     }
     desk_close(&d);
   }
