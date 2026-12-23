@@ -1,16 +1,17 @@
 # Handoff
 
-State after Phase 1, 23 December 2026. What each part can do is in `docs/progress.md`, the goals are in
-`docs/plan.md`, the rules in `CLAUDE.md` and `docs/architecture.md`. This file only says where to go on.
+State of 23 December 2026, with the scene screen finished in all three arrangements. What each part can do is in
+`docs/progress.md`, the goals are in `docs/plan.md`, the rules in `CLAUDE.md` and `docs/architecture.md`. This file
+only says where to go on.
 
 ## Where things stand
 
-Phase 1 is built: the sample project Lantern Hollow opens in the editor and in a plain C program, with lit sprites
-and 3D models together on Metal and OpenGL, a script and event sheets that change while the game runs, and an export
-for macOS. The owner has approved it, and it is on `main`.
+Phase 1, the prototype, is approved and on `main`: the sample project Lantern Hollow opens in the editor and in a plain
+C program, with lit sprites and 3D models together, a script and event sheets that change while the game runs, and an
+export for macOS.
 
-All three arrangements of the editor stay. The scene screen is being finished in each, on the branch `editor-screens`.
-What `main` has is the comparison: it works, but parts of the screen are missing.
+On the branch `editor-screens` (pull request 4) the scene screen is finished in Canvas, Workbench and Pages, each judged
+in several rounds (`docs/design/rounds.md`). The owner sees all three before any other panel is built.
 
 ## Start here
 
@@ -19,14 +20,19 @@ What `main` has is the comparison: it works, but parts of the screen are missing
 ```
 
 Cmd+1, Cmd+2 and Cmd+3 switch between Canvas, Workbench and Pages. `docs/design/directions.md` says what each is good
-at. The game alone: `./dev build example_lantern && build/dev/bin/lantern examples/lantern`.
+at, `docs/design/actions.md` everything that can be done, with its keys. The game alone:
+`./dev build example_lantern && build/dev/bin/lantern examples/lantern`.
 
 ## Next
 
-1. Finish the scene screen: first what the three share, then Canvas, Workbench and Pages. What is missing is at the end
-   of `docs/design/directions.md`. Then it is shown to the owner. No other panel is built before that.
+1. Show the owner the three screens. What is rejected goes into `docs/rejected.md` the same day.
 2. Then Phase 2, the 2D platformer. Freeze its shared headers and formats first. Designs for physics and sound are
-   written on two local branches and wait for the owner's decisions.
+   written on two local branches (`worktree-agent-a8f0cebb4ea54cea9`, `worktree-agent-a54298425aeff01a0`) and wait for
+   the owner's decisions.
+
+What the design owner still finds weakest: Canvas's open outline lies over what stands at the left until it is pinned; at
+900 points the Workbench drops X, Y or Z in front of a longer number; Pages shows little of a thing at 900 x 700, and its
+"Everything else" reads like a form.
 
 ## Decisions waiting for the owner
 
@@ -64,5 +70,5 @@ at. The game alone: `./dev build example_lantern && build/dev/bin/lantern exampl
 
 `CLAUDE.md` lists them. The sanitizers aren't part of `./dev check`: run `./dev asan` and `./dev tsan` before a pass
 ends. On a quiet Mac all programs keep their limit of a minute under `tsan`. On a busy one the slow ones (`slice`, the
-four `*editor` programs, `session`, `document`, `text`, `ui_gallery`, `world`, `fuzz_sheet`) may not: run those
+`*editor` programs, `session`, `document`, `text`, `ui_gallery`, `world`, `fuzz_sheet`) may not: run those
 directly from `build/tsan/bin`, in the main folder and with `SPFX_TEST_OUTPUT` set to a folder.

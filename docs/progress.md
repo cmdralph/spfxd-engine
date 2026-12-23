@@ -2,10 +2,11 @@
 
 Updated with every commit that finishes something. Newest facts replace older ones.
 
-## Now: finishing the scene screen in all three arrangements
+## Now: the scene screen is finished in all three arrangements
 
-Phase 1, the prototype, is approved and on `main` since 23 December 2026. Before Phase 2 the scene screen is finished
-in Canvas, Workbench and Pages (`decisions/0004-three-arrangements-of-one-editor.md`), on the branch `editor-screens`.
+Phase 1, the prototype, is approved and on `main` since 23 December 2026. The scene screen is finished in Canvas,
+Workbench and Pages (`decisions/0004-three-arrangements-of-one-editor.md`) on the branch `editor-screens`, and waits for
+the owner's eyes. No other panel is built before that.
 
 ## What there is
 
@@ -49,10 +50,10 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 | Sample project | runs, checks, packs and exports, with smooth edges and its final light |
 | Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; controls approved, art for the sample drawn; three directions in the engine |
 | Benchmarks: `./dev bench`, results in `benchmarks.md` | run on a busy M5; a changed script is live in 77 ms (goal 100); an empty game takes 61 MB (goal 80), but 92 MB once something moves (`benchmarks.md` says why and what would help); moving 50,000 entities keeps its goals (0.2 to 0.4 ms a pass, goal 0.5), while turning them all takes about 1 ms |
-| Editor screen in three directions (Canvas, Workbench, Pages) | done on the sample project, which opens in 0.4 to 0.9 s with 240 MB on a busy machine (goals 1 s and 350 MB); switchable while it runs, light and dark; all three stay and are being finished, Canvas first; not yet used by hand in a visible window |
+| The scene screen in three arrangements (Canvas, Workbench, Pages) | done and judged in several rounds in light, dark and high contrast from 900 × 700 to 2560 × 1440 (`design/rounds.md`); what one can do all can, with the same keys and words; not yet used by hand in a visible window |
 | One list of everything a person can do on the scene screen (`design/actions.md`): menus, keys, tooltips and reasons come from it, in all three arrangements; adding by placing, renaming in place, order by dragging and by key, components, scenes, notices | done; a test goes through the list in each arrangement. 5,000 sprites cost 0.3 ms a frame and 1.1 ms while the pointer moves |
 | What scripts print and what goes wrong: time, place, count, kept for one more play, can be cleared; "Next problem" leads from one to the next | done, faults of a review fixed; the list is the Workbench's, the others show problems at the thing |
-| Tried values: kept, discarded or put back to what is saved, for one thing or for all that are chosen, as one step | done, faults of a review fixed, the same in all three arrangements |
+| Tried values: kept, discarded (what was there before) or put back to what is saved, for one thing or for all that are chosen, as one step; a row says a value only if it is true of all of them | done, faults of two reviews fixed, the same in all three arrangements, also from the menu of the value |
 
 ## Needs a person to check
 
