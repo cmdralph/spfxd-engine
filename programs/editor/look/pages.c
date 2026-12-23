@@ -13,7 +13,10 @@
 #define INDEX_MOST  420.0f
 #define SCENE_LEAST 200.0f // What a dragged index leaves of the scene.
 #define SHORT_INDEX 120.0f // Three rows, with half a row on either side.
-#define NARROW_TOP  16.0f  // Above the page under the scene, where every line counts.
+// What the line under the scene needs, once all that may leave it has, for tried values and both ways out of
+// them. In heights of its text, so that it grows with larger text.
+#define BAR_IN_TEXT 40.0f
+#define NARROW_TOP  16.0f // Above the page under the scene, where every line counts.
 #define UNSEEN      0.999f
 
 // The page of a thing says what is wrong with it on top. On the scene's page the problems are one line each,
@@ -44,15 +47,16 @@ static float fading(look *l, spfx_ui_id stays) {
 }
 
 static void page(look *l, spfx_ui_size width, float fade, bool narrow) {
-  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "page",
-                                      .key = l->page_about, // Another thing's page starts at its top.
-                                      .label = l->title,
-                                      .style = l->classes[LOOK_SIDE],
-                                      .width = width,
-                                      .height = SPFX_UI_GROW,
-                                      .pad_x = SPFX_UI_PT(EDGE),
-                                      .pad_y = SPFX_UI_PT(narrow ? NARROW_TOP : EDGE - 8),
-                                      .flags = SPFX_UI_SCROLL_Y});
+  spfx_ui_begin(l->ui,
+                &(spfx_ui_box){.id = "page",
+                               .key = l->page_about, // Another thing's page starts at its top.
+                               .label = l->title,
+                               .style = l->classes[LOOK_SIDE],
+                               .width = width,
+                               .height = SPFX_UI_GROW,
+                               .pad_x = SPFX_UI_PT(EDGE),
+                               .pad_y = SPFX_UI_PT(narrow ? NARROW_TOP : EDGE - 8),
+                               .flags = SPFX_UI_SCROLL_Y});
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "text",
                                       .width = {.kind = SPFX_UI_SIZE_GROW, .value = 1, .max = TEXT_W},
                                       .gap = LOOK_TOKEN(SPACE_XL),
@@ -87,7 +91,11 @@ static void one_below_the_other(look *l, float wide, float high, float fade) {
 
 static void side_by_side(look *l, float wide, float high, float fade) {
   float *kept = l->side[LOOK_PAGES]; // The height of the index and the width of the page; 0: as it comes.
-  float most = TEXT_W + 2 * EDGE;
+  // The page leaves the scene enough for the line under it, or its buttons would lie over each other. What
+  // was kept stays as it is, for a wider window.
+  float bar_least = BAR_IN_TEXT * spfx_ui_points(l->ui, SPFX_UI_N_TEXT_M);
+  float divider = spfx_ui_points(l->ui, SPFX_UI_N_BORDER_W);
+  float most = fmaxf(PAGE_LEAST, floorf(fminf(TEXT_W + 2 * EDGE, wide - divider - bar_least)));
   float page_width =
       kept[1] > 0 ? fminf(fmaxf(kept[1], PAGE_LEAST), most) : floorf(fminf(wide * PAGE_SHARE, most));
   float row = spfx_ui_points(l->ui, SPFX_UI_N_ROW_H), bar = spfx_ui_points(l->ui, SPFX_UI_N_BAR_H);
