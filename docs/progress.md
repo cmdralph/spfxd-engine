@@ -36,7 +36,7 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 | Script tools: declared fields, type checks in plain words, compiling | done |
 | Event sheets: rows as sentences, compiled to Luau people can read | done, faults of a review fixed; compiled sheets are played in the runtime in tests; a renamed variable keeps its value in a running game; words for touch, sound and tweens say "not yet" |
 | Project folders: finding files, saving safely, cooking with a cache, packs, changes by other programs | done, faults of a review fixed; IDs survive copies, renames and reopening; files are handled in the same order every run |
-| Importers for images, glTF models, materials, settings and scenes; worlds that follow every edit | done; no prefabs, skinning or animation yet |
+| Importers for images, glTF models, materials, settings and scenes; worlds that follow every edit | done; a scene file can say that a thing is switched off (`active = false`); no prefabs, skinning or animation yet |
 | Opening a project with its scripts and event sheets known everywhere | done |
 | Interface: layout, text input, controls, lists, trees, menus, light, dark and high contrast themes | done, faults of a review fixed; drawing 2,000 boxes takes 0.9 ms at best and up to 1.6 ms in the middle on a busy machine (goal 1); the arrow keys, alone, by word and with Shift, pass every line of mixed left-to-right and right-to-left text once |
 | App loop: window, input, scenes, scripts, views, capture, drawing only on demand, tool overlays with their own look | done, tested hidden on Metal and OpenGL; no visible window, gamepad or input method tried yet |
