@@ -1,11 +1,18 @@
-// Starting other programs on macOS and Linux.
+// Starting other programs, and the time of day, on macOS and Linux.
 #ifndef _WIN32
 #include "internal.h"
 
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
+
+int ses_minute_now(void) {
+  time_t now = time(NULL);
+  struct tm local;
+  return localtime_r(&now, &local) ? local.tm_hour * 60 + local.tm_min : -1;
+}
 
 bool ses_start_program(const char *const *argv) {
   int channel[2];
@@ -29,8 +36,10 @@ bool ses_start_program(const char *const *argv) {
   char failed = 0;
   ssize_t got = -1;
   if (child > 0) {
-    while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {}
-    while ((got = read(channel[0], &failed, 1)) < 0 && errno == EINTR) {}
+    while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {
+    }
+    while ((got = read(channel[0], &failed, 1)) < 0 && errno == EINTR) {
+    }
   }
   close(channel[0]);
   return child > 0 && got == 0;

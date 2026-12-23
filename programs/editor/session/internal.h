@@ -254,6 +254,7 @@ typedef struct ses_game {
   ses_play state;
   bool wanted; // Load the scene once the last game is gone.
   double started, sampled;
+  int minute; // Of the day, when it was started. -1: never.
   ses_trails runs[2];
 } ses_game;
 
@@ -268,6 +269,7 @@ typedef struct ses_known { // A problem as it is kept.
   uint64_t key;
   ses_origin origin;
   spfx_severity severity;
+  bool earlier;
   double time;
   char *code, *what, *hint, *path;
   // A problem is about one file, one thing in it (object) and one field of that, which it goes and is fixed
@@ -296,7 +298,8 @@ ses_wording ses_problem_wording(ses_session *ses, const ses_known *p); // (wordi
 // Says something of the session's own.
 void ses_say(ses_session *ses, spfx_severity severity, const char *code, const char *hint, const char *format,
              ...) SPFX_PRINTF(5, 6);
-void ses_problems_clear(ses_session *ses, ses_origin origin);
+// A new play begins: the last one's problems go, and what it printed stays until the next.
+void ses_problems_new_play(ses_session *ses);
 // Forgets what a project said about a thing that an edit changes, because it is about to be looked at again.
 void ses_problems_forget(ses_session *ses, const spfx_doc_edit *edit);
 // The same for a whole file that has been read again, or cooked again. What was said since the last events
@@ -513,6 +516,8 @@ float ses_longest_side(const spfx_mat4 *parent);
 spfx_vec3 ses_tidy(spfx_vec3 v, float precision);
 bool ses_set_vec3(ses_session *ses, spfx_id object, const char *key, spfx_vec3 value);
 
+// Minutes since midnight, in the person's time zone. -1 if the system doesn't know. (outside_*.c)
+int ses_minute_now(void);
 // Starts another program without a shell. argv ends with NULL. (outside_*.c)
 bool ses_start_program(const char *const *argv);
 bool ses_open_with_system(const char *path);

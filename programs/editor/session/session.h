@@ -254,6 +254,9 @@ void ses_play_step(ses_session *ses);
 // Seconds of game time since this play began: it stands still while paused and a step adds one tick. 0 while
 // editing and while the game is still starting.
 double ses_play_time(const ses_session *ses);
+// The time of day when the last play began, in minutes since midnight where the person is. -1: nothing was
+// played yet.
+int ses_played_at(const ses_session *ses);
 
 // ---- The viewport ----
 
@@ -423,7 +426,8 @@ size_t ses_view_trail(ses_session *ses, int run, spfx_vec2 *out, size_t max);
 typedef struct ses_problem {
   uint64_t key;           // The same for as long as it's the same problem.
   spfx_severity severity; // SPFX_NOTE: something a script printed.
-  double time;            // Seconds into the play; 0 while editing.
+  bool earlier;           // Printed by the play before the last one.
+  double time;            // Seconds into its play, of the last time it happened; 0 while editing.
   const char *what;       // A sentence or two that make sense alone, naming the thing and the field.
   const char *where;      // "guard.luau, line 12", "Level 1, Door"
   const char *hint;       // What to do. NULL: nothing known.
@@ -437,6 +441,8 @@ typedef struct ses_problem {
 size_t ses_problems(const ses_session *ses, ses_problem *out, size_t max);
 // In one step that can be undone.
 bool ses_fix_problem(ses_session *ses, size_t index);
+// Takes away what scripts printed, of every play. False if there was nothing.
+bool ses_clear_printed(ses_session *ses);
 // Selects the thing it is about and opens a script at its line in the person's own editor. A sheet is shown
 // by `look`, at the row given by `line`. False if there is nowhere to go.
 bool ses_go_to_problem(ses_session *ses, size_t index);

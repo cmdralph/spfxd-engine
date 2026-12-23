@@ -74,6 +74,7 @@ ses_session *ses_open(const ses_desc *desc) {
   if (!desc || !desc->project) return NULL;
   spfx_allocator a = desc->allocator.fn ? desc->allocator : (spfx_allocator){heap, NULL};
   ses_session *ses = ses_make(a, sizeof(*ses));
+  ses->game.minute = -1;
   ses->allocator = a;
   ses->frame = ses_make(a, sizeof(ses_arena));
   ses->frame->a = a;

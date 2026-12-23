@@ -95,6 +95,7 @@ static const char *field_of(ses_session *ses, const spfx_diag *d) {
 static uint64_t key_of(const ses_known *p) {
   uint64_t key = mix(0xcbf29ce484222325u, &p->origin, sizeof(p->origin));
   key = mix(key, &p->severity, sizeof(p->severity));
+  key = mix(key, &p->earlier, sizeof(p->earlier));
   key = mix(key, &p->file, sizeof(p->file));
   key = mix(key, &p->object, sizeof(p->object));
   key = mix_text(mix_text(key, p->code), p->path);
@@ -205,7 +206,8 @@ void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *d) {
   ses_known *p = &ses->problems.items[i];
   // The project says the same thing again each time it looks. Only in a game does it happen again.
   p->count = origin == SES_FROM_GAME ? p->count + (p->count < INT32_MAX) : 1;
-  p->time = origin == SES_FROM_GAME && ses->app ? spfx_time(ses->app) - ses->game.started : 0;
+  // While a game is starting, `started` is still that of the last one.
+  p->time = origin == SES_FROM_GAME && ses_running(ses) ? spfx_time(ses->app) - ses->game.started : 0;
   if (!(p->time > 0)) p->time = 0;
   p->seen = ses->events;
   p->line = d->line;
@@ -276,9 +278,26 @@ spfx_diag_sink ses_diag(ses_session *ses) {
   return (spfx_diag_sink){game_diag, ses};
 }
 
-void ses_problems_clear(ses_session *ses, ses_origin origin) {
-  for (size_t i = ses->problems.count; i-- > 0;)
-    if (ses->problems.items[i].origin == origin) drop(ses, i);
+void ses_problems_new_play(ses_session *ses) {
+  for (size_t i = ses->problems.count; i-- > 0;) {
+    ses_known *p = &ses->problems.items[i];
+    if (p->origin != SES_FROM_GAME) continue;
+    if (p->severity != SPFX_NOTE || p->earlier) {
+      drop(ses, i);
+      continue;
+    }
+    p->earlier = true;
+    p->key = key_of(p); // The new play may print the same, which is another line.
+  }
+}
+
+bool ses_clear_printed(ses_session *ses) {
+  size_t before = ses->problems.count;
+  for (size_t i = before; i-- > 0;)
+    if (ses->problems.items[i].severity == SPFX_NOTE) drop(ses, i);
+  if (ses->problems.count == before) return false;
+  ses_changed(ses, false, true);
+  return true;
 }
 
 static bool starts(const char *text, const char *with) {
@@ -625,6 +644,7 @@ size_t ses_problems(const ses_session *shared, ses_problem *out, size_t max) {
     ses_wording said = ses_problem_wording(ses, p);
     out[i] = (ses_problem){.key = p->key,
                            .severity = p->severity,
+                           .earlier = p->earlier,
                            .time = p->time,
                            .what = ses_text(ses->frame, "%s", said.what),
                            .where = where_of(ses, p),

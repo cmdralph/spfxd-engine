@@ -160,7 +160,8 @@ bool ses_play_start(ses_session *ses) {
     return false;
   }
   spfx_project_update(ses->project); // So that the newest edits are what is cooked.
-  ses_problems_clear(ses, SES_FROM_GAME);
+  ses_problems_new_play(ses);
+  ses->game.minute = ses_minute_now();
   ses_trails_free(ses, &ses->game.runs[1]);
   ses->game.runs[1] = ses->game.runs[0];
   ses->game.runs[0] = (ses_trails){0};
@@ -242,4 +243,8 @@ void ses_play_update(ses_session *ses) {
 
 double ses_play_time(const ses_session *ses) {
   return ses_running(ses) ? spfx_time(ses->app) - ses->game.started : 0;
+}
+
+int ses_played_at(const ses_session *ses) {
+  return ses->game.minute;
 }

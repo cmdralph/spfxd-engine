@@ -1,9 +1,15 @@
-// Starting other programs on Windows.
+// Starting other programs, and the time of day, on Windows.
 #include "internal.h"
 
 #include <windows.h>
 
 #define MOST_LETTERS 32768
+
+int ses_minute_now(void) {
+  SYSTEMTIME local;
+  GetLocalTime(&local);
+  return local.wHour * 60 + local.wMinute;
+}
 
 // Adds an argument the way CommandLineToArgvW and the C library take it apart again.
 static size_t add_word(wchar_t *line, size_t at, const wchar_t *word) {
