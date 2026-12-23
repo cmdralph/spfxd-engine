@@ -7,6 +7,10 @@
 #define ONE  "scenes/one.scene.toml"
 #define HEAD "spfx = \"scene 1\"\nid = \"" SCENE_ID "\"\n"
 
+#define TWO      "scenes/two.scene.toml"
+#define TWO_ID   "1fv4dk79q9g8"
+#define TWO_HEAD "spfx = \"scene 1\"\nid = \"" TWO_ID "\"\n"
+
 // Every message and hint since the last opening, one on each line.
 static char draft_heard[32768];
 
@@ -19,6 +23,19 @@ static inline void draft_hear(void *user, const spfx_diag *diag) {
 
 static inline bool heard_words(const char *words) {
   return strstr(draft_heard, words) != NULL;
+}
+
+// Whether a folder was named by its full path, of which this is the end, with these words after it. The path
+// is given with "/" and looked for as the system shows it.
+static inline bool heard_folder(const char *end, const char *after) {
+  char shown[256];
+  snprintf(shown, sizeof(shown), "%s", end);
+#ifdef _WIN32
+  for (char *c = shown; *c; c++)
+    if (*c == '/') *c = '\\';
+#endif
+  snprintf(shown + strlen(shown), sizeof(shown) - strlen(shown), "%s", after);
+  return heard_words(shown);
 }
 
 static inline spfx_project *open_keeping(fixture *f) {
@@ -47,6 +64,27 @@ static inline int64_t value_of(fixture *f, const char *key) {
 
 static inline bool dirty(fixture *f) {
   return spfx_store_dirty(spfx_project_store(f->project), spfx_project_find(f->project, ONE));
+}
+
+// The same by ID, for a document whose file may be gone.
+static inline int64_t value_in(fixture *f, const char *id, const char *key) {
+  int64_t value = -1;
+  spfx_doc_get_int(spfx_project_store(f->project), (spfx_at){.doc = id_of(id)}, key, &value);
+  return value;
+}
+
+static inline void set_in(fixture *f, const char *id, const char *key, int value) {
+  CHECK(prj_load(f->project, id_of(id)));
+  CHECK(spfx_doc_set_int(spfx_project_store(f->project), (spfx_at){.doc = id_of(id)}, key, value));
+}
+
+static inline bool dirty_in(fixture *f, const char *id) {
+  return spfx_store_dirty(spfx_project_store(f->project), id_of(id));
+}
+
+static inline void open_and_close(fixture *f) {
+  open_keeping(f);
+  fixture_close(f);
 }
 
 // The files of a folder below `root`, and in `found` whether one of them holds `words`.
@@ -108,6 +146,109 @@ static inline void remove_folder(const fixture *f, const char *name) {
     CHECK_INT(os.remove_path(os.user, f->base, list.items[i].path), TLS_OS_OK);
   tls_os_list_free(&list);
   CHECK_INT(os.remove_path(os.user, f->base, name), TLS_OS_OK);
+}
+
+// Gives a file or folder in the fixture's own folder another name.
+static inline void rename_in(const fixture *f, const char *from, const char *to) {
+  char old[sizeof(f->root)], new[sizeof(f->root)];
+  snprintf(old, sizeof(old), "%s/%s", f->base, from);
+  snprintf(new, sizeof(new), "%s/%s", f->base, to);
+  CHECK(SDL_RenamePath(old, new));
+}
+
+static inline bool is_in(const fixture *f, const char *name) {
+  tls_os os = tls_os_system();
+  tls_os_info info;
+  return os.info(os.user, f->base, name, &info) == TLS_OS_OK;
+}
+
+static inline void go_to(fixture *f, const char *name) {
+  snprintf(f->root, sizeof(f->root), "%s/%s", f->base, name);
+}
+
+// The path of the only list in the user folder.
+static inline void find_list(const fixture *f, char out[PRJ_USER_NAME]) {
+  tls_os os = tls_os_system();
+  tls_os_list list;
+  out[0] = 0;
+  CHECK_INT(os.list(os.user, f->user, "drafts", NULL, (spfx_allocator){0}, &list), TLS_OS_OK);
+  CHECK_INT(list.count, 1);
+  if (list.count) snprintf(out, PRJ_USER_NAME, "%s", list.items[0].path);
+  tls_os_list_free(&list);
+}
+
+// ---- What no real disk can be made to do ----
+
+// A system on which chosen paths behave as on other disks or while other programs hold them. A path is meant
+// if it ends in the text, and NULL means none.
+typedef struct odd_os {
+  tls_os inner;
+  const char *disks[2];   // Folders at the top of two disks, which both have the number 2.
+  const char *held;       // Can't be removed.
+  bool held_firmly;       // Nor replaced, and nothing new can be made beside it.
+  const char *unreadable; // Can't be read, once it was read this often:
+  int reads;
+  uint64_t clock_ns; // Added to the clock.
+} odd_os;
+
+static inline bool odd_os_means(const char *end, const char *path) {
+  size_t size = end ? strlen(end) : 0, length = strlen(path);
+  if (!end || length < size) return false;
+  for (size_t i = 0; i < size; i++) {
+    char c = path[length - size + i];
+    if ((c == '\\' ? '/' : c) != end[i]) return false;
+  }
+  return true;
+}
+
+static inline tls_os_status odd_os_info(void *user, const char *root, const char *path, tls_os_info *out) {
+  odd_os *o = user;
+  tls_os_status status = o->inner.info(o->inner.user, root, path, out);
+  for (int i = 0; i < 2; i++) {
+    if (status != TLS_OS_OK || *path || !odd_os_means(o->disks[i], root)) continue;
+    out->file = 2;
+    out->device = 1000 + (uint64_t)i;
+  }
+  return status;
+}
+
+static inline tls_os_status odd_os_remove(void *user, const char *root, const char *path) {
+  odd_os *o = user;
+  return odd_os_means(o->held, path) ? TLS_OS_BUSY : o->inner.remove_path(o->inner.user, root, path);
+}
+
+static inline tls_os_status odd_os_write(void *user, const char *root, const char *path, const void *data,
+                                         size_t size) {
+  odd_os *o = user;
+  if (o->held_firmly && o->held && strstr(path, o->held)) return TLS_OS_DENIED;
+  return o->inner.write_file(o->inner.user, root, path, data, size);
+}
+
+static inline tls_os_status odd_os_read(void *user, const char *root, const char *path, size_t max_size,
+                                        spfx_allocator a, tls_os_data *out) {
+  odd_os *o = user;
+  if (!odd_os_means(o->unreadable, path) || o->reads-- > 0)
+    return o->inner.read_file(o->inner.user, root, path, max_size, a, out);
+  *out = (tls_os_data){0};
+  return TLS_OS_BUSY;
+}
+
+static inline uint64_t odd_os_clock(void *user) {
+  odd_os *o = user;
+  return o->inner.clock_ns(o->inner.user) + o->clock_ns;
+}
+
+// The calls that aren't wrapped ignore `user`.
+static inline tls_os odd_os_table(odd_os *o) {
+  o->inner = tls_os_system();
+  tls_os os = o->inner;
+  os.info = odd_os_info;
+  os.remove_path = odd_os_remove;
+  os.write_file = odd_os_write;
+  os.read_file = odd_os_read;
+  os.clock_ns = odd_os_clock;
+  os.user = o;
+  return os;
 }
 
 static inline spfx_id new_scene(fixture *f, const char *path, int speed) {

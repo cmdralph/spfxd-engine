@@ -439,6 +439,41 @@ struct look {
   // ends with all that may stand there.
   float bar_transport, bar_left, bar_right;
   bool bar_no_step; // The step of the magnet was left out of it.
+  // Pages.
+  size_t index_whole;    // Entries of the index when nothing is looked for.
+  uint64_t page_about;   // What the page is about, as a number,
+  uint32_t page_turns;   // and how often that changed, which fades the text in.
+  uint64_t all_parts;    // The thing all of whose parts are named.
+  uint64_t rest[128];    // The values that were opened under "Everything else" and stay there,
+  size_t rest_count;     // so that none moves up into a sentence under the hand,
+  uint64_t rest_for;     // of this thing.
+  spfx_ui_id rest_box;   // What opens there, for how far it is open,
+  float rest_height;     // and how high it is when it is.
+  bool to_scene;         // The link to the scene's page was pressed. Chosen nothing once the screen is built.
+  int bar_level;         // How much has left the line under the scene for want of room.
+  uint64_t index_cursor; // The entry of the index that the keyboard is on.
+  bool index_go;         // It gets the keyboard with this build.
+  float index_scroll;    // How far the index is scrolled,
+  double index_still;    // and since when, by look.clock, it hasn't moved.
+  char index_typed[64];  // What it was last filtered by.
+  struct {               // Where the columns of the index were laid out, for what is dragged over them.
+    spfx_ui_id box, list;
+    spfx_vec2 origin; // Of the first column's first row, also while that is scrolled away.
+    float each, apart, row;
+    size_t rows, columns;
+  } index_at;
+  struct {               // An entry that is being dragged.
+    spfx_ui_id id;       // Zero: none.
+    uint64_t node, over; // What was pressed, and the entry the pointer is on.
+    uint64_t parent, after;
+    int where; // Before `over`, into it or after it.
+    int depth; // Of the line.
+    bool offered;
+    bool given_up; // Escape. The button is still down.
+    bool told;     // Why it can't go there is being said.
+    spfx_vec2 pointer;
+    double scrolled; // When the list last went on by itself, by look.clock.
+  } drag;
 };
 
 // ---- Memory and text (read.c) ----
@@ -733,5 +768,74 @@ void look_bench(look *l);
 void look_bench_table(look *l, float width); // Its properties: a head and the table (bench_table.c).
 void look_strip(look *l, float height);      // Its problems and printed lines; `height`: when open (strip.c).
 void look_pages(look *l);
+
+// ---- Pages (pages*.c, index.c) ----
+
+// The entries of the index when nothing is looked for: what it needs height for.
+size_t look_index_entries(look *l);
+
+// The size of the page's text.
+float look_prose_size(look *l);
+void look_prose_above(look *l); // Before a heading: the room above it.
+void look_prose_heading(look *l, const char *text);
+// Begins a part of the page; spfx_ui_end closes it.
+void look_prose_part(look *l, const char *id, uint64_t key);
+// A line of words that wraps, to be closed with spfx_ui_end.
+void look_prose_begin(look *l, const char *id, const char *label);
+// One word of it. `glued` stays with what came before, as a comma does.
+void look_prose_word(look *l, const char *from, size_t length, bool glued);
+void look_prose(look *l, const char *text); // Word by word.
+// A word that is a link. True when it was pressed.
+bool look_prose_link(look *l, const char *id, uint64_t key, const char *text, const char *tip);
+// The same for the name of a thing or a scene, which is cut short if it is long.
+bool look_prose_name(look *l, uint64_t key, const char *name);
+
+typedef struct look_piece { // Some words of a paragraph, or a link among them.
+  const char *text;
+  look_do what;      // Of a link. LOOK_DO_NONE: words.
+  bool muted, glued; // Glued: a mark that stays with what came before.
+} look_piece;
+
+// A paragraph that is put together before it is built, so that its box has all of it as its name.
+typedef struct look_para {
+  look_piece piece[64];
+  size_t count;
+} look_para;
+
+void look_para_words(look_para *p, const char *words);
+void look_para_muted(look_para *p, const char *words);
+void look_para_mark(look_para *p, const char *mark); // "." or ","
+void look_para_link(look_para *p, const char *words, look_do what);
+
+typedef struct look_verb { // Something that can be done, as words of a sentence around its link.
+  const char *before, *link, *after;
+  look_do what;
+} look_verb;
+
+// Keeps of `verbs` those that can be done now and returns how many.
+size_t look_prose_can(const look *l, look_verb *verbs, size_t count);
+// "a, b or c". `first` begins the sentence with it; `comma` puts one before "or" too.
+void look_para_list(look *l, look_para *p, const look_verb *verbs, size_t count, bool first, bool comma);
+// What a page says while the game runs instead of what can be done.
+void look_para_stop_first(look_para *p);
+// Builds it. Returns what the pressed link is for, for the caller to do.
+look_do look_para_show(look *l, const char *id, const look_para *p);
+// A property as a sentence with its value in it.
+void look_prose_prop(look *l, const look_prop *p);
+
+void look_pages_bar(look *l);                       // The line under the scene.
+void look_pages_head(look *l, bool narrow);         // Where it lies, the name, what it is.
+void look_pages_thing(look *l);                     // What the page says about its thing.
+bool look_pages_says(const look *l, size_t change); // The page shows this tried value with its ways out.
+void look_pages_scene(look *l);                     // And about the scene, with nothing chosen.
+
+void look_index(look *l, float width, float height);
+float look_index_find_height(look *l); // Of the field for finding, which lies in that height.
+// Before the index is built: where what is dragged would land, and the drop.
+void look_index_drag(look *l);
+// Behind the list: what the pointer carries.
+void look_index_carried(look *l);
+// For an entry: draws the line or the edge that shows where it would land.
+void look_index_mark(look *l, const look_node *n, spfx_ui_box *box);
 
 #endif

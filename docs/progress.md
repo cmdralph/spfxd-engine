@@ -105,3 +105,7 @@ Found in project folders, all rare:
 * A crash between writing a moved sidecar and removing the old one leaves two files with one ID. `spfx check` says so.
 * A crash in the middle of saving several files is finished at the next open, but not if the project's folder was moved
   to another disk before that. The files are whole then, some in the new version and some in the old.
+* Two copies of a project on two disks can share the record of an interrupted save, if their folders happen to have the
+  same number. One could then finish or drop the other's.
+* If the project's folder goes in the middle of a save, a part of it may be made again.
+* Unsaved changes are taken over by a copy of the project if the original lay at the top of a disk that is away.

@@ -361,8 +361,8 @@ static bool reads_back(const prj_draft *draft, prj_draft *out) {
   return good && !left.count;
 }
 
-TEST(both_forms_of_the_list_are_read) {
-  const char *const names[] = {"two_documents.bin", "second_form.bin"};
+TEST(all_forms_of_the_list_are_read) {
+  const char *const names[] = {"two_documents.bin", "second_form.bin", "third_form.bin"};
   for (int i = 0; i < BAS_COUNT(names); i++) {
     spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
     tls_os os = tls_os_system();
@@ -373,6 +373,7 @@ TEST(both_forms_of_the_list_are_read) {
     CHECK_INT(draft.items.count, 2);
     CHECK_INT(draft.notes.count, i ? 2 : 0);
     CHECK(i ? draft.root && !strcmp(draft.root, "/home/someone/game") : !draft.root);
+    CHECK_INT(draft.contains.count, i > 1 ? 2 : 0);
     prj_draft_free(heap, &draft);
     tls_os_data_free(heap, &data);
   }
@@ -389,11 +390,15 @@ TEST(notes_and_the_folder_are_read_back_as_plain_text) {
       {.severity = SPFX_ERROR, .message = "Two\nlines\x1b[2J", .hint = "Do", .path = ONE, .asset = {5}},
       {.severity = SPFX_WARNING, .message = large, .path = "../../out"},
       {.severity = SPFX_WARNING, .message = "\xff\xfe", .hint = large},
+      {.severity = SPFX_WARNING,
+       .message = "A\xc2\x9b"
+                  "2J\xc2\xa0\xc3\x9b",
+       .hint = "\xc2"},
   };
   for (int i = 0; i < BAS_COUNT(diags); i++) prj_draft_note_add(heap, &draft, &diags[i]);
   CHECK(reads_back(&draft, &read));
   CHECK_STR(read.root, "/home/someone/game");
-  CHECK_INT(read.notes.count, 3);
+  CHECK_INT(read.notes.count, 4);
   CHECK_STR(read.notes.items[0].what, "Two lines [2J");
   CHECK_STR(read.notes.items[0].hint, "Do");
   CHECK_STR(read.notes.items[0].path, ONE);
@@ -401,6 +406,8 @@ TEST(notes_and_the_folder_are_read_back_as_plain_text) {
   CHECK_INT(strlen(read.notes.items[1].what), 1999);
   CHECK_STR(read.notes.items[1].path, "");
   CHECK_STR(read.notes.items[2].what, "??");
+  CHECK_STR(read.notes.items[3].what, "A  2J\xc2\xa0\xc3\x9b"); // Letters that only look like one stay.
+  CHECK_STR(read.notes.items[3].hint, "?");
   prj_draft_free(heap, &read);
   for (int i = 0; i < 500; i++) prj_draft_note_add(heap, &draft, &diags[0]);
   CHECK(reads_back(&draft, &read));
@@ -408,7 +415,7 @@ TEST(notes_and_the_folder_are_read_back_as_plain_text) {
   CHECK(strstr(read.notes.items[199].what, "More") != NULL);
   prj_draft_free(heap, &read);
   // A folder that no system would call absolute, or that could steer a terminal, is left out.
-  const char *const roots[] = {"game", "", "../game", "/ga\x1b[2Jme", "/\xff", "C:"};
+  const char *const roots[] = {"game", "", "../game", "/ga\x1b[2Jme", "/ga\xc2\x9bme", "/\xff", "C:"};
   for (int i = 0; i < BAS_COUNT(roots); i++) {
     draft.root = (char *)(uintptr_t)roots[i];
     CHECK(reads_back(&draft, &read));
@@ -416,6 +423,22 @@ TEST(notes_and_the_folder_are_read_back_as_plain_text) {
     prj_draft_free(heap, &read);
   }
   draft.root = NULL;
+  prj_draft_free(heap, &draft);
+}
+
+TEST(a_list_names_the_last_ones_it_contains) {
+  spfx_allocator heap = bas_allocator_or_default((spfx_allocator){0});
+  prj_draft draft = {.project = {1}}, read;
+  for (int i = 0; i < 200; i++) prj_hash_add(heap, &draft.contains, &(tls_sha256){{(uint8_t)i}});
+  prj_hash_add(heap, &draft.contains, &draft.contains.items[3]); // Again, so it is the last one now.
+  CHECK_INT(draft.contains.count, 200);
+  CHECK(reads_back(&draft, &read));
+  CHECK_INT(read.contains.count, 128);
+  CHECK(prj_hash_in(&read.contains, &(tls_sha256){{3}}));
+  CHECK(prj_hash_in(&read.contains, &(tls_sha256){{199}}));
+  CHECK(!prj_hash_in(&read.contains, &(tls_sha256){{72}}));
+  CHECK_INT(read.contains.items[127].bytes[0], 3);
+  prj_draft_free(heap, &read);
   prj_draft_free(heap, &draft);
 }
 

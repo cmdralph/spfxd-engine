@@ -274,7 +274,9 @@ static bool back_at_start(ses_session *ses, const spfx_property *p) {
   return true;
 }
 
-bool ses_property_set(ses_session *ses, const spfx_property *property, const void *value, ses_edit edit) {
+// `whole`: every thing gets all of the value, also the parts in which the last chosen one has it already.
+static bool set(ses_session *ses, const spfx_property *property, const void *value, ses_edit edit,
+                bool whole) {
   ses_live *live = &ses->live;
   if (!property || (!value && edit != SES_EDIT_CANCEL)) return false;
   if (ses_playing(ses) && !ses_running(ses)) return false; // The game isn't there yet.
@@ -305,7 +307,7 @@ bool ses_property_set(ses_session *ses, const spfx_property *property, const voi
   bool good = live->items.count > 0;
   for (size_t i = 0; good && i < live->items.count; i++) {
     ses_item item = live->items.items[i].item;
-    const void *mine = value_for(ses, property, i, value);
+    const void *mine = whole ? value : value_for(ses, property, i, value);
     if (live->playing) {
       // The game may have removed it in the meantime; the others still change.
       spfx_entity entity = ses_entity(ses, item);
@@ -323,6 +325,10 @@ bool ses_property_set(ses_session *ses, const spfx_property *property, const voi
   return finish_live(ses, !same || live->playing || !back_at_start(ses, property));
 }
 
+bool ses_property_set(ses_session *ses, const spfx_property *property, const void *value, ses_edit edit) {
+  return set(ses, property, value, edit, false);
+}
+
 bool ses_property_reset(ses_session *ses, const spfx_property *property) {
   if (!property || (ses_playing(ses) && !ses_running(ses))) return false;
   if (ses_running(ses)) {
@@ -331,7 +337,7 @@ bool ses_property_reset(ses_session *ses, const spfx_property *property) {
     size_t size = bytes_of(property);
     void *value = ses_arena_alloc(ses->frame, size); // Without defaults, everything is zero.
     if (type->defaults) memcpy(value, (const char *)type->defaults + property->info->offset, size);
-    return ses_property_set(ses, property, value, SES_EDIT_DONE);
+    return set(ses, property, value, SES_EDIT_DONE, true);
   }
   ses_settle(ses);
   size_t count;
