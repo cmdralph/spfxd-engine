@@ -1,6 +1,6 @@
 // What the pointer does in the scene's part of the window. A running game has it to itself; otherwise it
 // chooses, drags, pans, puts down what waits for its place, and asks for a menu.
-#include "look/parts.h"
+#include "look/canvas.h"
 
 #define DOUBLE_CLICK_S 0.4
 #define NOTCH_PT       48.0f // One click of a mouse wheel.
@@ -15,6 +15,15 @@ float look_pixels_per_point(const look *l) {
 spfx_rect look_scene_pixels(const look *l) {
   float k = look_pixels_per_point(l);
   return (spfx_rect){l->scene.x * k, l->scene.y * k, l->scene.w * k, l->scene.h * k};
+}
+
+spfx_rect look_free_pixels(const look *l) {
+  spfx_rect r = look_scene_pixels(l);
+  float left = fminf(canvas_left(l) * look_pixels_per_point(l), r.w / 2);
+  r.x += left;
+  r.w -= left;
+  r.h = fmaxf(r.h - l->low * look_pixels_per_point(l), r.h / 4);
+  return r;
 }
 
 // ---- The pointer ----
@@ -93,8 +102,14 @@ static void press(look *l, const spfx_event *event) {
     look_place_down(l, &p.position, p.shift);
     return;
   }
+  look_rename_take(l); // Taking the name later would end the drag that begins here.
   l->turning = p.button == SPFX_BUTTON_RIGHT;
   l->turned_from = p.position;
+  if (l->turning && !l->scene_held) { // The view may have moved under a pointer that didn't.
+    ses_pointer rests = p;
+    rests.button = 0;
+    ses_view_move(l->ses, &rests);
+  }
   if (!l->turning || !look_pointed(l, &l->turned_on)) l->turned_on = (ses_item){0};
   l->scene_held = true;
   ses_view_press(l->ses, &p);

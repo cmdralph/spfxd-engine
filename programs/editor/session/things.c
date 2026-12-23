@@ -191,7 +191,12 @@ bool ses_new_shape(ses_session *ses, const char *name, ses_item parent, const sp
 
 bool ses_create(ses_session *ses, const char *name, ses_item parent, const spfx_vec2 *pixel) {
   planned p;
-  if (!ses_can_edit(ses) || !plan(ses, name, parent, pixel, &p)) return false;
+  if (!ses_can_edit(ses)) return false;
+  if (!plan(ses, name, parent, pixel, &p)) {
+    ses_say(ses, SPFX_ERROR, "editor.create", "Choose again what to add, and where.",
+            "Nothing was added, because the file or the thing it was to lie in is gone.");
+    return false;
+  }
   const basic *kind = p.kind;
 
   const char *called = kind ? kind->label : ses_file_stem(ses, p.info.path);

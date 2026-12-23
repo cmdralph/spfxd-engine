@@ -18,7 +18,7 @@ static spfx_vec3 vec3_of(rig *r, const spfx_property *p, bool *mixed) {
   return out;
 }
 
-TEST(lists_the_properties_of_what_was_selected_last) {
+TEST(lists_the_properties_that_everything_selected_has) {
   rig r;
   rig_start(&r, "prop-list");
   spfx_property p;
@@ -28,6 +28,10 @@ TEST(lists_the_properties_of_what_was_selected_last) {
   CHECK(property_of(&r, "sprite.layer", &p));
   CHECK(!property_of(&r, "light.color", &p));
   select_also(&r, SUN);
+  CHECK(property_of(&r, "transform.position", &p));
+  CHECK(!property_of(&r, "light.color", &p));
+  CHECK(!property_of(&r, "sprite.layer", &p));
+  select_only(&r, SUN);
   CHECK(property_of(&r, "light.color", &p));
   CHECK(!property_of(&r, "sprite.layer", &p));
   rig_end(&r);
@@ -117,8 +121,20 @@ TEST(several_things_change_together) {
   snprintf(label, sizeof(label), "Change %s", p.label);
   CHECK_UNDO(&r, before, label);
   CHECK(ses_undo(r.ses));
-  // What only one of them has is changed in that one.
+  // What only one of them has isn't listed, whichever was chosen last.
+  CHECK(!property_of(&r, "sprite.layer", &p));
+  size_t shared = ses_properties(r.ses, NULL, 0);
+  CHECK(shared > 0);
+  CHECK_INT(ses_properties(r.ses, &p, 1), shared); // As many as there are, whatever there is room for.
+  select_only(&r, FOX);
+  select_also(&r, TREES);
+  CHECK_INT(ses_properties(r.ses, NULL, 0), shared);
+  select_only(&r, FOX);
+  CHECK(ses_properties(r.ses, NULL, 0) > shared);
+  // Set all the same, it is changed in that one.
   CHECK(property_of(&r, "sprite.layer", &p));
+  select_only(&r, TREES);
+  select_also(&r, FOX);
   ses_property_get(r.ses, &p, &mixed);
   CHECK(!mixed);
   CHECK(ses_property_set(r.ses, &p, &(int32_t){3}, SES_EDIT_DONE));

@@ -58,3 +58,10 @@ Mockups don't count.
 | 2026-12-23 | Workbench, round 1, strip | A problem stood among the lines of a play, as if that had made it | Problems first, then what was printed, play by play |
 | 2026-12-23 | Workbench, round 2 | Units stood at the edge of their column, a hand's width from their number | A number is as wide as it is with its unit, as in a sentence |
 | 2026-12-23 | Workbench, round 2, high contrast | A tried row looked like any other, because its wash is hardly there | A line around it in the colour of what was changed |
+| 2026-12-23 | Workbench, round 3, closed strip | "3 problems fox.luau, line 12: ..." read as one sentence | A hairline between them, and only the number in the problem colour |
+| 2026-12-23 | Workbench, round 3, an emptied scene | "Keep" was offered for values of things that are gone | It is disabled and says why; "Discard" stays |
+| 2026-12-23 | Workbench, round 4 | The reason "Keep" gave for a deleted thing was the wrong one | Corrected in the session; nothing else left |
+| 2026-12-23 | Canvas, round 1, 820 wide | The fox that was just chosen lay under the sheet that opened for it | It comes into the part above the sheet, once |
+| 2026-12-23 | Canvas, round 1, 900 wide | The outline opened under the card | The card gets a new place, or steps aside if a hand had put it there |
+| 2026-12-23 | Canvas, round 1, playing at 820 | The open sheet hid the lower half of the game, and the fox with it | While playing only its header is there, until it is asked for |
+| 2026-12-23 | Canvas, round 1, the sheet | Its whole ground changed colour under the pointer | It doesn't answer, and neither does a pinned panel |

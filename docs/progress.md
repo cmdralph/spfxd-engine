@@ -44,7 +44,7 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 | Script runtime: sandbox, limits for steps, time, memory (64 MiB, never beyond 128) and nested calls, bindings, sequences, reload | done, faults of a review fixed; scripts need at most 512 KB of the program's stack; 10,000 scripted objects tick in 1.7 ms on a busy machine (goal 2) |
 | Commands, the `spfx` program and macOS export | done, faults of a review fixed; a new project checks, packs, exports and runs; exported games carry all licence texts, and `spfx licenses` prints the program's; exporting for macOS from Windows stops with a reason until exports can be zip files |
 | Editor logic: scenes, selection, properties, playing, tuning, viewport tools, choosing files and the models, pictures and materials inside them, problems with fixes, named by thing and field, said once and gone when solved; scripts and sheets are checked when a scene is opened | done, faults of a review fixed, tested without a window; undo takes back only steps of the open scene; lists of 5,000 files take 0.6 ms a frame; how it feels is for the design owner to judge; outlines in 3D follow a thing's own turned box and say which sides are only cut off by the view |
-| Editor logic for the finished scene screen: moving several things, copy, cut and paste, a preview of what is added, switching things off, going back to the saved version, unsaved changes that survive closing, arrangement and window kept between two starts | done and tested without a window; what a killed program hadn't saved is still lost, and keeping the arrangement hasn't been tried in a visible window |
+| Editor logic for the finished scene screen: moving several things, copy, cut and paste, a preview of what is added, switching things off, going back to the saved version, unsaved changes that survive closing, a file that is away for a while and a project that is moved, arrangement and window kept between two starts | done and tested without a window; what a killed program hadn't saved is still lost, and keeping the arrangement hasn't been tried in a visible window |
 | Lists: dragging rows to another place, fields inside rows, headings that stay in view, menus that say why something can't be done | done, tested with a mouse, a finger and keys that tests send |
 | Sample project | runs, checks, packs and exports, with smooth edges and its final light |
 | Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; controls approved, art for the sample drawn; three directions in the engine |
@@ -97,8 +97,10 @@ Found in the editor's logic:
 
 * The first time the editor lists the pictures of a project with 5,000 files, one frame takes 0.1 s.
 
-Found in project folders, both rare:
+Found in project folders, all rare:
 
 * A file was moved without its sidecar, and another program edits the old sidecar just before the editor saves the
   move: that edit is lost.
 * A crash between writing a moved sidecar and removing the old one leaves two files with one ID. `spfx check` says so.
+* A crash in the middle of saving several files is finished at the next open, but not if the project's folder was moved
+  to another disk before that. The files are whole then, some in the new version and some in the old.

@@ -21,14 +21,22 @@ static void set_classes(look *l) {
   set(l, LOOK_WINDOW, "look-window", window);
   spfx_ui_style side = text;
   side.normal.fill = INK(SURFACE_1);
+  side.hover = side.pressed = side.normal; // A panel takes clicks, but is nothing to click.
   set(l, LOOK_SIDE, "look-side", side);
   spfx_ui_style floating = text;
   floating.normal = (spfx_ui_look){.fill = INK(SURFACE_1), .text = INK(TEXT), .border = INK(BORDER)};
-  floating.hover = floating.pressed = floating.normal; // It takes clicks, but is nothing to click.
+  floating.hover = floating.pressed = floating.normal;
   floating.border_width = SPFX_UI_TOKEN(BORDER_W);
   floating.radius = SPFX_UI_TOKEN(RADIUS_M);
   floating.shadow = SPFX_UI_TOKEN(SHADOW_BLUR);
   set(l, LOOK_FLOAT, "look-float", floating);
+
+  spfx_ui_style sheet = side; // Only the line above it: its other sides are the window's.
+  sheet.normal.border = INK(BORDER);
+  sheet.hover = sheet.pressed = sheet.normal;
+  sheet.border_width = SPFX_UI_TOKEN(BORDER_W);
+  sheet.edges = SPFX_UI_EDGE_TOP;
+  set(l, LOOK_SHEET, "look-sheet", sheet);
 
   spfx_ui_style cell = text;
   cell.radius = SPFX_UI_TOKEN(RADIUS_S);
@@ -109,6 +117,15 @@ static void set_classes(look *l) {
   dot.hover.fill = INK(HOVER);
   dot.radius = SPFX_UI_TOKEN(RADIUS_S);
   set(l, LOOK_DOT, "look-dot", dot);
+
+  spfx_ui_style faint = dot;
+  faint.normal.text = INK(TEXT_MUTED);
+  faint.hover.text = faint.pressed.text = INK(TEXT);
+  set(l, LOOK_FAINT, "look-faint", faint);
+  spfx_ui_style alarm_button = dot;
+  alarm_button.normal.text = INK(DANGER);
+  alarm_button.pad_x = SPFX_UI_TOKEN(SPACE_S);
+  set(l, LOOK_ALARM_BUTTON, "look-alarm-button", alarm_button);
 
   // Stop stands where Play stood and must not look like the thing to press next.
   spfx_ui_style stop = text;

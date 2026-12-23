@@ -3,6 +3,16 @@
 
 #include <stdlib.h>
 
+#ifdef _WIN32
+#include <io.h>
+#define dup    _dup
+#define dup2   _dup2
+#define fileno _fileno
+#define close  _close
+#else
+#include <unistd.h>
+#endif
+
 static void open_again(rig *r) {
   rig_close(r);
   rig_open(r);
@@ -62,6 +72,50 @@ TEST(a_scene_changed_outside_in_between_loses_nothing_and_says_so) {
   text = rig_read(&r, "scenes/one.scene.toml");
   CHECK(strstr(text, "Mine") && strstr(text, "Ash"));
   free(text);
+  rig_end(&r);
+}
+
+// Closes the session and returns what that printed. Freed with free().
+static char *printed_by_close(rig *r) {
+  char path[1024];
+  snprintf(path, sizeof(path), "%s/printed.txt", r->base);
+  fflush(stderr);
+  int kept = dup(fileno(stderr));
+  FILE *file = fopen(path, "wb");
+  CHECK(file && dup2(fileno(file), fileno(stderr)) >= 0);
+  rig_close(r);
+  fflush(stderr);
+  dup2(kept, fileno(stderr));
+  close(kept);
+  if (file) fclose(file);
+  return rig_read(r, "../printed.txt");
+}
+
+TEST(what_a_close_has_to_say_is_printed_and_said_at_the_next_open) {
+  rig r, other;
+  rig_start(&r, "kept-said");
+  CHECK(ses_rename(r.ses, item_of(FOX), "Mine"));
+  char *text = printed_by_close(&r);
+  CHECK_STR(text, ""); // Nothing went wrong.
+  free(text);
+  rig_open(&r);
+  CHECK(ses_save(r.ses));
+  other = r;
+  rig_open(&other);
+  CHECK(ses_rename(other.ses, item_of(FOX), "Theirs"));
+  CHECK(ses_rename(r.ses, item_of(ELM), "Ours"));
+  ses_close(other.ses);
+  text = printed_by_close(&r);
+  CHECK(text && strstr(text, "scenes/one.scene.toml from another window"));
+  CHECK(text && strstr(text, ".spfx/backup/scenes/"));
+  free(text);
+  rig_open(&r);
+  ses_problem problem;
+  CHECK_INT(problems_with(&r, "scenes/one.scene.toml from another window", &problem), 1);
+  CHECK(problem.hint && strstr(problem.hint, ".spfx/backup/scenes/"));
+  CHECK_STR(name_of(&r, item_of(ELM)), "Ours");
+  open_again(&r);
+  CHECK_INT(problems_with(&r, "another window", NULL), 0);
   rig_end(&r);
 }
 

@@ -110,6 +110,10 @@ static lines scene_lines(look *l) {
     item->checked = l->way == (look_way)way;
   }
   below(&m, "Arrangement", &ways);
+  if (l->way == LOOK_CANVAS) {
+    check(&m, LOOK_DO_PIN_OUTLINE, l->outline_pinned);
+    check(&m, LOOK_DO_PIN_CARD, l->card_pinned);
+  }
   return m;
 }
 

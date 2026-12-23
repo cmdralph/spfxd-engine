@@ -1,0 +1,348 @@
+// The strip at the bottom of the Workbench: closed, the latest problem in one line; open, a list of problems
+// and of what scripts printed, the newest on top. Its rows are all one height, so that a list of thousands
+// builds only those in view. A problem takes a second one for what to do about it.
+#include "look/parts.h"
+
+#define HEAD_H   26.0f
+#define RULE_H   12.0f // The line between the number of problems and the newest of them.
+#define SIGN_W   48.0f // The column of the signs and of the times.
+#define BAR_ROOM 10.0f // For the scroll bar, so that the places don't lie under it.
+
+typedef enum part {
+  SAID,    // A problem's sentence.
+  REMEDY,  // Under it, what to do and the way out.
+  PRINTED, // A line that a script printed.
+  PLAYED   // Under everything of a play, when it began.
+} part;
+
+typedef struct line {
+  uint32_t problem; // Into look.problems.
+  uint8_t part;
+} line;
+
+typedef struct lines {
+  const look *l;
+  const line *line;
+} lines;
+
+// ---- What has been looked at ----
+
+static bool seen(const look *l, uint64_t key) {
+  if (key == l->seen_problem) return true;
+  for (size_t i = 0; i < l->bench_seen_count; i++)
+    if (l->bench_seen[i] == key) return true;
+  return false;
+}
+
+static void see(look *l, uint64_t key) {
+  if (seen(l, key)) return;
+  if (l->bench_seen_count == LOOK_COUNT(l->bench_seen)) // The one seen first is the one to forget.
+    memmove(l->bench_seen, l->bench_seen + 1, --l->bench_seen_count * sizeof(l->bench_seen[0]));
+  l->bench_seen[l->bench_seen_count++] = key;
+}
+
+// The newest that is no printed line, or NULL.
+static const ses_problem *latest(const look *l) {
+  for (size_t i = l->problem_count; i-- > 0;)
+    if (l->problems[i].severity != SPFX_NOTE) return &l->problems[i];
+  return NULL;
+}
+
+// ---- Words ----
+
+static const char *counted(look *l, size_t count, const char *one, const char *many) {
+  return look_text(l, "%zu %s", count, count == 1 ? one : many);
+}
+
+static const char *head_words(look *l) {
+  size_t printed = l->problem_count - l->trouble_count;
+  const char *problems = l->trouble_count ? counted(l, l->trouble_count, "problem", "problems") : NULL;
+  const char *prints = printed ? counted(l, printed, "printed line", "printed lines") : NULL;
+  if (problems && prints) return look_text(l, "%s, %s", problems, prints);
+  return problems ? problems : prints ? prints : "No problems";
+}
+
+// ---- Parts of a row ----
+
+// Words on one line, cut where the row ends, with all of them in the tooltip then. What tells that they are
+// cut is the room behind them, which is gone, so the row remembers it from the build before.
+static void words_of(look *l, spfx_ui_id row, const char *id, const char *text, uint16_t style) {
+  const bool *cut = spfx_ui_state(l->ui, row, sizeof(*cut));
+  spfx_ui_label(l->ui, text, &(spfx_ui_box){.id = id, .style = style, .tip = cut && *cut ? text : NULL});
+}
+
+// The room behind them, up to what stands at the row's right end.
+static void rest_of(look *l, spfx_ui_id row) {
+  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "rest", .width = SPFX_UI_GROW, .role = SPFX_UI_ROLE_HIDDEN});
+  spfx_rect room = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui));
+  bool *cut = spfx_ui_state(l->ui, row, sizeof(*cut));
+  if (cut) *cut = room.x > 0 && room.w < 0.5f;
+}
+
+// The place as a link, at the right end. Plain words if there is nowhere to go.
+static void place(look *l, const ses_problem *p, size_t index) {
+  if (!p->where || !p->where[0]) return;
+  const look_node *thing = look_node_of(l, look_node_id(p->item));
+  bool goes = thing || p->file.value;
+  // In a box of its own, because a row takes what happens to its own boxes as meant for itself.
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "place", .layout = SPFX_UI_ROW, .align = SPFX_UI_CENTER});
+  float small = spfx_ui_points(l->ui, SPFX_UI_N_TEXT_S);
+  if (!goes)
+    spfx_ui_label(l->ui, p->where, &(spfx_ui_box){.id = "where", .style = l->classes[LOOK_SMALL]});
+  else if (spfx_ui_button(
+               l->ui, p->where,
+               &(spfx_ui_box){
+                   .id = "go",
+                   // Said as where any problem's way leads: "Show Signpost", "Open fox.luau".
+                   .label = look_text(l, thing ? "Show %s" : "Open %s", thing ? thing->row.name : p->where),
+                   .style = SPFX_UI_STYLE_LINK,
+                   .text_size = small}))
+    look_ask(l, LOOK_DO_GO, index);
+  spfx_ui_end(l->ui);
+}
+
+// "× 12". In a box of its own, so that it is the line's words that give way, not the number.
+static void count(look *l, const ses_problem *p) {
+  if (p->count <= 1) return;
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "times", .layout = SPFX_UI_ROW});
+  spfx_ui_label(l->ui, look_text(l, "× %d", p->count),
+                &(spfx_ui_box){.id = "count", .style = l->classes[LOOK_SMALL], .flags = SPFX_UI_TABULAR});
+  spfx_ui_end(l->ui);
+}
+
+static void sign_column(look *l, spfx_ui_icon icon, uint16_t style) {
+  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "sign",
+                                     .icon = (uint8_t)icon,
+                                     .style = style,
+                                     .width = SPFX_UI_PT(SIGN_W),
+                                     .role = SPFX_UI_ROLE_HIDDEN});
+}
+
+// ---- The rows ----
+
+static void said(look *l, spfx_ui_id row, const ses_problem *p, size_t index) {
+  sign_column(l, SPFX_UI_ICON_PROBLEM, l->classes[LOOK_ALARM]);
+  words_of(l, row, "what", p->what, 0);
+  count(l, p);
+  rest_of(l, row);
+  place(l, p, index);
+}
+
+static void remedy(look *l, spfx_ui_id row, const ses_problem *p, size_t index) {
+  look_gap(l, SIGN_W);
+  if (p->hint) words_of(l, row, "hint", p->hint, SPFX_UI_STYLE_MUTED);
+  if (p->fix && l->play == SES_EDITING) {
+    spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "ways", .layout = SPFX_UI_ROW, .align = SPFX_UI_CENTER});
+    if (spfx_ui_button(l->ui, p->fix, &(spfx_ui_box){.id = "fix"})) look_ask(l, LOOK_DO_FIX, index);
+    spfx_ui_end(l->ui);
+  }
+  rest_of(l, row);
+}
+
+static void printed(look *l, spfx_ui_id row, const ses_problem *p, size_t index) {
+  spfx_ui_label(l->ui, look_text(l, "%.1f s", p->time),
+                &(spfx_ui_box){.id = "time",
+                               .style = l->classes[LOOK_SMALL],
+                               .width = SPFX_UI_PT(SIGN_W),
+                               .flags = SPFX_UI_TABULAR});
+  words_of(l, row, "what", p->what, SPFX_UI_STYLE_MUTED);
+  count(l, p);
+  rest_of(l, row);
+  place(l, p, index);
+}
+
+static void played(look *l) {
+  int minutes = ses_played_at(l->ses);
+  spfx_ui_label(l->ui, look_text(l, "Played at %02d:%02d", minutes / 60, minutes % 60),
+                &(spfx_ui_box){.id = "played", .style = l->classes[LOOK_SMALL], .flags = SPFX_UI_TABULAR});
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "across", .width = SPFX_UI_GROW});
+  spfx_ui_separator(l->ui);
+  spfx_ui_end(l->ui);
+}
+
+// ---- The list ----
+
+static uint64_t key_of(void *user, int64_t row) {
+  const lines *all = user;
+  line at = all->line[row];
+  if (at.part == PLAYED) return look_hash("played");
+  return all->l->problems[at.problem].key * 4 + at.part;
+}
+
+static void add(line *out, size_t *count, size_t problem, part what) {
+  out[(*count)++] = (line){.problem = (uint32_t)problem, .part = (uint8_t)what};
+}
+
+// Everything of this play and what is wrong now, then the line that says when it began, then what the play
+// before printed. The newest comes first in both.
+static size_t lay_out(look *l, line *out) {
+  size_t count = 0;
+  for (size_t i = l->problem_count; i-- > 0;) {
+    const ses_problem *p = &l->problems[i];
+    if (p->severity == SPFX_NOTE) continue;
+    add(out, &count, i, SAID);
+    if (p->hint || (p->fix && l->play == SES_EDITING)) add(out, &count, i, REMEDY);
+  }
+  // Then what was printed, play by play. The line that says when the last one began stands under its lines.
+  bool printed_any = l->problem_count > l->trouble_count;
+  for (int earlier = 0; earlier < 2; earlier++) {
+    for (size_t i = l->problem_count; i-- > 0;) {
+      const ses_problem *p = &l->problems[i];
+      if (p->severity == SPFX_NOTE && p->earlier == (earlier != 0)) add(out, &count, i, PRINTED);
+    }
+    if (!earlier && printed_any && ses_played_at(l->ses) >= 0) add(out, &count, 0, PLAYED);
+  }
+  return count;
+}
+
+// The line that "Next problem" has come to is scrolled into view, once.
+static void follow(look *l, spfx_ui_id list, const line *all, size_t count) {
+  if (l->problem_open == l->strip_follows) return;
+  l->strip_follows = l->problem_open;
+  for (size_t i = 0; l->problem_open && i < count; i++)
+    if (all[i].part == SAID && all[i].problem + 1 == (uint32_t)l->problem_open) {
+      spfx_ui_list_reveal(l->ui, list, (int64_t)i);
+      return;
+    }
+}
+
+static void list(look *l, float height) {
+  line *all = look_keep(l, (2 * l->problem_count + 2) * sizeof(*all));
+  size_t count = lay_out(l, all);
+  if (!count) {
+    spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "nothing",
+                                        .width = SPFX_UI_GROW,
+                                        .height = SPFX_UI_PT(height),
+                                        .pad_x = LOOK_TOKEN(SPACE_M),
+                                        .pad_y = LOOK_TOKEN(SPACE_S)});
+    spfx_ui_label(l->ui, "What goes wrong, and what scripts print, is listed here.",
+                  &(spfx_ui_box){.id = "words", .style = SPFX_UI_STYLE_MUTED});
+    spfx_ui_end(l->ui);
+    return;
+  }
+  lines *user = look_keep(l, sizeof(*user));
+  *user = (lines){l, all};
+  float edge = spfx_ui_points(l->ui, SPFX_UI_N_SPACE_M) - spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S);
+  spfx_ui_list_begin(
+      l->ui, "Problems and printed lines",
+      &(spfx_ui_list_desc){.box = {.id = "lines", .height = SPFX_UI_PT(height), .pad_x = SPFX_UI_PT(edge)},
+                           .count = (int64_t)count,
+                           .key = key_of,
+                           .user = user});
+  spfx_ui_id id = spfx_ui_last_id(l->ui);
+  int64_t row;
+  while (spfx_ui_list_next(l->ui, &row)) {
+    spfx_ui_id box = spfx_ui_last_id(l->ui);
+    spfx_ui_signal signal = spfx_ui_get_signal(l->ui, box);
+    line at = all[row];
+    const ses_problem *p = at.part == PLAYED ? NULL : &l->problems[at.problem];
+    // By the keyboard Tab passes the buttons in the rows by, so a row does what its button does: the one
+    // with the fix fixes, any other goes to the place.
+    if (p && signal.activated && signal.focus_ring) {
+      bool fix = at.part == REMEDY && p->fix && l->play == SES_EDITING;
+      look_ask(l, fix ? LOOK_DO_FIX : LOOK_DO_GO, at.problem);
+    }
+    switch ((part)at.part) {
+    case SAID: said(l, box, p, at.problem); break;
+    case REMEDY: remedy(l, box, p, at.problem); break;
+    case PRINTED: printed(l, box, p, at.problem); break;
+    case PLAYED: played(l); break;
+    }
+    look_gap(l, BAR_ROOM);
+  }
+  spfx_ui_list_end(l->ui);
+  follow(l, id, all, count);
+}
+
+// ---- The head ----
+
+// The newest problem in one line. With more than one, how many comes first, where the eye begins, and a line
+// keeps it apart from the sentence, which is then in the text's colour.
+static void closed_words(look *l, spfx_ui_id row, const ses_problem *newest, bool unseen) {
+  uint16_t colour = unseen ? l->classes[LOOK_ALARM] : SPFX_UI_STYLE_MUTED;
+  if (l->trouble_count > 1) {
+    spfx_ui_label(l->ui, counted(l, l->trouble_count, "problem", "problems"),
+                  &(spfx_ui_box){.id = "count", .style = colour, .flags = SPFX_UI_TABULAR});
+    // 8 on both sides of it, with the gaps of the row.
+    spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "rule",
+                                        .layout = SPFX_UI_ROW,
+                                        .pad_x = SPFX_UI_PT(8 - spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S)),
+                                        .height = SPFX_UI_PT(RULE_H)});
+    spfx_ui_separator(l->ui);
+    spfx_ui_end(l->ui);
+    colour = 0;
+  }
+  words_of(l, row, "what", newest ? newest->what : "No problems", colour);
+  rest_of(l, row);
+}
+
+static void head(look *l) {
+  const ses_problem *newest = latest(l);
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "latest",
+                                      .label = l->strip_open ? "Close the problems" : "Open the problems",
+                                      .role = SPFX_UI_ROLE_BUTTON,
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .gap = LOOK_TOKEN(SPACE_S),
+                                      .pad_x = LOOK_TOKEN(SPACE_M),
+                                      .style = l->classes[LOOK_ROW],
+                                      .cursor = SPFX_UI_CURSOR_HAND,
+                                      .flags = SPFX_UI_CLICKABLE | SPFX_UI_FOCUSABLE,
+                                      .width = SPFX_UI_GROW,
+                                      .height = SPFX_UI_PT(HEAD_H)});
+  spfx_ui_id row = spfx_ui_last_id(l->ui);
+  bool unseen = newest && !l->strip_open && !seen(l, newest->key);
+  // The sign keeps its colour while the list is open, so that opening doesn't take it away.
+  bool alarmed = unseen || (l->strip_open && l->trouble_count);
+  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "sign",
+                                     .icon = newest ? SPFX_UI_ICON_PROBLEM : SPFX_UI_ICON_CHECK,
+                                     .style = alarmed ? l->classes[LOOK_ALARM] : SPFX_UI_STYLE_MUTED,
+                                     .role = SPFX_UI_ROLE_HIDDEN});
+  if (l->strip_open) {
+    spfx_ui_label(l->ui, head_words(l),
+                  &(spfx_ui_box){.id = "what", .style = SPFX_UI_STYLE_MUTED, .width = SPFX_UI_GROW});
+    if (l->problem_count > l->trouble_count &&
+        spfx_ui_button(l->ui, "Clear",
+                       &(spfx_ui_box){.id = "clear",
+                                      .style = SPFX_UI_STYLE_QUIET,
+                                      .tip = "Take away what scripts printed"}))
+      l->strip_clear = true;
+  } else {
+    closed_words(l, row, newest, unseen);
+    if (newest && newest->fix && l->play == SES_EDITING &&
+        spfx_ui_button(l->ui, newest->fix, &(spfx_ui_box){.id = "fix"}))
+      look_ask(l, LOOK_DO_FIX, (size_t)(newest - l->problems));
+  }
+  spfx_ui_leaf(l->ui,
+               &(spfx_ui_box){.id = "open",
+                              .icon = l->strip_open ? SPFX_UI_ICON_CHEVRON_DOWN : SPFX_UI_ICON_CHEVRON_RIGHT,
+                              .style = SPFX_UI_STYLE_MUTED,
+                              .role = SPFX_UI_ROLE_HIDDEN});
+  // So that the chevron ends where the places of the rows end, which leave room for the scroll bar.
+  look_gap(l, BAR_ROOM - spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S));
+  spfx_ui_end(l->ui);
+  if (!spfx_ui_get_signal(l->ui, row).activated) return;
+  l->strip_open = !l->strip_open;
+  if (newest) see(l, newest->key);
+  spfx_ui_invalidate(l->ui, l->screen);
+}
+
+void look_strip(look *l, float height) {
+  spfx_ui_begin(
+      l->ui, &(spfx_ui_box){
+                 .id = "strip", .label = "Problems", .style = l->classes[LOOK_SIDE], .width = SPFX_UI_GROW});
+  head(l);
+  if (l->strip_open) {
+    // What the list shows has been in front of a person.
+    for (size_t i = 0; i < l->problem_count; i++)
+      if (l->problems[i].severity != SPFX_NOTE) see(l, l->problems[i].key);
+    spfx_ui_separator(l->ui);
+    list(l, height - HEAD_H - spfx_ui_points(l->ui, SPFX_UI_N_BORDER_W));
+  }
+  spfx_ui_end(l->ui);
+  // Last, because it takes away what the rows above were made of.
+  if (l->strip_clear) {
+    l->strip_clear = false;
+    if (ses_clear_printed(l->ses)) spfx_ui_invalidate(l->ui, l->screen);
+  }
+}

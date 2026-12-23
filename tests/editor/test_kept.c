@@ -8,8 +8,13 @@
 #include <string.h>
 
 static look_kept all_set(void) {
-  look_kept kept = {
-      .way = LOOK_BENCH, .shade = LOOK_DARK, .strip = 180.25f, .card_moved = true, .card_at = {-12.5f, 40}};
+  look_kept kept = {.way = LOOK_BENCH,
+                    .shade = LOOK_DARK,
+                    .strip = 180.25f,
+                    .card_moved = true,
+                    .card_at = {-12.5f, 40},
+                    .outline_pinned = true,
+                    .card_pinned = true};
   for (int way = 0; way < LOOK_WAYS; way++)
     for (int i = 0; i < 2; i++) kept.side[way][i] = 100 + (float)way * 10 + (float)i + 0.5f;
   return kept;
@@ -22,6 +27,7 @@ static void same(const look_kept *a, const look_kept *b) {
     for (int i = 0; i < 2; i++) CHECK_NEAR(a->side[way][i], b->side[way][i], 0.005);
   CHECK_NEAR(a->strip, b->strip, 0.005);
   CHECK(a->card_moved == b->card_moved);
+  CHECK(a->outline_pinned == b->outline_pinned && a->card_pinned == b->card_pinned);
   CHECK_NEAR(a->card_at.x, b->card_at.x, 0.005);
   CHECK_NEAR(a->card_at.y, b->card_at.y, 0.005);
 }
@@ -53,6 +59,7 @@ TEST(damaged_lines_and_unknown_keys_are_skipped) {
                        "card.x = 99999999\n"
                        "card.y = .5\n"
                        "card.moved = yes\n"
+                       "outline.pinned = 1\n"
                        "no equals sign\n"
                        "= 4\n"
                        "way = sideways",

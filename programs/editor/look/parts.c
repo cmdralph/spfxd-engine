@@ -232,7 +232,7 @@ void look_problem(look *l, size_t index, bool where) {
         &(spfx_ui_box){
             .id = "hint", .style = SPFX_UI_STYLE_MUTED, .width = SPFX_UI_GROW, .flags = SPFX_UI_WRAP});
   bool named = p->where && p->where[0]; // What is missing altogether is nowhere to go to.
-  bool goes = where && named && (p->item.id.value || p->file.value);
+  bool goes = where && named && p->goes;
   const look_node *thing = look_node_of(l, look_node_id(p->item));
   const char *name =
       goes ? look_text(l, thing ? "Show %s" : "Open %s", thing ? thing->row.name : p->where) : "";

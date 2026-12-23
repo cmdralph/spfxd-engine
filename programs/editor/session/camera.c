@@ -467,6 +467,7 @@ void ses_camera_reset(ses_session *ses) {
   if (!(v->last_snap > 0)) v->last_snap = 1;
   v->shown = false;
   v->looked = false;
+  v->seeking = false;
 }
 
 // The first look at a scene is that of its camera. What it shows may still be loading, so this is tried again
@@ -481,6 +482,7 @@ static void first_look(ses_session *ses) {
     return;
   }
   ses_view_frame_camera(ses, v->rect, 0);
+  if (v->seeking) ses_view_frame(ses, v->rect, false, 0);
   v->looked = v->rect.w >= 1 && v->rect.h >= 1;
   v->shown = !ses->waiting && v->looked;
 }

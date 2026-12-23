@@ -52,10 +52,31 @@ static ses_item shown(const ses_session *ses) {
   return count ? items[count - 1] : (ses_item){0};
 }
 
+static bool shared_by(const spfx_world *world, const ses_item *items, size_t count, const spfx_property *p) {
+  for (size_t i = 0; i < count; i++)
+    if (!spfx_property_get(world, items[i].entity, p)) return false;
+  return true;
+}
+
 size_t ses_properties(ses_session *ses, spfx_property *out, size_t max) {
-  ses_item item = shown(ses);
-  if (!item.entity.id) return 0;
-  return spfx_inspect(ses->inspector, ses_world(ses), item.entity, out, max);
+  size_t count, kept = 0;
+  ses_item *items = ses_chosen(ses, &count);
+  const spfx_world *world = ses_world(ses);
+  if (!count || !items[count - 1].entity.id) return 0;
+  spfx_entity last = items[count - 1].entity;
+  if (count == 1) return spfx_inspect(ses->inspector, world, last, out, max);
+  size_t total = spfx_inspect(ses->inspector, world, last, NULL, 0);
+  spfx_property *all = ses_arena_alloc(ses->frame, (total + 1) * sizeof(*all));
+  spfx_inspect(ses->inspector, world, last, all, total);
+  bool shared = false;
+  for (size_t i = 0; i < total; i++) {
+    // Those of one component follow each other, and a thing has all of them or none.
+    if (!i || all[i].type != all[i - 1].type) shared = shared_by(world, items, count - 1, &all[i]);
+    if (!shared) continue;
+    if (kept < max) out[kept] = all[i];
+    kept++;
+  }
+  return kept;
 }
 
 static size_t bytes_of(const spfx_property *p) {
@@ -264,7 +285,9 @@ bool ses_property_set(ses_session *ses, const spfx_property *property, const voi
   size_t size = bytes_of(property);
   value = memcpy(ses_arena_alloc(ses->frame, size), value, size);
   if (!same) {
-    ses_settle(ses);
+    finish_live(ses, true);
+    // A field gives its value only after the press that took the keyboard from it. That press must live on.
+    if (ses->held.hold == SES_HOLD_MOVE) ses_settle(ses);
     size_t count;
     ses_item *items = ses_chosen(ses, &count);
     if (!count || !begin_live(ses, property, items, count)) return false;

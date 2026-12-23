@@ -43,8 +43,10 @@ void desk_move(desk *d, float x, float y);
 void desk_down(desk *d);
 void desk_up(desk *d);
 void desk_click(desk *d, float x, float y);
+void desk_double_click(desk *d, float x, float y);
 void desk_drag(desk *d, float x0, float y0, float x1, float y1); // In several moves.
 void desk_right_click(desk *d, float x, float y);
+void desk_right_click_here(desk *d); // Where the pointer rests, without having moved.
 void desk_right_drag(desk *d, float x0, float y0, float x1, float y1);
 void desk_wheel(desk *d, float x, float y);
 void desk_key(desk *d, uint8_t mods, uint32_t key); // SPFX_UI_KEY_*, or a character.

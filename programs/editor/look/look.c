@@ -23,13 +23,20 @@ static void take_kept(look *l, const look_kept *kept) {
     for (int i = 0; i < 2; i++)
       if (sound(kept->side[way][i])) l->side[way][i] = kept->side[way][i];
   if (sound(kept->strip)) l->strip = kept->strip;
+  l->outline_pinned = kept->outline_pinned;
+  l->card_pinned = kept->card_pinned;
   if (!kept->card_moved || !sound(kept->card_at.x + 1) || !sound(kept->card_at.y + 1)) return;
   l->card.moved = true;
   l->card.at = kept->card_at;
 }
 
 void look_get_kept(const look *l, look_kept *out) {
-  *out = (look_kept){.way = l->way, .shade = l->shade, .strip = l->strip, .card_moved = l->card.moved};
+  *out = (look_kept){.way = l->way,
+                     .shade = l->shade,
+                     .strip = l->strip,
+                     .card_moved = l->card.moved,
+                     .outline_pinned = l->outline_pinned,
+                     .card_pinned = l->card_pinned};
   memcpy(out->side, l->side, sizeof(out->side));
   if (l->card.moved) out->card_at = l->card.at;
 }
@@ -42,7 +49,7 @@ look *look_create(const look_desc *desc) {
               .zoom = desc->zoom > 0 ? desc->zoom : 1,
               .strip = 180,
               .snap_step = 1,
-              .side = {[LOOK_BENCH] = {232, 344}, [LOOK_PAGES] = {0, 0}}};
+              .side = {[LOOK_PAGES] = {0, 0}}};
   if (desc->kept) take_kept(l, desc->kept);
   l->tree = spfx_ui_tree_create((spfx_allocator){0});
   return l;
@@ -62,6 +69,7 @@ void look_destroy(look *l) {
   free(l->order);
   free(l->scripted);
   free(l->entries);
+  free(l->looked);
   free(l);
 }
 
@@ -106,6 +114,7 @@ static void build(spfx_ui *ui, void *user) {
   look *l = user;
   (void)ui;
   look_read(l);
+  look_place_check(l);
   // Something else was chosen while a name was typed: that name counts, as after a click anywhere else.
   if (l->renaming.node && (l->chosen_count != 1 || look_node_id(l->chosen) != l->renaming.node))
     l->renaming.done = true;
@@ -254,6 +263,7 @@ static bool heard_news(look *l) {
 static void open_wanted(look *l) {
   if (!l->opening) return;
   l->opening = false;
+  look_place_stop(l); // Its place would have been in the other one.
   if (!ses_open_scene(l->ses, l->wanted_scene)) look_say(l, "It couldn't be opened. The problems say why.");
   spfx_ui_invalidate(l->ui, l->screen);
 }
@@ -262,6 +272,7 @@ void look_frame(look *l, float dt) {
   if (!l->ui) return;
   l->clock += (double)dt;
   open_wanted(l);
+  look_go(l);
   ses_play before = ses_play_state(l->ses);
   ses_update(l->ses, dt);
   look_text_reset(l);

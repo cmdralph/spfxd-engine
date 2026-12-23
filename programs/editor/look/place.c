@@ -77,6 +77,11 @@ void look_place_stop(look *l) {
   spfx_ui_invalidate(l->ui, l->screen);
 }
 
+void look_place_check(look *l) {
+  uint64_t in = look_node_id(l->placing.parent);
+  if (l->placing.name[0] && in && !look_node_of(l, in)) l->placing = (look_placing){0};
+}
+
 void look_place_down(look *l, const spfx_vec2 *pixel, bool again) {
   look_placing p = l->placing;
   if (!p.name[0]) return;

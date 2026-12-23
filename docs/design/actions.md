@@ -72,6 +72,8 @@ first."** goes before every other reason, and the actions marked ▶ also work w
 | `find` | Find a thing | ⌘F | Ctrl+F | |
 | `menu` | Everything you can do | ⌃↩, ⇧F10, Menu | Menu, Shift+F10 | |
 | `way` ▶ | Arrangement: Canvas, Workbench, Pages | ⌘1, ⌘2, ⌘3 | Ctrl+1, Ctrl+2, Ctrl+3 | |
+| `pin-outline` ▶ | Keep the outline at the side | | | There is no room for it in a window this narrow. / There is no room for it beside the card. Make the window wider. / Nothing floats here. The panels are at the side already. |
+| `pin-card` ▶ | Keep the card at the side | | | There is no room for it in a window this narrow. / Nothing floats here. The panels are at the side already. |
 
 ### Problems and tried values
 
@@ -151,6 +153,8 @@ Save                      ⌘S
 Go back to the saved version
 ────
 Arrangement               ▸      Canvas, Workbench, Pages, a check mark at the one that shows
+Keep the outline at the side     Only in Canvas: nothing else has panels that float.
+Keep the card at the side        A check mark while they are to stay there, also while there is no room.
 ```
 
 **The menu of a component**, from "…" at the end of its name's row: "Open player.luau" for a script or a sheet, and

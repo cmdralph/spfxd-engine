@@ -29,6 +29,8 @@ static const field kept_fields[] = {
     {"card.moved", FLAG, KEPT(card_moved)},
     {"card.x", LENGTH, KEPT(card_at.x)},
     {"card.y", LENGTH, KEPT(card_at.y)},
+    {"outline.pinned", FLAG, KEPT(outline_pinned)},
+    {"card.pinned", FLAG, KEPT(card_pinned)},
 };
 
 typedef struct window_size {
