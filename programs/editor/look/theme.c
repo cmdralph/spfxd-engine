@@ -76,9 +76,14 @@ static void set_classes(look *l) {
   spfx_ui_style changed = text;
   changed.normal.fill = INK(CHANGED_WASH);
   changed.radius = bench ? (spfx_ui_size){0} : SPFX_UI_TOKEN(RADIUS_S);
+  if (edges) {
+    changed.normal.border = INK(CHANGED);
+    changed.border_width = SPFX_UI_TOKEN(BORDER_W);
+  }
   set(l, LOOK_CHANGED, "look-changed", changed);
   spfx_ui_style trouble = changed;
   trouble.normal.fill = INK(DANGER_WASH);
+  if (edges) trouble.normal.border = INK(DANGER);
   set(l, LOOK_TROUBLE, "look-trouble", trouble);
 
   spfx_ui_style band = text;

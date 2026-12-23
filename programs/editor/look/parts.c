@@ -65,10 +65,9 @@ void look_history(look *l) {
 // The size of a step and the zoom have a place of their own, as wide as their longest number, so that nothing
 // beside them moves. In it, the number is as wide as it is, or its unit would stand far from it.
 static void number_begin(look *l, const char *id) {
-  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = id,
-                                      .layout = SPFX_UI_ROW,
-                                      .align = SPFX_UI_CENTER,
-                                      .width = SPFX_UI_PT(56)});
+  spfx_ui_begin(
+      l->ui,
+      &(spfx_ui_box){.id = id, .layout = SPFX_UI_ROW, .align = SPFX_UI_CENTER, .width = SPFX_UI_PT(56)});
 }
 
 void look_snap_switch(look *l) {
@@ -143,8 +142,13 @@ void look_start_with(look *l) {
   ses_item player = ses_player(l->ses);
   ses_row row;
   if (!look_node_id(player) || !ses_row_of(l->ses, player, &row)) return;
+  // A button never shortens its words, except where they may wrap and only one line has room. So a long name
+  // ends with "…" at the edge of the panel.
   if (!spfx_ui_button(l->ui, look_text(l, "Start with %s", row.name),
-                      &(spfx_ui_box){.id = "start", .style = SPFX_UI_STYLE_LINK}))
+                      &(spfx_ui_box){.id = "start",
+                                     .style = SPFX_UI_STYLE_LINK,
+                                     .flags = SPFX_UI_WRAP,
+                                     .height = SPFX_UI_PT(spfx_ui_points(l->ui, SPFX_UI_N_CONTROL_H))}))
     return;
   l->wanted = player;
   look_ask(l, LOOK_DO_CHOOSE, 0);
