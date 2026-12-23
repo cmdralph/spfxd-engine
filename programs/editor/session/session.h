@@ -19,6 +19,8 @@ typedef struct ses_desc {
   const char *scene;    // By path or "@id". NULL: the project's start scene.
   const char *user_dir; // Where cooked files are kept. NULL: the person's own app folder.
   spfx_allocator allocator;
+  // Neither puts back nor keeps unsaved changes, as for pictures that must be the same everywhere.
+  bool forget_unsaved;
 } ses_desc;
 
 // Opens a project without an app, so that the app can be given its asset source. NULL, reported, on failure.
@@ -31,7 +33,8 @@ spfx_diag_sink ses_diag(ses_session *ses);
 bool ses_attach(ses_session *ses, spfx_app *app);
 // Call first in every frame: files changed outside, finished imports, live tuning, the state of play.
 void ses_update(ses_session *ses, float dt);
-// Call after the app is gone. Unsaved changes are lost, so ask first.
+// Call after the app is gone. Nothing is lost and nothing needs to be asked: unsaved changes, a drag still
+// going on included, are there again at the next open, still unsaved, and the scene that was open opens.
 void ses_close(ses_session *ses);
 
 // True while something will change without input, such as an import or a running game.

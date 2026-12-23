@@ -24,14 +24,23 @@ typedef struct spfx_project_desc {
   int workers;                   // import threads; -1: chosen for this machine; 0: inside update
   bool read_only;                // writes nothing into the project
   bool watch;                    // follow changes made by other programs
+  // Closing keeps unsaved edits in the user folder, and opening puts them back, still unsaved. For a program
+  // that a person edits with; a tool that reads or builds leaves it off and sees what is saved.
+  bool keep_unsaved;
 } spfx_project_desc;
 
 // Creates an empty project: project.toml, folders, .gitignore and .gitattributes. Fails if root holds one.
 SPFX_API bool spfx_project_create(const char *root, const char *name, spfx_diag_sink diag);
 // Scans and opens. NULL if root has no readable project.toml. Opening writes nothing into the project.
 SPFX_API spfx_project *spfx_project_open(const spfx_project_desc *desc);
-// Stops work and frees everything. Unsaved edits are lost. NULL is ignored.
+// Stops work and frees everything. Unsaved edits are lost, unless the project was opened with keep_unsaved:
+// then the next such open has them. If they can't be written, or later not be put back, copies go to
+// .spfx/backup and the diagnostics say so. NULL is ignored.
 SPFX_API void spfx_project_close(spfx_project *project);
+// Names the document being worked on. It is kept with the unsaved edits, so that a program can return to it.
+SPFX_API void spfx_project_set_focus(spfx_project *project, spfx_id doc);
+// The one named, or else the one kept with the edits that opening put back. Zero if there is none.
+SPFX_API spfx_id spfx_project_focus(const spfx_project *project);
 // Takes in outside changes and finished imports. Call once per frame.
 SPFX_API void spfx_project_update(spfx_project *project);
 // The store holding every loaded document and the one history.

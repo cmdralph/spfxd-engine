@@ -142,6 +142,10 @@ struct spfx_project {
   bool read_only;
   spfx_id id; // Of project.toml.
   spfx_store *store;
+  // Unsaved edits are written to the user folder on close (draft.c).
+  bool keeping;
+  spfx_id focus;         // Kept with them.
+  tls_sha256 draft_hash; // Of the list of them as it was last read or written here; zero if there is none.
   const spfx_doc_schema *schema; // May be NULL.
   // Set if the schema is ours to destroy.
   void (*destroy_schema)(const spfx_doc_schema *schema);
@@ -395,6 +399,29 @@ void prj_manifest_encode(spfx_allocator a, const prj_manifest *manifest, tls_os_
 // False if the bytes are not exactly one whole manifest with usable paths. Fuzzed.
 bool prj_manifest_decode(spfx_allocator a, const void *data, size_t size, prj_manifest *out);
 void prj_manifest_free(spfx_allocator a, prj_manifest *manifest);
+
+// ---- Unsaved edits across a close (draft.c) ----
+
+typedef struct prj_draft_item {
+  spfx_id doc;
+  bool based;      // It had been saved, as `base`.
+  bool conflicted; // The text on disk holds values that the next save overwrites.
+  char *type, *path;
+  tls_os_data base, mine; // The text the edits were made to, and with them.
+} prj_draft_item;
+typedef struct prj_draft {
+  spfx_id project, focus;
+  BAS_ARRAY(prj_draft_item) items;
+} prj_draft;
+
+void prj_draft_encode(spfx_allocator a, const prj_draft *draft, tls_os_data *out);
+// False if the bytes are not exactly one whole list with usable paths. Fuzzed.
+bool prj_draft_decode(spfx_allocator a, const void *data, size_t size, prj_draft *out);
+void prj_draft_free(spfx_allocator a, prj_draft *draft);
+// Puts back what was kept at the last close, and keeps what is unsaved now. Neither loses an edit: what
+// can't go where it belongs is copied into the backup folder, with a diagnostic.
+void prj_draft_restore(spfx_project *project);
+void prj_draft_keep(spfx_project *project);
 
 #define PRJ_USER_NAME 64
 // The path of this project's own file in a folder of the user folder. False if there is no user folder.
