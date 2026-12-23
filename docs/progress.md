@@ -75,8 +75,8 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 
 Found while building the sample:
 
-* A sprite can't repeat its picture, so the ground is 12 copies. A layer can't follow the camera at its own pace
-  without a script.
+* A sprite can't repeat its picture, so the ground is 12 copies, and the sky and the hills end in the editor: with F on
+  something near the gate the sky's edge shows. A layer can't follow the camera at its own pace without a script.
 * A scene can't hold prefabs yet, so the coins are copies.
 * Event sheets have no "any", "for each" or "where" and no tweens. Scripts can't listen to events.
 * New art gets its ID when the editor or a command first refers to it. A C programmer needs a command for that.
@@ -98,6 +98,7 @@ Found in the script runtime:
 Found in the editor's logic:
 
 * The first time the editor lists the pictures of a project with 5,000 files, one frame takes 0.1 s.
+* What is wrong in several scripts is listed in the order in which they were read, which differs from run to run.
 
 Found in project folders, all rare:
 
