@@ -619,4 +619,22 @@ void look_canvas(look *l);
 void look_bench(look *l);
 void look_pages(look *l);
 
+// ---- Pages (pages*.c, index.c) ----
+
+void look_prose_heading(look *l, const char *text);
+// Begins a part of the page; spfx_ui_end closes it.
+void look_prose_part(look *l, const char *id, uint64_t key);
+// A line of words that wraps, to be closed with spfx_ui_end.
+void look_prose_begin(look *l, const char *id, const char *label);
+// One word of it. `glued` stays with what came before, as a comma does.
+void look_prose_word(look *l, const char *from, size_t length, bool glued);
+void look_prose(look *l, const char *text); // Word by word.
+// A property as a sentence with its value in it.
+void look_prose_prop(look *l, const look_prop *p);
+void look_pages_bar(look *l, float width); // The line under the scene.
+void look_pages_head(look *l);             // Where it lies, the name, what it is.
+void look_pages_thing(look *l);            // What the page says about its thing.
+void look_pages_scene(look *l);            // And about the scene, with nothing chosen.
+void look_index(look *l, float width, float height);
+
 #endif
