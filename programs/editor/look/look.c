@@ -41,6 +41,7 @@ look *look_create(const look_desc *desc) {
               .shade = desc->shade,
               .zoom = desc->zoom > 0 ? desc->zoom : 1,
               .strip = 180,
+              .snap_step = 1,
               .side = {[LOOK_BENCH] = {232, 344}, [LOOK_PAGES] = {0, 0}}};
   if (desc->kept) take_kept(l, desc->kept);
   l->tree = spfx_ui_tree_create((spfx_allocator){0});
@@ -58,12 +59,20 @@ void look_destroy(look *l) {
   free(l->nodes);
   free(l->by_id);
   free(l->names);
+  free(l->order);
+  free(l->scripted);
+  free(l->entries);
   free(l);
 }
 
 void look_set_way(look *l, look_way way) {
   if ((unsigned)way >= LOOK_WAYS || way == l->way) return;
   l->way = way;
+  look_rename_stop(l, false);
+  l->placing = (look_placing){0};
+  l->list = LOOK_NO_LIST;
+  l->menu = LOOK_NO_MENU;
+  l->low = 0;
   l->refit = true;
   l->stale_theme = true;
   if (l->app) spfx_app_redraw(l->app);
@@ -85,6 +94,12 @@ static void build(spfx_ui *ui, void *user) {
   look *l = user;
   (void)ui;
   look_read(l);
+  // Something else was chosen while a name was typed: that name counts, as after a click anywhere else.
+  if (l->renaming.node && (l->chosen_count != 1 || look_node_id(l->chosen) != l->renaming.node))
+    l->renaming.done = true;
+  l->listed = false;
+  l->cover_count = 0;
+  l->thing_menu.count = 0;
   look_keys(l);
   switch (l->way) {
   case LOOK_CANVAS: look_canvas(l); break;
@@ -240,10 +255,16 @@ void look_frame(look *l, float dt) {
     fit_view(l);
     // A flat scene has its grid over the pictures, which would hide the one behind them (scene.c).
     bool deep = ses_view_get_mode(l->ses) == SES_VIEW_3D;
-    ses_view_set_grid(l->ses, l->grid && deep, (spfx_color){1, 1, 1, 0.10f});
+    ses_view_set_grid(l->ses, (l->grid || look_steps_show(l)) && deep, (spfx_color){1, 1, 1, 0.10f});
     ses_view_draw(l->ses);
   }
   name_window(l);
+  bool said = l->notice.until > 0;
+  if (said && l->clock >= l->notice.until) {
+    l->notice.until = 0;
+    spfx_ui_invalidate(l->ui, l->screen);
+  }
+  if (said) spfx_app_redraw(l->app); // Nothing else would wake the editor when its time is over.
   bool busy = ses_busy(l->ses), news = heard_news(l);
   if (busy || moved || news || before != ses_play_state(l->ses)) {
     spfx_ui_invalidate(l->ui, l->screen);

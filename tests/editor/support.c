@@ -196,19 +196,34 @@ void desk_move(desk *d, float x, float y) {
                                 .delta = {d->pointer.x - before.x, d->pointer.y - before.y}}});
 }
 
-static void button(desk *d, bool down) {
+static void button(desk *d, spfx_button which, bool down) {
   send(d, (app_event){.event = {.kind = down ? SPFX_EVENT_BUTTON_DOWN : SPFX_EVENT_BUTTON_UP,
-                                .button = SPFX_BUTTON_LEFT,
+                                .button = which,
                                 .position = d->pointer},
                       .clicks = 1});
 }
 
 void desk_down(desk *d) {
-  button(d, true);
+  button(d, SPFX_BUTTON_LEFT, true);
 }
 
 void desk_up(desk *d) {
-  button(d, false);
+  button(d, SPFX_BUTTON_LEFT, false);
+}
+
+void desk_right_click(desk *d, float x, float y) {
+  desk_move(d, x, y);
+  button(d, SPFX_BUTTON_RIGHT, true);
+  button(d, SPFX_BUTTON_RIGHT, false);
+  desk_frames(d, 3);
+}
+
+void desk_right_drag(desk *d, float x0, float y0, float x1, float y1) {
+  desk_move(d, x0, y0);
+  button(d, SPFX_BUTTON_RIGHT, true);
+  for (int i = 1; i <= 4; i++) desk_move(d, x0 + (x1 - x0) * (float)i / 4, y0 + (y1 - y0) * (float)i / 4);
+  button(d, SPFX_BUTTON_RIGHT, false);
+  desk_frames(d, 3);
 }
 
 void desk_click(desk *d, float x, float y) {
@@ -483,8 +498,45 @@ const char *desk_jump(look_way way) {
   return paths[way];
 }
 
-static const char *chosen(desk *d) {
-  static char name[64];
+void desk_do(desk *d, look_do what) {
+  look_key key = look_action_of(what)->keys[0];
+  if (key.key == '+') key = look_action_of(what)->keys[1]; // No key of its own on many keyboards.
+  desk_key(d, key.mods, key.key);
+  desk_frames(d, 4);
+}
+
+size_t desk_things(desk *d) {
+  return d->look->node_count - 1;
+}
+
+static const look_node *node_named(desk *d, const char *name) {
+  return look_node_of(d->look, look_node_id(desk_item(d, name)));
+}
+
+const char *desk_parent(desk *d, const char *name) {
+  const look_node *n = node_named(d, name);
+  return n && n->parent ? d->look->nodes[n->parent].row.name : "";
+}
+
+int desk_place_in_order(desk *d, const char *name) {
+  const look_node *n = node_named(d, name);
+  return n ? (int)(n - d->look->nodes) - (int)d->look->nodes[n->parent].first : -1;
+}
+
+ses_row desk_row(desk *d, const char *name) {
+  const look_node *n = node_named(d, name);
+  return n ? n->row : (ses_row){0};
+}
+
+void desk_check_says(desk *d, const char *text) {
+  CHECK(desk_has(d, "scene/notice"));
+  CHECK_STR(d->look->notice.text, text);
+  desk_frames(d, 260); // It stays for four seconds.
+  CHECK(!desk_has(d, "scene/notice"));
+}
+
+const char *desk_chosen(desk *d) {
+  static char name[600];
   ses_item item;
   ses_row row;
   if (ses_selection(d->ses, &item, 1) != 1 || !ses_row_of(d->ses, item, &row)) return "";
@@ -495,7 +547,7 @@ static const char *chosen(desk *d) {
 void desk_choose_fox(desk *d) {
   spfx_vec2 fox = desk_place(d, -6, 0.8f);
   desk_click(d, fox.x, fox.y);
-  CHECK_STR(chosen(d), "Fox");
+  CHECK_STR(desk_chosen(d), "Fox");
   desk_frames(d, 20);
 }
 

@@ -26,7 +26,7 @@ static void top(look *l) {
                                      .icon = SPFX_UI_ICON_SCENE,
                                      .style = SPFX_UI_STYLE_MUTED,
                                      .role = SPFX_UI_ROLE_HIDDEN});
-  spfx_ui_label(l->ui, ses_scene_name(l->ses), &(spfx_ui_box){.style = l->classes[LOOK_STRONG]});
+  look_scene_name(l, 200);
   spfx_ui_label(l->ui,
                 l->play != SES_EDITING ? "Playing a copy"
                 : ses_unsaved(l->ses)  ? "Unsaved"
@@ -45,15 +45,18 @@ static void top(look *l) {
                                       .anchor = SPFX_UI_RIGHT});
   look_history(l);
   look_gap(l, 8);
-  look_icon_button(l, SPFX_UI_ICON_GRID, "Grid", LOOK_DO_GRID, l->grid);
+  look_icon_button(l, SPFX_UI_ICON_GRID, NULL, LOOK_DO_GRID, l->grid);
+  look_snap(l, true);
   bool deep = ses_view_get_mode(l->ses) == SES_VIEW_3D;
-  if (spfx_ui_button(l->ui, deep ? "3D" : "2D",
-                     &(spfx_ui_box){.id = "mode",
-                                    .tip = deep ? "Look at it flat" : "Look at it in depth",
-                                    .style = SPFX_UI_STYLE_QUIET,
-                                    .flags = look_can(l, LOOK_DO_MODE) ? 0 : SPFX_UI_DISABLED}))
+  if (spfx_ui_button(
+          l->ui, deep ? "3D" : "2D",
+          &(spfx_ui_box){.id = "mode",
+                         .tip = look_tip(l, LOOK_DO_MODE, deep ? "Look at it flat" : "Look at it in depth"),
+                         .style = SPFX_UI_STYLE_QUIET,
+                         .flags = look_can(l, LOOK_DO_MODE, NULL) ? 0 : SPFX_UI_DISABLED}))
     look_ask(l, LOOK_DO_MODE, 0);
   look_zoom(l);
+  look_scene_more(l);
   spfx_ui_end(l->ui);
   spfx_ui_end(l->ui);
 }
@@ -74,9 +77,7 @@ static void outline(look *l) {
                                       .width = SPFX_UI_GROW,
                                       .height = LOOK_TOKEN(BAR_H)});
   look_filter(l);
-  if (look_icon_button(l, SPFX_UI_ICON_PLUS, "Add something", LOOK_DO_NONE, false))
-    spfx_ui_popup_open(l->ui, "add");
-  look_add_menu(l, "add");
+  look_add_button(l);
   spfx_ui_end(l->ui);
   spfx_ui_separator(l->ui);
   look_outline(l, &(spfx_ui_box){.width = SPFX_UI_GROW,
@@ -177,14 +178,19 @@ static void head(look *l, columns c) {
                                      .icon = look_title_icon(l),
                                      .style = SPFX_UI_STYLE_MUTED,
                                      .role = SPFX_UI_ROLE_HIDDEN});
-  spfx_ui_label(l->ui, l->title,
-                &(spfx_ui_box){.id = "name", .style = l->classes[LOOK_STRONG], .width = SPFX_UI_GROW});
+  if (l->chosen_count)
+    look_name(l, l->classes[LOOK_STRONG], false);
+  else
+    spfx_ui_label(l->ui, l->title,
+                  &(spfx_ui_box){.id = "name", .style = l->classes[LOOK_STRONG], .width = SPFX_UI_GROW});
+  look_off_word(l);
   if (l->tried_count) {
     if (spfx_ui_button(l->ui, "Discard all", &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET}))
       look_ask(l, LOOK_DO_DISCARD_ALL, 0);
     if (spfx_ui_button(l->ui, look_text(l, "Keep %zu", l->tried_count), &(spfx_ui_box){.id = "keep all"}))
       look_ask(l, LOOK_DO_KEEP_ALL, 0);
   }
+  if (l->chosen_count) look_thing_more(l);
   spfx_ui_end(l->ui);
   line(l);
   bool playing = l->play != SES_EDITING;
@@ -229,9 +235,20 @@ static void properties(look *l) {
                                         .gap = LOOK_TOKEN(SPACE_S),
                                         .pad_x = SPFX_UI_PT(14),
                                         .pad_y = LOOK_TOKEN(SPACE_M)});
-    spfx_ui_label(l->ui, "Choose something in the scene or in the outline to see its values.",
-                  &(spfx_ui_box){.style = SPFX_UI_STYLE_MUTED, .flags = SPFX_UI_WRAP, .width = SPFX_UI_GROW});
+    size_t things = l->node_count - 1;
+    if (things)
+      spfx_ui_label(l->ui, things == 1 ? "1 thing" : look_text(l, "%zu things", things),
+                    &(spfx_ui_box){.id = "things", .style = SPFX_UI_STYLE_MUTED});
+    spfx_ui_label(
+        l->ui,
+        things ? "Choose something in the scene or in the outline to see its values."
+               : "Nothing is in this scene yet.",
+        &(spfx_ui_box){
+            .id = "how", .style = SPFX_UI_STYLE_MUTED, .flags = SPFX_UI_WRAP, .width = SPFX_UI_GROW});
     look_start_with(l);
+    if (!things && l->play == SES_EDITING &&
+        spfx_ui_button(l->ui, "Add something", &(spfx_ui_box){.style = SPFX_UI_STYLE_LINK}))
+      look_ask(l, LOOK_DO_ADD, 0);
     spfx_ui_end(l->ui);
   }
   for (size_t i = 0; i < l->section_count; i++) {
@@ -244,6 +261,16 @@ static void properties(look *l) {
     look_section_name(l, s);
     line(l);
     for (size_t p = s->first; p < s->first + s->count; p++) table_row(l, p, c);
+    spfx_ui_end(l->ui);
+    look_part_seen(l, s->type);
+  }
+  if (l->chosen_count && l->play == SES_EDITING) {
+    spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "more parts",
+                                        .layout = SPFX_UI_ROW,
+                                        .align = SPFX_UI_CENTER,
+                                        .width = SPFX_UI_GROW,
+                                        .height = LOOK_TOKEN(ROW_H)});
+    look_add_part(l, SPFX_UI_STYLE_QUIET);
     spfx_ui_end(l->ui);
   }
   spfx_ui_end(l->ui);

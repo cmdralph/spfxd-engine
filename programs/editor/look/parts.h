@@ -72,10 +72,17 @@ typedef struct look_section { // One component.
 typedef struct look_node { // One thing in the outline, with a copy of its name.
   uint64_t id;
   uint32_t parent, first, count; // Indices; the children of a node lie beside each other.
+  uint32_t shown;                // How many of its children are visible. They come first in look.order.
   bool visible;                  // It or something in it matches the filter.
   size_t name_at;
   ses_row row;
 } look_node;
+
+typedef struct look_entry { // One thing in the index of Pages.
+  uint32_t node;
+  int depth;
+  bool folded; // Its parts are listed on its own page.
+} look_entry;
 
 typedef struct look_place { // To find a node by its number.
   uint64_t id;
@@ -88,19 +95,54 @@ typedef struct look_block { // Text that lives until the next frame.
   _Alignas(16) char bytes[];
 } look_block;
 
-typedef enum look_do { // What buttons, menus and keys ask for.
+typedef enum look_do { // Everything a person can do here (actions.c, docs/design/actions.md).
   LOOK_DO_NONE = 0,
+  // Playing and the project.
   LOOK_DO_PLAY,
   LOOK_DO_PAUSE,
   LOOK_DO_STEP,
   LOOK_DO_UNDO,
   LOOK_DO_REDO,
   LOOK_DO_SAVE,
-  LOOK_DO_DELETE,
+  LOOK_DO_SCENES,
+  LOOK_DO_OPEN_SCENE, // The one in look.wanted_scene.
+  // What is chosen.
+  LOOK_DO_RENAME,
+  LOOK_DO_CUT,
+  LOOK_DO_COPY,
+  LOOK_DO_PASTE, // Index 1: to where the scene's menu was asked for.
   LOOK_DO_DUPLICATE,
+  LOOK_DO_DELETE,
+  LOOK_DO_SWITCH,
+  LOOK_DO_UP,
+  LOOK_DO_DOWN,
+  LOOK_DO_INTO,
+  LOOK_DO_OUT,
+  LOOK_DO_NUDGE, // An index into the arrow keys, plus four for the long way.
+  LOOK_DO_ALL,
+  LOOK_DO_NOTHING,
+  LOOK_DO_CHOOSE, // The thing in look.wanted.
+  // Adding, and what a thing is made of.
+  LOOK_DO_ADD,
+  LOOK_DO_ADD_INSIDE,
+  LOOK_DO_ADD_PART,
+  LOOK_DO_REMOVE_PART, // The section with the index.
+  LOOK_DO_OPEN_FILE,   // Of the section with the index, or else the first script's.
+  LOOK_DO_RESET,       // The property with the index.
+  // Looking.
   LOOK_DO_FRAME,
+  LOOK_DO_HOME,
   LOOK_DO_GRID,
-  LOOK_DO_MODE,    // Between 2D and 3D.
+  LOOK_DO_SNAP,
+  LOOK_DO_MODE, // Between 2D and 3D.
+  LOOK_DO_CLOSER,
+  LOOK_DO_FURTHER,
+  LOOK_DO_FULL_SIZE,
+  LOOK_DO_LIST,
+  LOOK_DO_FIND,
+  LOOK_DO_MENU,
+  LOOK_DO_WAY, // The arrangement with the index.
+  // Problems and tried values.
   LOOK_DO_PROBLEM, // The next one.
   LOOK_DO_GO,      // To the problem with the index.
   LOOK_DO_FIX,     // It.
@@ -108,9 +150,71 @@ typedef enum look_do { // What buttons, menus and keys ask for.
   LOOK_DO_DISCARD, // The same.
   LOOK_DO_KEEP_ALL,
   LOOK_DO_DISCARD_ALL,
-  LOOK_DO_RESET, // The property with the index.
-  LOOK_DO_CHOOSE // The thing in look.wanted.
+  LOOK_DO_COUNT
 } look_do;
+
+typedef struct look_key {
+  uint8_t mods;
+  uint32_t key; // 0: none.
+} look_key;
+
+typedef struct look_action {
+  const char *id;    // In docs/design/actions.md.
+  const char *words; // When there is nothing better to say. look_words has what fits this moment.
+  look_key keys[3];  // The first one is the one that is shown.
+  bool playing;      // It works while the game runs, too.
+} look_action;
+
+typedef enum look_list { // A list to choose from that opens at its button.
+  LOOK_NO_LIST = 0,
+  LOOK_LIST_ADD,
+  LOOK_LIST_PART,
+  LOOK_LIST_SCENES
+} look_list;
+
+typedef struct look_pick { // One line of such a list.
+  uint64_t key;
+  const char *label;
+  const char *note; // Muted, at its end. NULL: none.
+  const char *tip;
+  spfx_ui_icon icon;
+  spfx_texture picture; // Instead of the icon.
+  bool checked;
+} look_pick;
+
+typedef struct look_family { // The chosen things as places in the outline, for what moves all of them.
+  uint32_t parent;           // What they lie in, as an index into look.nodes. 0: the scene.
+  uint32_t first, last;      // The first and the last of them among its children.
+  size_t count;              // How many of them the outline has.
+  bool apart;                // They lie in different places.
+  bool off;                  // Each of them is switched off itself.
+} look_family;
+
+typedef struct look_renaming {
+  uint64_t node; // 0: nothing is being renamed.
+  bool in_list;  // In its row, not where the name leads the card, the table or the page.
+  bool fresh;    // Its field has yet to get the keyboard.
+  int waits;     // Builds until it has to have it.
+  bool done;     // The name is to be taken after this build,
+  bool by_key;   // because of Enter, so the keyboard goes back to where it was.
+  char name[512];
+} look_renaming;
+
+typedef struct look_placing { // Something that is about to be added.
+  char name[64];              // For ses_create. "": nothing.
+  char label[128];
+  ses_kind kind;
+  spfx_id file;
+  ses_item parent;
+  bool carried; // Out of the list with the button held: it lands where that is let go.
+} look_placing;
+
+typedef struct look_notice { // One sentence over the scene.
+  char text[320];
+  double until; // By look.clock. It keeps its words after that, to fade out with them.
+} look_notice;
+
+typedef enum look_menu { LOOK_NO_MENU = 0, LOOK_MENU_THING, LOOK_MENU_SCENE } look_menu;
 
 typedef struct look_card { // A floating panel's place.
   bool placed, moved;      // `moved`: by hand, so it stays.
@@ -174,19 +278,60 @@ struct look {
   look_do todo;
   size_t todo_index;
   ses_item wanted;
+  spfx_id wanted_scene;
+
+  // What is going on: a list or a menu that is asked for, a name that is typed, a thing without a place.
+  look_list list;       // To be opened by the next build.
+  spfx_rect list_at;    // Where its button was in the last build. It opens once that rests in view.
+  char pick_filter[64]; // What was typed into it.
+  ses_item add_to;      // What the thing to be added will lie in. Zero: the scene.
+  look_menu menu;       // To be opened by the next build,
+  spfx_vec2 menu_at;    // here, in points of the scene's box.
+  bool menu_pointed;    // A pointer asked for the scene's menu, so pasting goes there.
+  spfx_ui_id more;      // The "..." of the bar, which has the scene's menu.
+  struct {              // The menu of what is chosen, made once in a build.
+    spfx_ui_menu_item *item;
+    int count;
+  } thing_menu;
+  look_renaming renaming;
+  look_placing placing;
+  look_notice notice;
+  float notice_shown;      // 0 to 1, while it comes and goes.
+  char new_part[80];       // The component to be added after this build.
+  spfx_type had_parts[64]; // What there was before it.
+  size_t had_part_count;
+  bool looks_for_part;    // The one that is new gets opened,
+  spfx_type reveals_part; // and is scrolled into view.
+  bool find;              // The filter gets the keyboard with the next build.
+  bool finding;           // Pages: the filter shows.
+  bool listed;            // The keyboard is in the list of things.
+  spfx_ui_id outline;     // That list.
+  spfx_ui_id covers[8];   // What lies over the scene, so that nothing is added below it.
+  int cover_count;
   bool holding; // A value is being dragged or typed.
   uint64_t held;
   look_hsv picked; // The hue a grey was mixed from.
 
   // The outline.
+  look_family family;
   look_node *nodes; // The first one is the scene itself.
   look_place *by_id;
   size_t node_count, node_room;
   uint64_t nodes_version;
+  uint64_t matched; // The version and the filter that `visible`, `shown` and `order` belong to.
+  uint32_t *order;  // For every child its index, beside its siblings, the visible ones first.
+  size_t match_room;
+  size_t matches; // How often all of them were gone through. For tests.
   char *names;
   size_t names_used, names_room;
   spfx_ui_tree *tree;
+  uint32_t *scripted; // The nodes with a script or an event sheet.
+  size_t scripted_count, scripted_room;
   uint64_t revealed;
+  look_entry *entries; // The index of Pages,
+  size_t entry_count, entry_room;
+  uint64_t entries_for; // as it is for this outline, filter and choice.
+  size_t entry_chosen;  // Where in it the chosen thing is. entry_count: nowhere.
   uint64_t index_shows; // The same for the index of Pages.
   size_t index_place;   // Where in the list that was,
   bool index_seen;      // and whether it was in view.
@@ -199,6 +344,12 @@ struct look {
   spfx_rect scene; // Points.
   ses_grab grab;
   bool scene_held, over_scene;
+  bool turning;          // It is held by the right button,
+  bool as_right;         // which may be the left one with Ctrl held, on a Mac,
+  spfx_vec2 turned_from; // and went down here, in pixels,
+  ses_item turned_on;    // on this. Zero: on nothing that lights up.
+  float snap_step;       // The last one, for when snapping is switched on again.
+  float low;             // Points of the scene's lower edge that panels lie over.
   double pressed_at;
   spfx_vec2 pressed_pixel;
   int clicks;
@@ -208,7 +359,7 @@ struct look {
   // The arrangements' own.
   float side[LOOK_WAYS][2]; // Widths that a divider changes.
   float strip;              // Height of the open list of problems.
-  bool strip_open, outline_open, all_open, all_lively, adding;
+  bool strip_open, outline_open, all_open, all_lively;
   look_card card;
   uint64_t card_for;
   spfx_vec2 card_size;
@@ -261,27 +412,130 @@ bool look_file_gone(look *l, const look_prop *p);
 void look_plain_value(look *l, const char *text, const spfx_ui_box *box);
 void look_color(look *l, const look_prop *p, look_shape shape);
 
-// ---- Components (parts.c, outline.c, scene.c) ----
+// ---- What can be done (actions.c, act.c) ----
 
+const look_action *look_action_of(look_do what);
+// What it is called right now: "Undo: Move Fox", "Bring Fox into view".
+const char *look_words(look *l, look_do what);
+// The keys for it as this system writes them, or NULL.
+const char *look_chord(look *l, look_do what);
+// For a tooltip: `name` and the keys for it, or why it can't be done now.
+const char *look_tip(look *l, look_do what, const char *name);
+// `why`, which may be NULL, gets the reason in words if it can't be done now.
+bool look_can(const look *l, look_do what, const char **why);
 // Remembers it for after the build, so that nothing changes under the rows that are still to come.
 void look_ask(look *l, look_do what, size_t index);
 void look_act(look *l); // Does it.
-bool look_can(const look *l, look_do what);
 void look_keys(look *l);
+// The sentence over the scene, for what a person couldn't know otherwise. It goes by itself.
+void look_say(look *l, const char *format, ...) SPFX_PRINTF(2, 3);
+// A name for a menu's line or a sentence, cut if it is long.
+const char *look_short(look *l, const char *name);
+// The script or sheet to open for a thing: that of the section, or of the first one with a script. Zero:
+// none.
+spfx_id look_script_file(const look *l, size_t section);
+const char *look_file_name(look *l, spfx_id file); // "player.luau"
+
+// ---- Order (order.c) ----
+
+void look_family_read(look *l);
+// Where the chosen things would go. False, with the reason, if they can't.
+bool look_order(const look *l, look_do what, ses_item *parent, ses_item *after, const char **why);
+void look_reorder(look *l, look_do what);
+// For the outline's tree.
+bool look_can_move(void *user, const uint64_t *nodes, int64_t count, uint64_t parent, uint64_t after);
+void look_move(void *user, const uint64_t *nodes, int64_t count, uint64_t parent, uint64_t after);
+
+// ---- Menus (menu.c) ----
+
+// Gives the box the menu of what is chosen. The box chooses its thing itself on a secondary click. True in
+// the build where something was chosen from it.
+bool look_thing_menu(look *l, spfx_ui_id target);
+// The "..." of a thing's name, of a component, and of the arrangement's bar.
+void look_thing_more(look *l);
+void look_part_more(look *l, size_t section);
+void look_scene_more(look *l);
+// Where the scene's own menus hang: at the pointer or at what is chosen. Inside the scene's box.
+void look_menu_spot(look *l);
+// The first thing that lights up under the pointer. False if there is none.
+bool look_pointed(look *l, ses_item *out);
+
+// ---- Lists to choose from (pick.c, place.c, part.c, scenes.c) ----
+
+// A line that is being dragged out of a list. In the build where it is let go, `held` is false.
+typedef struct look_carry {
+  bool on, held;
+  size_t line;
+} look_carry;
+
+typedef struct look_pick_desc {
+  const char *name;
+  bool open;                                 // From this build on. Its button has to be the box built last.
+  bool hidden;                               // Something is being dragged out of it.
+  size_t (*lines)(look *l, look_pick **out); // Only called while it is open.
+  const char *above, *below;                 // Muted lines around it. NULL: none.
+  const char *empty;                         // Instead of the lines, if there are none.
+  look_do last;                              // A button at its end.
+  look_carry *carry;                         // NULL: its lines can't be dragged.
+} look_pick_desc;
+
+// Returns the line that was chosen, or -1. The list is closed then.
+// Behind a button: whether its list opens now. The button has to be in view first, or the list would hang
+// from a place that nobody sees.
+bool look_list_opens(look *l, look_list list);
+int64_t look_pick_list(look *l, const look_pick_desc *desc);
+// Whether the filter is somewhere in the name, whatever the case. An empty one is in all.
+bool look_matches(const char *name, const char *filter);
+
+void look_add_button(look *l);
+void look_place_start(look *l, const ses_new *what, bool carried);
+void look_place_stop(look *l);
+// Adds it there, in window pixels. NULL: in the middle of the view.
+void look_place_down(look *l, const spfx_vec2 *pixel, bool again);
+// Whether something that is let go here, in window pixels, lands in the scene.
+bool look_place_free(const look *l, spfx_vec2 pixel);
+void look_cover(look *l); // The box built last lies over the scene.
+
+void look_add_part(look *l, uint16_t style);  // "Add a component", with its list.
+void look_part_act(look *l);                  // Adds what was chosen there.
+void look_part_find(look *l);                 // Once everything is read: opens what is new.
+void look_part_seen(look *l, spfx_type type); // Behind a section: scrolls to it if it is that one.
+void look_scene_name(look *l, float most);    // The name of the scene, with the list of scenes.
+void look_unsaved_dot(look *l);               // Behind it. Nothing if everything is saved.
+
+// ---- Names (name.c) ----
+
+void look_rename(look *l);
+void look_rename_stop(look *l, bool by_key);
+void look_rename_act(look *l); // Takes the new name, after the build.
+// The name of what is chosen, where it leads the card, the table or the page, and the free room behind it in
+// that row. A click on it renames; what else the pointer does with it is for the caller.
+spfx_ui_signal look_name(look *l, uint16_t style, bool leads_page);
+// Whether the node's name is a field in its row now. Then look_name_field builds it.
+bool look_renames(const look *l, uint64_t node);
+void look_name_field(look *l, const spfx_ui_box *box);
+// The next thing around this one that is switched off itself, or NULL.
+const look_node *look_off_above(const look *l, const look_node *n);
+// Behind a name: "Off", as a button that switches it on, or why it is off all the same.
+void look_off_word(look *l);
+
+// ---- Components (parts.c, outline.c, scene.c, hand.c) ----
 
 void look_space(look *l); // Takes up what is left.
 void look_gap(look *l, float points);
 // At the lower edge of a STACK over a list that goes on below: its end fades into the surface.
 void look_goes_on(look *l);
+// `name` NULL: what the action is called now.
 bool look_icon_button(look *l, spfx_ui_icon icon, const char *name, look_do what, bool on);
 // Play or Stop, Pause and Step. With `all`, the last two are there while editing as well, disabled.
 void look_transport(look *l, bool all, bool words);
 void look_zoom(look *l);
 void look_history(look *l); // Undo and redo.
+// The magnet and the size of its steps. `always`: also while it is off, disabled.
+void look_snap(look *l, bool always);
+void look_snap_switch(look *l);
 // For when nothing is selected: a link to the thing a person plays.
 void look_start_with(look *l);
-// The keys for it as this system writes them, or NULL.
-const char *look_chord(look *l, look_do what);
 
 // "Jump height 2.5 → 3.4", Keep, Discard.
 void look_change(look *l, size_t index, bool name);
@@ -297,8 +551,12 @@ const look_node *look_node_of(const look *l, uint64_t id);
 // The thing to light up in a list because the pointer is on it in the scene, or 0.
 uint64_t look_lit(const look *l);
 uint64_t look_node_id(ses_item item);
-// The things that can be added, as a menu at the button built last.
-void look_add_menu(look *l, const char *name);
+// Goes through the outline only if it or the filter changed since the last time.
+void look_match(look *l);
+// The visible children of a node, `shown` of them.
+const look_node *look_child(const look *l, const look_node *n, uint32_t index);
+// The eye of something that is switched off itself, in a list. It switches it on.
+void look_off_eye(look *l, const look_node *n, float width);
 
 // The hole in the panels where the scene shows, with outlines, handles and trails drawn over it.
 void look_scene(look *l, const spfx_ui_box *box);
@@ -314,6 +572,13 @@ typedef struct look_line {
 // of the view would frame the view. Writes at most `count` lines and returns how many.
 int look_outline_lines(const ses_outline_point *point, size_t count, look_line *line);
 void look_scene_event(look *l, const spfx_event *event);
+bool look_inside_scene(const look *l, spfx_vec2 pixel);
+// Whether it fills the view, like a sky. It is always under the pointer, so it isn't lit up.
+bool look_backdrop(const look *l, const ses_outline_shape *shape, float pixels_per_point);
+float look_pixels_per_point(const look *l);
+bool look_command_held(const look *l); // Cmd on macOS, Ctrl elsewhere.
+// Whether the lines of the steps show, because something is moved or placed along them.
+bool look_steps_show(const look *l);
 spfx_rect look_scene_pixels(const look *l);
 // The part of the scene the selected things cover, in points. False: nothing is selected or it isn't in view.
 bool look_chosen_rect(look *l, spfx_rect *out);
@@ -332,6 +597,8 @@ void look_form(look *l, bool few);
 // Whether look_form shows this tried value, with its own way out below it.
 bool look_form_shows_tried(const look *l, bool few, size_t change);
 void look_section_name(look *l, const look_section *s);
+// At the end of that name: opening its file, and the "..." of a component.
+void look_section_ways(look *l, const look_section *s);
 // The mark before a value that was set by hand; a click takes it back to its default.
 void look_set_mark(look *l, size_t prop);
 

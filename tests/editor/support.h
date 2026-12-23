@@ -42,6 +42,8 @@ void desk_down(desk *d);
 void desk_up(desk *d);
 void desk_click(desk *d, float x, float y);
 void desk_drag(desk *d, float x0, float y0, float x1, float y1); // In several moves.
+void desk_right_click(desk *d, float x, float y);
+void desk_right_drag(desk *d, float x0, float y0, float x1, float y1);
 void desk_wheel(desk *d, float x, float y);
 void desk_key(desk *d, uint8_t mods, uint32_t key); // SPFX_UI_KEY_*, or a character.
 void desk_hold(desk *d, spfx_key key, bool down);   // For the game.
@@ -71,6 +73,17 @@ void desk_select(desk *d, const char *name);
 // Whether any box has this text or value.
 bool desk_shows(desk *d, const char *text);
 void desk_dump(desk *d); // Every box, to stderr.
+// Presses the first key of an action, as a person who knows it by heart.
+void desk_do(desk *d, look_do what);
+// The name of what is chosen. "" unless it is one thing.
+const char *desk_chosen(desk *d);
+size_t desk_things(desk *d); // How many the scene has.
+// The name of what the thing with this name lies in. "" for the scene itself.
+const char *desk_parent(desk *d, const char *name);
+int desk_place_in_order(desk *d, const char *name); // Among its neighbours, from 0.
+ses_row desk_row(desk *d, const char *name);
+// Fails the test unless this sentence is in the notice line, and then waits until that has gone.
+void desk_check_says(desk *d, const char *text);
 
 // What the stories have in common. The sample's scene must be open.
 #define JUMP "script.fox.jump_height"

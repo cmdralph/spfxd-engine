@@ -324,5 +324,6 @@ void look_read(look *l) {
              : l->chosen_row.name && l->chosen_row.name[0] ? l->chosen_row.name
                                                            : kind;
   read_properties(l);
+  look_part_find(l);
   look_outline_read(l);
 }

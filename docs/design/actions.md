@@ -67,10 +67,10 @@ first."** goes before every other reason, and the actions marked ▶ also work w
 | `closer` | Closer | ⌘+ | Ctrl++ | |
 | `further` | Further away | ⌘- | Ctrl+- | |
 | `full-size` | Full size | ⌘0 | Ctrl+0 | |
-| `list` | The list of things | O | O | |
+| `outline` | The list of things | O | O | |
 | `find` | Find a thing | ⌘F | Ctrl+F | |
 | `menu` | Everything you can do | ⌃↩, ⇧F10, Menu | Menu, Shift+F10 | |
-| `way` ▶ | Canvas, Workbench, Pages | ⌘1, ⌘2, ⌘3 | Ctrl+1, 2, 3 | |
+| `way` ▶ | Arrangement: Canvas, Workbench, Pages | ⌘1, ⌘2, ⌘3 | Ctrl+1, Ctrl+2, Ctrl+3 | |
 
 ### Problems and tried values
 

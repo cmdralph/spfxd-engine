@@ -82,6 +82,27 @@ static bool is_place(const look *l, const look_section *s) {
   return !strncmp(l->props[s->first].p.key, "transform.", 10);
 }
 
+void look_section_ways(look *l, const look_section *s) {
+  if (is_place(l, s)) return; // Everything has one.
+  size_t at = (size_t)(s - l->sections);
+  if (s->script) {
+    spfx_id file = look_script_file(l, at);
+    const char *name = look_text(l, "Open %s", look_file_name(l, file));
+    if (file.value && spfx_ui_button(l->ui, NULL,
+                                     &(spfx_ui_box){.id = "open file",
+                                                    .label = name,
+                                                    .tip = look_tip(l, LOOK_DO_OPEN_FILE, name),
+                                                    .icon = SPFX_UI_ICON_OUTSIDE,
+                                                    .style = SPFX_UI_STYLE_QUIET,
+                                                    .width = LOOK_TOKEN(CONTROL_H),
+                                                    .justify = SPFX_UI_CENTER,
+                                                    .text_align = SPFX_UI_CENTER,
+                                                    .pad_x = SPFX_UI_PT(1)}))
+      look_ask(l, LOOK_DO_OPEN_FILE, at);
+  }
+  look_part_more(l, at);
+}
+
 void look_section_name(look *l, const look_section *s) {
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "name",
                                       .label = s->name,
@@ -90,9 +111,9 @@ void look_section_name(look *l, const look_section *s) {
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,
                                       .gap = LOOK_TOKEN(SPACE_XS),
-                                      .pad_x = SPFX_UI_PT(14),
                                       .width = SPFX_UI_GROW,
                                       .height = LOOK_TOKEN(ROW_H)});
+  look_gap(l, 10); // With the gap behind it, where the labels begin.
   const char *name = s->name;
   if (s->script) { // It often has the thing's own name, so it says what it is.
     name = look_text(l, "%s script", s->name);
@@ -102,6 +123,9 @@ void look_section_name(look *l, const look_section *s) {
                                        .role = SPFX_UI_ROLE_HIDDEN});
   }
   spfx_ui_label(l->ui, name, &(spfx_ui_box){.id = "title", .style = l->classes[LOOK_STRONG]});
+  look_space(l);
+  look_section_ways(l, s);
+  if (l->way == LOOK_BENCH) look_gap(l, 8); // Below the "..." of the thing itself.
   spfx_ui_end(l->ui);
 }
 
@@ -109,6 +133,11 @@ void look_section_name(look *l, const look_section *s) {
 static void closed_name(look *l, const look_section *s) {
   size_t set = 0;
   for (size_t p = s->first; p < s->first + s->count; p++) set += l->props[p].set;
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "name",
+                                      .role = SPFX_UI_ROLE_GROUP,
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .width = SPFX_UI_GROW});
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "open",
                                       .label = s->name,
                                       .role = SPFX_UI_ROLE_BUTTON,
@@ -129,6 +158,8 @@ static void closed_name(look *l, const look_section *s) {
                   &(spfx_ui_box){.id = "set", .style = l->classes[LOOK_SMALL], .pad_x = LOOK_TOKEN(SPACE_S)});
   spfx_ui_end(l->ui);
   if (spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui)).activated) look_open_section(l, s->type, !s->open);
+  if (s->open) look_section_ways(l, s);
+  spfx_ui_end(l->ui);
 }
 
 static bool is_main(const look *l, const look_section *s) {
@@ -172,5 +203,6 @@ void look_form(look *l, bool few) {
     for (size_t p = s->first; p < s->first + s->count; p++)
       if (shows(l, s, p, few)) look_form_row(l, p);
     spfx_ui_end(l->ui);
+    look_part_seen(l, s->type);
   }
 }

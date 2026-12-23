@@ -157,12 +157,21 @@ static void section(look *l, const look_section *s) {
   if (!shown) return;
   part_begin(l, "section", s->type);
   bool place = !strncmp(l->props[s->first].p.key, "transform.", 10);
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "name",
+                                      .role = SPFX_UI_ROLE_GROUP,
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .width = SPFX_UI_GROW});
   heading(l, place       ? (l->chosen_count > 1 ? "Where they are" : "Where it is")
              : s->script ? look_text(l, "What %s does", s->name)
                          : s->name);
+  look_space(l);
+  look_section_ways(l, s);
+  spfx_ui_end(l->ui);
   for (size_t p = s->first; p < s->first + s->count; p++)
     if (look_shown(l, s, &l->props[p])) line(l, &l->props[p]);
   spfx_ui_end(l->ui);
+  look_part_seen(l, s->type);
 }
 
 // The things in the selected one, as links.
@@ -190,15 +199,13 @@ static void inside(look *l) {
 
 // What has a script or an event sheet, because that is where a game happens.
 static void lively(look *l) {
-  size_t count = 0, shown = 0;
-  for (size_t i = 1; i < l->node_count; i++) count += l->nodes[i].row.scripted;
+  size_t count = l->scripted_count, shown = 0;
   if (!count) return;
   part_begin(l, "lively", 0);
   heading(l, "What has a script");
   sentence_begin(l, "parts", "What has a script");
-  for (size_t i = 1; i < l->node_count && (shown < MOST_LIVELY || l->all_lively); i++) {
-    const look_node *n = &l->nodes[i];
-    if (!n->row.scripted) continue;
+  while (shown < count && (shown < MOST_LIVELY || l->all_lively)) {
+    const look_node *n = &l->nodes[l->scripted[shown]];
     if (spfx_ui_button(l->ui, n->row.name,
                        &(spfx_ui_box){.id = "part", .key = n->id, .style = SPFX_UI_STYLE_LINK})) {
       l->wanted = n->row.item;
@@ -232,6 +239,43 @@ static void key_line(look *l, look_do what, const char *does) {
   spfx_ui_end(l->ui);
 }
 
+#define NAME_H      42.0f // The name's own height, so that nothing moves when it becomes a field.
+#define MOST_AROUND 6     // Things around it that are named.
+
+// The scene, and from there on down to what the page is about: always a way back.
+static void where_it_lies(look *l) {
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "where", .layout = SPFX_UI_STACK, .width = SPFX_UI_GROW});
+  spfx_ui_begin(l->ui,
+                &(spfx_ui_box){.id = "line",
+                               .label = "Where it lies",
+                               .role = SPFX_UI_ROLE_GROUP,
+                               .layout = SPFX_UI_ROW,
+                               .align = SPFX_UI_CENTER,
+                               .gap = LOOK_TOKEN(SPACE_XS),
+                               .offset = {-8, 0}}); // So that the first word begins where the text does.
+  look_scene_name(l, 200);
+  look_unsaved_dot(l);
+  const look_node *n = l->chosen_count == 1 ? look_node_of(l, look_node_id(l->chosen)) : NULL;
+  const look_node *around[MOST_AROUND];
+  int count = 0;
+  for (uint32_t i = n ? n->parent : 0; i && count < MOST_AROUND; i = l->nodes[i].parent)
+    around[count++] = &l->nodes[i];
+  while (count-- > 0) {
+    spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "in",
+                                       .icon = SPFX_UI_ICON_CHEVRON_RIGHT,
+                                       .style = SPFX_UI_STYLE_MUTED,
+                                       .role = SPFX_UI_ROLE_HIDDEN});
+    if (spfx_ui_button(
+            l->ui, around[count]->row.name,
+            &(spfx_ui_box){.id = "part", .key = around[count]->id, .style = SPFX_UI_STYLE_QUIET})) {
+      l->wanted = around[count]->row.item;
+      look_ask(l, LOOK_DO_CHOOSE, 0);
+    }
+  }
+  spfx_ui_end(l->ui);
+  spfx_ui_end(l->ui);
+}
+
 static void page(look *l, bool below) {
   uint64_t about = look_node_id(l->chosen) + l->chosen_count + 1; // Another thing's page starts at its top.
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "page",
@@ -247,12 +291,18 @@ static void page(look *l, bool below) {
                                       .width = {.kind = SPFX_UI_SIZE_GROW, .value = 1, .max = TEXT_W},
                                       .gap = LOOK_TOKEN(SPACE_XL)});
   part_begin(l, "top", 0);
-  spfx_ui_label(l->ui, l->title,
-                &(spfx_ui_box){.id = "name",
-                               .role = SPFX_UI_ROLE_HEADING,
-                               .style = l->classes[LOOK_NAME],
-                               .width = SPFX_UI_GROW,
-                               .flags = SPFX_UI_WRAP});
+  where_it_lies(l);
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "title",
+                                      .role = SPFX_UI_ROLE_GROUP,
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .gap = LOOK_TOKEN(SPACE_S),
+                                      .width = SPFX_UI_GROW,
+                                      .height = {.kind = SPFX_UI_SIZE_FIT, .min = NAME_H}});
+  look_name(l, l->classes[LOOK_NAME], true);
+  look_off_word(l);
+  if (l->chosen_count) look_thing_more(l);
+  spfx_ui_end(l->ui);
   spfx_ui_label(
       l->ui, what_it_is(l),
       &(spfx_ui_box){
@@ -275,6 +325,7 @@ static void page(look *l, bool below) {
   }
   for (size_t i = 0; i < l->section_count; i++) section(l, &l->sections[i]);
   inside(l);
+  if (l->chosen_count && l->play == SES_EDITING) look_add_part(l, SPFX_UI_STYLE_LINK);
   if (l->prop_count) {
     if (spfx_ui_button(l->ui, l->all_open ? "Hide everything else" : "Everything else",
                        &(spfx_ui_box){.id = "all", .style = SPFX_UI_STYLE_LINK}))
@@ -326,22 +377,19 @@ static void controls(look *l, float width) {
                                l->trouble_count),
                      &(spfx_ui_box){.id = "problems",
                                     .label = look_text(l, "%zu problems", l->trouble_count),
-                                    .tip = "Show the next problem  F8",
+                                    .tip = look_tip(l, LOOK_DO_PROBLEM, "Show the next problem"),
                                     .icon = SPFX_UI_ICON_PROBLEM,
                                     .style = SPFX_UI_STYLE_QUIET}))
     look_ask(l, LOOK_DO_PROBLEM, 0);
-  if (roomy || !(playing || tight)) { // Neither does anything while the game runs.
-    look_history(l);
-    look_zoom(l);
+  if (!playing) { // None of them does anything while the game runs.
+    look_add_button(l);
+    if (!tight) look_history(l);
+    if (!tight) look_snap(l, false);
+    if (roomy) look_zoom(l);
+    look_scene_more(l);
   }
   spfx_ui_end(l->ui);
 }
-
-typedef struct entry {
-  const look_node *node;
-  int depth;
-  bool folded; // Its parts are listed on its own page.
-} entry;
 
 #define MANY 6
 
@@ -356,21 +404,42 @@ static bool is_heap(const look *l, const look_node *n) {
   return true;
 }
 
-static void collect(const look *l, const look_node *n, int depth, entry *out, size_t *count) {
-  for (uint32_t i = 0; i < n->count; i++) {
-    const look_node *child = &l->nodes[n->first + i];
-    bool folded = is_heap(l, child);
-    out[(*count)++] = (entry){child, depth, folded};
-    if (!folded) collect(l, child, depth + 1, out, count);
+static void collect(look *l, const look_node *n, int depth) {
+  for (uint32_t i = 0; i < n->shown; i++) {
+    const look_node *child = look_child(l, n, i);
+    bool found = l->filter[0], folded = !found && is_heap(l, child);
+    // What was looked for stands alone, without what it lies in.
+    if (!found || look_matches(child->row.name, l->filter))
+      l->entries[l->entry_count++] =
+          (look_entry){.node = (uint32_t)(child - l->nodes), .depth = found ? 0 : depth, .folded = folded};
+    if (!folded) collect(l, child, depth + 1);
   }
 }
 
-static bool index_entry(look *l, const entry *e, uint64_t lit, float width) {
-  const ses_row *row = &e->node->row;
+// Only when the outline, the filter or what is chosen changed: there may be thousands.
+static void read_entries(look *l) {
+  uint64_t now = (l->matched * 31 + look_node_id(l->chosen)) * 31 + l->chosen_count + 1;
+  if (now == l->entries_for) return;
+  l->entries_for = now;
+  if (l->entry_room < l->node_count) {
+    l->entry_room = l->node_room;
+    l->entries = look_grow(l->entries, l->entry_room, sizeof(*l->entries));
+  }
+  l->entry_count = 0;
+  collect(l, l->nodes, 0);
+  uint64_t chosen = l->chosen_count ? look_node_id(l->chosen) : 0;
+  l->entry_chosen = l->entry_count;
+  for (size_t i = 0; chosen && i < l->entry_count; i++)
+    if (l->nodes[l->entries[i].node].id == chosen) l->entry_chosen = i;
+}
+
+static bool index_entry(look *l, const look_entry *e, uint64_t lit, float width) {
+  const look_node *node = &l->nodes[e->node];
+  const ses_row *row = &node->row;
   bool chosen = ses_selected(l->ses, row->item);
-  look_class style = chosen ? LOOK_ROW_CHOSEN : lit == e->node->id ? LOOK_ROW_HOVERED : LOOK_ROW;
+  look_class style = chosen ? LOOK_ROW_CHOSEN : lit == node->id ? LOOK_ROW_HOVERED : LOOK_ROW;
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "thing",
-                                      .key = e->node->id,
+                                      .key = node->id,
                                       .label = row->name,
                                       .role = SPFX_UI_ROLE_LIST_ITEM,
                                       .layout = SPFX_UI_ROW,
@@ -387,11 +456,17 @@ static bool index_entry(look *l, const entry *e, uint64_t lit, float width) {
                                      .icon = (uint8_t)look_kind_icon(row->kind),
                                      .style = SPFX_UI_STYLE_MUTED,
                                      .role = SPFX_UI_ROLE_HIDDEN});
-  spfx_ui_label(
-      l->ui, row->name,
-      &(spfx_ui_box){.id = "name", .width = SPFX_UI_GROW, .style = row->active ? 0 : SPFX_UI_STYLE_MUTED});
+  if (look_renames(l, node->id))
+    look_name_field(l, &(spfx_ui_box){.width = SPFX_UI_GROW});
+  else
+    spfx_ui_label(l->ui, row->name,
+                  &(spfx_ui_box){.id = "name",
+                                 .width = SPFX_UI_GROW,
+                                 .tip = strlen(row->name) > 18 ? row->name : NULL,
+                                 .style = row->active ? 0 : SPFX_UI_STYLE_MUTED});
+  if (row->off) look_off_eye(l, node, 20);
   if (e->folded)
-    spfx_ui_label(l->ui, look_text(l, "%u parts", e->node->count),
+    spfx_ui_label(l->ui, look_text(l, "%u parts", node->count),
                   &(spfx_ui_box){.id = "parts", .style = l->classes[LOOK_SMALL]});
   if (row->problems)
     spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "problem",
@@ -399,18 +474,26 @@ static bool index_entry(look *l, const entry *e, uint64_t lit, float width) {
                                        .label = "Has a problem",
                                        .style = l->classes[LOOK_ALARM]});
   spfx_ui_end(l->ui);
-  spfx_ui_signal s = spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui));
+  spfx_ui_id id = spfx_ui_last_id(l->ui);
+  spfx_ui_signal s = spfx_ui_get_signal(l->ui, id);
   if (s.activated) {
     l->wanted = row->item;
+    look_place_stop(l);
     look_ask(l, LOOK_DO_CHOOSE, 0);
   }
+  if (s.context && !chosen) { // A menu is about what is chosen.
+    ses_select_item(l->ses, row->item, SES_SELECT_ONLY);
+    spfx_ui_invalidate(l->ui, l->screen);
+  }
+  if (s.focused) l->listed = true;
+  if (look_thing_menu(l, id)) l->listed = true; // So a name is changed here.
   return s.hovered;
 }
 
 static void things(look *l, float width, float height) {
-  entry *all = look_keep(l, l->node_count * sizeof(*all));
-  size_t count = 0;
-  collect(l, l->nodes, 0, all, &count);
+  read_entries(l);
+  const look_entry *all = l->entries;
+  size_t count = l->entry_count;
   size_t columns = (size_t)fmaxf(1, floorf((width - 32) / COLUMN_W)), rows = (count + columns - 1) / columns;
   // Between the columns, and at both ends that of the list and that of its rows.
   float space = spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S);
@@ -419,6 +502,15 @@ static void things(look *l, float width, float height) {
   ses_item under = {0};
   int64_t row;
   int64_t top = 0; // The first row that is wholly in view.
+  if (l->finding) {
+    spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "find",
+                                        .style = l->classes[LOOK_SIDE],
+                                        .pad_x = LOOK_TOKEN(SPACE_L),
+                                        .pad_y = LOOK_TOKEN(SPACE_XS),
+                                        .width = SPFX_UI_GROW});
+    look_filter(l);
+    spfx_ui_end(l->ui);
+  }
   spfx_ui_id last = {0}, *ids = look_keep(l, (rows + 1) * sizeof(*ids));
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "index",
                                       .style = l->classes[LOOK_SIDE],
@@ -434,6 +526,8 @@ static void things(look *l, float width, float height) {
                                                   .height = SPFX_UI_GROW,
                                                   .pad_x = LOOK_TOKEN(SPACE_S)}});
   while (spfx_ui_list_next(l->ui, &row)) {
+    // The rows are only there to hold the columns, so the keyboard goes on to the first thing in one.
+    bool forward = spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui)).focused;
     spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "row",
                                         .layout = SPFX_UI_ROW,
                                         .gap = LOOK_TOKEN(SPACE_S),
@@ -445,7 +539,8 @@ static void things(look *l, float width, float height) {
         spfx_ui_leaf(l->ui,
                      &(spfx_ui_box){.id = "none", .width = SPFX_UI_PT(each), .role = SPFX_UI_ROLE_HIDDEN});
       else if (index_entry(l, &all[at], lit, each))
-        under = all[at].node->row.item;
+        under = l->nodes[all[at].node].row.item;
+      if (forward && !c) spfx_ui_focus(l->ui, spfx_ui_last_id(l->ui));
     }
     spfx_ui_end(l->ui);
     ids[row] = spfx_ui_last_id(l->ui);
@@ -454,17 +549,18 @@ static void things(look *l, float width, float height) {
   spfx_ui_list_end(l->ui);
   // What was chosen in the scene is found in the index without looking for it.
   spfx_ui_id list = spfx_ui_last_id(l->ui);
+  l->outline = list;
   spfx_rect box = spfx_ui_rect_of(l->ui, list), end = spfx_ui_rect_of(l->ui, last);
   while (top < (int64_t)rows && (!ids[top].id || spfx_ui_rect_of(l->ui, ids[top]).y < box.y)) top++;
-  uint64_t chosen = l->chosen_count ? look_node_id(l->chosen) : 0, shows = 0;
-  for (size_t i = 0; chosen && i < count; i++) {
-    if (all[i].node->id != chosen) continue;
-    shows = chosen;
+  uint64_t shows = 0;
+  size_t i = l->entry_chosen;
+  if (i < count) {
+    shows = look_node_id(l->chosen);
     int64_t at = (int64_t)(i % rows),
             below = at + FADE_ROWS < (int64_t)rows ? at + FADE_ROWS : (int64_t)rows - 1;
     size_t place = (i * 31 + rows) * 31 + columns; // It moves when others come and go.
     // Whoever has scrolled to something else isn't pulled back by a game that makes things all the time.
-    if (chosen != l->index_shows || (place != l->index_place && l->index_seen)) {
+    if (shows != l->index_shows || (place != l->index_place && l->index_seen)) {
       l->index_settles = 2;
       l->index_seen = true;
       // One that is further down comes up as far as the fade reaches, or it would look switched off there.
@@ -474,7 +570,6 @@ static void things(look *l, float width, float height) {
       l->index_seen = ids[at].id && r.y >= box.y - 1 && r.y + r.h <= box.y + box.h + 1;
     }
     l->index_place = place;
-    break;
   }
   l->index_shows = shows;
   // The list scrolls with the next frame, and only the one after it can tell where the end is.

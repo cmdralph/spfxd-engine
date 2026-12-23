@@ -5,7 +5,7 @@
 #define MARGIN    16.0f
 #define PILL_H    40.0f
 #define PILL_PLAY 120.0f // The same while playing, when only "Playing a copy" and the problems are beside it.
-#define PILL_SIDE 248.0f // Both halves of the pill are as wide, so that Play stands in the window's middle.
+#define PILL_SIDE 256.0f // Both halves of the pill are as wide, so that Play stands in the window's middle.
 #define CLEAR     12.0f  // Between the card and the outline of what it is about.
 #define LEAST     360.0f // A card that is lower than this shows too little of what it is for.
 #define CARD_W    304.0f
@@ -41,18 +41,13 @@ static void pill(look *l) {
                                       .gap = LOOK_TOKEN(SPACE_XS),
                                       .width = SPFX_UI_PT(editing ? PILL_SIDE : PILL_PLAY)});
   if (editing) {
-    if (spfx_ui_button(l->ui, ses_scene_name(l->ses),
-                       &(spfx_ui_box){.id = "outline",
-                                      .label = look_text(l, "Outline of %s", ses_scene_name(l->ses)),
-                                      .tip = "What is in this scene  O",
-                                      .icon = SPFX_UI_ICON_OUTLINE,
-                                      .style = SPFX_UI_STYLE_QUIET,
-                                      .width = {.kind = SPFX_UI_SIZE_FIT, .max = 104}}))
-      l->outline_open = !l->outline_open;
-    if (look_icon_button(l, SPFX_UI_ICON_PLUS, "Add something", LOOK_DO_NONE, false))
-      spfx_ui_popup_open(l->ui, "add");
-    look_add_menu(l, "add");
+    look_icon_button(l, SPFX_UI_ICON_OUTLINE, NULL, LOOK_DO_LIST, l->outline_open);
+    look_scene_name(l, 104);
+    look_unsaved_dot(l);
+    look_space(l);
+    look_add_button(l);
     look_history(l);
+    look_gap(l, 4); // As much as there is on its other side.
   } else {
     look_gap(l, 4);
     spfx_ui_label(l->ui, "Playing a copy", &(spfx_ui_box){.id = "copy", .style = SPFX_UI_STYLE_MUTED});
@@ -71,17 +66,21 @@ static void pill(look *l) {
       spfx_ui_button(l->ui, look_text(l, "%zu", l->trouble_count),
                      &(spfx_ui_box){.id = "problems",
                                     .label = look_text(l, "%zu problems", l->trouble_count),
-                                    .tip = "Show the next problem  F8",
+                                    .tip = look_tip(l, LOOK_DO_PROBLEM, "Show the next problem"),
                                     .icon = SPFX_UI_ICON_PROBLEM,
                                     .style = SPFX_UI_STYLE_QUIET}))
     look_ask(l, LOOK_DO_PROBLEM, 0);
   look_space(l);
   if (editing) {
-    look_icon_button(l, SPFX_UI_ICON_GRID, "Grid", LOOK_DO_GRID, l->grid);
+    look_snap(l, false);
+    look_icon_button(l, SPFX_UI_ICON_GRID, NULL, LOOK_DO_GRID, l->grid);
     look_zoom(l);
+    look_scene_more(l);
   }
   spfx_ui_end(l->ui);
   spfx_ui_end(l->ui);
+  look_cover(l);
+  l->low = MARGIN + PILL_H;
 }
 
 // ---- Tried values ----
@@ -123,17 +122,19 @@ static void changes(look *l) {
   if (!folded || l->strip_open)
     for (size_t i = 0; i < count; i++) look_change(l, rest[i], true);
   spfx_ui_end(l->ui);
+  look_cover(l);
+  l->low = fmaxf(l->low, MARGIN + PILL_H + 8 + spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui)).h);
 }
 
 // ---- The outline ----
 
-static size_t open_rows(const look *l, const look_node *n) {
+// How many rows show below a node, or `most` if there are more, so that a large scene isn't counted.
+static size_t open_rows(const look *l, const look_node *n, size_t most) {
   size_t rows = 0;
-  for (uint32_t i = 0; i < n->count; i++) {
-    const look_node *child = &l->nodes[n->first + i];
-    if (!child->visible) continue;
+  for (uint32_t i = 0; i < n->shown && rows < most; i++) {
+    const look_node *child = look_child(l, n, i);
     rows++;
-    if (child->count && spfx_ui_tree_is_open(l->tree, child->id)) rows += open_rows(l, child);
+    if (child->shown && spfx_ui_tree_is_open(l->tree, child->id)) rows += open_rows(l, child, most - rows);
   }
   return rows;
 }
@@ -141,7 +142,8 @@ static size_t open_rows(const look *l, const look_node *n) {
 static void outline(look *l) {
   if (!l->outline_open) return;
   float row = spfx_ui_points(l->ui, SPFX_UI_N_ROW_H);
-  float most = l->scene.h - 2 * MARGIN - row - 24, wanted = row * (float)open_rows(l, l->nodes) + 8;
+  float most = fmaxf(l->scene.h - 2 * MARGIN - row - 24, 0);
+  float wanted = row * (float)open_rows(l, l->nodes, (size_t)(most / row) + 1) + 8;
   if (wanted < row * 3) wanted = row * 3;
   spfx_ui_box box = floating(l, "outline", "Outline", OUTLINE_W);
   box.offset = (spfx_vec2){MARGIN, MARGIN};
@@ -151,6 +153,7 @@ static void outline(look *l) {
   look_filter(l);
   look_outline(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_PT(wanted < most ? wanted : most)});
   spfx_ui_end(l->ui);
+  look_cover(l);
 }
 
 // ---- The card ----
@@ -243,26 +246,29 @@ static void card_head(look *l) {
                                       .label = l->title,
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,
-                                      .gap = LOOK_TOKEN(SPACE_S),
+                                      .gap = LOOK_TOKEN(SPACE_XS),
                                       .width = SPFX_UI_GROW,
                                       .height = SPFX_UI_PT(32),
-                                      .pad_x = LOOK_TOKEN(SPACE_XS),
                                       .flags = SPFX_UI_CLICKABLE,
                                       .cursor = SPFX_UI_CURSOR_MOVE});
+  look_gap(l, 0);
   spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "kind",
                                      .icon = look_title_icon(l),
                                      .style = SPFX_UI_STYLE_MUTED,
                                      .role = SPFX_UI_ROLE_HIDDEN});
-  spfx_ui_label(l->ui, l->title,
-                &(spfx_ui_box){.id = "name", .style = l->classes[LOOK_STRONG], .width = SPFX_UI_GROW});
+  look_gap(l, 0);
+  spfx_ui_signal name = look_name(l, l->classes[LOOK_STRONG], false);
+  look_off_word(l);
+  look_thing_more(l);
   spfx_ui_end(l->ui);
   spfx_ui_signal s = spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui));
-  if (s.pressed) l->card.grabbed = l->card.at;
-  if (s.dragging) {
+  if (s.pressed || name.pressed) l->card.grabbed = l->card.at;
+  spfx_vec2 drag = name.dragging ? name.drag : s.drag; // The name moves the card like the rest of the header.
+  if (s.dragging || name.dragging) {
     l->card.moved = true;
     l->card.most = 0;
-    l->card.at = (spfx_vec2){clamped(l->card.grabbed.x + s.drag.x, 0, l->scene.w - CARD_W),
-                             clamped(l->card.grabbed.y + s.drag.y, 0, l->scene.h - 48)};
+    l->card.at = (spfx_vec2){clamped(l->card.grabbed.x + drag.x, 0, l->scene.w - CARD_W),
+                             clamped(l->card.grabbed.y + drag.y, 0, l->scene.h - 48)};
   }
   if (s.double_clicked) l->card.moved = l->card.placed = false;
 }
@@ -317,10 +323,17 @@ static void card(look *l) {
   if (end.y > values.y + values.h + 1) look_goes_on(l);
   spfx_ui_end(l->ui);
   // Under the values and not among them, so that it is in view however low the card is.
+  spfx_ui_begin(
+      l->ui,
+      &(spfx_ui_box){.id = "foot", .layout = SPFX_UI_ROW, .align = SPFX_UI_CENTER, .width = SPFX_UI_GROW});
   if (spfx_ui_button(l->ui, l->all_open ? "Only what matters" : look_text(l, "All %zu values", l->prop_count),
                      &(spfx_ui_box){.id = "all", .style = SPFX_UI_STYLE_QUIET, .pad_x = SPFX_UI_PT(14)}))
     l->all_open = !l->all_open;
+  look_space(l);
+  if (l->play == SES_EDITING) look_add_part(l, SPFX_UI_STYLE_QUIET);
   spfx_ui_end(l->ui);
+  spfx_ui_end(l->ui);
+  look_cover(l);
 
   spfx_rect r = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui));
   bool grew = fabsf(r.h - l->card_size.y) > 0.5f;
@@ -338,9 +351,8 @@ static void card(look *l) {
 
 void look_canvas(look *l) {
   look_scene(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
-  if (l->play == SES_EDITING && spfx_ui_shortcut(l->ui, 0, 'o')) l->outline_open = !l->outline_open;
+  outline(l); // Before the card, so that Tab gets there first.
   card(l);
-  outline(l);
-  changes(l);
   pill(l);
+  changes(l);
 }

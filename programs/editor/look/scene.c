@@ -1,97 +1,6 @@
-// The scene's part of the window: what the pointer does there, and the lines drawn over it. The box itself is
-// a hole that lets the pointer through, so that a running game gets it and the editor sees the rest.
+// The lines and signs drawn over the scene, and what stands in it: the notice, the words of an empty scene,
+// the thing that waits for its place. Its box is a hole that lets the pointer through (hand.c).
 #include "look/parts.h"
-
-#define DOUBLE_CLICK_S 0.4
-#define NOTCH_PT       48.0f // One click of a mouse wheel.
-#define FINGER_PT      10.0f // A trackpad's distances arrive as tenths.
-
-static float pixels_per_point(const look *l) {
-  float scale = spfx_get_window(l->app).scale;
-  return (scale > 0 ? scale : 1) * l->zoom;
-}
-
-spfx_rect look_scene_pixels(const look *l) {
-  float k = pixels_per_point(l);
-  return (spfx_rect){l->scene.x * k, l->scene.y * k, l->scene.w * k, l->scene.h * k};
-}
-
-// ---- The pointer ----
-
-static bool held(const look *l, spfx_key left, spfx_key right) {
-  return spfx_key_held(l->app, left) || spfx_key_held(l->app, right);
-}
-
-static ses_pointer pointer_at(const look *l, spfx_vec2 position, int button) {
-#ifdef __APPLE__
-  bool command = held(l, SPFX_KEY_LEFT_SUPER, SPFX_KEY_RIGHT_SUPER);
-#else
-  bool command = held(l, SPFX_KEY_LEFT_CTRL, SPFX_KEY_RIGHT_CTRL);
-#endif
-  return (ses_pointer){.position = position,
-                       .button = button,
-                       .shift = held(l, SPFX_KEY_LEFT_SHIFT, SPFX_KEY_RIGHT_SHIFT),
-                       .command = command,
-                       .alt = held(l, SPFX_KEY_LEFT_ALT, SPFX_KEY_RIGHT_ALT),
-                       .space = spfx_key_held(l->app, SPFX_KEY_SPACE),
-                       .clicks = l->clicks};
-}
-
-static bool inside(const look *l, spfx_vec2 p) {
-  spfx_rect r = look_scene_pixels(l);
-  return p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h;
-}
-
-static void press(look *l, const spfx_event *event) {
-  if (!inside(l, event->position)) return;
-  bool near =
-      fabsf(event->position.x - l->pressed_pixel.x) + fabsf(event->position.y - l->pressed_pixel.y) < 8;
-  l->clicks = near && l->clock - l->pressed_at < DOUBLE_CLICK_S ? l->clicks + 1 : 1;
-  l->pressed_at = l->clock;
-  l->pressed_pixel = event->position;
-  ses_pointer p = pointer_at(l, event->position, (int)event->button);
-  ses_play play = ses_play_state(l->ses);
-  // A running game has the pointer to itself, except with the command key held.
-  if (play == SES_STARTING || (play == SES_PLAYING && !p.command)) return;
-  if (play == SES_PLAYING) p.command = false;
-  spfx_ui_focus(l->ui, (spfx_ui_id){0});
-  l->scene_held = true;
-  ses_view_press(l->ses, &p);
-}
-
-void look_scene_event(look *l, const spfx_event *event) {
-  switch (event->kind) {
-  case SPFX_EVENT_BUTTON_DOWN: press(l, event); break;
-  case SPFX_EVENT_BUTTON_UP:
-    if (l->scene_held) {
-      ses_pointer p = pointer_at(l, event->position, (int)event->button);
-      ses_view_release(l->ses, &p);
-      l->scene_held = false;
-    }
-    break;
-  case SPFX_EVENT_POINTER_MOVE: {
-    if (!l->scene_held && (!inside(l, event->position) || ses_play_state(l->ses) == SES_PLAYING)) break;
-    ses_pointer p = pointer_at(l, event->position, 0);
-    l->grab = ses_view_move(l->ses, &p);
-    l->over_scene = true;
-    break;
-  }
-  case SPFX_EVENT_WHEEL: {
-    spfx_vec2 at = spfx_pointer(l->app);
-    if (!inside(l, at)) break;
-    ses_pointer p = pointer_at(l, at, 0);
-    bool fingers = event->delta.x != roundf(event->delta.x) || event->delta.y != roundf(event->delta.y);
-    float k = fingers ? FINGER_PT : NOTCH_PT;
-    ses_view_scroll(l->ses, &p, (spfx_vec2){-event->delta.x * k, event->delta.y * k}, 0);
-    break;
-  }
-  case SPFX_EVENT_FOCUS_LOST:
-    if (l->scene_held) ses_view_cancel(l->ses);
-    l->scene_held = false;
-    break;
-  default: break;
-  }
-}
 
 static spfx_ui_cursor cursor_of(ses_grab grab) {
   switch (grab) {
@@ -127,6 +36,13 @@ typedef struct overlay { // Everything in points, measured before it is drawn.
   spfx_rect boxed;
   spfx_vec2 zero; // Where the grid's two main lines cross.
   float grid;     // Between two lines. 0: none.
+  bool high_contrast;
+  bool turned; // A view in depth, so where the axes of the scene point is worth saying.
+  spfx_vec3 compass[3];
+  bool ghost; // Something waits for its place here,
+  ses_outline_shape shape;
+  ses_kind kind;
+  spfx_texture picture; // and this is what it looks like. Zero: only its outline shows.
 } overlay;
 
 static spfx_vec2 to_points(spfx_vec2 p, float k) {
@@ -180,25 +96,63 @@ static void read_shapes(look *l, overlay *o, float k) {
   if (got < count) count = got;
   for (size_t i = 0; i < count; i++) {
     ses_outline_shape s = o->shapes[i];
-    // The sky is always under the pointer. Lines around it would come and go at the edges of the view.
-    bool backdrop = s.bounds.w >= l->scene.w * k * 0.7f && !s.selected;
-    if (backdrop) continue;
+    if (look_backdrop(l, &s, k)) continue; // Lines around it would come and go at the edges of the view.
     for (size_t c = 0; c < s.point_count; c++) s.point[c].at = to_points(s.point[c].at, k);
     o->shapes[o->shape_count++] = s;
   }
 }
 
+bool look_backdrop(const look *l, const ses_outline_shape *shape, float k) {
+  return shape->bounds.w >= l->scene.w * k * 0.7f && !shape->selected;
+}
+
+static void read_ghost(look *l, overlay *o, float k) {
+  spfx_vec2 at = spfx_pointer(l->app);
+  if (!l->placing.name[0] || !look_place_free(l, at) ||
+      !ses_new_shape(l->ses, l->placing.name, l->placing.parent, &at, &o->shape))
+    return;
+  o->ghost = true;
+  o->kind = l->placing.kind;
+  bool flat = ses_view_get_mode(l->ses) == SES_VIEW_2D; // In depth a picture would have to be bent.
+  if (flat && o->kind == SES_KIND_SPRITE && l->placing.file.value)
+    o->picture = ses_picture(l->ses, l->placing.file);
+  spfx_rect b = o->shape.bounds;
+  o->shape.bounds = (spfx_rect){b.x / k, b.y / k, b.w / k, b.h / k};
+  for (size_t i = 0; i < o->shape.point_count; i++) o->shape.point[i].at = to_points(o->shape.point[i].at, k);
+}
+
 #define GRID_LEAST 24.0f // Points between two lines, or they become a texture.
+#define STEP_LEAST 8.0f  // The same for the steps of what is being moved, which show only for that long.
+
+// The size of the steps that what is held or waits for its place lands on now. 0: none.
+static float step_now(const look *l) {
+  bool moves = l->scene_held && l->grab >= SES_GRAB_ITEM_MOVE && l->grab <= SES_GRAB_AXIS_Z;
+  float snap = ses_view_snap(l->ses);
+  if (l->placing.name[0]) return snap;
+  if (!moves) return 0;
+  if (look_command_held(l)) return snap > 0 ? 0 : l->snap_step; // It turns snapping round for one drag.
+  return snap;
+}
+
+bool look_steps_show(const look *l) {
+  return l->play == SES_EDITING && step_now(l) > 0;
+}
 
 static void read_grid(look *l, overlay *o, float k) {
   spfx_vec2 one;
-  if (!l->grid || ses_view_get_mode(l->ses) != SES_VIEW_2D ||
+  float snap = step_now(l);
+  if ((!l->grid && snap <= 0) || ses_view_get_mode(l->ses) != SES_VIEW_2D ||
       !ses_view_to_pixel(l->ses, (spfx_vec3){0, 0, 0}, &o->zero) ||
       !ses_view_to_pixel(l->ses, (spfx_vec3){1, 0, 0}, &one))
     return;
   float metre = (one.x - o->zero.x) / k;
   o->zero = to_points(o->zero, k);
   if (!(metre > 0) || !isfinite(metre)) return;
+  if (snap * metre >= STEP_LEAST) {
+    o->grid = snap * metre;
+    return;
+  }
+  if (!l->grid) return;
   // Every metre. From far away every 5, 10, 50 and so on, and from near every half and tenth of one.
   float step = 1;
   for (int i = 0; step * metre < GRID_LEAST && i < 24; i++) step *= i % 2 ? 2 : 5;
@@ -210,13 +164,18 @@ static void read_grid(look *l, overlay *o, float k) {
 }
 
 static overlay *read_overlay(look *l) {
-  float k = pixels_per_point(l);
+  float k = look_pixels_per_point(l);
   overlay *o = look_keep(l, sizeof(*o));
   o->playing = l->play != SES_EDITING;
+  o->high_contrast = l->prefs.high_contrast;
   read_trail(l, 0, &o->runs[0], k);
   read_trail(l, 1, &o->runs[1], k);
   if (l->play == SES_PLAYING || l->play == SES_STARTING) return o;
-  if (!o->playing) read_grid(l, o, k);
+  if (!o->playing) {
+    read_grid(l, o, k);
+    read_ghost(l, o, k);
+    o->turned = ses_view_compass(l->ses, o->compass);
+  }
   read_markers(l, o, k);
   read_shapes(l, o, k);
   if (!o->playing && ses_view_axes(l->ses, &o->origin, o->ends)) {
@@ -252,13 +211,15 @@ int look_outline_lines(const ses_outline_point *point, size_t count, look_line *
   return lines;
 }
 
-static void draw_outline(spfx_ui_draw *draw, const ses_outline_shape *shape, float width) {
+// Dashed: it isn't there, or not yet.
+static void draw_outline(spfx_ui_draw *draw, const ses_outline_shape *shape, float width, bool dashed) {
   look_line lines[SES_OUTLINE_POINTS];
   int count = look_outline_lines(shape->point, shape->point_count, lines);
   spfx_color edge = spfx_ui_draw_color(draw, SPFX_UI_C_OVERLAY_EDGE);
   spfx_color fill = spfx_ui_draw_color(draw, SPFX_UI_C_OVERLAY);
   for (int i = 0; i < count; i++) spfx_ui_draw_path(draw, lines[i].at, lines[i].count, width + 2, edge, 0, 0);
-  for (int i = 0; i < count; i++) spfx_ui_draw_path(draw, lines[i].at, lines[i].count, width, fill, 0, 0);
+  for (int i = 0; i < count; i++)
+    spfx_ui_draw_path(draw, lines[i].at, lines[i].count, width, fill, dashed ? 5 : 0, dashed ? 4 : 0);
 }
 
 // Over the pictures, because a backdrop would hide a grid behind it: a light line with a dark one beside it
@@ -292,22 +253,48 @@ static void draw_trail(spfx_ui_draw *draw, const trail *t, bool newest) {
 }
 
 // A dark disc keeps it readable on a bright sky as well as on a dark one.
+static void draw_mark(spfx_ui_draw *draw, spfx_vec2 at, spfx_ui_icon icon, float size, spfx_color disc,
+                      spfx_color sign, bool lit) {
+  float r = size * 0.75f;
+  spfx_ui_draw_rect(draw, (spfx_rect){at.x - r, at.y - r, 2 * r, 2 * r}, disc, r, lit ? 1.5f : 0, sign);
+  spfx_ui_draw_icon(draw, icon, (spfx_vec2){at.x - size / 2, at.y - size / 2}, size, sign);
+}
+
 static void draw_marker(spfx_ui_draw *draw, const ses_marker *m, float size, bool lit) {
   spfx_color disc = spfx_ui_draw_color(draw, SPFX_UI_C_OVERLAY_EDGE),
              sign = spfx_ui_draw_color(draw, SPFX_UI_C_OVERLAY);
   disc.a = lit ? 0.9f : 0.5f;
+  if (m->off && !lit) { // There are more important things to see.
+    disc.a *= 0.5f;
+    sign.a *= 0.5f;
+  }
   if (m->missing) { // The other way round, because it has to be noticed among the others.
     spfx_color dark = disc;
     disc = sign;
     sign = dark;
     disc.a = sign.a = 1;
   }
-  if (!m->active) sign.a = 0.5f;
-  float r = size * 0.75f;
-  spfx_ui_draw_rect(draw, (spfx_rect){m->pixel.x - r, m->pixel.y - r, 2 * r, 2 * r}, disc, r, lit ? 1.5f : 0,
-                    sign);
-  spfx_ui_draw_icon(draw, m->missing ? SPFX_UI_ICON_PROBLEM : look_kind_icon(m->kind),
-                    (spfx_vec2){m->pixel.x - size / 2, m->pixel.y - size / 2}, size, sign);
+  if (!m->active && !m->off) sign.a = 0.5f;
+  spfx_ui_icon icon = m->missing ? SPFX_UI_ICON_PROBLEM
+                      : m->off   ? SPFX_UI_ICON_EYE_OFF
+                                 : look_kind_icon(m->kind);
+  draw_mark(draw, m->pixel, icon, size, disc, sign, lit);
+}
+
+// What will be there after a click.
+static void draw_ghost(spfx_ui_draw *draw, const overlay *o) {
+  const ses_outline_shape *s = &o->shape;
+  if (!s->point_count) return;
+  if (s->bounds.w < 1 && s->bounds.h < 1) {
+    spfx_color disc = spfx_ui_draw_color(draw, SPFX_UI_C_OVERLAY_EDGE);
+    disc.a = 0.5f;
+    draw_mark(draw, s->point[0].at, look_kind_icon(o->kind), o->marker_size, disc,
+              spfx_ui_draw_color(draw, SPFX_UI_C_OVERLAY), true);
+    return;
+  }
+  if (o->picture.id)
+    spfx_ui_draw_image(draw, o->picture, s->bounds, (spfx_rect){0}, (spfx_color){1, 1, 1, 0.6f});
+  draw_outline(draw, s, o->high_contrast ? 2 : 1.5f, true);
 }
 
 static void draw_axis(spfx_ui_draw *draw, spfx_vec2 from, spfx_vec2 to, spfx_color color) {
@@ -325,6 +312,41 @@ static void draw_axis(spfx_ui_draw *draw, spfx_vec2 from, spfx_vec2 to, spfx_col
   spfx_ui_draw_path(draw, head, 3, 2.5f, color, 0, 0);
 }
 
+#define COMPASS      48.0f // Points across,
+#define COMPASS_EDGE 16.0f // and from both edges of the scene.
+#define COMPASS_LINE 18.0f
+
+// Which way X, Y and Z go in a view in depth. What points away is drawn first and faintly.
+static void draw_compass(spfx_ui_draw *draw, spfx_rect r, const spfx_vec3 way[3]) {
+  static const spfx_ui_color colors[] = {SPFX_UI_C_AXIS_X, SPFX_UI_C_AXIS_Y, SPFX_UI_C_AXIS_Z};
+  static const char *const names[] = {"X", "Y", "Z"};
+  spfx_vec2 middle = {r.x + COMPASS_EDGE + COMPASS / 2, r.y + r.h - COMPASS_EDGE - COMPASS / 2};
+  spfx_color edge = spfx_ui_draw_color(draw, SPFX_UI_C_OVERLAY_EDGE);
+  int order[3] = {0, 1, 2};
+  for (int i = 0; i < 2; i++)
+    for (int k = 0; k < 2 - i; k++)
+      if (way[order[k]].z > way[order[k + 1]].z) {
+        int other = order[k];
+        order[k] = order[k + 1];
+        order[k + 1] = other;
+      }
+  for (int i = 0; i < 3; i++) {
+    int axis = order[i];
+    float strength = way[axis].z < -0.01f ? 0.45f : 1;
+    spfx_color color = spfx_ui_draw_color(draw, colors[axis]);
+    color.a = edge.a = strength;
+    spfx_vec2 end = {middle.x + way[axis].x * COMPASS_LINE, middle.y - way[axis].y * COMPASS_LINE};
+    spfx_ui_draw_line(draw, middle, end, 4.5f, edge);
+    spfx_ui_draw_line(draw, middle, end, 2.5f, color);
+    spfx_vec2 name = {middle.x + way[axis].x * (COMPASS_LINE + 9) - 4,
+                      middle.y - way[axis].y * (COMPASS_LINE + 9) - 8};
+    for (int side = 0; side < 4; side++) // The dark edge that everything over the scene has.
+      spfx_ui_draw_text(draw, (spfx_vec2){name.x + (side % 2 ? 1 : -1), name.y + (side / 2 ? 1 : -1)},
+                        names[axis], 12, edge);
+    spfx_ui_draw_text(draw, name, names[axis], 12, color);
+  }
+}
+
 static void draw_overlay(spfx_ui_draw *draw, spfx_rect r, void *user) {
   const overlay *o = user;
   if (o->grid > 0) draw_grid(draw, r, o->zero, o->grid);
@@ -334,12 +356,19 @@ static void draw_overlay(spfx_ui_draw *draw, spfx_rect r, void *user) {
     draw_marker(draw, &o->markers[i], o->marker_size, look_node_id(o->markers[i].item) == o->lit);
   for (int selected = 0; selected < 2; selected++)
     for (size_t i = 0; i < o->shape_count; i++)
-      if (o->shapes[i].selected == (selected != 0)) draw_outline(draw, &o->shapes[i], selected ? 1.5f : 1);
+      if (o->shapes[i].selected == (selected != 0))
+        draw_outline(draw, &o->shapes[i],
+                     o->high_contrast && o->shapes[i].off ? 2
+                     : selected                           ? 1.5f
+                                                          : 1,
+                     o->shapes[i].off);
   if (o->axes) {
     static const spfx_ui_color colors[] = {SPFX_UI_C_AXIS_X, SPFX_UI_C_AXIS_Y, SPFX_UI_C_AXIS_Z};
     for (int i = 0; i < (o->deep ? 3 : 2); i++)
       draw_axis(draw, o->origin, o->ends[i], spfx_ui_draw_color(draw, colors[i]));
   }
+  if (o->ghost) draw_ghost(draw, o);
+  if (o->turned) draw_compass(draw, r, o->compass);
   if (o->box) {
     spfx_ui_draw_rect(draw, o->boxed, spfx_ui_draw_color(draw, SPFX_UI_C_SELECTION), 0, 1,
                       spfx_ui_draw_color(draw, SPFX_UI_C_OVERLAY));
@@ -350,21 +379,81 @@ static void draw_overlay(spfx_ui_draw *draw, spfx_rect r, void *user) {
   }
 }
 
+// ---- What stands in it ----
+
+#define NOTICE_H    32.0f
+#define NOTICE_EDGE 16.0f
+
+static void notice(look *l) {
+  bool waits = l->placing.name[0] && l->play == SES_EDITING;
+  bool shows = waits || l->notice.until > l->clock;
+  l->notice_shown = spfx_ui_animate(l->ui, l->scene_box, 0, shows ? 1.0f : 0.0f, SPFX_UI_D_FADE);
+  const char *text = l->notice.text;
+  if (waits) {
+    const look_node *in = look_node_of(l, look_node_id(l->placing.parent));
+    const char *name = look_short(l, l->placing.label);
+    text = l->placing.carried ? look_text(l, "Let go where %s goes.", name)
+           : in ? look_text(l, "Click where %s goes. It will lie in %s.", name, look_short(l, in->row.name))
+                : look_text(l, "Click where %s goes. Enter puts it in the middle. Esc stops.", name);
+  }
+  if (!shows && !l->notice_shown) return;
+  // It keeps its words while it goes.
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "notice",
+                                      .label = text,
+                                      .role = SPFX_UI_ROLE_LABEL,
+                                      .style = l->classes[LOOK_FLOAT],
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .pad_x = LOOK_TOKEN(SPACE_M),
+                                      .height = SPFX_UI_PT(NOTICE_H),
+                                      .width = {.kind = SPFX_UI_SIZE_FIT,
+                                                .max = fmaxf(l->scene.w - 2 * NOTICE_EDGE, 80)},
+                                      .anchor = SPFX_UI_BOTTOM,
+                                      .offset = {0, -fmaxf(l->low + 8, NOTICE_EDGE)},
+                                      .fade = 1 - l->notice_shown,
+                                      .flags = SPFX_UI_PASSTHROUGH});
+  spfx_ui_label(l->ui, text, &(spfx_ui_box){.id = "text"});
+  spfx_ui_end(l->ui);
+}
+
+static void nothing_here(look *l) {
+  if (l->node_count > 1 || l->play != SES_EDITING || l->placing.name[0] || !ses_scene(l->ses).value) return;
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "empty scene",
+                                      .label = "An empty scene",
+                                      .style = l->classes[LOOK_FLOAT],
+                                      .role = SPFX_UI_ROLE_GROUP,
+                                      .align = SPFX_UI_CENTER,
+                                      .gap = LOOK_TOKEN(SPACE_M),
+                                      .pad_x = LOOK_TOKEN(SPACE_L),
+                                      .pad_y = LOOK_TOKEN(SPACE_L),
+                                      .anchor = SPFX_UI_MIDDLE});
+  spfx_ui_label(l->ui, "Nothing is in this scene yet.", NULL);
+  if (spfx_ui_button(l->ui, "Add something", &(spfx_ui_box){.style = SPFX_UI_STYLE_PRIMARY}))
+    look_ask(l, LOOK_DO_ADD, 0);
+  spfx_ui_end(l->ui);
+}
+
 void look_scene(look *l, const spfx_ui_box *box) {
   spfx_ui_box b = *box;
   b.id = "scene";
   b.label = "Scene";
+  b.layout = SPFX_UI_STACK;
   b.flags |= SPFX_UI_PASSTHROUGH | SPFX_UI_CLIP;
-  b.cursor = (uint8_t)cursor_of(l->play == SES_PLAYING ? SES_GRAB_NONE : l->grab);
+  b.cursor = (uint8_t)(l->placing.name[0] ? SPFX_UI_CURSOR_CROSSHAIR
+                                          : cursor_of(l->play == SES_PLAYING ? SES_GRAB_NONE : l->grab));
   b.draw = draw_overlay;
   b.draw_user = read_overlay(l);
-  spfx_ui_leaf(l->ui, &b);
+  spfx_ui_begin(l->ui, &b);
   l->scene_box = spfx_ui_last_id(l->ui);
+  nothing_here(l);
+  notice(l);
+  look_menu_spot(l);
+  spfx_ui_end(l->ui);
 }
 
 bool look_chosen_rect(look *l, spfx_rect *out) {
   if (!l->chosen_count) return false;
-  float k = pixels_per_point(l);
+  float k = look_pixels_per_point(l);
   size_t count = ses_view_shapes(l->ses, NULL, 0);
   ses_outline_shape *shapes = look_keep(l, (count + 1) * sizeof(*shapes));
   size_t got = ses_view_shapes(l->ses, shapes, count);
@@ -389,7 +478,7 @@ const ses_thing_shape *look_things(look *l, size_t *count) {
   ses_thing_shape *things = look_keep(l, (known + 1) * sizeof(*things));
   size_t got = ses_view_things(l->ses, things, known);
   *count = got < known ? got : known;
-  float k = pixels_per_point(l);
+  float k = look_pixels_per_point(l);
   for (size_t i = 0; i < *count; i++) {
     spfx_rect r = things[i].bounds;
     things[i].bounds = (spfx_rect){r.x / k, r.y / k, r.w / k, r.h / k};

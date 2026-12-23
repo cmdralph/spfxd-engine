@@ -12,85 +12,81 @@ void look_gap(look *l, float points) {
                                      .role = SPFX_UI_ROLE_HIDDEN});
 }
 
-static const char *chord(look *l, uint8_t mods, uint32_t key) {
-  char text[32];
-  spfx_ui_chord_text(l->ui, mods, key, text, sizeof(text));
-  return look_text(l, "%s", text);
-}
-
-static const char *chord_of(look *l, look_do what) {
-  switch (what) {
-  case LOOK_DO_PLAY: return chord(l, SPFX_UI_MOD_PRIMARY, 'r');
-  case LOOK_DO_PAUSE: return chord(l, 0, SPFX_UI_KEY_F6);
-  case LOOK_DO_STEP: return chord(l, 0, SPFX_UI_KEY_F7);
-  case LOOK_DO_PROBLEM: return chord(l, 0, SPFX_UI_KEY_F8);
-  case LOOK_DO_UNDO: return chord(l, SPFX_UI_MOD_PRIMARY, 'z');
-  case LOOK_DO_REDO: return chord(l, SPFX_UI_MOD_PRIMARY | SPFX_UI_MOD_SHIFT, 'z');
-  case LOOK_DO_GRID: return chord(l, 0, 'g');
-  case LOOK_DO_FRAME: return chord(l, 0, 'f');
-  default: return NULL;
-  }
-}
-
-const char *look_chord(look *l, look_do what) {
-  return chord_of(l, what);
-}
-
-static const char *tip_of(look *l, const char *name, look_do what) {
-  const char *keys = chord_of(l, what);
-  return keys ? look_text(l, "%s  %s", name, keys) : name;
-}
-
 bool look_icon_button(look *l, spfx_ui_icon icon, const char *name, look_do what, bool on) {
+  if (!name) name = look_words(l, what);
   bool pressed =
       spfx_ui_button(l->ui, NULL,
-                     &(spfx_ui_box){.id = name,
+                     &(spfx_ui_box){.id = look_action_of(what)->id,
                                     .label = name,
-                                    .tip = tip_of(l, name, what),
+                                    .tip = look_tip(l, what, name),
                                     .icon = (uint8_t)icon,
                                     .style = on ? l->classes[LOOK_ROW_CHOSEN] : SPFX_UI_STYLE_QUIET,
                                     .width = LOOK_TOKEN(CONTROL_H),
                                     .justify = SPFX_UI_CENTER,
                                     .text_align = SPFX_UI_CENTER,
                                     .pad_x = SPFX_UI_PT(1),
-                                    .flags = look_can(l, what) ? 0 : SPFX_UI_DISABLED});
-  if (pressed && what) look_ask(l, what, 0);
+                                    .flags = look_can(l, what, NULL) ? 0 : SPFX_UI_DISABLED});
+  if (pressed) look_ask(l, what, 0);
   return pressed;
 }
 
 void look_transport(look *l, bool all, bool words) {
   bool editing = l->play == SES_EDITING;
-  const char *name = editing ? "Play" : "Stop";
+  const char *name = look_words(l, LOOK_DO_PLAY);
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "transport",
                                       .label = "Play controls",
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,
                                       .gap = LOOK_TOKEN(SPACE_XS)});
-  if (spfx_ui_button(
-          l->ui, words ? name : NULL,
-          &(spfx_ui_box){.id = "play",
-                         .label = name,
-                         .tip =
-                             tip_of(l, editing ? "Play a copy of the scene" : "Stop and go back to editing",
-                                    LOOK_DO_PLAY),
-                         .icon = editing ? SPFX_UI_ICON_PLAY : SPFX_UI_ICON_STOP,
-                         .style = editing ? SPFX_UI_STYLE_PRIMARY : l->classes[LOOK_STOP],
-                         .text_align = SPFX_UI_CENTER,
-                         .width = SPFX_UI_PT(words ? 76 : 40)}))
+  if (spfx_ui_button(l->ui, words ? name : NULL,
+                     &(spfx_ui_box){.id = "play",
+                                    .label = name,
+                                    .tip = look_tip(l, LOOK_DO_PLAY,
+                                                    editing ? "Play a copy of the scene"
+                                                            : "Stop and go back to editing"),
+                                    .icon = editing ? SPFX_UI_ICON_PLAY : SPFX_UI_ICON_STOP,
+                                    .style = editing ? SPFX_UI_STYLE_PRIMARY : l->classes[LOOK_STOP],
+                                    .text_align = SPFX_UI_CENTER,
+                                    .width = SPFX_UI_PT(words ? 76 : 40)}))
     look_ask(l, LOOK_DO_PLAY, 0);
   if (all || !editing) {
     bool paused = l->play == SES_PAUSED;
-    look_icon_button(l, paused ? SPFX_UI_ICON_PLAY : SPFX_UI_ICON_PAUSE, paused ? "Go on" : "Pause",
-                     LOOK_DO_PAUSE, paused);
-    look_icon_button(l, SPFX_UI_ICON_STEP, "One step", LOOK_DO_STEP, false);
+    look_icon_button(l, paused ? SPFX_UI_ICON_PLAY : SPFX_UI_ICON_PAUSE, NULL, LOOK_DO_PAUSE, paused);
+    look_icon_button(l, SPFX_UI_ICON_STEP, NULL, LOOK_DO_STEP, false);
   }
   spfx_ui_end(l->ui);
 }
 
 void look_history(look *l) {
-  const char *undo = ses_undo_label(l->ses), *redo = ses_redo_label(l->ses);
-  look_icon_button(l, SPFX_UI_ICON_UNDO, undo ? look_text(l, "Undo: %s", undo) : "Undo", LOOK_DO_UNDO, false);
-  look_icon_button(l, SPFX_UI_ICON_REDO, redo ? look_text(l, "Redo: %s", redo) : "Redo", LOOK_DO_REDO, false);
+  look_icon_button(l, SPFX_UI_ICON_UNDO, NULL, LOOK_DO_UNDO, false);
+  look_icon_button(l, SPFX_UI_ICON_REDO, NULL, LOOK_DO_REDO, false);
+}
+
+void look_snap_switch(look *l) {
+  float now = ses_view_snap(l->ses);
+  if (now > 0) l->snap_step = now;
+  ses_view_set_snap(l->ses, now > 0 ? 0 : l->snap_step);
+}
+
+void look_snap(look *l, bool always) {
+  float now = ses_view_snap(l->ses);
+  bool on = now > 0, editing = l->play == SES_EDITING;
+  look_icon_button(l, SPFX_UI_ICON_SNAP, "Snap to steps", LOOK_DO_SNAP, on);
+  if (!on && !always) return;
+  double step = (double)(on ? now : l->snap_step);
+  uint32_t did = spfx_ui_number(
+      l->ui, "Size of a step", &step,
+      &(spfx_ui_number_desc){.box = {.tip = "How large a step is. Drag, or type a number",
+                                     .style = l->classes[LOOK_CELL],
+                                     .width = {.kind = SPFX_UI_SIZE_FIT, .min = 30, .max = 56},
+                                     .flags = SPFX_UI_TABULAR | (on && editing ? 0 : SPFX_UI_DISABLED)},
+                             .min = 0.01,
+                             .max = 100,
+                             .step = 0.05,
+                             .unit = "m"});
+  if (!on || !(did & (SPFX_UI_EDIT_CHANGED | SPFX_UI_EDIT_CANCELLED))) return;
+  l->snap_step = (float)step;
+  ses_view_set_snap(l->ses, l->snap_step);
 }
 
 void look_zoom(look *l) {
@@ -219,52 +215,4 @@ void look_problem(look *l, size_t index, bool where) {
   }
   spfx_ui_end(l->ui);
   spfx_ui_end(l->ui);
-}
-
-// ---- Adding ----
-
-void look_add_menu(look *l, const char *name) {
-  if (!spfx_ui_popup_begin(l->ui, name, &(spfx_ui_box){.width = SPFX_UI_PT(220)})) return;
-  size_t count = ses_creatable(l->ses, NULL, 0);
-  ses_new *list = look_grow(NULL, count + 1, sizeof(*list));
-  size_t got = ses_creatable(l->ses, list, count);
-  if (got < count) count = got;
-  float row = spfx_ui_points(l->ui, SPFX_UI_N_ROW_H);
-  int64_t at;
-  float high = row * (float)(count < 14 ? count : 14);
-  spfx_ui_list_begin(l->ui, "What can be added",
-                     &(spfx_ui_list_desc){.count = (int64_t)count,
-                                          .box = {.width = SPFX_UI_GROW, .height = SPFX_UI_PT(high)}});
-  while (spfx_ui_list_next(l->ui, &at)) {
-    const ses_new *n = &list[at];
-    spfx_texture picture = n->file.value ? ses_picture(l->ses, n->file) : (spfx_texture){0};
-    spfx_ui_begin(l->ui, &(spfx_ui_box){.id = n->name,
-                                        .label = n->label,
-                                        .layout = SPFX_UI_ROW,
-                                        .align = SPFX_UI_CENTER,
-                                        .gap = LOOK_TOKEN(SPACE_S),
-                                        .pad_x = LOOK_TOKEN(SPACE_S),
-                                        .width = SPFX_UI_GROW,
-                                        .height = SPFX_UI_GROW,
-                                        .role = SPFX_UI_ROLE_MENU_ITEM,
-                                        .style = l->classes[LOOK_ROW],
-                                        .flags = SPFX_UI_CLICKABLE | SPFX_UI_FOCUSABLE});
-    if (picture.id)
-      spfx_ui_image(l->ui, "", picture, (spfx_rect){0},
-                    &(spfx_ui_box){.width = LOOK_TOKEN(MARK), .height = LOOK_TOKEN(MARK)});
-    else
-      spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "kind",
-                                         .icon = (uint8_t)look_kind_icon(n->kind),
-                                         .style = SPFX_UI_STYLE_MUTED});
-    spfx_ui_label(l->ui, n->label, &(spfx_ui_box){.width = SPFX_UI_GROW});
-    spfx_ui_end(l->ui);
-    if (spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui)).activated) {
-      ses_create(l->ses, n->name, (ses_item){0}, NULL);
-      spfx_ui_popup_close(l->ui);
-      break;
-    }
-  }
-  spfx_ui_list_end(l->ui);
-  free(list);
-  spfx_ui_popup_end(l->ui);
 }

@@ -1,5 +1,14 @@
-// What buttons and keys do. A build only says what is wanted; it is done once everything is built.
+// What buttons, menus and keys do. A build only says what is wanted; it is done once everything is built.
 #include "look/parts.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+
+#define MOVE_S     0.2f // How long the view takes to get somewhere.
+#define ZOOM_STEP  1.25f
+#define ZOOM_LEAST 0.05f
+#define ZOOM_MOST  64.0f
+#define NOTICE_S   4.0
 
 void look_ask(look *l, look_do what, size_t index) {
   if (l->todo) return; // One press does one thing.
@@ -7,30 +16,24 @@ void look_ask(look *l, look_do what, size_t index) {
   l->todo_index = index;
 }
 
-bool look_can(const look *l, look_do what) {
-  bool editing = l->play == SES_EDITING;
-  switch (what) {
-  case LOOK_DO_PAUSE:
-  case LOOK_DO_STEP: return l->play == SES_PLAYING || l->play == SES_PAUSED;
-  case LOOK_DO_UNDO: return ses_undo_label(l->ses) != NULL;
-  case LOOK_DO_REDO: return ses_redo_label(l->ses) != NULL;
-  case LOOK_DO_SAVE: return ses_unsaved(l->ses);
-  case LOOK_DO_DELETE:
-  case LOOK_DO_DUPLICATE: return editing && l->chosen_count;
-  case LOOK_DO_FRAME:
-  case LOOK_DO_GRID:
-  case LOOK_DO_MODE:
-  case LOOK_DO_FIX:
-  case LOOK_DO_RESET: return editing;
-  case LOOK_DO_PROBLEM: return l->trouble_count > 0;
-  default: return true;
-  }
+void look_say(look *l, const char *format, ...) {
+  char text[sizeof(l->notice.text)];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(text, sizeof(text), format, args);
+  va_end(args);
+  memcpy(l->notice.text, text, sizeof(text));
+  l->notice.until = l->clock + NOTICE_S;
+  spfx_ui_invalidate(l->ui, l->screen);
+}
+
+static float in_time(const look *l) {
+  return l->prefs.reduced_motion ? 0 : MOVE_S;
 }
 
 // Shows what is selected if it is out of sight, without changing the zoom.
 static void show_chosen(look *l) {
-  if (l->play != SES_EDITING) return;
-  ses_view_frame(l->ses, look_scene_pixels(l), false, l->prefs.reduced_motion ? 0 : 0.2f);
+  if (l->play == SES_EDITING) ses_view_frame(l->ses, look_scene_pixels(l), false, in_time(l));
 }
 
 static void next_problem(look *l) {
@@ -47,36 +50,169 @@ static void next_problem(look *l) {
   if (ses_go_to_problem(l->ses, to)) show_chosen(l);
 }
 
-void look_act(look *l) {
-  look_do what = l->todo;
-  size_t index = l->todo_index;
-  l->todo = LOOK_DO_NONE;
-  if (!what || !look_can(l, what)) return;
+static void play(look *l) {
+  if (l->play != SES_EDITING) {
+    ses_play_stop(l->ses);
+    return;
+  }
+  look_rename_stop(l, false);
+  look_place_stop(l);
+  if (!ses_play_start(l->ses)) return;
+  spfx_ui_focus(l->ui, (spfx_ui_id){0}); // The game has the keyboard at once.
+  l->outline_open = l->finding = false;
+}
+
+// ---- What is chosen ----
+
+static void choose_everything(look *l) {
+  const look_node *all = l->nodes;
+  for (uint32_t i = 0; i < all->count; i++)
+    ses_select_item(l->ses, l->nodes[all->first + i].row.item, i ? SES_SELECT_ADD : SES_SELECT_ONLY);
+}
+
+static void switch_things(look *l, bool only_wanted) {
+  size_t count = only_wanted ? 1 : ses_selection(l->ses, NULL, 0);
+  ses_item *items = look_keep(l, (count + 1) * sizeof(*items));
+  if (only_wanted)
+    items[0] = l->wanted;
+  else
+    ses_selection(l->ses, items, count);
+  bool on = only_wanted || l->family.off;
+  if (!ses_set_active(l->ses, items, count, on) || !on) return;
+  const look_node *n = look_node_of(l, look_node_id(items[count - 1])),
+                  *above = n ? look_off_above(l, n) : NULL;
+  if (above)
+    look_say(l, "%s is on, but %s, which it lies in, is still off.", look_short(l, n->row.name),
+             look_short(l, above->row.name));
+}
+
+static void nudge(look *l, size_t index) {
+  static const int way[4][2] = {{-1, 0}, {1, 0}, {0, 1}, {0, -1}};
+  ses_view_nudge(l->ses, way[index % 4][0], way[index % 4][1], index >= 4);
+}
+
+// ---- Looking ----
+
+static void set_zoom(look *l, float zoom) {
+  ses_view_set_zoom(l->ses, fminf(fmaxf(zoom, ZOOM_LEAST), ZOOM_MOST));
+}
+
+static void to_list(look *l) {
+  if (l->way == LOOK_CANVAS)
+    l->outline_open = !l->outline_open;
+  else
+    spfx_ui_focus(l->ui, l->outline);
+}
+
+static void find_thing(look *l) {
+  if (l->way == LOOK_CANVAS) l->outline_open = true;
+  if (l->way == LOOK_PAGES) l->finding = true;
+  l->find = true;
+}
+
+static void open_menu(look *l) {
+  l->menu_pointed = false;
+  spfx_rect r;
+  if (!l->chosen_count) {
+    spfx_ui_perform(l->ui, l->screen, l->more, SPFX_UI_ACT_MENU, NULL);
+    return;
+  }
+  l->menu = LOOK_MENU_THING;
+  l->menu_at = (spfx_vec2){l->scene.w / 2, l->scene.h / 2};
+  if (look_chosen_rect(l, &r)) // Below it, however little of it is in view.
+    l->menu_at = (spfx_vec2){fminf(fmaxf(r.x - l->scene.x, 0), l->scene.w),
+                             fminf(fmaxf(r.y + r.h - l->scene.y, 0), l->scene.h)};
+}
+
+static void open_list(look *l, look_list list, ses_item inside) {
+  l->list = list;
+  l->add_to = inside;
+}
+
+// ---- All of it ----
+
+static void undo(look *l, bool (*step)(ses_session *ses)) {
+  look_rename_stop(l, false);
+  step(l->ses);
+}
+
+static void paste(look *l, bool there) {
+  float k = look_pixels_per_point(l);
+  spfx_vec2 pixel = {(l->menu_at.x + l->scene.x) * k, (l->menu_at.y + l->scene.y) * k};
+  if (ses_paste(l->ses, there && l->menu_pointed ? &pixel : NULL)) show_chosen(l);
+}
+
+static void do_it(look *l, look_do what, size_t index) {
   ses_session *ses = l->ses;
   switch (what) {
-  case LOOK_DO_NONE: return;
-  case LOOK_DO_PLAY:
-    if (l->play != SES_EDITING) {
-      ses_play_stop(ses);
-    } else if (ses_play_start(ses)) {
-      spfx_ui_focus(l->ui, (spfx_ui_id){0}); // The game has the keyboard at once.
-      l->outline_open = l->adding = false;
-    }
-    break;
+  case LOOK_DO_NONE:
+  case LOOK_DO_COUNT: break;
+
+  case LOOK_DO_PLAY: play(l); break;
   case LOOK_DO_PAUSE: ses_play_pause(ses, l->play == SES_PLAYING); break;
   case LOOK_DO_STEP: ses_play_step(ses); break;
-  case LOOK_DO_UNDO: ses_undo(ses); break;
-  case LOOK_DO_REDO: ses_redo(ses); break;
-  case LOOK_DO_SAVE: ses_save(ses); break;
-  case LOOK_DO_DELETE: ses_delete_selection(ses); break;
-  case LOOK_DO_DUPLICATE: ses_duplicate_selection(ses); break;
-  case LOOK_DO_FRAME:
-    ses_view_frame(ses, look_scene_pixels(l), true, l->prefs.reduced_motion ? 0 : 0.2f);
+  case LOOK_DO_UNDO: undo(l, ses_undo); break;
+  case LOOK_DO_REDO: undo(l, ses_redo); break;
+  case LOOK_DO_SAVE:
+    if (!ses_save(ses)) look_say(l, "It couldn't be saved. The problems say why.");
     break;
+  case LOOK_DO_SCENES: open_list(l, LOOK_LIST_SCENES, (ses_item){0}); break;
+  case LOOK_DO_OPEN_SCENE:
+    if (l->wanted_scene.value == ses_scene(ses).value) { // Then it is the scene itself that is meant.
+      ses_select_none(ses);
+      break;
+    }
+    if (!ses_open_scene(ses, l->wanted_scene)) look_say(l, "It couldn't be opened. The problems say why.");
+    break;
+
+  case LOOK_DO_RENAME: look_rename(l); break;
+  case LOOK_DO_CUT: ses_cut(ses); break;
+  case LOOK_DO_COPY: ses_copy(ses); break;
+  case LOOK_DO_PASTE: paste(l, index); break;
+  case LOOK_DO_DUPLICATE: ses_duplicate_selection(ses); break;
+  case LOOK_DO_DELETE: ses_delete_selection(ses); break;
+  case LOOK_DO_SWITCH: switch_things(l, index); break;
+  case LOOK_DO_UP:
+  case LOOK_DO_DOWN:
+  case LOOK_DO_INTO:
+  case LOOK_DO_OUT: look_reorder(l, what); break;
+  case LOOK_DO_NUDGE: nudge(l, index); break;
+  case LOOK_DO_ALL: choose_everything(l); break;
+  case LOOK_DO_NOTHING: ses_select_none(ses); break;
+  case LOOK_DO_CHOOSE:
+    ses_select_item(ses, l->wanted, SES_SELECT_ONLY);
+    show_chosen(l);
+    break;
+
+  case LOOK_DO_ADD: open_list(l, LOOK_LIST_ADD, (ses_item){0}); break;
+  case LOOK_DO_ADD_INSIDE: open_list(l, LOOK_LIST_ADD, l->chosen); break;
+  case LOOK_DO_ADD_PART: open_list(l, LOOK_LIST_PART, (ses_item){0}); break;
+  case LOOK_DO_REMOVE_PART:
+    if (index < l->section_count) ses_remove_component(ses, l->sections[index].type);
+    break;
+  case LOOK_DO_OPEN_FILE:
+    if (!ses_open_outside(ses, look_script_file(l, index), 0))
+      look_say(l, "It couldn't be opened. The problems say why.");
+    break;
+  case LOOK_DO_RESET:
+    if (index < l->prop_count) ses_property_reset(ses, &l->props[index].p);
+    break;
+
+  case LOOK_DO_FRAME: ses_view_frame(ses, look_scene_pixels(l), true, in_time(l)); break;
+  case LOOK_DO_HOME: ses_view_frame_camera(ses, look_scene_pixels(l), in_time(l)); break;
   case LOOK_DO_GRID: l->grid = !l->grid; break;
+  case LOOK_DO_SNAP: look_snap_switch(l); break;
   case LOOK_DO_MODE:
     ses_view_set_mode(ses, ses_view_get_mode(ses) == SES_VIEW_2D ? SES_VIEW_3D : SES_VIEW_2D);
     break;
+  case LOOK_DO_CLOSER: set_zoom(l, ses_view_zoom(ses) * ZOOM_STEP); break;
+  case LOOK_DO_FURTHER: set_zoom(l, ses_view_zoom(ses) / ZOOM_STEP); break;
+  case LOOK_DO_FULL_SIZE: set_zoom(l, 1); break;
+  case LOOK_DO_LIST: to_list(l); break;
+  case LOOK_DO_FIND: find_thing(l); break;
+  case LOOK_DO_MENU: open_menu(l); break;
+  case LOOK_DO_WAY: look_set_way(l, (look_way)index); break;
+
   case LOOK_DO_PROBLEM: next_problem(l); break;
   case LOOK_DO_GO:
     if (index < l->problem_count) l->seen_problem = l->problems[index].key;
@@ -90,13 +226,23 @@ void look_act(look *l) {
   case LOOK_DO_DISCARD: ses_tune_discard(ses, index); break;
   case LOOK_DO_KEEP_ALL: ses_tune_keep(ses, SPFX_TUNED_ALL); break;
   case LOOK_DO_DISCARD_ALL: ses_tune_discard(ses, SPFX_TUNED_ALL); break;
-  case LOOK_DO_RESET:
-    if (index < l->prop_count) ses_property_reset(ses, &l->props[index].p);
-    break;
-  case LOOK_DO_CHOOSE:
-    ses_select_item(ses, l->wanted, SES_SELECT_ONLY);
-    show_chosen(l);
-    break;
+  }
+}
+
+void look_act(look *l) {
+  look_rename_act(l);
+  look_part_act(l);
+  look_do what = l->todo;
+  size_t index = l->todo_index;
+  l->todo = LOOK_DO_NONE;
+  if (!what) return;
+  const char *why = NULL;
+  bool for_wanted = what == LOOK_DO_SWITCH && index; // Which needn't be chosen.
+  if (for_wanted || look_can(l, what, &why)) {
+    l->notice.until = 0; // It is about something that is over.
+    do_it(l, what, index);
+  } else {
+    look_say(l, "%s", why); // Only a key asks for what a button doesn't offer.
   }
   spfx_ui_invalidate(l->ui, l->screen);
   spfx_app_redraw(l->app);
@@ -104,50 +250,42 @@ void look_act(look *l) {
 
 // ---- Keys ----
 
+// One step back: what is held, what waits for its place, what was said, an open panel, what is chosen.
+static void escape(look *l) {
+  if (ses_view_cancel(l->ses)) return;
+  l->notice.until = 0;
+  if (l->renaming.node) {
+    look_rename_stop(l, true);
+  } else if (l->placing.name[0]) {
+    look_place_stop(l);
+  } else if (l->finding) {
+    l->finding = false;
+    l->filter[0] = 0;
+  } else if (l->outline_open) {
+    l->outline_open = false;
+  } else if (l->chosen_count) {
+    look_ask(l, LOOK_DO_NOTHING, 0);
+  }
+}
+
 void look_keys(look *l) {
-  enum { CMD = SPFX_UI_MOD_PRIMARY, SHIFT = SPFX_UI_MOD_SHIFT };
-  static const struct {
-    uint8_t mods;
-    uint32_t key;
-    look_do what;
-    bool editing; // Only then: a running game has the plain keys.
-  } keys[] = {
-      {CMD, 'r', LOOK_DO_PLAY, false},
-      {0, SPFX_UI_KEY_F6, LOOK_DO_PAUSE, false},
-      {0, SPFX_UI_KEY_F7, LOOK_DO_STEP, false},
-      {0, SPFX_UI_KEY_F8, LOOK_DO_PROBLEM, false},
-      {CMD, 's', LOOK_DO_SAVE, false},
-      {CMD, 'z', LOOK_DO_UNDO, true},
-      {CMD | SHIFT, 'z', LOOK_DO_REDO, true},
-      {CMD, 'd', LOOK_DO_DUPLICATE, true},
-      {0, SPFX_UI_KEY_BACKSPACE, LOOK_DO_DELETE, true},
-      {0, SPFX_UI_KEY_DELETE, LOOK_DO_DELETE, true},
-      {0, 'f', LOOK_DO_FRAME, true},
-      {0, 'g', LOOK_DO_GRID, true},
-  };
   bool editing = l->play == SES_EDITING;
-  for (size_t i = 0; i < LOOK_COUNT(keys); i++)
-    if ((editing || !keys[i].editing) && spfx_ui_shortcut(l->ui, keys[i].mods, keys[i].key))
-      look_ask(l, keys[i].what, 0);
-  for (int way = 0; way < LOOK_WAYS; way++)
-    if (spfx_ui_shortcut(l->ui, CMD, (uint32_t)('1' + way))) look_set_way(l, (look_way)way);
+  for (int what = 1; what < LOOK_DO_COUNT; what++) {
+    const look_action *action = look_action_of((look_do)what);
+    if (what == LOOK_DO_NOTHING || (!editing && !action->playing)) continue;
+    for (size_t i = 0; i < LOOK_COUNT(action->keys); i++) {
+      look_key k = action->keys[i];
+      bool plain = !(k.mods & SPFX_UI_MOD_PRIMARY) && k.key < SPFX_UI_KEY_LEFT;
+      if (!k.key || (plain && !editing)) continue; // The game has the letters.
+      if (spfx_ui_shortcut(l->ui, k.mods, k.key)) look_ask(l, (look_do)what, what == LOOK_DO_WAY ? i : 0);
+    }
+  }
   if (!editing) return;
-  static const struct {
-    uint32_t key;
-    int x, y;
-  } arrows[] = {{SPFX_UI_KEY_LEFT, -1, 0},
-                {SPFX_UI_KEY_RIGHT, 1, 0},
-                {SPFX_UI_KEY_UP, 0, 1},
-                {SPFX_UI_KEY_DOWN, 0, -1}};
+  static const uint32_t arrows[] = {SPFX_UI_KEY_LEFT, SPFX_UI_KEY_RIGHT, SPFX_UI_KEY_UP, SPFX_UI_KEY_DOWN};
   for (size_t i = 0; l->chosen_count && i < LOOK_COUNT(arrows); i++) {
-    if (spfx_ui_shortcut(l->ui, 0, arrows[i].key)) ses_view_nudge(l->ses, arrows[i].x, arrows[i].y, false);
-    if (spfx_ui_shortcut(l->ui, SHIFT, arrows[i].key)) ses_view_nudge(l->ses, arrows[i].x, arrows[i].y, true);
+    if (spfx_ui_shortcut(l->ui, 0, arrows[i])) look_ask(l, LOOK_DO_NUDGE, i);
+    if (spfx_ui_shortcut(l->ui, SPFX_UI_MOD_SHIFT, arrows[i])) look_ask(l, LOOK_DO_NUDGE, i + 4);
   }
-  if (spfx_ui_shortcut(l->ui, 0, SPFX_UI_KEY_ESCAPE)) {
-    if (ses_view_cancel(l->ses)) return;
-    if (l->outline_open)
-      l->outline_open = false;
-    else
-      ses_select_none(l->ses);
-  }
+  if (l->placing.name[0] && spfx_ui_shortcut(l->ui, 0, SPFX_UI_KEY_ENTER)) look_place_down(l, NULL, false);
+  if (spfx_ui_shortcut(l->ui, 0, SPFX_UI_KEY_ESCAPE)) escape(l);
 }

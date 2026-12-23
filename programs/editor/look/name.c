@@ -1,0 +1,181 @@
+// The name of a thing: changing it where it stands, in the list or where it leads the card, the table or the
+// page, and the word behind it that says that the thing is switched off.
+#include "look/parts.h"
+
+#include <stdio.h>
+
+#define FIELD_MOST 320.0f
+
+// ---- Changing it ----
+
+void look_rename(look *l) {
+  l->renaming = (look_renaming){.node = look_node_id(l->chosen), .in_list = l->listed, .fresh = true};
+  snprintf(l->renaming.name, sizeof(l->renaming.name), "%s", l->chosen_row.name ? l->chosen_row.name : "");
+}
+
+bool look_renames(const look *l, uint64_t node) {
+  return l->renaming.node && l->renaming.in_list && l->renaming.node == node;
+}
+
+void look_rename_stop(look *l, bool by_key) {
+  if (!l->renaming.node) return;
+  if (by_key && l->renaming.in_list) spfx_ui_focus(l->ui, l->outline); // The list goes on where it was.
+  l->renaming.node = 0;
+  spfx_ui_invalidate(l->ui, l->screen);
+}
+
+void look_rename_act(look *l) {
+  if (!l->renaming.done) return;
+  look_renaming r = l->renaming;
+  l->renaming.done = false;
+  look_rename_stop(l, r.by_key);
+  const look_node *n = look_node_of(l, r.node);
+  if (!n || l->play != SES_EDITING || !r.name[0]) return; // Without a name it keeps the one it has.
+  ses_row now;
+  if (!ses_row_of(l->ses, n->row.item, &now) || !strcmp(now.name, r.name)) return;
+  if (strchr(r.name, '/')) {
+    look_say(l, "A name can't have a slash in it, so it is still %s.", look_short(l, n->row.name));
+    return;
+  }
+  if (!ses_rename(l->ses, n->row.item, r.name))
+    look_say(l, "%s couldn't be renamed. The problems say why.", look_short(l, n->row.name));
+}
+
+void look_name_field(look *l, const spfx_ui_box *box) {
+  spfx_ui_box b = *box;
+  b.id = "rename";
+  b.width.max = FIELD_MOST;
+  uint32_t did = spfx_ui_field(l->ui, "Name", l->renaming.name, sizeof(l->renaming.name),
+                               &(spfx_ui_field_desc){.box = b,
+                                                     .placeholder = look_kind_word(l, l->chosen_row.kind),
+                                                     .select_all_on_focus = true});
+  spfx_ui_id field = spfx_ui_last_id(l->ui);
+  if (l->renaming.fresh) {
+    l->renaming.fresh = false;
+    l->renaming.waits = 2;
+    spfx_ui_focus(l->ui, field);
+    spfx_ui_invalidate(l->ui, l->screen);
+    return;
+  }
+  bool focused = spfx_ui_get_signal(l->ui, field).focused;
+  if (focused) l->renaming.waits = 0;
+  if (did & SPFX_UI_EDIT_CANCELLED) {
+    look_rename_stop(l, true);
+  } else if (did & (SPFX_UI_EDIT_ENTERED | SPFX_UI_EDIT_COMMITTED)) {
+    l->renaming.done = true;
+    l->renaming.by_key = did & SPFX_UI_EDIT_ENTERED;
+  } else if (!focused && l->renaming.waits-- <= 0) {
+    look_rename_stop(l, false); // A click elsewhere, with nothing typed.
+  }
+}
+
+// ---- Where it leads ----
+
+typedef struct edge {
+  bool lit;
+} edge;
+
+// The edge of a field, around the name and not in its way: the letters stay where they are.
+static void draw_edge(spfx_ui_draw *draw, spfx_rect r, void *user) {
+  if (!((const edge *)user)->lit) return;
+  spfx_ui_draw_rect(draw, (spfx_rect){r.x - 6, r.y - 2, r.w + 12, r.h + 4}, (spfx_color){0}, 4, 1,
+                    spfx_ui_draw_color(draw, SPFX_UI_C_BORDER_FIELD));
+}
+
+static spfx_ui_signal name(look *l, uint16_t style, bool leads_page) {
+  spfx_ui_box box = {.id = "name", .style = style, .width = {.kind = SPFX_UI_SIZE_FIT}};
+  if (leads_page) {
+    box.role = SPFX_UI_ROLE_HEADING;
+    box.width = SPFX_UI_GROW;
+    box.flags = SPFX_UI_WRAP;
+  }
+  if (l->renaming.node && !l->renaming.in_list && l->renaming.node == look_node_id(l->chosen)) {
+    look_name_field(l, &(spfx_ui_box){.width = SPFX_UI_GROW});
+    return (spfx_ui_signal){0};
+  }
+  if (!look_can(l, LOOK_DO_RENAME, NULL)) {
+    box.tip = strlen(l->title) > 24 ? l->title : NULL;
+    spfx_ui_label(l->ui, l->title, &box);
+    return (spfx_ui_signal){0};
+  }
+  edge *around = look_keep(l, sizeof(*around));
+  box.text = l->title;
+  box.tip = strlen(l->title) > 24 ? l->title : look_tip(l, LOOK_DO_RENAME, "Rename");
+  box.cursor = SPFX_UI_CURSOR_TEXT;
+  box.flags |= SPFX_UI_CLICKABLE;
+  box.draw = draw_edge;
+  box.draw_user = around;
+  spfx_ui_leaf(l->ui, &box);
+  spfx_ui_signal s = spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui));
+  around->lit = s.hovered && !s.dragging;
+  if (s.activated && !s.dragging) {
+    l->listed = false;
+    look_ask(l, LOOK_DO_RENAME, 0);
+  }
+  return s;
+}
+
+spfx_ui_signal look_name(look *l, uint16_t style, bool leads_page) {
+  spfx_ui_signal s = name(l, style, leads_page);
+  bool field = l->renaming.node && !l->renaming.in_list;
+  if (leads_page == field) look_space(l); // The field has a widest, and on a page the name fills the line.
+  return s;
+}
+
+// ---- Off ----
+
+const look_node *look_off_above(const look *l, const look_node *n) {
+  for (uint32_t i = n->parent; i; i = l->nodes[i].parent)
+    if (l->nodes[i].row.off) return &l->nodes[i];
+  return NULL;
+}
+
+void look_off_word(look *l) {
+  const look_node *n = look_node_of(l, look_node_id(l->chosen));
+  if (!l->family.count || !n) return;
+  if (l->family.off) {
+    if (spfx_ui_button(l->ui, "Off",
+                       &(spfx_ui_box){.id = "off",
+                                      .icon = SPFX_UI_ICON_EYE_OFF,
+                                      .style = SPFX_UI_STYLE_QUIET,
+                                      .label = "Switch on",
+                                      .tip = look_tip(l, LOOK_DO_SWITCH, "Switch it on"),
+                                      .flags = look_can(l, LOOK_DO_SWITCH, NULL) ? 0 : SPFX_UI_DISABLED}))
+      look_ask(l, LOOK_DO_SWITCH, 0);
+    return;
+  }
+  const look_node *above = l->chosen_count == 1 ? look_off_above(l, n) : NULL;
+  if (above)
+    spfx_ui_label(l->ui, "Off",
+                  &(spfx_ui_box){.id = "off",
+                                 .style = l->classes[LOOK_SMALL],
+                                 .tip = look_text(l, "Off, because %s is off", above->row.name)});
+}
+
+void look_off_eye(look *l, const look_node *n, float width) {
+  // In a box of its own, because a row takes what happens to its own boxes as meant for itself.
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "eye",
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .justify = SPFX_UI_CENTER,
+                                      .width = SPFX_UI_PT(width)});
+  if (n->row.off) {
+    const char *name = look_text(l, "Switch on %s", look_short(l, n->row.name));
+    if (spfx_ui_button(l->ui, NULL,
+                       &(spfx_ui_box){.id = "on",
+                                      .label = name,
+                                      .tip = name,
+                                      .icon = SPFX_UI_ICON_EYE_OFF,
+                                      .style = SPFX_UI_STYLE_QUIET,
+                                      .width = SPFX_UI_PT(width),
+                                      .height = SPFX_UI_PT(width),
+                                      .justify = SPFX_UI_CENTER,
+                                      .text_align = SPFX_UI_CENTER,
+                                      .pad_x = SPFX_UI_PT(1),
+                                      .flags = l->play == SES_EDITING ? 0 : SPFX_UI_DISABLED})) {
+      l->wanted = n->row.item;
+      look_ask(l, LOOK_DO_SWITCH, 1);
+    }
+  }
+  spfx_ui_end(l->ui);
+}
