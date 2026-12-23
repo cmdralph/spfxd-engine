@@ -213,3 +213,31 @@ TEST(everything_else_has_four_points) {
   CHECK_INT(shape.point_count, 0);
   rig_end(&r);
 }
+
+TEST(one_thing_has_its_outline_whether_it_is_chosen_or_not) {
+  rig r;
+  rig_start(&r, "one-shape");
+  ses_outline_shape one = {0}, all[2];
+  CHECK(ses_view_shape(r.ses, item_of(FOX), &one));
+  CHECK(!one.selected && !one.hovered && !one.off);
+  CHECK_NEAR(one.bounds.x, 384, 0.1);
+  CHECK_NEAR(one.bounds.w, 32, 0.1);
+  select_only(&r, SUN);
+  CHECK(ses_view_shape(r.ses, item_of(SUN), &one)); // A light, around its mark.
+  CHECK_INT(ses_view_shapes(r.ses, all, 2), 1);
+  CHECK(one.selected && !memcmp(&one.bounds, &all[0].bounds, sizeof(one.bounds)));
+  CHECK_NEAR(one.bounds.x + one.bounds.w / 2, 400, 0.1);
+  CHECK(!ses_view_shape(r.ses, (ses_item){0}, &one));
+  r.ses->view.pose.center = SPFX_VEC2(1000, 0);
+  CHECK(!ses_view_shape(r.ses, item_of(FOX), &one)); // Out of sight.
+  r.ses->view.pose.center = SPFX_VEC2(0, 0);
+
+  rig_play(&r);
+  CHECK(ses_play_start(r.ses));
+  CHECK(!ses_view_shape(r.ses, item_of(FOX), &one));
+  rig_playing(&r);
+  CHECK(!ses_view_shape(r.ses, item_of(FOX), &one)); // The picture belongs to the game.
+  ses_play_pause(r.ses, true);
+  CHECK(ses_view_shape(r.ses, item_of(FOX), &one));
+  rig_end(&r);
+}

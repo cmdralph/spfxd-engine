@@ -377,6 +377,9 @@ typedef struct ses_outline_shape {
 // In a 3D view, a model is outlined by the part of it that is in the view, and one out of sight has no
 // outline.
 size_t ses_view_shapes(ses_session *ses, ses_outline_shape *out, size_t max);
+// The same for one thing, selected or not, for a sign beside it. False while the game runs or starts, and for
+// a thing that has no outline or is out of sight.
+bool ses_view_shape(ses_session *ses, ses_item item, ses_outline_shape *out);
 
 // What ses_create with these arguments would add, as it would be outlined where it would stand, snapping
 // included. All corners of something without a size (a light, a camera, an empty thing, or a picture or model
