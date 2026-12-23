@@ -4,6 +4,7 @@
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #define SAMPLE "examples/lantern"
 
@@ -39,6 +40,23 @@ static SDL_EnumerationResult copy_entry(void *user, const char *folder, const ch
   return good ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
 }
 
+static SDL_EnumerationResult remove_entry(void *user, const char *folder, const char *name);
+
+static void remove_folder(const char *path) {
+  char inside[1400];
+  snprintf(inside, sizeof(inside), "%s/", path);
+  SDL_EnumerateDirectory(inside, remove_entry, NULL);
+  SDL_RemovePath(path);
+}
+
+static SDL_EnumerationResult remove_entry(void *user, const char *folder, const char *name) {
+  (void)user;
+  char path[1400];
+  snprintf(path, sizeof(path), "%s%s", folder, name);
+  if (!SDL_RemovePath(path)) remove_folder(path); // Only an empty folder goes by itself.
+  return SDL_ENUM_CONTINUE;
+}
+
 static const char *output(void) {
   const char *out = SDL_getenv("SPFX_TEST_OUTPUT");
   return out ? out : "build/test-output";
@@ -68,6 +86,12 @@ static void diag(void *user, const spfx_diag *said) {
   if (!said->code || strcmp(said->code, "gfx.software-driver") != 0) sink.fn(sink.user, said);
 }
 
+static void shut(desk *d) {
+  spfx_app_destroy(d->app);
+  look_destroy(d->look);
+  ses_close(d->ses);
+}
+
 static bool open_there(desk *d, look_way way, look_shade shade) {
   d->ses = ses_open(&(ses_desc){.project = d->root, .user_dir = d->user});
   if (!d->ses) {
@@ -91,20 +115,28 @@ static bool open_there(desk *d, look_way way, look_shade shade) {
                                             .diag = {diag, d}});
   if (!d->app) {
     test_fail(__FILE__, __LINE__, "the app does not start");
-    desk_close(d);
+    shut(d);
     return false;
   }
   desk_settle(d);
   return true;
 }
 
+static char cooked[sizeof(((desk *)0)->user)]; // What was made of pictures and models serves every test.
+
+static void remove_cooked(void) {
+  remove_folder(cooked);
+}
+
 static bool copy_and_open(desk *d, const char *name, look_way way, look_shade shade) {
-  static int runs;                     // A test that is run twice at the same time gets two folders.
-  static char cooked[sizeof(d->user)]; // What was made of the pictures and models serves every test.
+  static int runs; // A test that is run twice at the same time gets two folders.
   snprintf(d->base, sizeof(d->base), "%s/editor/%s-%llu-%d", output(), name,
            (unsigned long long)SDL_GetPerformanceCounter(), runs++);
   snprintf(d->root, sizeof(d->root), "%s/lantern", d->base);
-  if (!cooked[0]) snprintf(cooked, sizeof(cooked), "%s-cooked", d->base);
+  if (!cooked[0]) {
+    snprintf(cooked, sizeof(cooked), "%s-cooked", d->base);
+    atexit(remove_cooked);
+  }
   if (d->uncooked)
     snprintf(d->user, sizeof(d->user), "%s/user", d->base);
   else
@@ -141,7 +173,7 @@ bool desk_open_again(desk *d) {
   look_way way = look_get_way(d->look);
   look_shade shade = d->look->shade;
   look_get_kept(d->look, &d->kept);
-  desk_close(d);
+  shut(d);
   d->app = NULL;
   d->look = NULL;
   d->ses = NULL;
@@ -149,10 +181,18 @@ bool desk_open_again(desk *d) {
   return open_there(d, way, shade);
 }
 
+static SDL_EnumerationResult forget_project(void *user, const char *folder, const char *name) {
+  if (!strcmp(name, "cache") || !strcmp(name, "index")) return SDL_ENUM_CONTINUE; // The next test's as well.
+  return remove_entry(user, folder, name);
+}
+
 void desk_close(desk *d) {
-  spfx_app_destroy(d->app);
-  look_destroy(d->look);
-  ses_close(d->ses);
+  shut(d);
+  remove_folder(d->base); // Of 20 MB each. The pictures lie beside it and stay.
+  // Otherwise the next test would hear of unsaved changes in a folder that is gone.
+  char user[720];
+  snprintf(user, sizeof(user), "%s/", d->user);
+  SDL_EnumerateDirectory(user, forget_project, NULL);
 }
 
 // Computers without a graphics card take 30 ms to draw the window once, and a test needs hundreds of updates.
