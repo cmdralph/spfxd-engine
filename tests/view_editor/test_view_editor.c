@@ -221,6 +221,61 @@ TEST(the_first_view_ends_nowhere) {
     }
 }
 
+// Whoever goes on to the gate and past it sees the hills and the sky go on as well.
+TEST(the_sky_goes_on_behind_everything_in_the_level) {
+  static const char *const names[] = {"Arch",      "Gate",      "Bars",     "Far coin",
+                                      "Bent tree", "East edge", "West edge"};
+  static const int sizes[][2] = {{1440, 900}, {2560, 1080}};
+  for (size_t i = 0; i < LOOK_COUNT(sizes); i++) {
+    desk d;
+    if (!desk_open_sized(&d, "gate", LOOK_CANVAS, sizes[i][0], sizes[i][1])) return;
+    for (size_t n = 0; n < LOOK_COUNT(names); n++) {
+      desk_select(&d, names[n]);
+      desk_do(&d, LOOK_DO_FRAME);
+      desk_settle(&d);
+      spfx_rect scene = d.look->scene, sky = bounds_of(&d, "Sky"), hills = bounds_of(&d, "Hills");
+      float left = fmaxf(sky.x, hills.x), right = fminf(sky.x + sky.w, hills.x + hills.w);
+      if (left > scene.x || right < scene.x + scene.w || sky.y > scene.y)
+        test_fail(__FILE__, __LINE__, "%s at %d wide: the picture ends at %.0f, %.0f and %.0f", names[n],
+                  sizes[i][0], (double)left, (double)right, (double)sky.y);
+    }
+    desk_close(&d);
+  }
+}
+
+// The scene is narrower than the game's window in most arrangements, and nobody should have to look for the
+// fox in it.
+TEST(the_fox_stays_in_the_picture_up_to_both_ends) {
+  static const spfx_key ways_to_run[] = {SPFX_KEY_LEFT, SPFX_KEY_RIGHT};
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    desk d;
+    if (!desk_open(&d, "ends", (look_way)way, LOOK_DARK, 1)) return;
+    desk_play(&d);
+    for (size_t i = 0; i < LOOK_COUNT(ways_to_run); i++) {
+      spfx_world *world = ses_world(d.ses);
+      spfx_entity fox = spfx_find(world, (spfx_entity){0}, "Fox");
+      spfx_transform *at = spfx_transform_edit(world, fox);
+      if (i && at) at->position.x = 20; // Past the gate, which opens only for coins.
+      desk_hold(&d, ways_to_run[i], true);
+      desk_frames(&d, 180);
+      desk_hold(&d, ways_to_run[i], false);
+      desk_frames(&d, 60);
+      ses_lens lens = ses_lens_now(d.ses);
+      spfx_vec3 feet = spfx_world_position(world, fox);
+      spfx_vec2 left, right;
+      // What is drawn of it is 1.2 m wide.
+      CHECK(ses_lens_to_pixel(&lens, SPFX_VEC3(feet.x - 0.6f, feet.y, feet.z), &left));
+      CHECK(ses_lens_to_pixel(&lens, SPFX_VEC3(feet.x + 0.6f, feet.y, feet.z), &right));
+      if (left.x < lens.rect.x || right.x > lens.rect.x + lens.rect.w)
+        test_fail(__FILE__, __LINE__,
+                  "%s, %s: the fox at %.2f stands from %.0f to %.0f, the picture from %.0f to %.0f",
+                  desk_way_names[way], i ? "right" : "left", (double)feet.x, (double)left.x, (double)right.x,
+                  (double)lens.rect.x, (double)(lens.rect.x + lens.rect.w));
+    }
+    desk_close(&d);
+  }
+}
+
 // Also with a line more, for a value that was tried, and with all values open.
 TEST(the_card_never_touches_what_it_is_about) {
   static const int sizes[][2] = {{1440, 900}, {1280, 720}, {1600, 1000}, {900, 700}, {2560, 1440}};

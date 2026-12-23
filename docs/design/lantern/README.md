@@ -20,8 +20,8 @@ Depth comes from haze: the further away, the closer to the colour of the sky.
 | `art/tree.png` | 256 x 512 | 2 x 4 m | Behind everything one can touch |
 | `art/sign.png` | 128 x 128 | 1 x 1 m | Points right |
 | `art/stone.png` | 256 x 256 | 2 x 2 m | Repeats both ways. The models carry their own copy |
-| `art/sky.png` | 1792 x 1344 | 32 x 24 m | Stays with the camera, its middle 3.1 m above the middle of the view. Ignores lights |
-| `art/hills.png` | 3072 x 384 | 48 x 6 m | Repeats after 32 m, foot 1.3 m below the ground line, moves at a fifth of the camera. Ignores lights |
+| `art/sky.png` | 3472 x 1344 | 62 x 24 m | Stays with the camera, its middle 3.1 m above the middle of the view and 9 m to the right of it. Ignores lights |
+| `art/hills.png` | 3968 x 384 | 62 x 6 m | Repeats after 32 m, foot 1.3 m below the ground line, moves at a fifth of the camera. Ignores lights |
 
 On `ground` and `ledge` the fox walks 24 pixels (0.19 m) below the upper edge, so the blades stand in front of its paws.
 
@@ -48,7 +48,13 @@ whole scene is made for.
   picture (about `#9CBF80`, `#7A996D` at 1.6 m and `#4E6756` at 4 m), and the arch is dark at 8 m and warm at 2.
 * The scene looks the same standing still and running: the energy saved in the light equals the script's brightness.
 * The view is 9 m high. The ground line lies 2.6 m below its middle.
+* It ends where the level ends, but never lets the fox further than 4 m from its middle, or the fox would run out of a
+  window that is hardly wider than high. The invisible walls stand 10.5 m left and 26.5 m right of the origin, so that a
+  view 32 m wide (32:9) still shows neither end of the ground.
+* In the editor one can look further than the game's camera does. Sky and hills reach as far there as the ground, from
+  24 m left of the origin to 38 m right of it: whatever is chosen in the level stands before both of them.
 
 `make.py` draws all of it again, `ground`, `sky` and `hills` in the size they had before they were carried on: `ground`
 went on downwards, `sky` upwards, and `hills` by a quarter at each end, so that no window shows where the level ends.
-The colours to look for come from a stand-in for the engine.
+`carry_on.py` then took `sky` and `hills` on to both ends of the ground, without touching what was there. The colours to
+look for come from a stand-in for the engine.

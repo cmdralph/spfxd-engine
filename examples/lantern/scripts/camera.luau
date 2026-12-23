@@ -11,6 +11,8 @@ local fields = spfx.fields({
     leftmost = spfx.range(0, -1000, 1000, "m"),
     -- Never goes right of {}.
     rightmost = spfx.range(19, -1000, 1000, "m"),
+    -- Never lets the fox get further than {} from the middle.
+    reach = spfx.range(4, 1, 20, "m"),
 })
 type Self = typeof(fields)
 
@@ -23,6 +25,7 @@ function Camera.tick(self: Self, dt: number)
     end
     local ahead = fox:get("velocity_x") / math.max(fox:get("speed"), 1) * self.look_ahead
     local goal = math.clamp(fox.x + ahead, self.leftmost, self.rightmost)
+    goal = math.clamp(goal, fox.x - self.reach, fox.x + self.reach)
     local share = if self.lag > 0 then 1 - math.exp(-dt / self.lag) else 1
     self.entity.x += (goal - self.entity.x) * share
 end
