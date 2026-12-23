@@ -13,6 +13,7 @@ typedef struct walk {
   uint32_t at;     // Of the numbers that decide.
   bool close;      // F was the last thing that was about the view, and is about what is chosen.
   bool made_room;  // And neither the outline nor the hand has changed since where the card may stand.
+  bool gone;       // What was chosen is deleted. The next step brings it back first.
   bool wrong;      // It ends with the first step that did something wrong.
   char steps[600]; // For the message, the last ones.
 } walk;
@@ -57,6 +58,31 @@ static void choose(walk *w) {
   before.card = seen_now(d).card; // It has a place for each thing.
   if (stays) w->wrong |= !check_same_view(d, &before, w->steps);
   w->close &= same;
+}
+
+// Nothing is chosen any more, and the view stays.
+static void let_go(walk *w) {
+  desk *d = &w->d;
+  w->gone = draw(w, 2) && look_can(d->look, LOOK_DO_DELETE, NULL);
+  say_step(w, w->gone ? "delete" : "nothing");
+  seen before = seen_now(d);
+  if (w->gone)
+    desk_do(d, LOOK_DO_DELETE);
+  else
+    ses_select_none(d->ses);
+  spfx_ui_invalidate(d->look->ui, d->look->screen);
+  desk_frames(d, 20);
+  before.card = (spfx_rect){0};
+  w->wrong |= !check_same_view(d, &before, w->steps);
+  w->close = false;
+}
+
+static void bring_back(walk *w) {
+  if (!w->gone) return;
+  w->gone = false;
+  say_step(w, "undo");
+  desk_do(&w->d, LOOK_DO_UNDO);
+  desk_frames(&w->d, 30);
 }
 
 static void move_view(walk *w) {
@@ -125,9 +151,10 @@ static void pin_and_let_go(walk *w) {
 
 static void step(walk *w) {
   desk *d = &w->d;
+  bring_back(w);
   seen before = seen_now(d);
   bool view = false;
-  switch (draw(w, 9)) {
+  switch (draw(w, 10)) {
   case 0:
   case 1: choose(w); return;
   case 2:
@@ -153,6 +180,7 @@ static void step(walk *w) {
     w->made_room = false;
     break;
   case 7: pin_and_let_go(w); return;
+  case 8: let_go(w); return;
   default: {
     look_way way = (look_way)draw(w, LOOK_WAYS);
     say_step(w, desk_way_names[way]);

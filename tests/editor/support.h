@@ -41,6 +41,8 @@ bool desk_open_again(desk *d);
 bool desk_open_beside(desk *d, ses_session **other);
 void desk_close(desk *d); // And removes the folder.
 void desk_frames(desk *d, int count);
+// As a person resizes the window, whose points must be pixels.
+void desk_resize(desk *d, int width, int height);
 void desk_until(desk *d, ses_play state); // Fails the test if that takes more than 20 seconds.
 void desk_settle(desk *d);                // Until pictures and models are there and nothing moves.
 

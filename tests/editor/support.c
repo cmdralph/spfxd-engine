@@ -235,6 +235,18 @@ void desk_settle(desk *d) {
   }
 }
 
+// A hidden window has no handle that the system could resize, so the app is told its new size the way it is
+// told at the start.
+void desk_resize(desk *d, int width, int height) {
+  CHECK_INT(d->scale, 1); // Points are pixels.
+  spfx_window_info *info = &d->app->window.info;
+  info->width = info->pixel_width = d->width = width;
+  info->height = info->pixel_height = d->height = height;
+  app_ui_resize(d->app);
+  d->app->stale = true;
+  desk_frames(d, 12);
+}
+
 // ---- Hands ----
 
 static void send(desk *d, app_event e) {

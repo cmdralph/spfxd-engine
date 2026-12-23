@@ -170,23 +170,24 @@ static float allowed(const ses_session *ses, float factor) {
   return v->pose.distance / spfx_clamp(v->pose.distance / factor, v->feel.distance_min, v->feel.distance_max);
 }
 
-// Zooms so that what is under the pixel stays there.
-static void zoom_at(ses_session *ses, float factor, spfx_vec2 pixel) {
+// Where a zoom ends that keeps what is under the pixel there.
+static ses_pose zoomed(const ses_session *ses, float factor, spfx_vec2 pixel) {
   factor = allowed(ses, factor);
-  ses_lens lens = ses_lens_edit(ses);
-  ses_pose *pose = &ses->view.pose;
+  ses_pose pose = ses->view.pose;
+  ses_lens lens = lens_of(ses, &pose);
   if (ses->view.mode == SES_VIEW_2D) {
-    float unit = 1.0f / pixels_per_unit(ses, pose->zoom);
+    float unit = 1.0f / pixels_per_unit(ses, pose.zoom);
     spfx_vec2 off = {(pixel.x - lens.rect.x - lens.rect.w * 0.5f) * unit,
                      -(pixel.y - lens.rect.y - lens.rect.h * 0.5f) * unit};
-    pose->center = spfx_vec2_add(pose->center, spfx_vec2_scale(off, 1 - 1 / factor));
-    pose->zoom *= factor;
-    return;
+    pose.center = spfx_vec2_add(pose.center, spfx_vec2_scale(off, 1 - 1 / factor));
+    pose.zoom *= factor;
+    return pose;
   }
   spfx_vec3 under;
-  if (!ses_lens_on_plane(&lens, pixel, pose->focus, lens.forward, &under)) under = pose->focus;
-  pose->focus = spfx_vec3_lerp(under, pose->focus, 1 / factor);
-  pose->distance /= factor;
+  if (!ses_lens_on_plane(&lens, pixel, pose.focus, lens.forward, &under)) under = pose.focus;
+  pose.focus = spfx_vec3_lerp(under, pose.focus, 1 / factor);
+  pose.distance /= factor;
+  return pose;
 }
 
 // Asks for a zoom that glides there.
@@ -197,7 +198,7 @@ static void zoom_towards(ses_session *ses, float doublings, spfx_vec2 pixel) {
   v->zoom_left = logf(allowed(ses, expf(v->zoom_left + doublings * logf(2))));
   v->zoom_at = pixel;
   if (v->feel.zoom_settle > 0) return;
-  zoom_at(ses, expf(v->zoom_left), pixel);
+  v->pose = zoomed(ses, expf(v->zoom_left), pixel);
   v->zoom_left = 0;
 }
 
@@ -224,7 +225,7 @@ void ses_camera_update(ses_session *ses, float dt) {
     float step =
         v->feel.zoom_settle > 0 ? v->zoom_left * (1 - exp2f(-dt / v->feel.zoom_settle)) : v->zoom_left;
     if (fabsf(v->zoom_left - step) < 1e-4f) step = v->zoom_left;
-    zoom_at(ses, expf(step), v->zoom_at);
+    v->pose = zoomed(ses, expf(step), v->zoom_at);
     v->zoom_left -= step;
   }
   if (v->moving) {
@@ -450,7 +451,8 @@ void ses_view_frame_camera(ses_session *ses, spfx_rect free, float seconds) {
 }
 
 ses_pose ses_view_pose(const ses_session *ses) {
-  return ses->view.moving ? ses->view.to : ses->view.pose;
+  const ses_view *v = &ses->view;
+  return v->moving ? v->to : v->zoom_left != 0 ? zoomed(ses, expf(v->zoom_left), v->zoom_at) : v->pose;
 }
 
 void ses_view_set_pose(ses_session *ses, ses_pose pose) {
@@ -548,7 +550,7 @@ void ses_view_set_zoom(ses_session *ses, float zoom) {
   if (!isfinite(zoom) || !(zoom > 0) || ses_playing(ses)) return;
   ses_camera_stop(ses);
   spfx_rect r = ses->view.rect;
-  zoom_at(ses, zoom / ses_view_zoom(ses), SPFX_VEC2(r.x + r.w * 0.5f, r.y + r.h * 0.5f));
+  ses->view.pose = zoomed(ses, zoom / ses_view_zoom(ses), SPFX_VEC2(r.x + r.w * 0.5f, r.y + r.h * 0.5f));
 }
 
 void ses_view_set_grid(ses_session *ses, bool on, spfx_color color) {
@@ -571,7 +573,7 @@ void ses_view_scroll(ses_session *ses, const ses_pointer *pointer, spfx_vec2 del
   if (pinch > -0.9f && pinch != 0) { // The fingers are already smooth, so nothing glides.
     ses->view.moving = false;
     ses->view.shown = true;
-    zoom_at(ses, powf(1 + pinch, feel->pinch_zoom), pointer->position);
+    ses->view.pose = zoomed(ses, powf(1 + pinch, feel->pinch_zoom), pointer->position);
   }
   if (delta.x == 0 && delta.y == 0) return;
   if (ses->view.mode == SES_VIEW_2D && pointer->shift && delta.x == 0) delta = SPFX_VEC2(delta.y, 0);

@@ -438,18 +438,6 @@ TEST(a_long_name_stays_on_the_page) {
   desk_close(&d);
 }
 
-// As a person resizes the editor's window. A hidden window has no handle that the system could resize, so
-// the app is told its new size the way it is told at the start.
-static void resize(desk *d, int width, int height) {
-  CHECK_INT(d->scale, 1); // Points are pixels.
-  spfx_window_info *info = &d->app->window.info;
-  info->width = info->pixel_width = d->width = width;
-  info->height = info->pixel_height = d->height = height;
-  app_ui_resize(d->app);
-  d->app->stale = true;
-  desk_frames(d, 12);
-}
-
 // Everything that can stand in the line under the scene, from the left. "step#1" is the size of a step.
 static const char *const in_line[] = {"controls/transport/play", "controls/transport/pause",
                                       "controls/transport/step", "controls/copy",
@@ -502,20 +490,20 @@ static void line_is_sound(desk *d, const char *when) {
 // width that was dragged to is kept while the window gets smaller.
 static void sweep(desk *d, const char *when) {
   static const int widths[] = {1440, 1280, 1110, 1000, 900, 899};
-  resize(d, 1440, 700);
+  desk_resize(d, 1440, 700);
   double_click_line(d, "Width of the page");
   // All of it is back once there is room again.
   CHECK(desk_has(d, in_line[COPY]) == (d->look->play != SES_EDITING));
   static const float drags[] = {NAN, 1430, 10}; // As it comes, narrowest, widest.
   for (size_t p = 0; p < LOOK_COUNT(drags); p++) {
-    resize(d, 1440, 700);
+    desk_resize(d, 1440, 700);
     if (!isnan(drags[p])) drag_line(d, "Width of the page", drags[p], NAN);
     for (size_t i = 0; i < LOOK_COUNT(widths); i++) {
-      resize(d, widths[i], 700);
+      desk_resize(d, widths[i], 700);
       line_is_sound(d, when);
     }
     // And the widest the page can be made in the narrowest window with two halves.
-    resize(d, 900, 700);
+    desk_resize(d, 900, 700);
     if (!isnan(drags[p])) drag_line(d, "Width of the page", drags[p] > 900 ? 890 : drags[p], NAN);
     line_is_sound(d, when);
   }
@@ -546,7 +534,7 @@ TEST(nothing_in_the_line_under_the_scene_lies_over_anything_else) {
   desk d;
   if (!desk_open(&d, "sweep", LOOK_PAGES, LOOK_LIGHT, 1)) return;
   sweep(&d, "editing");
-  resize(&d, 1440, 700);
+  desk_resize(&d, 1440, 700);
   desk_play(&d);
   sweep(&d, "playing");
   tune(&d);

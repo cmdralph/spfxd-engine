@@ -85,16 +85,19 @@ static void show_in_other(look *l) {
   look_card *card = &l->card;
   const look_view own = l->views[l->way];
   uint64_t chosen = look_chosen_key(l);
-  bool canvas = l->way == LOOK_CANVAS, known = own.width > 0 && own.width == l->scene.w;
+  bool canvas = l->way == LOOK_CANVAS;
+  bool known = own.width > 0 && own.width == l->scene.w && own.height == l->scene.h;
   if (canvas) {
+    // It gets its place by the view that comes now, unless it had found one for the same view.
+    if ((!known || card->looks_again) && !card->moved) card->placed = false;
     card->waits = 0;
     card->slides = card->looks_again = false;
-    if (!known && !card->moved) card->placed = false; // It gets its place by the view that comes now.
   }
   if (known) {
     ses_view_set_pose(l->ses, own.pose);
-    if (own.chosen == chosen) return;
+    if (own.chosen == chosen || !chosen) return;
     show_chosen_at_once(l);
+    l->home = view_now(l); // Else a panel at the side would bring back the view without it.
   } else if (is_close(l)) {
     ses_view_frame(l->ses, look_close_pixels(l), true, 0);
   } else {
@@ -117,8 +120,12 @@ static void fit_view(look *l) {
     l->refit = false;
     const look_view was = l->shown;
     if (was.width > 0) {
-      if (!same_pose(&was, &l->fitted) || was.width != l->fitted.width) { // Somebody has moved it.
+      bool moved = !same_pose(&was, &l->fitted);
+      if (moved || was.width != l->fitted.width) {
+        if (!moved && is_close(l)) l->close = was; // Only its panels or the window have another size.
         l->home = was;
+      }
+      if (moved) { // By somebody.
         memset(l->views, 0, sizeof(l->views));
         l->views[was.way] = was;
       }
@@ -131,7 +138,8 @@ static void fit_view(look *l) {
           l->home = was;
         }
         show_stretch(l);
-        l->card.looks_again = true;
+        if (was.width != l->scene.w)
+          l->card.looks_again = true; // Not if it only went and came during a game.
       }
       l->fitted = view_now(l);
       spfx_ui_invalidate(l->ui, l->screen);

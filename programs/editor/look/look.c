@@ -87,7 +87,7 @@ void look_set_way(look *l, look_way way) {
   if (way == LOOK_CANVAS && l->filter[0]) l->outline_open = true;
   l->low = 0;
   l->refit = true;
-  l->settling = 3; // The first build gives a sheet its height, and in the second the pill stands on it.
+  l->settling = 5; // A sheet has its height after four builds: it cuts its rows once their room is known.
   l->stale_theme = true;
   if (l->app) spfx_app_redraw(l->app);
 }

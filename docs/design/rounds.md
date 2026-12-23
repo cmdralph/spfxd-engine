@@ -140,4 +140,9 @@ Mockups don't count.
 | 2026-12-23 | Canvas, 800 × 700, the Fox chosen in Workbench or Pages | It lay under the sheet | It stands above it, and the way back shows the old view |
 | 2026-12-23 | Canvas, 2560 × 1440, the Well brought close in Pages | Its lower edge lay 7 points behind the pill | It stands on the free part, 60 points above the pill |
 | 2026-12-23 | All three, a click that only closes a menu, on the row clicked before | The next click counted as a second one and zoomed | It is a first one, for a finger as well |
+| 2026-12-23 | All three, going back with nothing chosen, or after a thing was deleted | The view jumped to the middle of the whole scene | It shows what was there before |
+| 2026-12-23 | Canvas, 2560 × 1440, away and back while F still moves the view | The card stayed on the thing | It looks for its place again |
+| 2026-12-23 | Workbench made smaller, or its outline wider, and back to Canvas | The fox was cut off, or larger than before | What F brought close is close in the new size too, and a panel elsewhere changes nothing in Canvas |
+| 2026-12-23 | Canvas, 800 × 700, the Fox brought close in Workbench or Pages | It was 176 points high, and 190 after another F | The view waits until the sheet has its height |
+| 2026-12-23 | All three, a change while a zoom still glides | The zoom stopped where it was | It ends where the wheel was turned to |
 | 2026-12-23 | Canvas, 900 × 600, F with the outline open, which was then pinned and let go | The Fox came back under the card | The card looks again for a clear place when a panel has moved its thing |

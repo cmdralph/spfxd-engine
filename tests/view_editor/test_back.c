@@ -1,0 +1,218 @@
+// What somebody does in between must not cost them the view that they come back to.
+#include "view_editor/switch.h"
+
+#include <math.h>
+#include <stdio.h>
+
+static bool open_at_fox(desk *d, const char *name, int width, int height) {
+  if (!desk_open_sized(d, name, LOOK_CANVAS, width, height)) return false;
+  desk_select(d, "Fox");
+  desk_do(d, LOOK_DO_FRAME);
+  desk_frames(d, 30);
+  return true;
+}
+
+static spfx_rect chosen_at(desk *d) {
+  spfx_rect r = {0};
+  CHECK(look_chosen_rect(d->look, &r));
+  return r;
+}
+
+// How much of what is chosen lies in the scene, from 0 to 1.
+static float in_scene(desk *d) {
+  spfx_rect r = chosen_at(d), s = d->look->scene;
+  float w = fminf(r.x + r.w, s.x + s.w) - fmaxf(r.x, s.x), h = fminf(r.y + r.h, s.y + s.h) - fmaxf(r.y, s.y);
+  return w > 0 && h > 0 ? w * h / (r.w * r.h) : 0;
+}
+
+static void back_with_nothing_chosen(int width, int height, bool deep) {
+  desk d;
+  if (!desk_open_sized(&d, "nothing", LOOK_CANVAS, width, height)) return;
+  if (deep) desk_do(&d, LOOK_DO_MODE);
+  for (int from = 0; from < LOOK_WAYS; from++)
+    for (int by = 1; by < LOOK_WAYS; by++) {
+      switch_to(&d, (look_way)from);
+      desk_select(&d, "Fox");
+      desk_do(&d, LOOK_DO_FRAME);
+      desk_frames(&d, 30);
+      seen before = seen_now(&d);
+      before.card = (spfx_rect){0};
+      switch_to(&d, (look_way)((from + by) % LOOK_WAYS));
+      desk_key(&d, 0, SPFX_UI_KEY_ESCAPE);
+      desk_frames(&d, 2);
+      CHECK_INT(d.look->chosen_count, 0);
+      switch_to(&d, (look_way)from);
+      check_same_view(&d, &before, "back with nothing chosen");
+    }
+  desk_close(&d);
+}
+
+TEST(going_back_with_nothing_chosen_shows_what_was_there) {
+  back_with_nothing_chosen(1440, 900, false);
+}
+
+TEST(going_back_with_nothing_chosen_shows_what_was_there_with_depth) {
+  back_with_nothing_chosen(800, 700, true);
+}
+
+TEST(going_back_shows_what_was_there_when_the_thing_is_deleted) {
+  desk d;
+  if (!open_at_fox(&d, "deleted", 1440, 900)) return;
+  seen before = seen_now(&d);
+  before.card = (spfx_rect){0};
+  switch_to(&d, LOOK_BENCH);
+  desk_do(&d, LOOK_DO_DELETE);
+  CHECK_INT(d.look->chosen_count, 0);
+  switch_to(&d, LOOK_CANVAS);
+  check_same_view(&d, &before, "the fox is gone");
+  desk_close(&d);
+}
+
+// The card waits for the end of that movement, also if somebody looks elsewhere meanwhile.
+TEST(the_card_is_clear_after_changes_while_f_still_moves_the_view) {
+  desk d;
+  if (!desk_open_sized(&d, "during", LOOK_CANVAS, 2560, 1440)) return;
+  desk_select(&d, "Fox");
+  desk_frames(&d, 20);
+  desk_do(&d, LOOK_DO_FRAME);
+  CHECK(ses_busy(d.ses));
+  look_set_way(d.look, LOOK_BENCH);
+  desk_frames(&d, 3);
+  switch_to(&d, LOOK_CANVAS);
+  CHECK(!touches_it(&d));
+  desk_close(&d);
+}
+
+// Canvas brought into view what was chosen elsewhere. From then on that is what it shows.
+TEST(what_canvas_brought_into_view_stays_there) {
+  desk d;
+  if (!desk_open_sized(&d, "stays", LOOK_CANVAS, 1440, 900)) return;
+  float down = 0;
+  desk_select(&d, "Well");
+  while (chosen_at(&d).y < 900 && down < 2000) {
+    desk_right_drag(&d, 700, 200, 700, 300);
+    down += 100;
+  }
+  ses_select_none(d.ses);
+  desk_frames(&d, 30);
+  switch_to(&d, LOOK_BENCH);
+  desk_select(&d, "Well");
+  switch_to(&d, LOOK_CANVAS);
+  CHECK_NEAR(in_scene(&d), 1, 1e-3);
+  look_ask(d.look, LOOK_DO_PIN_CARD, 0);
+  spfx_ui_invalidate(d.look->ui, d.look->screen);
+  desk_frames(&d, 60);
+  CHECK(d.look->card_pinned);
+  CHECK_NEAR(in_scene(&d), 1, 1e-3);
+  switch_to(&d, LOOK_PAGES);
+  CHECK_NEAR(in_scene(&d), 1, 1e-3);
+  desk_close(&d);
+}
+
+// Canvas has the size that it had.
+TEST(a_wider_panel_in_the_workbench_changes_nothing_in_canvas) {
+  desk d;
+  if (!open_at_fox(&d, "wider", 1440, 900)) return;
+  seen before = seen_now(&d);
+  switch_to(&d, LOOK_BENCH);
+  float was = d.look->scene.w;
+  spfx_rect line = {0};
+  CHECK(desk_find(&d, "Width of the outline", &line));
+  desk_drag(&d, line.x + line.w / 2, 450, line.x + line.w / 2 + 60, 450);
+  CHECK_NEAR(d.look->scene.w, was - 60, 1);
+  switch_to(&d, LOOK_CANVAS);
+  check_same_view(&d, &before, "after a wider outline");
+  desk_close(&d);
+}
+
+// Also in a window that is larger or smaller now, the fox is as large as F makes it there.
+TEST(what_f_brought_close_is_close_in_a_window_of_another_size) {
+  static const int sizes[][2] = {{800, 700}, {1440, 560}, {1600, 1000}};
+  for (size_t i = 0; i < LOOK_COUNT(sizes); i++) {
+    desk d;
+    if (!open_at_fox(&d, "size", 1440, 900)) return;
+    switch_to(&d, LOOK_BENCH);
+    desk_resize(&d, sizes[i][0], sizes[i][1]);
+    switch_to(&d, LOOK_CANVAS);
+    CHECK(d.look->sides.sheet || !touches_it(&d));
+    spfx_rect there = chosen_at(&d);
+    desk_do(&d, LOOK_DO_FRAME); // The card may have another side now, but that is all.
+    desk_frames(&d, 30);
+    spfx_rect close = chosen_at(&d);
+    if (fabsf(there.h - close.h) > 1 || fabsf(there.y - close.y) > 1)
+      test_fail(__FILE__, __LINE__, "%d x %d: %.0f high at %.0f, and after F %.0f at %.0f", sizes[i][0],
+                sizes[i][1], (double)there.h, (double)there.y, (double)close.h, (double)close.y);
+    desk_close(&d);
+  }
+}
+
+// A sheet gets its height in two steps: it cuts its rows once it knows how much room they have.
+static void fitted_to_the_sheet(look_way way) {
+  static const char *const names[] = {"Fox", "Well", "Signpost"};
+  for (size_t i = 0; i < LOOK_COUNT(names); i++) {
+    desk d;
+    if (!desk_open_sized(&d, "sheet", way, 800, 700)) return;
+    desk_select(&d, names[i]);
+    desk_do(&d, LOOK_DO_FRAME);
+    desk_frames(&d, 30);
+    switch_to(&d, LOOK_CANVAS);
+    float there = chosen_at(&d).h;
+    desk_do(&d, LOOK_DO_FRAME);
+    desk_frames(&d, 30);
+    if (fabsf(there - chosen_at(&d).h) > 1)
+      test_fail(__FILE__, __LINE__, "%s from %s: %.0f points high, and %.0f after F", names[i],
+                desk_way_names[way], (double)there, (double)chosen_at(&d).h);
+    desk_close(&d);
+  }
+}
+
+TEST(the_view_is_fitted_to_the_sheet_as_it_ends_up) {
+  fitted_to_the_sheet(LOOK_BENCH);
+}
+
+TEST(the_view_is_fitted_to_the_sheet_coming_from_pages) {
+  fitted_to_the_sheet(LOOK_PAGES);
+}
+
+// Nobody touched the card or the view while the game ran.
+TEST(the_card_stays_when_the_arrangement_went_and_came_during_a_game) {
+  desk d;
+  if (!open_at_fox(&d, "game", 1440, 900)) return;
+  for (int i = 0; i < 3; i++) desk_do(&d, LOOK_DO_CLOSER);
+  desk_frames(&d, 60);
+  seen before = seen_now(&d);
+  desk_play(&d);
+  switch_to(&d, LOOK_BENCH);
+  switch_to(&d, LOOK_CANVAS);
+  desk_stop(&d);
+  desk_frames(&d, 60);
+  check_same_view(&d, &before, "after the game");
+  desk_close(&d);
+}
+
+// The wheel glides to where it was turned, and somebody who is faster gets there all the same.
+TEST(a_zoom_that_glides_is_not_cut_short) {
+  desk d;
+  if (!desk_open_sized(&d, "glide", LOOK_CANVAS, 1440, 900)) return;
+  for (int deep = 0; deep < 2; deep++) {
+    if (deep) desk_do(&d, LOOK_DO_MODE);
+    float heights[2];
+    for (int fast = 0; fast < 2; fast++) {
+      desk_do(&d, LOOK_DO_HOME);
+      desk_frames(&d, 30);
+      // As the wheel does in a scene with depth, and with Cmd or Ctrl in a flat one.
+      ses_view_scroll(d.ses, &(ses_pointer){.position = {500, 300}, .command = true}, (spfx_vec2){0, 120}, 0);
+      desk_frames(&d, 1);
+      CHECK(ses_busy(d.ses));
+      if (fast) {
+        look_set_way(d.look, LOOK_PAGES);
+        desk_frames(&d, 2);
+        look_set_way(d.look, LOOK_CANVAS);
+      }
+      desk_frames(&d, 90);
+      heights[fast] = ses_lens_edit(d.ses).height;
+    }
+    CHECK_NEAR(heights[1], heights[0], heights[0] * 1e-3f);
+  }
+  desk_close(&d);
+}
