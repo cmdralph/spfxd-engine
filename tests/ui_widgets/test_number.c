@@ -354,6 +354,43 @@ TEST(a_narrow_number_gives_up_its_unit_and_then_its_prefix_before_a_digit) {
   ui_fixture_close(&f);
 }
 
+typedef struct units {
+  double value;
+} units;
+
+static void units_build(spfx_ui *ui, void *user) {
+  units *a = user;
+  spfx_ui_begin(ui, NULL);
+  static const char *const all[] = {"%", "°", "m", "°C"};
+  for (int i = 0; i < 4; i++)
+    spfx_ui_number(ui, all[i], &a->value,
+                   &(spfx_ui_number_desc){.box = {.width = SPFX_UI_PT(200)}, .unit = all[i]});
+  spfx_ui_end(ui);
+}
+
+TEST(a_percent_sign_and_a_degree_stand_close_to_the_number) {
+  units a = {.value = 70};
+  ui_fixture f;
+  ui_fixture_open(&f, 400, 200, units_build, &a);
+  settle(&f);
+  ui_surface *s = ui_inner(&f);
+  static const struct {
+    const char *unit, *said;
+    float gap;
+  } wanted[] = {{"%", "value=\"70%\"", 1},
+                {"°", "value=\"70°\"", 1},
+                {"m", "value=\"70 m\"", 4},
+                {"°C", "value=\"70 °C\"", 4}};
+  for (int i = 0; i < 4; i++) {
+    const ui_node *n = ui_node_by_id(s, ui_id_at(&f, wanted[i].unit).id);
+    float before = 0, after = 0;
+    ui_number_sides(f.ui, s, n, &before, &after);
+    CHECK_NEAR(after - ui_text_span(f.ui, s, n, wanted[i].unit), wanted[i].gap, 0.001);
+    SEES(&f, wanted[i].said);
+  }
+  ui_fixture_close(&f);
+}
+
 TEST(taking_hold_of_the_handle_changes_nothing_until_it_moves) {
   panel a = {.level = 5};
   ui_fixture f;

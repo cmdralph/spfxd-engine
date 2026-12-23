@@ -83,6 +83,15 @@ static float value_span(spfx_ui *ui, const ui_surface *s, const ui_node *n) {
   return ui_text_span(ui, s, n, d->view.text) + (d->typing ? UI_CARET_W : 0);
 }
 
+// English writes 70% and 45° without a space, and 1.5 m with one.
+static bool stands_close(const char *unit) {
+  return !strcmp(unit, "%") || !strcmp(unit, "°");
+}
+
+static float unit_gap(const spfx_ui *ui, const char *unit) {
+  return stands_close(unit) ? UI_SIGN_GAP : spfx_ui_points(ui, UI_XS);
+}
+
 // The room the prefix and the unit take, with their gap. A number must never look like another one, so when
 // room lacks the unit goes first, then the prefix, and only then is the value cut, which shows.
 void ui_number_sides(spfx_ui *ui, const ui_surface *s, const ui_node *n, float *before, float *after) {
@@ -91,7 +100,7 @@ void ui_number_sides(spfx_ui *ui, const ui_surface *s, const ui_node *n, float *
   float room = n->rect.w - (float)(n->pad[UI_X][0] + n->pad[UI_X][1]) + 0.5f / s->scale;
   float value = value_span(ui, s, n);
   *before = d->prefix && d->prefix[0] ? ui_text_span(ui, s, n, d->prefix) + gap : 0;
-  *after = d->unit && d->unit[0] ? ui_text_span(ui, s, n, d->unit) + gap : 0;
+  *after = d->unit && d->unit[0] ? ui_text_span(ui, s, n, d->unit) + unit_gap(ui, d->unit) : 0;
   if (value + *before + *after > room) *after = 0;
   if (value + *before > room) *before = 0;
 }
@@ -463,15 +472,16 @@ uint32_t spfx_ui_number(spfx_ui *ui, const char *name, double *value, const spfx
   } else {
     d->view = (ui_line_view){.text = d->shown, .len = strlen(d->shown), .caret = strlen(d->shown)};
     if (!(box.flags & SPFX_UI_MIXED))
-      n->decl.value = d->unit ? bas_arena_printf(ui->arena, "%s %s", d->shown, d->unit)
-                              : bas_arena_strdup(ui->arena, bas_str(d->shown));
+      n->decl.value =
+          d->unit ? bas_arena_printf(ui->arena, "%s%s%s", d->shown, stands_close(d->unit) ? "" : " ", d->unit)
+                  : bas_arena_strdup(ui->arena, bas_str(d->shown));
   }
   float digits = c.mixed && !d->typing ? spfx_ui_points(ui, SPFX_UI_N_MARK)
                                        : ui_text_span(ui, s, n, d->view.text) + UI_CARET_W;
   if (fits) {
     float gap = spfx_ui_points(ui, UI_XS);
     float before = ui_text_span(ui, s, n, d->prefix), after = ui_text_span(ui, s, n, d->unit);
-    digits += (before > 0 ? before + gap : 0) + (after > 0 ? after + gap : 0);
+    digits += (before > 0 ? before + gap : 0) + (after > 0 ? after + unit_gap(ui, d->unit) : 0);
     ui_fit_width(ui, n, digits, &d->kept, d->editing || d->typing);
   } else {
     // It keeps room for its own digits, and while it is edited it doesn't give any up.
