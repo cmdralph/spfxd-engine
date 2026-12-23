@@ -46,10 +46,11 @@ static float fading(look *l, spfx_ui_id stays) {
   return fminf(fmaxf(turn - at, 0), UNSEEN);
 }
 
-static void page(look *l, spfx_ui_size width, float fade, bool narrow) {
+// `another`: it is about something else than in the build before.
+static void page(look *l, spfx_ui_size width, float fade, bool narrow, bool another) {
   spfx_ui_begin(l->ui,
                 &(spfx_ui_box){.id = "page",
-                               .key = l->page_about, // Another thing's page starts at its top.
+                               .key = l->page_about, // Nothing half done in a box goes over to another.
                                .label = l->title,
                                .style = l->classes[LOOK_SIDE],
                                .width = width,
@@ -61,6 +62,9 @@ static void page(look *l, spfx_ui_size width, float fade, bool narrow) {
                                       .width = {.kind = SPFX_UI_SIZE_GROW, .value = 1, .max = TEXT_W},
                                       .gap = LOOK_TOKEN(SPACE_XL),
                                       .fade = fade});
+  // Another thing's page starts at its top. A new key alone doesn't do that: the toolkit gives a box that
+  // comes back the place it was left at.
+  if (another) spfx_ui_reveal(l->ui, spfx_ui_last_id(l->ui));
   look_pages_head(l, narrow);
   troubles(l);
   if (!l->chosen_count) look_pages_scene(l);
@@ -78,7 +82,7 @@ static float index_height(look *l, float most) {
 }
 
 // A narrow window: the page goes under the scene, and the index becomes a short list between them.
-static void one_below_the_other(look *l, float wide, float high, float fade) {
+static void one_below_the_other(look *l, float wide, float high, float fade, bool another) {
   look_scene(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_PT(floorf(high * 0.4f))});
   look_pages_bar(l);
   // The field for finding is added to the three rows, not taken from them: the page below can give it. The
@@ -86,7 +90,7 @@ static void one_below_the_other(look *l, float wide, float high, float fade) {
   float found = l->finding ? look_index_find_height(l) - spfx_ui_points(l->ui, SPFX_UI_N_ROW_H) / 2 : 0;
   look_index(l, wide, index_height(l, SHORT_INDEX) + found);
   spfx_ui_separator(l->ui);
-  page(l, SPFX_UI_GROW, fade, true);
+  page(l, SPFX_UI_GROW, fade, true, another);
 }
 
 // The divider above the index. The index is whole rows high, and a key moves the line by less than one, which
@@ -101,7 +105,7 @@ static void index_divider(look *l, float *kept, float height, float row) {
   *kept = set;
 }
 
-static void side_by_side(look *l, float wide, float high, float fade) {
+static void side_by_side(look *l, float wide, float high, float fade, bool another) {
   float *kept = l->side[LOOK_PAGES]; // The height of the index and the width of the page; 0: as it comes.
   // The page leaves the scene enough for the line under it, or its buttons would lie over each other. What
   // was kept stays as it is, for a wider window.
@@ -122,7 +126,7 @@ static void side_by_side(look *l, float wide, float high, float fade) {
   look_index(l, wide - page_width, height);
   spfx_ui_end(l->ui);
   look_divider(l, "Width of the page", SPFX_UI_END, &kept[1], page_width, PAGE_LEAST, most);
-  page(l, SPFX_UI_PT(page_width), fade, false);
+  page(l, SPFX_UI_PT(page_width), fade, false, another);
 }
 
 void look_pages(look *l) {
@@ -133,11 +137,12 @@ void look_pages(look *l) {
                                       .layout = narrow ? SPFX_UI_COLUMN : SPFX_UI_ROW,
                                       .width = SPFX_UI_GROW,
                                       .height = SPFX_UI_GROW});
+  bool another = look_chosen_key(l) + 1 != l->page_about; // Before fading() takes note of it.
   float fade = fading(l, spfx_ui_last_id(l->ui));
   if (narrow)
-    one_below_the_other(l, wide, high, fade);
+    one_below_the_other(l, wide, high, fade, another);
   else
-    side_by_side(l, wide, high, fade);
+    side_by_side(l, wide, high, fade, another);
   spfx_ui_end(l->ui);
   if (!l->to_scene) return;
   l->to_scene = false; // Only now, because all of the screen was built about what was chosen.

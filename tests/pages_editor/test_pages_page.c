@@ -440,21 +440,35 @@ static void settle(desk *d) {
   desk_frames(d, 20);
 }
 
+static void scroll_the_page(desk *d) {
+  desk_move(d, 1000, 300);
+  for (int i = 0; i < 10; i++) desk_wheel(d, 0, -3);
+  desk_frames(d, 10);
+}
+
+static void choose_without_waiting(desk *d, const char *name) {
+  ses_select_item(d->ses, desk_item(d, name), SES_SELECT_ONLY);
+  spfx_ui_invalidate(d->look->ui, d->look->screen);
+  desk_frames(d, 2);
+}
+
 TEST(another_thing_s_page_comes_in_and_starts_at_its_top) {
   desk d;
-  if (!desk_open(&d, "coming", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  // So low that both pages are longer than the window: a short one is at its top whatever is done.
+  if (!desk_open_sized(&d, "coming", LOOK_PAGES, 1440, 500)) return;
   desk_select(&d, "Fox");
-  spfx_rect top, now;
+  spfx_rect top = {0}, now = {0};
   CHECK(desk_find(&d, "title", &top));
-  desk_move(&d, 1000, 500);
-  for (int i = 0; i < 10; i++) desk_wheel(&d, 0, -3);
-  desk_frames(&d, 10);
-  CHECK(!desk_has(&d, "title") || (desk_find(&d, "title", &now) && now.y < top.y));
-  ses_select_item(d.ses, desk_item(&d, "Well"), SES_SELECT_ONLY);
-  spfx_ui_invalidate(d.look->ui, d.look->screen);
-  desk_frames(&d, 2);
+  scroll_the_page(&d);
+  CHECK(desk_find(&d, "title", &now) && now.y < top.y - 100);
+  choose_without_waiting(&d, "Well");
   CHECK(desk_changed_by(&d, (spfx_rect){840, 40, 520, 400}, settle) > 0.01f); // It was still coming in,
   if (desk_find(&d, "title", &now)) CHECK_NEAR(now.y, top.y, 0.5);            // at its top.
+  scroll_the_page(&d);
+  CHECK(desk_find(&d, "title", &now) && now.y < top.y - 40); // It can be scrolled, too.
+  choose_without_waiting(&d, "Fox");                         // Back to one that was left further down.
+  desk_frames(&d, 20);
+  if (desk_find(&d, "title", &now)) CHECK_NEAR(now.y, top.y, 0.5);
   desk_close(&d);
 }
 
