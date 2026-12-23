@@ -274,6 +274,20 @@ bool ses_save(ses_session *ses) {
   return true;
 }
 
+bool ses_can_revert(const ses_session *ses) {
+  return !ses_playing(ses) && ses->edit && spfx_project_can_revert(ses->project, ses->scene);
+}
+
+bool ses_revert(ses_session *ses) {
+  if (!ses_can_edit(ses) || !ses_can_revert(ses)) return false;
+  bool good = spfx_project_revert(ses->project, ses->scene, "Go back to the saved version");
+  ses->unsaved_known = false;
+  ses_selection_update(ses);
+  if (good) ses_problems_forget_dropped(ses, ses->scene);
+  ses_changed(ses, true, true);
+  return good;
+}
+
 bool ses_file_unsaved(const ses_session *ses, spfx_id file) {
   return spfx_store_dirty(ses->store, file);
 }

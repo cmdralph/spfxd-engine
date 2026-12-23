@@ -113,6 +113,12 @@ SPFX_API spfx_id spfx_project_find(spfx_project *project, const char *path);
 // Saves every unsaved document: after a crash all of them are new or none is. A file another program changed
 // is taken in first. False, with documents still unsaved, if anything could not be written.
 SPFX_API bool spfx_project_save(spfx_project *project);
+// Whether a document has unsaved edits and a file to go back to.
+SPFX_API bool spfx_project_can_revert(const spfx_project *project, spfx_id doc);
+// Makes a document what its file says now, as one step of this name that can be undone; it then counts as
+// saved. Changes another program made are taken in first. False, with the edits as they were and the reason
+// reported, if the file can't be read; also false if there is nothing to revert or a step is open.
+SPFX_API bool spfx_project_revert(spfx_project *project, spfx_id doc, const char *label);
 // Reports damaged files, missing references and repeated IDs. Returns the number of errors. Export runs it
 // first. What was reported since the last command began is counted but not reported again.
 SPFX_API size_t spfx_project_check(spfx_project *project);
