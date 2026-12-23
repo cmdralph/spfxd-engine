@@ -227,6 +227,9 @@ void ses_update(ses_session *ses, float dt) {
   ses_arena_reset(ses->frame);
   ses->updates++;
   spfx_project_update(ses->project);
+  bool kept = ses->keeps;
+  ses->keeps = spfx_project_keeps_unsaved(ses->project);
+  if (ses->keeps && !kept) ses_problems_forget_code(ses, "project.kept-changes-other-window");
   take_events(ses);
   ses_assets_update(ses);
   ses_scripts_ask(ses); // After the update, which finds out anew whether anything is waited for.

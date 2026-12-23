@@ -228,12 +228,17 @@ static void take_over(spfx_project *project, prj_draft_state *state, prj_drafts 
 
 // ---- The claim ----
 
+bool spfx_project_keeps_unsaved(const spfx_project *project) {
+  const prj_draft_state *state = project ? prj_draft_state_of(project) : NULL;
+  return state && state->lock;
+}
+
 static void say_taken(const spfx_project *project, prj_draft_state *state) {
   state->unclaimed = "were not kept for the next start, because another window has this project open";
   if (state->said_taken || state->closing) return;
   state->said_taken = true;
   bas_report(project->diag,
-             (spfx_diag){.severity = SPFX_NOTE,
+             (spfx_diag){.severity = SPFX_WARNING,
                          .code = "project.kept-changes-other-window",
                          .hint = "Work in one window only, or save here before you close this one. What is "
                                  "unsaved here then is only copied to " PRJ_BACKUP_FOLDER "."},

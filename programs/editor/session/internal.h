@@ -446,6 +446,7 @@ struct ses_session {
   ses_live live;
   ses_clip clip;
   bool forget; // Unsaved changes go when it closes.
+  bool keeps;  // They are kept here, and not in another window.
   char *why;   // What the last ses_can_move_items said.
   ses_held held;
   ses_view view;

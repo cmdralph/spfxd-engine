@@ -125,6 +125,26 @@ TEST(what_a_close_has_to_say_is_printed_and_said_at_the_next_open) {
   rig_end(&r);
 }
 
+TEST(a_second_window_is_told_until_the_first_one_closes) {
+  rig r, other;
+  rig_start(&r, "kept-second");
+  other = r;
+  other.blocks = 0;
+  rig_open(&other);
+  ses_problem problem;
+  CHECK_INT(problems_with(&r, "open in another window", NULL), 0);
+  CHECK_INT(problems_with(&other, "open in another window", &problem), 1);
+  CHECK(problem.severity != SPFX_NOTE); // Which only the Workbench lists.
+  CHECK(problem.hint && strstr(problem.hint, "save here before you close this one"));
+  ses_close(r.ses);
+  wait_for(&other, "open in another window", 0);
+  CHECK(ses_rename(other.ses, item_of(FOX), "Mine")); // It looks after that now.
+  open_again(&other);
+  CHECK(ses_unsaved(other.ses));
+  CHECK_STR(name_of(&other, item_of(FOX)), "Mine");
+  rig_end(&other);
+}
+
 TEST(a_drag_still_going_on_at_the_close_is_kept) {
   rig r;
   rig_start(&r, "kept-drag");

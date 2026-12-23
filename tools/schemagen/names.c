@@ -41,7 +41,7 @@ const char *const gen_engine_names[] = {
     "pad_held", "page", "param", "param_type", "parent", "pointer", "prefab", "prefab_assets",
     "prefab_destroy", "prefab_load", "printf", "project", "project_add_importer", "project_can_revert", "project_asset",
     "project_assets", "project_check", "project_close", "project_create", "project_desc", "project_event",
-    "project_event_type", "project_file_of", "project_find", "project_focus", "project_link", "project_next_event", "project_open",
+    "project_event_type", "project_file_of", "project_find", "project_focus", "project_keeps_unsaved", "project_link", "project_next_event", "project_open",
     "project_pack", "project_parts", "project_revert", "project_save", "project_script_env", "project_set_focus", "project_source", "project_store",
     "project_unlink", "project_update", "project_writable", "property", "property_format", "property_get",
     "property_parse", "quat", "quat_from_axis", "quat_from_euler", "quat_mul", "quat_normalize",

@@ -369,9 +369,11 @@ this window reads and writes the list, so two lists never have to be merged.
 * With it the window takes over what is kept. If a document was edited here meanwhile, saved or not, the kept item is
   the older version and is copied to `.spfx/backup`, unless it was made from just the text that was saved here and the
   file had not said the same before. Otherwise it is put back.
-* A window without the claim says so once and doesn't show the other's unsaved edits. Its own go to `.spfx/backup` if
-  it can't have the claim at its close either, or, if they can't be copied, into a list *apart*, which the next claim
-  reads after the main one. A window whose folder has left its place writes apart too.
+* A window without the claim says so once and doesn't show the other's unsaved edits. It is a warning, so that every
+  arrangement of the editor shows it, and the editor takes it back when the window gets the claim
+  (`spfx_project_keeps_unsaved`). What is unsaved there goes to `.spfx/backup` if it can't have the claim at its close
+  either, or, if it can't be copied, into a list *apart*, which the next claim reads after the main one. A window whose
+  folder has left its place writes apart too.
 
 **Each list says everything.** It is a new file with a number one higher in its name, and only then the older ones are
 removed. The highest number counts, so one that can't be removed does no harm. When nothing is unsaved, all go; if one

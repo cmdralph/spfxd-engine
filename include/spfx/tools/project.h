@@ -40,6 +40,9 @@ SPFX_API spfx_project *spfx_project_open(const spfx_project_desc *desc);
 // The same happens to what can't be written or later not be put back, or it stays in the user folder. The
 // diagnostics say so, and the next open repeats what they said while closing. NULL is ignored.
 SPFX_API void spfx_project_close(spfx_project *project);
+// Whether this is the window that keeps the unsaved edits of its project. False without keep_unsaved and
+// while another one does, which a warning says. It may become true at any update.
+SPFX_API bool spfx_project_keeps_unsaved(const spfx_project *project);
 // Names the document being worked on. It is kept with the unsaved edits, so that a program can return to it.
 SPFX_API void spfx_project_set_focus(spfx_project *project, spfx_id doc);
 // The one named, or else the one kept with the edits that opening put back. Zero if there is none.
