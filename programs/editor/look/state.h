@@ -339,7 +339,8 @@ struct look {
   size_t todo_index;
   bool todo_row; // For "Keep" and "Discard": see look_ask_row.
   ses_item wanted;
-  ses_item by_name; // What was just chosen in the outline, alone.
+  ses_item by_name;     // What was just chosen in the outline, alone.
+  uint64_t first_click; // What a plain click in a list chose last, which a second one is about too. 0: none.
   spfx_id wanted_scene;
   bool opening;   // The wanted scene opens when the next frame begins.
   uint64_t going; // The key of the problem that is gone to then. 0: none.
@@ -481,7 +482,6 @@ struct look {
   bool index_go;         // It gets the keyboard with this build.
   bool index_chose;      // The next choice was made in the index, so the keyboard stays where it is.
   uint64_t index_anchor; // Where a range that is chosen with Shift starts.
-  uint64_t index_first;  // What a plain click there chose last, which a second one is about too. 0: none.
   spfx_ui_id index_on;   // The entry that had the keyboard last,
   size_t index_on_at, index_on_rows; // and where it stood.
   float index_scroll;                // How far the index is scrolled,

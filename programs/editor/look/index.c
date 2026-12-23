@@ -216,7 +216,7 @@ static void choose(look *l, size_t entry, uint8_t mods) {
   l->index_cursor = id_at(l, entry);
   l->index_go = true;
   l->index_chose = true;
-  l->index_first = mods ? 0 : l->index_cursor;
+  l->first_click = mods ? 0 : l->index_cursor;
   if ((mods & SPFX_UI_MOD_SHIFT) && l->chosen_count) {
     choose_range(l, l->entry_chosen < l->entry_count ? l->entry_chosen : entry, entry,
                  mods & SPFX_UI_MOD_PRIMARY);
@@ -233,10 +233,10 @@ static void choose(look *l, size_t entry, uint8_t mods) {
 // The first click may have moved the rows: a cut one comes up whole, and the parts of what was chosen before
 // fold. The second one is about the same thing, whatever is under the pointer now.
 static bool second_click(look *l, spfx_ui_signal s) {
-  if (!s.double_clicked || s.mods || !l->index_first || l->chosen_count != 1 ||
-      look_node_id(l->chosen) != l->index_first)
+  if (!s.double_clicked || s.mods || !l->first_click || l->chosen_count != 1 ||
+      look_node_id(l->chosen) != l->first_click)
     return false;
-  l->index_cursor = l->index_first; // The press took the keyboard to where it landed.
+  l->index_cursor = l->first_click; // The press took the keyboard to where it landed.
   l->index_go = true;
   look_ask(l, LOOK_DO_FRAME, 0); // As in the outline.
   return true;
@@ -245,7 +245,7 @@ static bool second_click(look *l, spfx_ui_signal s) {
 // Where no entry is, a click is no first one.
 static void click_beside(look *l, spfx_ui_signal s, bool *held) {
   *held |= s.held;
-  if (s.activated && !second_click(l, s)) l->index_first = 0;
+  if (s.activated && !second_click(l, s)) l->first_click = 0;
 }
 
 static void name_of(look *l, const look_node *node, bool folded) {

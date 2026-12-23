@@ -228,6 +228,81 @@ TEST(a_double_click_on_a_cut_row_means_that_row) {
   desk_close(&d);
 }
 
+static spfx_vec2 row_of(desk *d, look_way way, const char *name) {
+  char path[96];
+  in_list(way, name, path);
+  spfx_rect r = {0};
+  desk_find(d, path, &r);
+  return (spfx_vec2){r.x + fminf(r.w / 2, 60), r.y + r.h / 2};
+}
+
+static void check_chosen_only(desk *d, look_way way, const char *name, float zoom) {
+  arrive(d);
+  CHECK_STR(desk_chosen(d), name);
+  if (fabsf(ses_view_zoom(d->ses) - zoom) > 1e-4f)
+    test_fail(__FILE__, __LINE__, "%s, %s: the zoom went from %g to %g", desk_way_names[way], name,
+              (double)zoom, (double)ses_view_zoom(d->ses));
+}
+
+// Whoever slipped by one row clicks the right one at once, and the platform says that it was a second click.
+TEST(a_quick_click_on_the_next_row_only_chooses_it) {
+  desk d;
+  if (!desk_open(&d, "slip", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    go_to(&d, (look_way)way);
+    float zoom = ses_view_zoom(d.ses);
+    spfx_vec2 p = row_of(&d, (look_way)way, "Sky");
+    desk_click(&d, p.x, p.y);
+    p = row_of(&d, (look_way)way, "Camera");
+    desk_click_again(&d, p.x, p.y, 2);
+    check_chosen_only(&d, (look_way)way, "Camera", zoom);
+    desk_click_again(&d, p.x, p.y, 3); // The second one there.
+    arrive(&d);
+    CHECK(fabsf(ses_view_zoom(d.ses) - zoom) > 0.1f);
+  }
+  desk_close(&d);
+}
+
+// The first press only closes the menu of what was clicked long ago.
+TEST(a_double_click_beside_a_menu_is_about_what_lies_there) {
+  desk d;
+  if (!desk_open(&d, "beside", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    go_to(&d, (look_way)way);
+    float zoom = ses_view_zoom(d.ses);
+    spfx_vec2 p = row_of(&d, (look_way)way, "Sky");
+    desk_click(&d, p.x, p.y);
+    desk_right_click_here(&d);
+    CHECK(desk_has(&d, "Menu"));
+    p = row_of(&d, (look_way)way, "Lantern");
+    desk_double_click(&d, p.x, p.y);
+    CHECK(!desk_has(&d, "Menu"));
+    check_chosen_only(&d, (look_way)way, "Lantern", zoom);
+  }
+  desk_close(&d);
+}
+
+// The first click switches the thing on, and its eye is gone from under the pointer before the second one.
+TEST(two_clicks_on_the_crossed_eye_bring_nothing_close) {
+  desk d;
+  if (!desk_open(&d, "eye", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    go_to(&d, (look_way)way);
+    ses_select_item(d.ses, desk_item(&d, "Hills"), SES_SELECT_ONLY);
+    desk_do(&d, LOOK_DO_SWITCH);
+    choose_in_list(&d, (look_way)way, "Lantern");
+    float zoom = ses_view_zoom(d.ses);
+    spfx_rect eye;
+    char path[96];
+    in_list((look_way)way, "Hills/eye", path);
+    if (!desk_find(&d, path, &eye)) continue;
+    desk_double_click(&d, eye.x + eye.w / 2, eye.y + eye.h / 2);
+    CHECK(!desk_has(&d, path));
+    check_chosen_only(&d, (look_way)way, "Hills", zoom);
+  }
+  desk_close(&d);
+}
+
 static uint8_t command(void) {
 #ifdef __APPLE__
   return SPFX_UI_MOD_PRIMARY | SPFX_UI_MOD_SUPER;
@@ -310,6 +385,22 @@ TEST(enter_on_the_surroundings_says_that_they_are_everywhere) {
 }
 
 // Several things chosen with the command key are being gathered, which is not somewhere to go.
+// Nobody would see that anything happened, but the scene would be unsaved.
+TEST(the_arrow_keys_leave_the_surroundings_alone_and_say_so) {
+  desk d;
+  if (!desk_open(&d, "still", LOOK_CANVAS, LOOK_DARK, 1)) return;
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    look_set_way(d.look, (look_way)way);
+    desk_select(&d, "Night"); // Not in the list, whose own the arrow keys are.
+    desk_key(&d, SPFX_UI_MOD_SHIFT, SPFX_UI_KEY_RIGHT);
+    desk_frames(&d, 3);
+    desk_check_says(&d, "The surroundings are everywhere.");
+    CHECK(!ses_unsaved(d.ses));
+    CHECK_NEAR(desk_number(&d, "transform.position"), 0, 0);
+  }
+  desk_close(&d);
+}
+
 TEST(adding_to_what_is_chosen_moves_nothing) {
   desk d;
   if (!desk_open(&d, "more", LOOK_BENCH, LOOK_DARK, 1)) return;
