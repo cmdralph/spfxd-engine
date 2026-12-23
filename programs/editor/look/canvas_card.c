@@ -285,7 +285,11 @@ static void column(look *l, const char *id, look_form_part part) {
 
 // They scroll once the card is `most` high. Returns how high it is without them.
 static float values(look *l, float most) {
-  spfx_ui_size high = {.kind = SPFX_UI_SIZE_FIT, .max = fmaxf(most - fmaxf(l->card.rest, 80), 48)};
+  float room = fmaxf(most - fmaxf(l->card.rest, 80), 48);
+  // As the last build found it: the rows keep their places among each other, whatever is cut off or scrolled.
+  bool known = l->cut.most == room, more = known && l->cut.at > 48 && l->card.values > room + 0.5f;
+  spfx_ui_size high = {.kind = SPFX_UI_SIZE_FIT, .max = more ? l->cut.at : room};
+  l->cut.most = room;
   bool two = l->sides.sheet && l->sides.wide >= TWO_WIDE;
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "body", .layout = SPFX_UI_STACK, .width = SPFX_UI_GROW});
   spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "values",
@@ -306,10 +310,16 @@ static float values(look *l, float most) {
   }
   spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "end", .width = SPFX_UI_GROW, .role = SPFX_UI_ROLE_HIDDEN});
   spfx_rect end = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui));
+  l->card.values = end.y - l->cut.top;
   spfx_ui_end(l->ui);
   spfx_rect shown = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui));
-  if (end.y > shown.y + shown.h + 1) look_goes_on(l);
   spfx_ui_end(l->ui);
+  // A row that is cut in two by a line goes on behind it.
+  if (end.y > shown.y + shown.h + 1)
+    spfx_ui_separator(l->ui);
+  else
+    look_gap(l, spfx_ui_points(l->ui, SPFX_UI_N_BORDER_W));
+  if (!known && l->card.values > room + 0.5f) spfx_ui_invalidate(l->ui, l->screen); // Now it is.
   // Under the values and not among them, so that it is in view however low the card is.
   spfx_ui_begin(
       l->ui,

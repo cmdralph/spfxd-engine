@@ -1,0 +1,169 @@
+// Canvas: the pill, and the two bars that stand above it.
+#include "editor/support.h"
+#include <stdio.h>
+
+#define COUNT "pill/after/problems"
+
+static spfx_rect rect(desk *d, const char *path) {
+  spfx_rect r = {0};
+  CHECK(desk_find(d, path, &r));
+  return r;
+}
+
+static void redraw(desk *d) {
+  spfx_ui_invalidate(d->look->ui, d->look->screen);
+  desk_frames(d, 5);
+}
+
+static float middle(spfx_rect r) {
+  return r.x + r.w / 2;
+}
+
+TEST(play_stays_in_the_middle_of_what_is_left) {
+  desk d;
+  if (!desk_open_sized(&d, "pill-middle", LOOK_CANVAS, 1440, 900)) return;
+  CHECK_NEAR(middle(rect(&d, "pill/Play")), 720, 1);
+  desk_play(&d);
+  CHECK_NEAR(middle(rect(&d, "pill/Stop")), 720, 1);
+  desk_stop(&d);
+  d.look->card_pinned = true;
+  redraw(&d);
+  desk_frames(&d, 30);
+  CHECK_NEAR(middle(rect(&d, "pill/Play")), (1440 - 304) / 2, 1);
+  desk_close(&d);
+}
+
+TEST(the_magnet_stays_under_the_hand_that_pressed_it) {
+  desk d;
+  if (!desk_open_sized(&d, "pill-snap", LOOK_CANVAS, 1440, 900)) return;
+  float before = middle(rect(&d, "pill/after/Snap to steps"));
+  CHECK(!desk_has(&d, "pill/after/step"));
+  CHECK(desk_press(&d, "pill/after/Snap to steps"));
+  desk_frames(&d, 3);
+  CHECK(ses_view_snap(d.ses) > 0);
+  CHECK_NEAR(middle(rect(&d, "pill/after/Snap to steps")), before, 0.5);
+  spfx_rect step = rect(&d, "pill/after/step"), count = rect(&d, COUNT);
+  CHECK(step.x >= count.x + count.w && step.x + step.w <= before - 12);
+  desk_close(&d);
+}
+
+TEST(it_says_how_long_the_game_has_run) {
+  desk d;
+  if (!desk_open_sized(&d, "pill-time", LOOK_CANVAS, 1440, 900)) return;
+  CHECK(!desk_has(&d, "pill/before/time"));
+  desk_play(&d);
+  desk_frames(&d, 90);
+  double ran = ses_play_time(d.ses);
+  CHECK(ran >= 1 && ran < 9);
+  char text[16];
+  snprintf(text, sizeof(text), "0:0%d", (int)ran);
+  CHECK(desk_shows(&d, "Playing a copy"));
+  CHECK(desk_shows(&d, text));
+  desk_do(&d, LOOK_DO_PAUSE); // A paused game goes on by sixtieths, so then it has tenths.
+  int tenths = (int)(ses_play_time(d.ses) * 10 + 1e-6);
+  snprintf(text, sizeof(text), "0:0%d.%d", tenths / 10, tenths % 10);
+  CHECK(desk_shows(&d, text));
+  for (int i = 0; i < 6; i++) desk_do(&d, LOOK_DO_STEP);
+  tenths++;
+  snprintf(text, sizeof(text), "0:0%d.%d", tenths / 10, tenths % 10);
+  CHECK(desk_shows(&d, text));
+  desk_stop(&d);
+  CHECK(!desk_shows(&d, "Playing a copy"));
+  desk_close(&d);
+}
+
+TEST(a_narrow_pill_leaves_out_what_the_menu_has) {
+  desk d;
+  if (!desk_open_sized(&d, "pill-narrow", LOOK_CANVAS, 600, 700)) return;
+  spfx_rect pill = rect(&d, "pill");
+  CHECK(pill.x >= 16 && pill.x + pill.w <= 600 - 16);
+  CHECK(!desk_has(&d, "pill/before/scene") && !desk_shows(&d, "%"));
+  CHECK(desk_press(&d, "pill/after/more"));
+  desk_frames(&d, 3);
+  CHECK(desk_has(&d, "Menu/Another scene…") && desk_has(&d, "Menu/Zoom") &&
+        desk_has(&d, "Menu/Snap to steps"));
+  desk_key(&d, 0, SPFX_UI_KEY_ESCAPE);
+  desk_do(&d, LOOK_DO_SCENES); // They have no button here, but their key works.
+  CHECK(desk_shows(&d, "Go back to the saved version"));
+  desk_key(&d, 0, SPFX_UI_KEY_ESCAPE);
+  desk_close(&d);
+}
+
+static void look_at_it(desk *d) {
+  desk_do(d, LOOK_DO_PROBLEM);
+  desk_move(d, 700, 30);
+}
+
+TEST(the_number_of_problems_has_their_colour_until_somebody_looked) {
+  desk d;
+  if (!desk_open_sized(&d, "pill-problems", LOOK_CANVAS, 1440, 900)) return;
+  desk_move(&d, 700, 30);
+  spfx_rect count = rect(&d, COUNT);
+  CHECK(look_unseen(d.look));
+  CHECK(desk_changed_by(&d, count, look_at_it) > 0.01f);
+  CHECK(!look_unseen(d.look));
+  CHECK(desk_changed_by(&d, count, look_at_it) < 0.001f);
+  CHECK_STR(desk_chosen(&d), "Signpost");
+  desk_close(&d);
+}
+
+TEST(a_card_that_shows_a_problem_counts_as_looking) {
+  desk d;
+  if (!desk_open_sized(&d, "pill-card", LOOK_CANVAS, 1440, 900)) return;
+  desk_select(&d, "Fox");
+  CHECK(look_unseen(d.look));
+  desk_select(&d, "Signpost");
+  CHECK(!look_unseen(d.look));
+  // Solved and back again, it is as new as it was.
+  CHECK(desk_press(&d, "card/trouble/fix"));
+  desk_frames(&d, 5);
+  CHECK(!desk_has(&d, COUNT) && !look_unseen(d.look));
+  ses_select_none(d.ses);
+  desk_do(&d, LOOK_DO_UNDO);
+  ses_select_none(d.ses);
+  redraw(&d);
+  CHECK(desk_has(&d, COUNT));
+  desk_close(&d);
+}
+
+// ---- What was tried ----
+
+static void try_values(desk *d, int count) {
+  static const char *const keys[] = {"speed", "acceleration", "braking"};
+  desk_play(d);
+  for (int i = 0; i < count; i++) {
+    char path[80];
+    snprintf(path, sizeof(path), "card/script.fox.%s", keys[i]);
+    desk_type_number(d, path, "5");
+  }
+  desk_stop(d);
+}
+
+TEST(tried_values_are_beside_their_fields_and_from_three_on_in_one_bar) {
+  desk d;
+  if (!desk_open_sized(&d, "pill-tried", LOOK_CANVAS, 1440, 900)) return;
+  desk_select(&d, "Fox");
+  try_values(&d, 2);
+  CHECK_INT(d.look->tried_count, 2);
+  CHECK(!desk_has(&d, "changes")); // The card has them.
+  ses_select_none(d.ses);
+  redraw(&d);
+  CHECK(desk_has(&d, "changes") && !desk_has(&d, "changes/all"));
+  desk_select(&d, "Fox");
+  CHECK(!desk_has(&d, "changes"));
+  ses_tune_discard(d.ses, SPFX_TUNED_ALL);
+  redraw(&d);
+  try_values(&d, 3);
+  CHECK_INT(d.look->tried_count, 3);
+  CHECK(desk_shows(&d, "3 values tried"));
+  spfx_rect bar = rect(&d, "changes"), pill = rect(&d, "pill");
+  CHECK_NEAR(bar.y + bar.h + 8, pill.y, 0.6);
+  CHECK(desk_press(&d, "changes/all/open"));
+  desk_frames(&d, 5);
+  CHECK(rect(&d, "changes").h > bar.h + 60);
+  CHECK(desk_press(&d, "changes/all/Discard all"));
+  desk_frames(&d, 5);
+  CHECK_INT(d.look->tried_count, 0);
+  CHECK(!desk_has(&d, "changes"));
+  desk_close(&d);
+}

@@ -4,7 +4,7 @@
 
 #define SIDES_FROM    900.0f // In a narrower window nothing is pinned, and the card is a sheet.
 #define SCENE_LEAST   440.0f // Between two pinned panels: the pill still fits.
-#define PILL_ROOM     640.0f // Below this it leaves out what is also in the menu.
+#define PILL_ROOM     664.0f // Below this it leaves out what is also in the menu.
 #define OUTLINE_LEAST 200.0f
 #define OUTLINE_MOST  400.0f
 #define CARD_LEAST    280.0f
