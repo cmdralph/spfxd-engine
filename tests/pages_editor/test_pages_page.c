@@ -256,6 +256,50 @@ TEST(the_tools_of_a_part_show_only_when_it_is_pointed_at) {
   desk_close(&d);
 }
 
+TEST(a_tried_value_is_said_behind_its_sentence_once_it_is_let_go) {
+  desk d;
+  if (!desk_open(&d, "tried-page", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  desk_select(&d, "Fox");
+  desk_play(&d);
+  spfx_rect r;
+  if (desk_find(&d, JUMP "/Jump height", &r)) {
+    desk_move(&d, r.x + r.w / 2, r.y + r.h / 2);
+    desk_down(&d);
+    desk_move(&d, r.x + r.w / 2 + 40, r.y + r.h / 2);
+    desk_frames(&d, 4);
+    CHECK(!desk_has(&d, "other")); // Nothing moves under the hand.
+    desk_up(&d);
+    desk_frames(&d, 6);
+    says(&d, "2.5 m."); // What it was.
+  }
+  desk_stop(&d);
+  desk_frames(&d, 10);
+  double tried = desk_number(&d, JUMP);
+  CHECK_NEAR(tried, 2.5, 1e-6); // The scene has what it had.
+  CHECK(desk_has(&d, "other"));
+  press(&d, "Jump height/Discard");
+  CHECK(!desk_has(&d, "other"));
+  CHECK(!desk_shows(&d, "1 value tried"));
+  CHECK_NEAR(desk_number(&d, JUMP), 2.5, 1e-6);
+  desk_close(&d);
+}
+
+TEST(of_very_many_parts_the_first_24_are_named) {
+  desk d;
+  if (!desk_open(&d, "many-parts", LOOK_PAGES, LOOK_LIGHT, 1)) return;
+  for (int i = 0; i < 14; i++) {
+    ses_select_item(d.ses, desk_item(&d, "Grass 1"), SES_SELECT_ONLY);
+    CHECK(ses_duplicate_selection(d.ses));
+  }
+  desk_select(&d, "Ground");
+  CHECK(desk_has(&d, "inside/Grass 1"));
+  CHECK(desk_has(&d, "inside/2 more"));
+  press(&d, "inside/2 more");
+  CHECK(!desk_has(&d, "inside/2 more"));
+  CHECK(desk_has(&d, "inside/Grass 12"));
+  desk_close(&d);
+}
+
 // How much of the page still changes after it has been built twice.
 static void settle(desk *d) {
   desk_frames(d, 20);
