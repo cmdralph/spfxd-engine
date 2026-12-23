@@ -147,9 +147,8 @@ static void while_playing(desk *d, look_way way) {
   CHECK_INT(steps(d), before); // The scene knows nothing of it.
 }
 
-// The lines of Pages are being rebuilt and get their call there, and their place in this loop with it.
 static void everywhere(const char *name, void (*what)(desk *d, look_way way)) {
-  for (int way = 0; way < LOOK_PAGES; way++) {
+  for (int way = 0; way < LOOK_WAYS; way++) {
     desk d;
     if (!desk_open(&d, name, (look_way)way, LOOK_DARK, 1)) return;
     what(&d, (look_way)way);

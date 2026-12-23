@@ -202,6 +202,7 @@ static void sentence(look *l, const look_prop *p, const char *says) {
   const char *hole = strstr(says, "{}");
   if (!hole) hole = says + strlen(says);
   look_prose_begin(l, p->p.key, p->p.label);
+  look_value_ways(l, p); // It takes the line that has just begun.
   words_to(l, says, hole, 0);
   look_value(l, p, LOOK_IN_SENTENCE);
   if (*hole) look_prose(l, hole + 2);
@@ -229,6 +230,7 @@ void look_prose_prop(look *l, const look_prop *p) {
     return;
   }
   look_prose_begin(l, p->p.key, p->p.label);
+  look_value_ways(l, p); // It takes the line that has just begun.
   spfx_ui_label(l->ui, p->p.label,
                 &(spfx_ui_box){.id = "label",
                                .width = LOOK_TOKEN(LABEL_W),
