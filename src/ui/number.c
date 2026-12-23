@@ -167,6 +167,7 @@ typedef struct number_call {
   double *value;
   double step; // Per point dragged or key press.
   bool mixed;
+  uint64_t row; // The row of a list or tree around it, or 0.
   uint32_t flags;
 } number_call;
 
@@ -242,9 +243,10 @@ static void end_typing(number_call *c, bool leaving) {
   finish(c, true);
 }
 
-// Someone who clicked in wants the next key to reach the game or the scene again.
+// In a row the keys go back to the row. Else someone who clicked in wants the next key to reach the game or
+// the scene again.
 static void let_go(number_call *c) {
-  if (c->d->by_click && !c->d->typing && c->s->focus == c->n->id) ui_focus_set(c->s, 0);
+  if ((c->row || c->d->by_click) && !c->d->typing && c->s->focus == c->n->id) ui_focus_set(c->s, c->row);
 }
 
 static void typed(number_call *c, const ui_event *ev) {
@@ -319,8 +321,10 @@ static void number_event(number_call *c, const ui_event *ev) {
     typed(c, ev);
     return;
   }
-  if (pressed && (e->mods & SPFX_UI_MOD_PRIMARY) &&
-      (e->key == 'c' || e->key == 'x' || e->key == 'v' || e->key == 'a')) {
+  if (c->row && ((pressed && e->key == SPFX_UI_KEY_ESCAPE) || (pad && e->nav == SPFX_UI_NAV_CANCEL))) {
+    let_go(c);
+  } else if (pressed && (e->mods & SPFX_UI_MOD_PRIMARY) &&
+             (e->key == 'c' || e->key == 'x' || e->key == 'v' || e->key == 'a')) {
     clipboard_key(c, ev);
   } else if (pressed && (e->key == SPFX_UI_KEY_UP || e->key == SPFX_UI_KEY_DOWN)) {
     nudge(c, e->key == SPFX_UI_KEY_UP ? 1 : -1);
@@ -400,6 +404,7 @@ uint32_t spfx_ui_number(spfx_ui *ui, const char *name, double *value, const spfx
               : range > 0    ? range / RANGE_POINTS
                              : DRAG_STEP,
       .mixed = box.flags & SPFX_UI_MIXED,
+      .row = ui_row_around(ui),
   };
   ui_surface *s = c.s;
   bool disabled = ui_declared_disabled(ui);
@@ -471,7 +476,7 @@ uint32_t spfx_ui_number(spfx_ui *ui, const char *name, double *value, const spfx
     d->kept = d->editing || d->typing ? BAS_MAX(d->kept, digits) : digits;
     ui_keep_room(ui, n, d->kept);
   }
-  n->decl.keys = UI_KEYS_TEXT | UI_KEYS_X | UI_KEYS_Y;
+  n->decl.keys = UI_KEYS_TEXT | UI_KEYS_X | UI_KEYS_Y | (c.row ? UI_KEYS_ROW : 0);
   n->decl.actions |= 1u << SPFX_UI_ACT_SET_VALUE | 1u << SPFX_UI_ACT_INCREMENT | 1u << SPFX_UI_ACT_DECREMENT;
   n->decl.paint = number_paint;
   n->decl.placed = number_placed;

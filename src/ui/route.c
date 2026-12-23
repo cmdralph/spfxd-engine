@@ -15,6 +15,7 @@ void ui_signals_clear(ui_surface *surface) {
   surface->routed = (ui_event){0};
   surface->hit_shortcut = (ui_shortcut){0};
   surface->commit_edit = false;
+  surface->context_by_key = false;
 }
 
 spfx_ui_signal ui_signal_of(const ui_surface *surface, const ui_node *node) {
@@ -135,7 +136,8 @@ static bool route_press(spfx_ui *ui, ui_surface *s, const ui_event *ev) {
   if (e->button == 1) {
     ui_node *menu = ui_context_target(s, hit.node);
     ui_focus_click(s, hit.node);
-    return tell(s, menu ? menu : target, (spfx_ui_signal){.context = true, .mods = e->mods});
+    return tell(s, menu ? menu : target,
+                (spfx_ui_signal){.context = true, .at_pointer = true, .mods = e->mods});
   }
   if (s->active || s->bar_node) return false;
   if (hit.bar) {
@@ -237,6 +239,7 @@ static bool route_key(spfx_ui *ui, ui_surface *s, const ui_event *ev) {
     return !e->repeat && tell(s, focus, (spfx_ui_signal){.activated = true, .mods = e->mods});
   case UI_USE_CONTEXT:
     s->focus_visible = true;
+    s->context_by_key = true;
     return !e->repeat &&
            tell(s, ui_context_target(s, focus), (spfx_ui_signal){.context = true, .mods = e->mods});
   case UI_USE_SHORTCUT:
@@ -282,7 +285,7 @@ static void join_text(ui_surface *s, ui_event *ev) {
 
 static bool route_text(ui_surface *s, ui_event *ev) {
   const ui_node *focus = ui_node_by_id(s, s->focus);
-  uint8_t keys = focus && !ui_inert(focus) ? focus->decl.keys : 0;
+  uint8_t keys = ui_keys_of(focus);
   bool text = ev->e.type == SPFX_UI_EVENT_TEXT;
   if (text) join_text(s, ev);
   if (!(keys & (text ? UI_KEYS_TEXT | UI_KEYS_FIND : UI_KEYS_TEXT))) return false;

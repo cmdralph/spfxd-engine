@@ -163,14 +163,25 @@ static bool closes_popup(const ui_surface *s, const spfx_ui_event *e) {
   return !scope || !popup || !ui_within(scope, popup);
 }
 
+// A disabled box that the focus may stand on still leads elsewhere and finds, but can't be chosen.
+uint8_t ui_keys_of(const ui_node *focus) {
+  if (!focus) return 0;
+  if (focus->decl.reachable && !focus->invisible) return focus->decl.keys & (uint8_t)~UI_KEYS_ACTIVATE;
+  return ui_inert(focus) ? 0 : focus->decl.keys;
+}
+
 static ui_use key_use(const ui_surface *s, const ui_node *focus, const spfx_ui_event *e) {
-  uint8_t keys = focus && !ui_inert(focus) ? focus->decl.keys : 0,
-          mods = e->mods & (uint8_t)~SPFX_UI_MOD_SHIFT;
+  uint8_t keys = ui_keys_of(focus), mods = e->mods & (uint8_t)~SPFX_UI_MOD_SHIFT;
   bool x = e->key == SPFX_UI_KEY_LEFT || e->key == SPFX_UI_KEY_RIGHT;
   bool y = e->key == SPFX_UI_KEY_UP || e->key == SPFX_UI_KEY_DOWN;
   bool pages = e->key == SPFX_UI_KEY_HOME || e->key == SPFX_UI_KEY_END || e->key == SPFX_UI_KEY_PAGE_UP ||
                e->key == SPFX_UI_KEY_PAGE_DOWN;
   if ((keys & UI_KEYS_TEXT) && text_key(s, focus, e)) return UI_USE_FOCUS;
+  if ((keys & UI_KEYS_ROW) && !mods &&
+      (y || (pages && !(keys & UI_KEYS_PAGES)) || e->key == SPFX_UI_KEY_ESCAPE))
+    return UI_USE_FOCUS;
+  if (focus && focus->decl.reachable && !mods && (e->key == SPFX_UI_KEY_ENTER || e->key == ' '))
+    return UI_USE_BLOCKED;
   if ((keys & UI_KEYS_ACTIVATE) && !mods && (e->key == SPFX_UI_KEY_ENTER || e->key == ' '))
     return UI_USE_ACTIVATE;
   if (!(e->mods & SPFX_UI_MOD_ALT) &&
@@ -191,7 +202,7 @@ static ui_use key_use(const ui_surface *s, const ui_node *focus, const spfx_ui_e
 }
 
 static ui_use nav_use(const ui_surface *s, const ui_node *focus, spfx_ui_nav nav) {
-  uint8_t keys = focus && !ui_inert(focus) ? focus->decl.keys : 0;
+  uint8_t keys = ui_keys_of(focus);
   switch (nav) {
   case SPFX_UI_NAV_LEFT:
   case SPFX_UI_NAV_RIGHT:
@@ -204,9 +215,10 @@ static ui_use nav_use(const ui_surface *s, const ui_node *focus, spfx_ui_nav nav
   case SPFX_UI_NAV_NEXT:
   case SPFX_UI_NAV_PREV: return focus || s->popup_count || s->desc.on_demand ? UI_USE_STEP : UI_USE_NONE;
   case SPFX_UI_NAV_ACCEPT:
+    if (focus && focus->decl.reachable) return UI_USE_BLOCKED;
     return keys & UI_KEYS_ACTIVATE ? UI_USE_ACTIVATE : keys & UI_KEYS_TEXT ? UI_USE_FOCUS : UI_USE_NONE;
   case SPFX_UI_NAV_CANCEL:
-    if (focus && s->editing == focus->id) return UI_USE_FOCUS;
+    if ((focus && s->editing == focus->id) || (keys & UI_KEYS_ROW)) return UI_USE_FOCUS;
     return s->popup_count ? UI_USE_CLOSE : UI_USE_NONE;
   case SPFX_UI_NAV_MENU:
     return focus && ui_context_target(s, ui_at(s, focus->index)) ? UI_USE_CONTEXT : UI_USE_NONE;
@@ -289,8 +301,7 @@ static bool feed_key(spfx_ui *ui, ui_surface *s, ui_event ev) {
 }
 
 static bool feed_text(spfx_ui *ui, ui_surface *s, ui_event ev) {
-  const ui_node *focus = ui_node_by_id(s, s->focus);
-  uint8_t keys = focus && !ui_inert(focus) ? focus->decl.keys : 0;
+  uint8_t keys = ui_keys_of(ui_node_by_id(s, s->focus));
   bool wanted = keys & (ev.e.type == SPFX_UI_EVENT_TEXT ? UI_KEYS_TEXT | UI_KEYS_FIND : UI_KEYS_TEXT);
   if (!wanted || full(s)) return ui_modal(s) != NULL;
   ev.e.text = copy_text(s, ev.e.text);

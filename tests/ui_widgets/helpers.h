@@ -17,7 +17,7 @@
   } while (0)
 
 // The phases that edit controls reported, a word per build that had any: B began, C changed, K committed,
-// X cancelled.
+// X cancelled, E Enter was pressed.
 typedef struct story {
   char text[256];
 } story;
@@ -25,12 +25,13 @@ typedef struct story {
 static inline void note(story *s, uint32_t flags) {
   if (!flags) return;
   size_t at = strlen(s->text);
-  if (at + 6 >= sizeof(s->text)) return;
+  if (at + 7 >= sizeof(s->text)) return;
   if (at) s->text[at++] = ' ';
   if (flags & SPFX_UI_EDIT_BEGAN) s->text[at++] = 'B';
   if (flags & SPFX_UI_EDIT_CHANGED) s->text[at++] = 'C';
   if (flags & SPFX_UI_EDIT_COMMITTED) s->text[at++] = 'K';
   if (flags & SPFX_UI_EDIT_CANCELLED) s->text[at++] = 'X';
+  if (flags & SPFX_UI_EDIT_ENTERED) s->text[at++] = 'E';
   s->text[at] = 0;
 }
 

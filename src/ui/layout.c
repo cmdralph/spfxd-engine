@@ -332,6 +332,12 @@ static double to_pixel(double points, double scale) { // Halves go up, also belo
 static void place_popup(const ui_surface *s, ui_node *n) {
   const ui_node *layer = ui_at(s, n->parent), *owner = ui_node_by_id(s, n->decl.beside);
   spfx_rect a = owner ? owner->rect : n->decl.anchor;
+  if (owner) { // Beside what shows of a box that is larger than the view, or partly scrolled out of it.
+    float x0 = BAS_MAX(a.x, owner->clip.x), y0 = BAS_MAX(a.y, owner->clip.y);
+    float x1 = BAS_MIN(a.x + a.w, owner->clip.x + owner->clip.w);
+    float y1 = BAS_MIN(a.y + a.h, owner->clip.y + owner->clip.h);
+    a = (spfx_rect){x0, y0, BAS_MAX(x1 - x0, 0.0f), BAS_MAX(y1 - y0, 0.0f)};
+  }
   double near_edge[2] = {(double)a.x, (double)a.y};
   double far_edge[2] = {(double)a.x + (double)a.w, (double)a.y + (double)a.h};
   int place = n->decl.place;

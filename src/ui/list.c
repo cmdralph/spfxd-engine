@@ -105,6 +105,27 @@ ui_node *ui_rows_holding(const ui_surface *surface, const ui_node *container, ui
   return NULL;
 }
 
+uint64_t ui_row_around(const spfx_ui *ui) {
+  for (int d = ui->depth - 1; d > 0; d--) {
+    const ui_node *n = ui_at(ui->building, ui->stack[d]);
+    if (n->decl.widget == UI_W_ROW || n->decl.widget == UI_W_TREE_ROW) return n->id;
+    if (n->decl.widget == UI_W_POPUP || n->decl.widget == UI_W_MENU) break;
+  }
+  return 0;
+}
+
+void ui_rows_leave(ui_surface *s, const ui_node *container, const ui_node *row, int64_t at, double height) {
+  if (s->focus == row->id || s->reveal == s->focus) return; // A box about to be shown is not gone.
+  const ui_node *focus = ui_node_by_id(s, s->focus);
+  if (!focus || !(focus->decl.keys & UI_KEYS_TEXT)) return;
+  spfx_rect r = container->rect, c = container->clip;
+  double top = (double)r.y + container->pad[UI_Y][0] + (double)at * height - container->scroll[UI_Y];
+  float from = BAS_MAX(r.y, c.y), to = BAS_MIN(r.y + r.h, c.y + c.h);
+  if (!(r.h > 0) || (top + height > (double)from && top < (double)to)) return;
+  s->focus = row->id; // Without scrolling back. The field sees it in this build and ends its edit.
+  s->dirty = true;
+}
+
 int64_t ui_rows_step(const ui_rows *rows, const ui_node *container, const spfx_ui_event *event, int64_t row) {
   bool key = event->type == SPFX_UI_EVENT_KEY_DOWN, pad = event->type == SPFX_UI_EVENT_NAV;
   int64_t page = BAS_MAX((int64_t)((container->size[UI_Y] - pads_of(container)) / rows->height), 1), to;
@@ -280,6 +301,7 @@ void spfx_ui_list_begin(spfx_ui *ui, const char *name, const spfx_ui_list_desc *
     ui_rows_show(n, height, l->reveal - 1);
     l->reveal = 0;
   }
+  if (held && !l->successor) ui_rows_leave(s, n, held, l->cursor, height);
   int64_t edited_row = edited ? row_at(l, edited) : -1;
   ui_rows_plan(&l->rows, n, count, height);
   ui_anchor_take(&l->anchor, n, count, height);

@@ -206,7 +206,9 @@ typedef struct spfx_ui_box {
 typedef struct spfx_ui_signal {
   bool hovered, held, focused, focus_ring;
   bool pressed, activated, double_clicked;
-  bool context; // Secondary click, Menu key or pad menu button.
+  bool context;    // Secondary click, Menu key, pad menu button or SPFX_UI_ACT_MENU.
+  bool at_pointer; // With `context`: a secondary click, so what it opens belongs at `pointer`, else at the
+                   // box.
   bool dragging;
   uint8_t mods;      // SPFX_UI_MOD_* when pressed.
   spfx_vec2 pointer; // Points, relative to the box.
