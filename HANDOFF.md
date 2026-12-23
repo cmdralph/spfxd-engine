@@ -69,6 +69,5 @@ What the design owner still finds weakest: Canvas's open outline lies over what 
 ## Commands
 
 `CLAUDE.md` lists them. The sanitizers aren't part of `./dev check`: run `./dev asan` and `./dev tsan` before a pass
-ends. On a quiet Mac all programs keep their limit of a minute under `tsan`. On a busy one the slow ones (`slice`, the
-`*editor` programs, `session`, `document`, `text`, `ui_gallery`, `world`, `fuzz_sheet`) may not: run those
-directly from `build/tsan/bin`, in the main folder and with `SPFX_TEST_OUTPUT` set to a folder.
+ends. Long programs run in parts there, too (`parts_<name>` in `tests/CMakeLists.txt`). If one still reaches the minute
+under `tsan`, look at what else the Mac is doing first, then give it another part.
