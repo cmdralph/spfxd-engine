@@ -388,10 +388,11 @@ static bool is_of_this(const model *m, int w, const seen_list *list) {
           find_place(list->draft.root, &mount, &name) && m->mounted[mount]);
 }
 
-// Whether a list holds a value that a window may still put back though it was taken back somewhere. That is
-// so if no list says that it was dealt with, and the window says whose it is. One of this folder may also be
-// named by another folder, since that may have been a copy. Anything else must not return, whatever is said.
-static bool may_come(const model *m, int w, int slot, int number, bool lent) {
+// Whether a list holds a value that a window may still put back though it was taken back somewhere: if no
+// list says that it was dealt with, and it is said whose it is or who had dealt with it. One of this folder
+// may also be named by another one, since that may have been a copy. Anything else must not return, whatever
+// is said.
+static bool may_come(const model *m, int w, int slot, int number, bool said) {
   for (int i = 0; i < m->lists.count; i++) {
     const seen_list *list = &m->lists.items[i];
     bool ours = is_of_this(m, w, list), named = false, settled = false;
@@ -402,7 +403,7 @@ static bool may_come(const model *m, int w, int slot, int number, bool lent) {
       named = true;
       settled |= !ours || is_of_this(m, w, by);
     }
-    if (!settled && (named || lent)) return true;
+    if (!settled && (named || said)) return true;
   }
   return false;
 }
@@ -412,10 +413,10 @@ static bool may_come(const model *m, int w, int slot, int number, bool lent) {
 static void look(model *m, int w, bool opened) {
   read_disk(m);
   share(m, w);
-  bool lent = strstr(m->heard, "are here now, because that folder is gone");
+  bool lent = strstr(m->heard, "were put back here."), dealt = strstr(m->heard, "had been dealt with in");
   for (int slot = 0; slot < SLOTS; slot++) {
     int now = value_at(m, w, slot), before = opened ? m->disk[slot] : m->shown[w][slot];
-    bool silent = now != m->disk[slot] && !lent && !strstr(m->heard, paths[slot / KEYS]);
+    bool silent = now != m->disk[slot] && !lent && !dealt && !strstr(m->heard, paths[slot / KEYS]);
     m->shown[w][slot] = now;
     if (now == before) continue;
     note(m, "(%d->%d%s)", before, now, now != m->disk[slot] ? "*" : "");
@@ -423,8 +424,8 @@ static void look(model *m, int w, bool opened) {
     bool again = m->values[before].typed_over && before == m->disk[slot];
     if (silent && !again && m->values[now].turn < m->values[before].turn)
       fail(m, "window %d shows %d in slot %d, and nothing was said of %d", w, now, slot, before);
-    if (now != m->disk[slot] && !m->values[now].wanted && !m->values[now].may_return &&
-        !may_come(m, w, slot, now, lent))
+    bool returns = now != m->disk[slot] && !m->values[now].wanted && !m->values[now].may_return;
+    if (returns && (silent || !may_come(m, w, slot, now, lent || dealt)))
       fail(m, "window %d shows %d in slot %d, which was taken back", w, now, slot);
     m->values[now].may_return = true; // The person was told, and may well save it.
   }
@@ -688,8 +689,7 @@ static void step(model *m, const theme *t) {
   if (crashes) crash(m, w);
   read_disk(m);
   check_lists(m, w);
-  // What was written before the save may still say that this is unsaved. It ends once a window sees that the
-  // file says the same, but another program may change that first.
+  // What was written before the save may say that this is unsaved, until a window sees that the file has it.
   for (int slot = 0; slot < SLOTS && crashes; slot++)
     for (int i = 0; i < m->lists.count; i++)
       if (!m->lists.items[i].dealt_with && holds(&m->lists.items[i].draft, slot, m->disk[slot]))

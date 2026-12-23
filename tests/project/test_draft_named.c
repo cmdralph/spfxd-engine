@@ -386,6 +386,69 @@ TEST(an_empty_list_that_is_the_newest_of_a_borrowed_folder_counts) {
   fixture_end(&f);
 }
 
+// ---- Names of lists that aren't looked at ----
+
+static void without_id(const fixture *f) {
+  put(f, "project.toml", "spfx = \"project 1\"\nname = \"Test\"\n");
+}
+
+// The list of the first folder has neither the number nor the ID that the project has in between.
+TEST(what_was_dealt_with_stays_so_after_a_session_with_another_id) {
+  for (int way = 0; way < 4; way++) {
+    fixture f;
+    fixture_new(&f, "named-id-between");
+    put(&f, TWO, TWO_HEAD "speed = 1\n");
+    keep(&f, SCENE_ID, 7);
+    replace_folder(&f);
+    CHECK(open_shows(&f, 7));
+    int speed = way & 1 ? 9 : 1;
+    set(&f, "speed", speed);
+    CHECK(spfx_project_save(f.project));
+    set_in(&f, TWO_ID, "speed", 5); // So that this list is known by a document under the other ID.
+    fixture_close(&f);
+    if (way & 2)
+      set_project(&f, OTHER_ID);
+    else
+      without_id(&f);
+    open_keeping(&f);
+    CHECK_INT(value_in(&f, TWO_ID, "speed"), 5);
+    CHECK(spfx_project_save(f.project));
+    fixture_close(&f);
+    set_project(&f, PROJECT_ID);
+    for (int i = 0; i < 2; i++) check_quiet(&f, speed, false);
+    fixture_end(&f);
+  }
+}
+
+// The same on a disk that had another name for a while. Back under the first one the edit is the folder's
+// own.
+TEST(what_was_dealt_with_elsewhere_is_said_after_a_session_with_another_id) {
+  fixture f;
+  odd_os os;
+  two_places(&f, &os, "named-id-elsewhere");
+  keep(&f, SCENE_ID, 7);
+  rename_in(&f, "a", "b");
+  go_to(&f, "b/game");
+  os.number = 1;
+  CHECK(open_shows(&f, 7));
+  CHECK(spfx_project_revert(f.project, id_of(SCENE_ID), "Go back"));
+  set_in(&f, TWO_ID, "speed", 5);
+  fixture_close(&f);
+  without_id(&f);
+  open_keeping(&f);
+  CHECK(spfx_project_save(f.project));
+  fixture_close(&f);
+  set_project(&f, PROJECT_ID);
+  check_quiet(&f, 1, false);
+  rename_in(&f, "b", "a");
+  go_to(&f, "a/game");
+  os.number = 0;
+  CHECK(open_shows(&f, 7));
+  CHECK(heard_words("although they had been dealt with in \""));
+  CHECK(heard_folder("/b/game", "\"."));
+  fixture_end(&f);
+}
+
 // ---- What is said ----
 
 TEST(messages_of_another_folder_say_which_one) {

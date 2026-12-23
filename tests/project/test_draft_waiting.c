@@ -57,6 +57,25 @@ TEST(edits_come_back_as_soon_as_their_file_can_be_read) {
   }
 }
 
+TEST(edits_that_were_saved_while_they_waited_are_no_news) {
+  fixture f;
+  keep_seven(&f, "waiting-saved");
+  odd_os os = {.unreadable = ONE};
+  f.os = odd_os_table(&os);
+  open_keeping(&f);
+  put(&f, ONE, HEAD "speed = 7\n");
+  os.unreadable = NULL;
+  os.clock_ns = 2000000000; // Two seconds later.
+  look_again(&f);
+  CHECK_INT(value_of(&f, "speed"), 7);
+  CHECK(!dirty(&f));
+  CHECK(!said(&f, "project.kept-changes-back"));
+  CHECK(!said(&f, "project.kept-changes-aside"));
+  fixture_close(&f);
+  CHECK_INT(drafts(&f), 0);
+  fixture_end(&f);
+}
+
 // ---- A file that comes back while the project is open ----
 
 // With the edits waiting because another document has the place.
