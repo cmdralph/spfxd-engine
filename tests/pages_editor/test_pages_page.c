@@ -243,6 +243,13 @@ static void point_at_the_look(desk *d) {
   desk_frames(d, 20);
 }
 
+// Between the mark in the margin and the sentence it belongs to.
+static void point_on_the_way_to_the_mark(desk *d) {
+  spfx_rect r;
+  if (desk_find(d, "Reset Offset", &r)) desk_move(d, r.x + r.w + 6, r.y + r.h / 2);
+  desk_frames(d, 20);
+}
+
 TEST(the_tools_of_a_part_show_only_when_it_is_pointed_at) {
   desk d;
   if (!desk_open(&d, "tools", LOOK_PAGES, LOOK_LIGHT, 1)) return;
@@ -252,6 +259,11 @@ TEST(the_tools_of_a_part_show_only_when_it_is_pointed_at) {
   spfx_rect heading, after, dots, mark;
   if (desk_find(&d, "What it does", &heading) && desk_find(&d, "ways/What can be done with Fox", &dots)) {
     CHECK(desk_changed_by(&d, dots, point_at_the_script) > 0.02f);
+    // Pointing at a part brings its tools and paints nothing: it is a page, not a button.
+    desk_move(&d, 100, 100);
+    desk_frames(&d, 20);
+    spfx_rect blank = {dots.x - 60, dots.y + 40, 60, 200};
+    CHECK(desk_changed_by(&d, blank, point_at_the_script) < 0.02f);
     CHECK(desk_find(&d, "What it does", &after));
     CHECK_NEAR(after.x, heading.x, 0.01);
     CHECK_NEAR(after.y, heading.y, 0.01);
@@ -262,7 +274,10 @@ TEST(the_tools_of_a_part_show_only_when_it_is_pointed_at) {
   desk_move(&d, 100, 100);
   desk_frames(&d, 30);
   if (desk_find(&d, "Reset Offset", &mark) && desk_find(&d, "How it looks", &heading)) {
-    CHECK(mark.x + mark.w <= heading.x);
+    CHECK(mark.x + mark.w <= heading.x - 8); // Clear of the words.
+    CHECK(desk_changed_by(&d, mark, point_on_the_way_to_the_mark) > 0.02f);
+    desk_move(&d, 100, 100);
+    desk_frames(&d, 30);
     CHECK(desk_changed_by(&d, mark, point_at_the_look) > 0.02f);
     desk_click(&d, mark.x + mark.w / 2, mark.y + mark.h / 2);
     desk_frames(&d, 10);

@@ -7,6 +7,7 @@
 #define MOST_PARTS  24    // Parts that are named before "and 12 more".
 #define OPEN_H      28.0f // The row of a heading.
 #define MARK_DOWN   5.0f  // From the top of a sentence to the mark in the margin.
+#define MARK_GAP    11.0f // Between the mark's room and the text, which leaves 14 between the dot and it.
 // What shows only while the pointer or the keyboard is in its part. Not quite gone, so that the keyboard can
 // still get to it and nothing moves when it comes.
 #define UNSEEN 0.999f
@@ -227,6 +228,8 @@ static bool part_begin(look *l, const char *id, uint64_t key, const char *label)
                                       .role = SPFX_UI_ROLE_GROUP,
                                       .width = SPFX_UI_GROW,
                                       .gap = LOOK_TOKEN(SPACE_S),
+                                      // The page's own ground, which pointing at it doesn't change.
+                                      .style = l->classes[LOOK_SIDE],
                                       .flags = SPFX_UI_CLICKABLE}); // Or the pointer isn't noticed in it.
   spfx_ui_signal s = spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui));
   return s.hovered || s.focus_within;
@@ -239,9 +242,14 @@ static void marked(look *l, size_t prop, bool near) {
                 &(spfx_ui_box){.id = "said", .key = p->id, .layout = SPFX_UI_STACK, .width = SPFX_UI_GROW});
   look_prose_prop(l, p);
   if (p->set && l->play == SES_EDITING) {
+    // It reaches to the text, so that the pointer doesn't leave the part on its way to the mark.
     spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "margin",
+                                        .role = SPFX_UI_ROLE_GROUP,
                                         .layout = SPFX_UI_ROW,
-                                        .offset = {-LOOK_MARK_W, MARK_DOWN},
+                                        .style = l->classes[LOOK_SIDE],
+                                        .flags = SPFX_UI_CLICKABLE,
+                                        .width = SPFX_UI_PT(LOOK_MARK_W + MARK_GAP),
+                                        .offset = {-LOOK_MARK_W - MARK_GAP, MARK_DOWN},
                                         .fade = near ? 0 : UNSEEN});
     look_set_mark(l, prop);
     spfx_ui_end(l->ui);
