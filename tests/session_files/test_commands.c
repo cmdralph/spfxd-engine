@@ -110,13 +110,22 @@ TEST(opens_scripts_in_the_named_editor) {
   CHECK(!ses_open_outside(r.ses, id_of(STONE), 0));
   CHECK(!ses_open_outside(r.ses, id_of(SCENE), 0));
   CHECK(!ses_open_outside(r.ses, (spfx_id){0}, 0));
-  CHECK(SDL_setenv_unsafe("SPFX_EDITOR", "/no/such/program {file}", 1) == 0);
-  CHECK(!ses_open_outside(r.ses, id_of(WALKER), 0));
-  CHECK_INT(problems_with(&r, "No program could be started", NULL), 1);
   SDL_unsetenv_unsafe("SPFX_EDITOR");
   rig_end(&r);
 }
 #endif
+
+TEST(an_editor_that_is_not_there_is_said) {
+  rig r;
+  rig_start(&r, "no-editor");
+  CHECK(SDL_setenv_unsafe("SPFX_EDITOR", "/no/such/program {file}", 1) == 0);
+  CHECK_STR(ses_wanted_editor(r.ses), "/no/such/program {file}"); // Also set while the program runs.
+  CHECK(!ses_open_outside(r.ses, id_of(WALKER), 0));
+  CHECK_INT(problems_with(&r, "No program could be started", NULL), 1);
+  SDL_unsetenv_unsafe("SPFX_EDITOR");
+  CHECK(ses_wanted_editor(r.ses) == NULL);
+  rig_end(&r);
+}
 
 TEST(a_word_for_a_batch_file_holds_nothing_that_cmd_would_expand) {
   CHECK(ses_batch_can_take("C:\\games\\my game (2)\\scripts\\a&b^c.luau:7"));

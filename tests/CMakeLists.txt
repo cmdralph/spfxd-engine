@@ -10,6 +10,21 @@ target_include_directories(test_private INTERFACE
 target_link_libraries(test_private INTERFACE spfx_flags spfx_tools spfx
   dep::sdl dep::luau_tools dep::freetype dep::harfbuzz dep::tomlc17)
 
+# On GitHub's machines the processor draws, and some programs take longer than one test may. There they run in parts:
+# "canvas_editor", "canvas_editor_2" and so on. Everywhere else a name stands for the whole program.
+if(DEFINED ENV{CI})
+  set(parts_app 2)
+  set(parts_bench_editor 3)
+  set(parts_canvas_editor 3)
+  set(parts_changing_editor 5)
+  set(parts_editor 2)
+  set(parts_limits_editor 2)
+  set(parts_pages_editor 3)
+  set(parts_scene_editor 2)
+  set(parts_scenes_editor 2)
+  set(parts_view_editor 2)
+endif()
+
 file(GLOB folders LIST_DIRECTORIES true CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*")
 foreach(folder IN LISTS folders)
   get_filename_component(name "${folder}" NAME)
@@ -43,8 +58,19 @@ foreach(folder IN LISTS folders)
   if(shaders)
     spfx_shaders(test_${name} test_shaders ${shaders})
   endif()
-  add_test(NAME ${name} COMMAND test_${name} WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
-  set_tests_properties(${name} PROPERTIES TIMEOUT 60 ENVIRONMENT "SPFX_TEST_OUTPUT=${CMAKE_BINARY_DIR}/test-output")
+  set(parts 1)
+  if(parts_${name})
+    set(parts ${parts_${name}})
+  endif()
+  foreach(part RANGE 1 ${parts})
+    set(test ${name})
+    if(part GREATER 1)
+      set(test ${name}_${part})
+    endif()
+    add_test(NAME ${test} COMMAND test_${name} --part=${part}/${parts} WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(${test} PROPERTIES TIMEOUT 60
+      ENVIRONMENT "SPFX_TEST_OUTPUT=${CMAKE_BINARY_DIR}/test-output")
+  endforeach()
 endforeach()
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/test-output")
 

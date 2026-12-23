@@ -53,7 +53,7 @@ static int read_document(written *out, int most) {
 #ifdef __APPLE__
       snprintf(w->keys, sizeof(w->keys), "%s", mac);
 #else
-      snprintf(w->keys, sizeof(w->keys), "%s", elsewhere);
+      snprintf(w->keys, sizeof(w->keys), "%s", strcmp(elsewhere, "the same") ? elsewhere : mac);
 #endif
     }
     line = end ? end + 1 : NULL;

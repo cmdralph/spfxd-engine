@@ -180,6 +180,12 @@ void ui_part(spfx_ui *ui, spfx_ui_box box) {
   ui_close(ui);
 }
 
+void ui_part_text(spfx_ui *ui, const ui_node *whole, spfx_ui_box box) {
+  float own = whole->decl.box.text_size;
+  if (!(box.text_size > 0)) box.text_size = own > 0 ? own : ui_points(ui, ui_style_of(ui, whole)->text_size);
+  ui_part(ui, box);
+}
+
 // ---- Label, button, check box ----
 
 void spfx_ui_label(spfx_ui *ui, const char *text, const spfx_ui_box *given) {
@@ -383,7 +389,7 @@ static int combo_list(spfx_ui *ui, ui_node *combo, const char *name, const char 
     if (i == current) row->decl.state |= UI_IS_CHECKED;
     ui_part(ui, (spfx_ui_box){.width = SPFX_UI_TOKEN(MARK),
                               .icon = i == current ? SPFX_UI_ICON_CHECK : SPFX_UI_ICON_NONE});
-    ui_part(ui, (spfx_ui_box){.text = item, .width = SPFX_UI_GROW});
+    ui_part_text(ui, row, (spfx_ui_box){.text = item, .width = SPFX_UI_GROW});
   }
   spfx_ui_list_end(ui);
   if (picked >= 0) ui_popup_pop_to(s, ui_popup_index(s, popup));
@@ -435,9 +441,10 @@ bool spfx_ui_combo(spfx_ui *ui, const char *name, int *index, const char *const 
   n->decl.actions |= choice_actions;
   n->decl.state = open ? UI_IS_EXPANDED : UI_IS_COLLAPSED;
   if (icon) ui_part(ui, (spfx_ui_box){.icon = icon});
-  ui_part(ui, (spfx_ui_box){.text = dash ? NULL : current,
-                            .icon = dash ? SPFX_UI_ICON_DASH : SPFX_UI_ICON_NONE,
-                            .width = fits ? (spfx_ui_size){0} : SPFX_UI_GROW});
+  ui_part_text(ui, n,
+               (spfx_ui_box){.text = dash ? NULL : current,
+                             .icon = dash ? SPFX_UI_ICON_DASH : SPFX_UI_ICON_NONE,
+                             .width = fits ? (spfx_ui_size){0} : SPFX_UI_GROW});
   if (fits) ui_part(ui, (spfx_ui_box){.width = SPFX_UI_GROW}); // Keeps the chevron at the end.
   ui_part(ui, (spfx_ui_box){.icon = SPFX_UI_ICON_CHEVRON_DOWN, .style = SPFX_UI_STYLE_MUTED});
   ui_close(ui);

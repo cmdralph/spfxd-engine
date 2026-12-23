@@ -63,12 +63,20 @@ static void remember(const editor *e, const look_kept *kept, const look_kept *at
   spfx_settings_write(SETTINGS, is, (spfx_diag_sink){0});
 }
 
+static const char usage[] = "Use: editor [PROJECT FOLDER] [--look=canvas|bench|pages] [--light|--dark]\n"
+                            "Without a folder, it opens the project in the current one.\n";
+
 static int refuse(const char *arg) {
-  fprintf(stderr,
-          "The option \"%s\" makes no sense.\n"
-          "Use: editor [PROJECT FOLDER] [--look=canvas|bench|pages] [--light|--dark]\n",
-          arg);
+  fprintf(stderr, "The option \"%s\" makes no sense.\n%s", arg, usage);
   return 1;
+}
+
+// spfx_run reads these itself, and says nothing about options it doesn't know.
+static bool for_the_app(const char *arg) {
+  static const char *const names[] = {"--graphics=", "--ticks=", "--scale="};
+  for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+    if (!strncmp(arg, names[i], strlen(names[i]))) return true;
+  return false;
 }
 
 int main(int argc, char **argv) {
@@ -77,6 +85,10 @@ int main(int argc, char **argv) {
   bool capture = false, way_given = false, shade_given = false;
   for (int i = 1; i < argc; i++) {
     const char *arg = argv[i];
+    if (!strcmp(arg, "--help") || !strcmp(arg, "-h")) {
+      fputs(usage, stdout);
+      return 0;
+    }
     if (!strncmp(arg, "--look=", 7)) {
       if (!look_way_named(arg + 7, &look.way)) return refuse(arg);
       way_given = true;
@@ -90,6 +102,8 @@ int main(int argc, char **argv) {
       capture = true;
     } else if (arg[0] != '-') {
       project = arg;
+    } else if (!for_the_app(arg)) {
+      return refuse(arg);
     }
   }
   editor e = {.session = ses_open(&(ses_desc){.project = project, .forget_unsaved = capture})};

@@ -530,6 +530,8 @@ bool ses_set_vec3(ses_session *ses, spfx_id object, const char *key, spfx_vec3 v
 
 // Minutes since midnight, in the person's time zone. -1 if the system doesn't know. (outside_*.c)
 int ses_minute_now(void);
+// What SPFX_EDITOR says, as UTF-8, or NULL. (outside_*.c)
+const char *ses_wanted_editor(ses_session *ses);
 // Starts another program without a shell. argv ends with NULL. (outside_*.c)
 bool ses_start_program(const char *const *argv);
 bool ses_open_with_system(const char *path);
