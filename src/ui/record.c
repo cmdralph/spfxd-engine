@@ -567,8 +567,12 @@ static void draw_focus(spfx_ui_draw *draw, ui_node *node) {
 
 static void finish_node(spfx_ui_draw *draw, ui_node *node) {
   bool focus = shows_focus(draw->surface, node);
-  if ((!(node->bar_t > 0) && !focus) || !shows(node)) return;
+  if ((!(node->bar_t > 0) && !focus && !node->decl.over) || !shows(node)) return;
   clip_to(draw, node->clip);
+  if (node->decl.over) {
+    spfx_ui_draw above = *draw; // It may clip further.
+    node->decl.over(&above, node);
+  }
   draw_scrollbar(draw, node, UI_X);
   draw_scrollbar(draw, node, UI_Y);
   if (focus) draw_focus(draw, node);

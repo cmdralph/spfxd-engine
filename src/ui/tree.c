@@ -1,30 +1,6 @@
 // The virtual tree: the caller's hierarchy flattened into the rows that are open, with arrows, range and
 // multiple selection, type-to-find and reveal. Selection belongs to the program; open state to spfx_ui_tree.
-#include "ui/widgets.h"
-
-#define TREE_MAX_ROWS  (1 << 24) // A model with a loop in it ends here instead of never.
-#define TREE_MAX_DEPTH 1024
-
-typedef struct tree_entry {
-  uint64_t node;
-  int32_t depth, position, siblings;
-  bool has_children, open;
-} tree_entry;
-
-struct spfx_ui_tree {
-  spfx_allocator allocator;
-  bas_map open;     // Node to 1.
-  uint64_t changes; // Counts changes to `open`.
-  BAS_ARRAY(tree_entry) rows;
-  uint64_t built_version, built_changes;
-  void *built_user;
-  bool built;
-  uint64_t anchor; // Where a range selection starts.
-  uint64_t reveal;
-  char find[64];
-  size_t find_length;
-  uint64_t find_ns;
-};
+#include "ui/tree.h"
 
 // ---- The state the caller owns ----
 
@@ -65,16 +41,17 @@ void spfx_ui_tree_reveal(spfx_ui_tree *tree, uint64_t node) {
 typedef struct branch {
   uint64_t node;
   int64_t next, count;
+  int32_t row, last; // Its own row, and that of the child added last; -1: none.
 } branch;
 
-static void flatten(spfx_ui_tree *tree, const spfx_ui_tree_model *model) {
+void ui_tree_flatten(spfx_ui_tree *tree, const spfx_ui_tree_model *model) {
   if (tree->built && model->version && tree->built_version == model->version &&
       tree->built_changes == tree->changes && tree->built_user == model->user)
     return;
   tree->rows.count = 0;
   BAS_ARRAY(branch) stack = {0};
   int64_t top = model->child_count(model->user, 0);
-  BAS_PUSH(tree->allocator, &stack, (branch){0, 0, BAS_MIN(top, TREE_MAX_ROWS)});
+  BAS_PUSH(tree->allocator, &stack, (branch){0, 0, BAS_MIN(top, TREE_MAX_ROWS), -1, -1});
   while (stack.count && tree->rows.count < TREE_MAX_ROWS) {
     branch *b = &stack.items[stack.count - 1];
     if (b->next >= b->count) {
@@ -85,17 +62,21 @@ static void flatten(spfx_ui_tree *tree, const spfx_ui_tree_model *model) {
     uint64_t node = model->child(model->user, b->node, position);
     if (!node) continue;
     int64_t count = model->child_count(model->user, node);
+    int32_t row = (int32_t)tree->rows.count;
     tree_entry entry = {
         .node = node,
         .depth = stack.count - 1,
         .position = (int32_t)position,
         .siblings = (int32_t)siblings,
+        .up = b->row,
+        .previous = b->last,
         .has_children = count > 0,
         .open = count > 0 && spfx_ui_tree_is_open(tree, node),
     };
+    b->last = row;
     BAS_PUSH(tree->allocator, &tree->rows, entry);
     if (entry.open && stack.count < TREE_MAX_DEPTH)
-      BAS_PUSH(tree->allocator, &stack, (branch){node, 0, BAS_MIN(count, TREE_MAX_ROWS)});
+      BAS_PUSH(tree->allocator, &stack, (branch){node, 0, BAS_MIN(count, TREE_MAX_ROWS), row, -1});
   }
   BAS_ARRAY_FREE(tree->allocator, &stack);
   tree->built = true;
@@ -104,8 +85,7 @@ static void flatten(spfx_ui_tree *tree, const spfx_ui_tree_model *model) {
   tree->built_user = model->user;
 }
 
-// The row that shows a node, or -1. `near` is where it was.
-static int64_t row_of(const spfx_ui_tree *tree, uint64_t node, int64_t near) {
+int64_t ui_tree_row_of(const spfx_ui_tree *tree, uint64_t node, int64_t near) {
   if (near >= 0 && near < tree->rows.count && tree->rows.items[near].node == node) return near;
   for (int i = 0; node && i < tree->rows.count; i++)
     if (tree->rows.items[i].node == node) return i;
@@ -114,19 +94,8 @@ static int64_t row_of(const spfx_ui_tree *tree, uint64_t node, int64_t near) {
 
 // ---- The widget ----
 
-typedef struct ui_tree_view {
-  ui_rows rows;
-  spfx_ui_tree *tree;
-  spfx_ui_tree_model model;
-  int64_t cursor; // The row that has, or last had, the focus.
-  uint64_t cursor_node;
-  int64_t reveal, target; // Row + 1: to be scrolled to; to be focused when built.
-  int64_t heir;
-  uint64_t heir_id, activated;
-  ui_anchor anchor;
-} ui_tree_view;
-
 static void view_drop(spfx_ui *ui, void *state) {
+  ui_tree_drag_free(ui, state);
   BAS_DELETE(ui->allocator, (ui_tree_view *)state);
 }
 
@@ -137,7 +106,7 @@ static void pick(const ui_tree_view *v, uint64_t node, spfx_ui_select_mode mode)
 // Selects everything from the anchor to `row`.
 static void pick_range(spfx_ui *ui, ui_tree_view *v, int64_t row, spfx_ui_select_mode mode) {
   const spfx_ui_tree *tree = v->tree;
-  int64_t from = row_of(tree, tree->anchor, row);
+  int64_t from = ui_tree_row_of(tree, tree->anchor, row);
   if (from < 0) {
     v->tree->anchor = tree->rows.items[row].node;
     from = row;
@@ -198,7 +167,7 @@ static void row_keys(spfx_ui *ui, ui_surface *s, ui_node *n, ui_tree_view *v, in
       spfx_ui_tree_set_open(v->tree, entry.node, false);
       return;
     }
-    int64_t parent = row_of(v->tree, v->model.parent(v->model.user, entry.node), -1);
+    int64_t parent = ui_tree_row_of(v->tree, v->model.parent(v->model.user, entry.node), -1);
     if (parent >= 0) move_to(ui, v, parent, mods);
   } else if ((key && e->key == SPFX_UI_KEY_RIGHT) || (pad && e->nav == SPFX_UI_NAV_RIGHT)) {
     if (entry.has_children && !entry.open)
@@ -220,9 +189,11 @@ static void row_pointer(spfx_ui *ui, ui_surface *s, const ui_node *row_node, ui_
   uint64_t node = v->tree->rows.items[row].node;
   bool selected = v->model.selected(v->model.user, node);
   if (signal.pressed) {
-    if (signal.mods & SPFX_UI_MOD_SHIFT) {
+    bool range = signal.mods & SPFX_UI_MOD_SHIFT, draggable = ui_tree_draggable(v);
+    if (draggable) ui_tree_drag_press(v, row_node->id, node, row, signal.mods, !range);
+    if (range) {
       pick_range(ui, v, row, signal.mods & SPFX_UI_MOD_PRIMARY ? SPFX_UI_SELECT_ADD : SPFX_UI_SELECT_SET);
-    } else {
+    } else if (!draggable) { // Else it may become a drag, which leaves the selection alone.
       bool toggle = signal.mods & SPFX_UI_MOD_PRIMARY;
       pick(v, node, !toggle ? SPFX_UI_SELECT_SET : selected ? SPFX_UI_SELECT_REMOVE : SPFX_UI_SELECT_ADD);
       v->tree->anchor = node;
@@ -237,7 +208,9 @@ static void row_pointer(spfx_ui *ui, ui_surface *s, const ui_node *row_node, ui_
     s->focus = row_node->id; // Without scrolling, so that a double click lands on the same row.
     s->dirty = true;
   }
-  if (signal.activated) {
+  // Letting go of a dragged row is neither a click nor a double click.
+  bool dragged = ui_tree_draggable(v) && s->released == row_node->id && s->dragging;
+  if (signal.activated && !dragged) {
     bool by_pointer = s->released == row_node->id;
     if (!by_pointer && !selected) pick(v, node, SPFX_UI_SELECT_SET);
     if (!by_pointer || signal.double_clicked) v->activated = node;
@@ -252,7 +225,7 @@ static void tree_input(spfx_ui *ui, ui_surface *s, ui_node *n, ui_tree_view *v) 
   const ui_node *row_node = told->parent == n->index ? told : ui_at(s, told->parent);
   if (row_node->parent != n->index || row_node->decl.widget != UI_W_TREE_ROW) return;
   int64_t near = v->rows.height > 0 ? llround(row_node->decl.at / v->rows.height) : 0;
-  int64_t row = row_of(v->tree, row_node->decl.box.key, near);
+  int64_t row = ui_tree_row_of(v->tree, row_node->decl.box.key, near);
   if (row < 0) return;
   if (told != row_node) { // The chevron.
     if (ui_signal_of(s, told).activated)
@@ -274,8 +247,8 @@ static void reveal_node(ui_tree_view *v) {
     if (!up) break;
     spfx_ui_tree_set_open(tree, up, true);
   }
-  flatten(tree, &v->model);
-  v->reveal = row_of(tree, node, -1) + 1;
+  ui_tree_flatten(tree, &v->model);
+  v->reveal = ui_tree_row_of(tree, node, -1) + 1;
 }
 
 static void tree_placed(spfx_ui *ui, ui_surface *s, ui_node *n) {
@@ -290,7 +263,7 @@ static void tree_placed(spfx_ui *ui, ui_surface *s, ui_node *n) {
 static int64_t nearest_row(const ui_tree_view *v, uint64_t node, int64_t near) {
   for (int depth = 0; node && depth < TREE_MAX_DEPTH; depth++) {
     node = v->model.parent(v->model.user, node);
-    int64_t row = row_of(v->tree, node, -1);
+    int64_t row = ui_tree_row_of(v->tree, node, -1);
     if (row >= 0) return row;
   }
   return BAS_MIN(near, v->tree->rows.count - 1);
@@ -305,7 +278,7 @@ static uint64_t node_at(const spfx_ui_tree *tree, int64_t row) {
 static int64_t top_row(const ui_tree_view *v) {
   const spfx_ui_tree *tree = v->tree;
   int64_t was = v->anchor.row, place = BAS_MIN(was, tree->rows.count - 1);
-  int64_t row = row_of(tree, v->anchor.key, was);
+  int64_t row = ui_tree_row_of(tree, v->anchor.key, was);
   if (row >= 0)
     return ui_anchor_follows(&v->anchor, row, node_at(tree, row - 1), node_at(tree, row + 1)) ? row : place;
   row = nearest_row(v, v->anchor.key, was);
@@ -323,7 +296,9 @@ void spfx_ui_tree_begin(spfx_ui *ui, const char *name, spfx_ui_tree *tree, const
   ui_node *n = ui_open(ui, &box, UI_W_TREE, name);
   if (!n->id) return;
   ui_surface *s = ui->building;
+  bool fresh = n->widget_free != view_drop;
   ui_tree_view *v = ui_widget_state(ui, n, sizeof(*v), view_drop);
+  if (fresh) ui_tree_drag_init(ui, v);
   v->tree = tree;
   v->model = *model;
   v->activated = 0;
@@ -336,13 +311,13 @@ void spfx_ui_tree_begin(spfx_ui *ui, const char *name, spfx_ui_tree *tree, const
     v->cursor = llround(held->decl.at / v->rows.height);
   }
   uint64_t edited_node = edited ? edited->decl.box.key : 0;
-  flatten(tree, model);
+  ui_tree_flatten(tree, model);
   tree_input(ui, s, n, v);
-  flatten(tree, model);
+  ui_tree_drag_update(ui, s, n, v);
   if (tree->reveal) reveal_node(v);
   if (!held) n->decl.box.flags |= SPFX_UI_FOCUSABLE; // While a row has it, Tab passes the tree by.
 
-  int64_t count = tree->rows.count, cursor = row_of(tree, v->cursor_node, v->cursor);
+  int64_t count = tree->rows.count, cursor = ui_tree_row_of(tree, v->cursor_node, v->cursor);
   if (cursor < 0 && held) {
     cursor = nearest_row(v, v->cursor_node, v->cursor);
     if (cursor >= 0)
@@ -357,6 +332,7 @@ void spfx_ui_tree_begin(spfx_ui *ui, const char *name, spfx_ui_tree *tree, const
     v->reveal = 0;
   }
   if (v->target) ui_rows_show(n, height, v->target - 1);
+  ui_tree_drag_scroll(ui, n, v, height);
   ui_rows_plan(&v->rows, n, count, height);
   ui_anchor_take(&v->anchor, n, count, height);
   if (v->anchor.held) {
@@ -374,7 +350,8 @@ void spfx_ui_tree_begin(spfx_ui *ui, const char *name, spfx_ui_tree *tree, const
   }
   if (held) ui_rows_keep(&v->rows, cursor);
   ui_rows_keep(&v->rows, v->target - 1);
-  ui_rows_keep(&v->rows, row_of(tree, edited_node, -1));
+  ui_rows_keep(&v->rows, ui_tree_row_of(tree, edited_node, -1));
+  ui_tree_drag_show(ui, s, n, v);
   n->decl.placed = tree_placed;
 }
 
@@ -446,6 +423,7 @@ bool spfx_ui_tree_next(spfx_ui *ui, spfx_ui_tree_row *row) {
 spfx_ui_tree_result spfx_ui_tree_end(spfx_ui *ui) {
   spfx_ui_tree_result result = {0};
   ui_node *n = back_to_tree(ui);
+  ui_tree_view *dropped = NULL;
   if (n) {
     ui_surface *s = ui->building;
     ui_tree_view *v = n->widget;
@@ -461,7 +439,14 @@ spfx_ui_tree_result spfx_ui_tree_end(spfx_ui *ui) {
     }
     v->target = 0;
     result.activated = v->activated;
+    ui_tree_drag_label(ui, v);
+    if (v->drag.dropping) dropped = v;
   }
   ui_close(ui);
+  if (dropped) { // Last, so that the model doesn't change while its rows are built.
+    tree_drag *d = &dropped->drag;
+    d->dropping = false;
+    dropped->model.move(dropped->model.user, d->nodes.items, d->nodes.count, d->place.parent, d->place.after);
+  }
   return result;
 }

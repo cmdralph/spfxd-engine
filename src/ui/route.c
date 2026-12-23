@@ -222,12 +222,16 @@ static spfx_ui_nav direction_of(const spfx_ui_event *e) {
                                        : SPFX_UI_NAV_DOWN;
 }
 
-static bool route_key(ui_surface *s, const ui_event *ev) {
+static bool route_key(spfx_ui *ui, ui_surface *s, const ui_event *ev) {
   const spfx_ui_event *e = &ev->e;
   ui_node *focus = ui_node_by_id(s, s->focus);
   switch (ui_use_of(s, e)) {
   case UI_USE_FOCUS: return pass_on(s, ev, s->focus);
   case UI_USE_CANCEL: return pass_on(s, ev, s->editing);
+  case UI_USE_ABANDON: // What was dragged sees in the next build that it is no longer held.
+    ui_release_pointer(ui, s);
+    s->carrying = 0;
+    return false;
   case UI_USE_ACTIVATE:
     s->focus_visible = true;
     return !e->repeat && tell(s, focus, (spfx_ui_signal){.activated = true, .mods = e->mods});
@@ -317,8 +321,8 @@ static bool leaves_edit(const spfx_ui *ui, const ui_surface *s, const ui_event *
   case SPFX_UI_EVENT_KEY_DOWN:
   case SPFX_UI_EVENT_NAV: {
     ui_use use = ui_use_of(s, e);
-    return use != UI_USE_NONE && use != UI_USE_CANCEL && use != UI_USE_BLOCKED && use != UI_USE_SCROLL &&
-           !(use == UI_USE_FOCUS && s->focus == s->editing);
+    return use != UI_USE_NONE && use != UI_USE_CANCEL && use != UI_USE_ABANDON && use != UI_USE_BLOCKED &&
+           use != UI_USE_SCROLL && !(use == UI_USE_FOCUS && s->focus == s->editing);
   }
   default: return false;
   }
@@ -342,7 +346,7 @@ static bool route_one(spfx_ui *ui, ui_surface *s, ui_event *ev) {
   case SPFX_UI_EVENT_POINTER_LEAVE: s->pointer_inside = false; return false;
   case SPFX_UI_EVENT_SCROLL: route_scroll(ui, s, &ev->e, ev->taken); return false;
   case SPFX_UI_EVENT_KEY_DOWN:
-  case SPFX_UI_EVENT_NAV: return route_key(s, ev);
+  case SPFX_UI_EVENT_NAV: return route_key(ui, s, ev);
   case SPFX_UI_EVENT_TEXT:
   case SPFX_UI_EVENT_COMPOSITION:
   case SPFX_UI_EVENT_PASTE: return route_text(s, ev);

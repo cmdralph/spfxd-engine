@@ -312,6 +312,8 @@ void ui_build_begin(spfx_ui *ui, ui_surface *surface) {
   surface->box_count = 0;
   surface->overlay = 0;
   surface->shortcuts.count = 0;
+  surface->carrying = 0;
+  surface->drag_cursor = 0;
   ui_node *root = claim_node(ui, surface, 0, bas_hash(&surface->handle.id, sizeof(uint64_t), SEED_ROOT));
   declare(ui, root, &(spfx_ui_box){.layout = SPFX_UI_STACK, .role = SPFX_UI_ROLE_GROUP}, UI_W_BOX, NULL);
   root->parent = 0;

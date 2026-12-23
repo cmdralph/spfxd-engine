@@ -123,7 +123,28 @@ the tree asks `selected` and reports `select(nodes, mode)`. Range selection pass
 follows `parent`, opens, and scrolls. Typing finds by name prefix among visible rows and resets after 1 s.
 Never change the model inside the row loop; the tree does not tolerate a hierarchy that moves under it.
 
-Variable row heights, rename-in-place helpers and row drag and drop are Phase 2.
+**Dragging rows** is on when the model has `can_move` and `move`; without them a press selects and nothing
+drags. The tree never changes the hierarchy: it asks whether a place will do and, at most once per drop,
+tells the program to move the nodes there, from `spfx_ui_tree_end`, after the last row is built.
+
+* A drag starts after the usual distance. A selected row takes the whole selection, in the order of the tree
+  and with what is inside closed nodes; a node inside another one that goes is not listed. Any other row goes
+  alone. Dragging never changes the selection, so a press in such a tree selects only when the row is let go
+  without a drag (Shift still selects at once).
+* The upper quarter of a row means before it, the middle into it and the lower quarter after it; after an open
+  row means its first child. Where several levels end together, the pointer's horizontal place chooses one.
+  `after` is the visible sibling above, never one of the dragged nodes; "into" passes the last child.
+* The place is an accent line at its indent, or an accent edge around the row for "into". A label with the name,
+  or "3 things", follows the pointer. Where `can_move` says no, or the place is inside a dragged node, nothing
+  is drawn and the cursor says "not here".
+* A closed row opens after 0.6 s under the pointer and closes again unless the drop goes into it. Within a
+  row's height of the top or bottom edge the tree scrolls, faster the nearer.
+* Escape, pad cancel, losing the window's focus or a dragged node that disappears end it without a move. The
+  pressed row stays built while it is scrolled away, and a frame still builds only the rows in view. The whole
+  hierarchy is walked once when a selection starts to move, and again only if a dragged node changes parent.
+  With `version` 0 the dragged nodes are looked up in their parents every frame.
+
+Variable row heights and rename-in-place helpers are Phase 2.
 
 ### Docking (Phase 2)
 
