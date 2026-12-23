@@ -356,18 +356,21 @@ an ordinary, undoable step.
 ## 10. Journal and recovery
 
 **Built so far:** closing. With `keep_unsaved`, `spfx_project_close` writes each unsaved document, with the text its
-edits were made to, into one list in the user folder (`tools/project/draft.c`). The next open puts them back, still
-unsaved and merged with what changed on disk meanwhile as in section 9, but without undo history. A program that is
-killed still loses what wasn't saved. The journal below closes that gap in Phase 5 and then replaces the list.
+edits were made to, into one list in the user folder (`tools/project/draft_keep.c`). The next open (`draft.c`) puts
+them back, still unsaved and merged with what changed on disk meanwhile as in section 9, but without undo history. A
+program that is killed still loses what wasn't saved. The journal below closes that gap in Phase 5 and then replaces
+the list.
 
 Nothing in the list goes missing without a word:
 
 | What is in the way | What happens |
 |---|---|
 | the file is gone | the document is there with its edits; they keep the text they were made to and are merged if the file comes back |
-| a picture whose settings were edited is gone, or another document has the file's place | the edits wait in the list, which is said once |
+| a picture whose settings were edited is gone, another document has the file's place, or the file can't be read right now | the edits wait in the list, which is said once. They come back as soon as the file does, also while the project is open: still unsaved, merged as in section 9, and below what was edited here meanwhile |
 | the file is damaged, or a new document's place is taken | a copy goes to `.spfx/backup`, with a message; if that can't be written, the edits stay in the list and every open tries again |
-| another window wrote the list | its edits are copied to `.spfx/backup`; if they can't be, the list stays and this window's goes beside it (`<name>-<random>.draft`), as when the list is locked or can't be read; the next open joins them, the newer value winning |
+| another window wrote the list | what was only put back here and not touched since is older and yields to it, and its edits to documents that aren't edited here go along. Where both edited one document, the other's goes to `.spfx/backup`; if it can't, that list stays and this window's goes beside it, as when the list is locked or can't be read. The next open joins them, the newer value winning |
+| an old list can't be removed | the next one names it as contained (below), so it counts for nothing. If nothing is unsaved, a list without edits does that. If none can be written, a message names the file to delete |
+| the project's folder was renamed or its disk is gone while the project is open | the list is written all the same, under the name it had at the open. Nothing is written into the project: its folder is not made anew, and another one in its place is left alone. A save is refused |
 | the user folder can't be written | copies go to `.spfx/backup` |
 
 What is said while closing comes too late to be read, so the list holds it as well: the next open says it and takes it
@@ -376,12 +379,30 @@ out. The editor also prints it. If the user folder can't be written, an empty fi
 text, because whoever made the project could have written it, and the number keeps one from a download quiet. If
 neither folder can be written, only the printed words are left.
 
-The list is named by project ID and folder number, and since its second form (`SPFXDRF2`; the first is still read) it
-holds the folder's path. If a folder has no list of its own, because it was moved to another disk or unpacked again,
-`draft_find.c` looks for one with its project ID whose folder is gone, or is this one, or for one with its folder
-number and one of its documents, if the ID in `project.toml` changed. It takes the newest and names the others. A list
-whose folder still exists belongs to another copy and is left alone; one that can't be judged is named. The path is
-only used to ask whether that project is still there. A disk that isn't connected counts as gone.
+**Whose list it is.** It is named `<project ID>-<folder number>-<hash of the folder's path>.draft`; one written beside
+it has a random number in place of the hash, and older versions wrote neither. The top folders of two disks usually
+have the same number, so of the lists with this ID and number the path in the list decides (`draft_find.c`):
+
+| What is at that path | The list |
+|---|---|
+| this folder, or nothing while the disk it lay on is this one | is this folder's, which may have been renamed |
+| another folder with the same number | belongs to that one, on another disk |
+| another folder with another number, or the whole drive is unknown | is taken, and that is said |
+| nothing, and it lay on another disk | is named and left alone |
+
+If there is none, because the folder was moved to another disk or unpacked again, lists with other numbers are looked
+through: those with this project ID, or with this folder number and one of its documents, if the ID in `project.toml`
+changed. One is taken if the folder at its path is this one or is gone; the newest wins and the others are named. A
+folder that still has the number in the list's name is the same folder, whatever its `project.toml` says now, and its
+list is left alone. So is that of another folder there with the same project ID, or without a written one if this
+project has none either. A folder counts as gone only if its parent folder is still there. Otherwise its disk may be
+away: the list is named and left alone, like one that can't be judged. The path is only used to ask these questions.
+
+**Which list is newer.** Since its second form a list holds the folder's path, and in the third, `SPFXDRF3`, the
+SHA-256 of up to 128 older lists of which it says everything: their edits are in it, or were saved, taken back or
+copied. The next open passes over a list that another one names, and the next save or close removes it. A window
+learns from the same hashes that another one's list was made from what it had put back itself. The two older forms are
+still read.
 
 In the user folder, never in the project (a downloaded project must not be able to plant one), named by
 project ID and a hash of the root path. A journal whose root folder no longer exists is offered to a project

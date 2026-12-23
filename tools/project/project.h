@@ -140,14 +140,14 @@ struct spfx_project {
   prj_index index;       // Of the last time, until then.
   tls_sha256 index_hash; // Of the index as it is on disk.
   tls_os os;
-  char *root, *user_dir; // user_dir is NULL if there is none.
+  char *root, *user_dir;   // user_dir is NULL if there is none.
+  uint64_t device, number; // Of the folder that was opened. Another one may stand at `root` by now.
   bool read_only;
   spfx_id id; // Of project.toml.
   spfx_store *store;
   // Unsaved edits are written to the user folder on close (draft.c).
   bool keeping;
-  spfx_id focus;         // Kept with them.
-  tls_sha256 draft_hash; // Of the list of them as it was last read or written here; zero if there is none.
+  spfx_id focus;                 // Kept with them.
   const spfx_doc_schema *schema; // May be NULL.
   // Set if the schema is ours to destroy.
   void (*destroy_schema)(const spfx_doc_schema *schema);
@@ -193,6 +193,10 @@ spfx_project *prj_open_on(const spfx_project_desc *desc, const tls_os *os);
 void prj_own_schema(spfx_project *project, const spfx_doc_schema *schema,
                     void (*destroy)(const spfx_doc_schema *schema));
 bool prj_create_on(const char *root, const char *name, spfx_diag_sink diag, const tls_os *os);
+
+// Whether the folder that was opened is still where it was. If not, nothing may be written there: making the
+// folder anew would leave a stranger in its place, and another one there is somebody else's.
+bool prj_in_place(const spfx_project *project);
 
 // Where the project's messages go. Errors sent there count for spfx_project_check.
 spfx_diag_sink prj_diag(const spfx_project *project);
@@ -265,6 +269,9 @@ const char *prj_keep_type(spfx_project *project, const char *type);
 // Reads type and ID from the text of a document, script or sidecar. Mistakes further down in a document whose
 // beginning is fine are not looked for.
 prj_identity prj_identify(spfx_project *project, const char *path, const void *text, size_t size);
+// The ID of a project with this in its project.toml, also if none is written there. False if it is no
+// project.
+bool prj_project_id(const prj_identity *found, spfx_id *out);
 // The ID of a file that has none written.
 spfx_id prj_derived_id(const spfx_project *project, const char *path);
 // The text with the file's ID written into it, in place of any other, and for a sidecar the size and hash of
@@ -402,7 +409,7 @@ void prj_manifest_encode(spfx_allocator a, const prj_manifest *manifest, tls_os_
 bool prj_manifest_decode(spfx_allocator a, const void *data, size_t size, prj_manifest *out);
 void prj_manifest_free(spfx_allocator a, prj_manifest *manifest);
 
-// ---- Unsaved edits across a close (draft.c, draft_file.c, draft_find.c) ----
+// ---- Unsaved edits across a close (draft.c, draft_keep.c, draft_file.c, draft_find.c) ----
 
 #define PRJ_DRAFT_LIMIT ((size_t)256 << 20) // Bytes of a list.
 
@@ -422,11 +429,18 @@ typedef struct prj_draft_note {
   spfx_id doc;              // Zero if it is about none.
   char *path, *what, *hint; // The first and the last may be "".
 } prj_draft_note;
+typedef BAS_ARRAY(tls_sha256) prj_hashes;
+bool prj_hash_in(const prj_hashes *hashes, const tls_sha256 *hash);
+// Puts a hash at the end, also if it was there before.
+void prj_hash_add(spfx_allocator a, prj_hashes *hashes, const tls_sha256 *hash);
 typedef struct prj_draft {
   spfx_id project, focus;
   char *root; // The absolute path of the folder it was written for. NULL if that isn't known.
   BAS_ARRAY(prj_draft_item) items;
   BAS_ARRAY(prj_draft_note) notes;
+  // Older lists of which this one says what became of their edits: they are in it, or were saved, taken back
+  // or copied. If one of them is still on disk it counts for nothing. Only the last 128 are written.
+  prj_hashes contains;
 } prj_draft;
 
 // Told of each item that the list can't hold, with why: it ends a sentence that begins "Your unsaved changes
@@ -446,20 +460,21 @@ void prj_draft_notes_free(spfx_allocator a, prj_draft *draft);
 // A copy with a NUL behind it.
 tls_os_data prj_draft_copy(spfx_allocator a, const void *text, size_t size);
 
-// The path of this project's list in the user folder, or a new one beside it. False if there is no user
-// folder.
-bool prj_draft_name(spfx_project *project, bool beside, char out[PRJ_USER_NAME]);
+// The path in the user folder of the list for this project in the folder `root` (as from prj_draft_root, or
+// NULL), or a new one beside it. False if there is no user folder.
+bool prj_draft_name(const spfx_project *project, const char *root, bool beside, char out[PRJ_USER_NAME]);
 // The absolute path of the project's folder with every link in it followed. NULL if that can't be had.
 char *prj_draft_root(const spfx_project *project);
 typedef struct prj_draft_named {
   char path[PRJ_USER_NAME];
   tls_sha256 hash; // Of the list when it was read or written here.
+  bool contained;  // A newer list says what became of its edits.
 } prj_draft_named;
 typedef BAS_ARRAY(prj_draft_named) prj_draft_names;
 // The lists to put back into this project, the newest last. If it has none, those of a folder it took the
-// place of; that is reported, and so are lists that may be its own but can't be told to be. Free with
-// BAS_ARRAY_FREE.
-void prj_draft_find(spfx_project *project, prj_draft_names *out);
+// place of; that is reported, and so are lists that may be its own but can't be told to be. own is the name
+// of its list. Free with BAS_ARRAY_FREE.
+void prj_draft_find(spfx_project *project, const char *own, prj_draft_names *out);
 
 // Puts back what was kept at the last close and says what was said then. Called once.
 void prj_draft_restore(spfx_project *project);
@@ -475,7 +490,11 @@ size_t prj_settings_read_on(const tls_os *os, const char *program, char *out, si
 bool prj_settings_write_on(const tls_os *os, const char *program, const char *text, spfx_diag_sink diag);
 
 // The path of this project's own file in a folder of the user folder. False if there is no user folder.
-bool prj_user_file(spfx_project *project, const char *folder, const char *ending, char out[PRJ_USER_NAME]);
+bool prj_user_name(const spfx_project *project, const char *folder, const char *ending,
+                   char out[PRJ_USER_NAME]);
+// The same, but also false once the project's folder is gone: for files that say what is in that folder.
+bool prj_user_file(const spfx_project *project, const char *folder, const char *ending,
+                   char out[PRJ_USER_NAME]);
 
 // The manifest of a save, in the user folder, and the lock that goes with it.
 typedef struct prj_save_lock {
@@ -485,9 +504,9 @@ typedef struct prj_save_lock {
 // Whether a save of this project was cut off, or is going on in another program.
 bool prj_save_pending(spfx_project *project);
 // Waits a moment for another program that is saving this project. False, with a diagnostic, if that doesn't
-// end or there is no user folder.
+// end, there is no user folder or the project's own folder is gone.
 bool prj_save_lock_take(spfx_project *project, prj_save_lock *lock);
-// The same without a word.
+// The same without a word, and also for a project whose folder is gone.
 tls_os_status prj_save_lock_try(spfx_project *project, prj_save_lock *lock);
 void prj_save_lock_drop(spfx_project *project, prj_save_lock *lock);
 // Finishes a save that was cut off after it was decided. True if nothing is left to do.
@@ -498,7 +517,8 @@ void prj_sync_folder_of(spfx_project *project, const char *path);
 // Puts text into the backup folder. False, with a diagnostic, if that fails.
 bool prj_backup(spfx_project *project, const char *path, const void *text, size_t size);
 #define PRJ_BACKUP_PATH (TLS_PATH_MAX + 128)
-// The same without a word. target is where in the project it lies, or would have.
+// The same without a word. target is where in the project it lies, or would have. NOT_FOUND if the project's
+// folder is gone.
 tls_os_status prj_backup_as(spfx_project *project, const char *path, const void *text, size_t size,
                             char target[PRJ_BACKUP_PATH]);
 

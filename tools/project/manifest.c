@@ -93,15 +93,26 @@ void prj_manifest_free(spfx_allocator a, prj_manifest *manifest) {
 
 // ---- The lock ----
 
-// Two copies of one project have the same ID, and the folder's own number tells them apart.
-bool prj_user_file(spfx_project *project, const char *folder, const char *ending, char out[PRJ_USER_NAME]) {
+bool prj_in_place(const spfx_project *project) {
   tls_os_info info;
-  if (!project->user_dir || project->os.info(project->os.user, project->root, "", &info) != TLS_OS_OK)
-    return false;
+  return project->os.info(project->os.user, project->root, "", &info) == TLS_OS_OK &&
+         info.device == project->device && info.file == project->number;
+}
+
+// Two copies of one project have the same ID, and the folder's own number tells them apart.
+bool prj_user_name(const spfx_project *project, const char *folder, const char *ending,
+                   char out[PRJ_USER_NAME]) {
+  if (!project->user_dir) return false;
   char id[SPFX_ID_TEXT_SIZE];
   spfx_id_format(project->id, id);
-  SDL_snprintf(out, PRJ_USER_NAME, "%s/%s-%016llx%s", folder, id, (unsigned long long)info.file, ending);
+  SDL_snprintf(out, PRJ_USER_NAME, "%s/%s-%016llx%s", folder, id, (unsigned long long)project->number,
+               ending);
   return true;
+}
+
+bool prj_user_file(const spfx_project *project, const char *folder, const char *ending,
+                   char out[PRJ_USER_NAME]) {
+  return prj_in_place(project) && prj_user_name(project, folder, ending, out);
 }
 
 bool prj_save_pending(spfx_project *project) {
@@ -129,7 +140,7 @@ static bool lock_failed(spfx_project *project, tls_os_status status) {
 
 tls_os_status prj_save_lock_try(spfx_project *project, prj_save_lock *lock) {
   *lock = (prj_save_lock){0};
-  if (!prj_user_file(project, "saves", ".save", lock->name)) return TLS_OS_NOT_FOUND;
+  if (!prj_user_name(project, "saves", ".save", lock->name)) return TLS_OS_NOT_FOUND;
   const tls_os *os = &project->os;
   tls_os_status status = os->make_folders(os->user, project->user_dir, "saves");
   if (status != TLS_OS_OK) return status;
@@ -144,6 +155,15 @@ tls_os_status prj_save_lock_try(spfx_project *project, prj_save_lock *lock) {
 }
 
 bool prj_save_lock_take(spfx_project *project, prj_save_lock *lock) {
+  if (!prj_in_place(project)) {
+    *lock = (prj_save_lock){0};
+    bas_report(project->diag,
+               (spfx_diag){.severity = SPFX_ERROR,
+                           .code = "save.no-folder",
+                           .hint = "Put the folder back, or close the project and open it where it is now."},
+               "Nothing was saved, because the project's folder is no longer at \"%s\".", project->root);
+    return false;
+  }
   tls_os_status status = prj_save_lock_try(project, lock);
   return status == TLS_OS_OK || lock_failed(project, status);
 }
@@ -203,6 +223,8 @@ tls_os_status prj_backup_as(spfx_project *project, const char *path, const void 
     SDL_snprintf(target, PRJ_BACKUP_PATH, "%s/%02x%02x%02x%02x.toml", folder, hash.bytes[0], hash.bytes[1],
                  hash.bytes[2], hash.bytes[3]);
   }
+  // Making the folders would make the project's own anew if it is gone.
+  if (!prj_in_place(project)) return TLS_OS_NOT_FOUND;
   const tls_os *os = &project->os;
   tls_os_status status = os->make_folders(os->user, project->root, folder);
   return status == TLS_OS_OK ? tls_os_replace(os, project->root, target, text, size) : status;

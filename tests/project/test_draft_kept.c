@@ -3,30 +3,6 @@
 #include "faulty_os.h"
 #include "project/draft_fixture.h"
 
-#define TWO      "scenes/two.scene.toml"
-#define TWO_ID   "1fv4dk79q9g8"
-#define TWO_HEAD "spfx = \"scene 1\"\nid = \"" TWO_ID "\"\n"
-
-static int64_t value_in(fixture *f, const char *id, const char *key) {
-  int64_t value = -1;
-  spfx_doc_get_int(spfx_project_store(f->project), (spfx_at){.doc = id_of(id)}, key, &value);
-  return value;
-}
-
-static void set_in(fixture *f, const char *id, const char *key, int value) {
-  CHECK(prj_load(f->project, id_of(id)));
-  CHECK(spfx_doc_set_int(spfx_project_store(f->project), (spfx_at){.doc = id_of(id)}, key, value));
-}
-
-static bool dirty_in(fixture *f, const char *id) {
-  return spfx_store_dirty(spfx_project_store(f->project), id_of(id));
-}
-
-static void open_and_close(fixture *f) {
-  open_keeping(f);
-  fixture_close(f);
-}
-
 // ---- A file that is away for a while ----
 
 TEST(edits_wait_for_a_file_that_is_away) {
@@ -249,7 +225,7 @@ TEST(edits_follow_a_project_that_was_copied_and_removed) {
   remove_folder(&f, "game");
   snprintf(f.root, sizeof(f.root), "%s", to);
   open_keeping(&f);
-  CHECK(heard_words("/game"));
+  CHECK(heard_folder("/game", "\""));
   CHECK_INT(value_of(&f, "speed"), 7);
   CHECK(dirty(&f));
   fixture_close(&f);
@@ -279,10 +255,6 @@ TEST(a_copy_leaves_the_edits_of_the_original_alone) {
   fixture_end(&f);
 }
 
-static void go_to(fixture *f, const char *name) {
-  snprintf(f->root, sizeof(f->root), "%s/%s", f->base, name);
-}
-
 TEST(of_several_lists_the_newest_is_taken_and_the_others_are_named) {
   fixture f;
   fixture_new(&f, "kept-several");
@@ -307,10 +279,10 @@ TEST(of_several_lists_the_newest_is_taken_and_the_others_are_named) {
   open_keeping(&f); // The third is newer, but still there.
   CHECK_INT(value_of(&f, "speed"), 12);
   CHECK(heard_words("made in"));
-  CHECK(heard_words("/second"));
+  CHECK(heard_folder("/second", "\""));
   CHECK(said(&f, "project.kept-changes-elsewhere"));
-  CHECK(heard_words("/first\". They are in"));
-  CHECK(!heard_words("/third"));
+  CHECK(heard_folder("/first", "\". They are in"));
+  CHECK(!heard_folder("/third", "\""));
   CHECK(spfx_project_save(f.project));
   fixture_close(&f);
   CHECK_INT(drafts(&f), 2);
@@ -341,17 +313,6 @@ TEST(edits_come_back_to_a_folder_that_was_put_in_the_same_place) {
   fixture_close(&f);
   CHECK_INT(drafts(&f), 1);
   fixture_end(&f);
-}
-
-// The path of the only list in the user folder.
-static void find_list(const fixture *f, char out[PRJ_USER_NAME]) {
-  tls_os os = tls_os_system();
-  tls_os_list list;
-  out[0] = 0;
-  CHECK_INT(os.list(os.user, f->user, "drafts", NULL, (spfx_allocator){0}, &list), TLS_OS_OK);
-  CHECK_INT(list.count, 1);
-  if (list.count) snprintf(out, PRJ_USER_NAME, "%s", list.items[0].path);
-  tls_os_list_free(&list);
 }
 
 static void put_number(uint8_t **at, uint64_t value, int bytes) {
@@ -543,9 +504,10 @@ TEST(a_window_that_cannot_wait_keeps_its_edits_beside_the_list) {
   f.os.unlock(f.os.user, lock);
   CHECK_INT(drafts(&f), 2);
   open_keeping(&f);
-  CHECK_INT(value_of(&f, "speed"), 8); // The newer one, and nothing of the older one is lost.
+  CHECK_INT(value_of(&f, "speed"), 8); // The newer one.
   CHECK_INT(value_of(&f, "size"), 5);
-  CHECK(backed_up(&f, "speed = 7"));
+  CHECK(!backed_up(&f, "speed = 7")); // Whoever changed it to 8 had it, so there is nothing to rescue.
+  CHECK_STR(f.said, "");
   fixture_close(&f);
   CHECK_INT(drafts(&f), 1);
   open_keeping(&f);
