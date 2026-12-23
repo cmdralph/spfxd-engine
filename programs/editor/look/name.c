@@ -9,7 +9,8 @@
 // ---- Changing it ----
 
 void look_rename(look *l) {
-  l->renaming = (look_renaming){.node = look_node_id(l->chosen), .in_list = l->listed, .fresh = true};
+  l->renaming = (look_renaming){
+      .node = look_node_id(l->chosen), .in_list = l->listed, .listed = l->listed, .fresh = true};
   snprintf(l->renaming.name, sizeof(l->renaming.name), "%s", l->chosen_row.name ? l->chosen_row.name : "");
 }
 
@@ -19,7 +20,7 @@ bool look_renames(const look *l, uint64_t node) {
 
 void look_rename_stop(look *l, bool by_key) {
   if (!l->renaming.node) return;
-  if (by_key && l->renaming.in_list) spfx_ui_focus(l->ui, l->outline); // The list goes on where it was.
+  if (by_key && l->renaming.listed) spfx_ui_focus(l->ui, l->outline); // The list goes on where it was.
   l->renaming.node = 0;
   spfx_ui_invalidate(l->ui, l->screen);
 }

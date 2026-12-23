@@ -211,6 +211,7 @@ typedef struct look_family { // The chosen things as places in the outline, for 
 typedef struct look_renaming {
   uint64_t node; // 0: nothing is being renamed.
   bool in_list;  // In its row, not where the name leads the card, the table or the page.
+  bool listed;   // It was asked for in the list, where the keyboard goes back to.
   bool fresh;    // Its field has yet to get the keyboard.
   int waits;     // Builds until it has to have it.
   bool done;     // The name is to be taken after this build,
