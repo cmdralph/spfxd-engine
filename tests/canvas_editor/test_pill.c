@@ -219,15 +219,19 @@ static void check_line(desk *d, int line, const char *says) {
   }
   CHECK_STR(n->decl.box.text, says);
   static const char *const in_order[] = {"whose", "before", "to", "now", "Discard", "Keep"};
-  float x = 0;
+  float x = 0, y = 0;
   for (size_t i = 0; i < LOOK_COUNT(in_order); i++) {
     snprintf(path, sizeof(path), "%s/%s", row, in_order[i]);
     spfx_rect r = rect(d, path);
+    if (i == 1 && r.y >= y - 0.5f) x = 0; // The numbers have a line of their own where they need one.
     CHECK(r.w > 0 && r.x >= x - 0.5f);
     id = spfx_ui_find(d->look->ui, d->look->screen, path);
     n = ui_find_node(d->look->ui, id.id, NULL);
-    if (i && n) CHECK(r.w >= (float)n->fit[0] - 0.5f); // Only the name gives way.
+    if (i && n && r.w < (float)n->fit[0] - 0.5f) // Only the name gives way.
+      test_fail(__FILE__, __LINE__, "%s has %.0f of %.0f points", path, (double)r.w, (double)n->fit[0]);
+    if (i == 1 || i == 3) CHECK(n && n->decl.box.tip); // Six numbers of any length still may not fit.
     x = r.x + r.w;
+    if (!i) y = r.y + r.h;
   }
   spfx_rect bar = rect(d, "changes");
   CHECK(x <= bar.x + bar.w + 0.5f);
@@ -255,5 +259,20 @@ TEST(a_tried_value_says_whose_it_is) {
   desk_select(&d, "Ledge coin");
   CHECK(!desk_has(&d, "changes/change#1"));
   check_line(&d, 1, "Reach of The coin that lies highest of all of them");
+  // A place has three numbers, and beside those no name has room.
+  ses_tune_discard(d.ses, SPFX_TUNED_ALL);
+  desk_play(&d);
+  desk_select(&d, "Well");
+  desk_type_number(&d, "card/transform.position/Position X", "-6.25");
+  desk_type_number(&d, "card/transform.position/Position Y", "0.5");
+  desk_select(&d, "Low ledge");
+  desk_type_number(&d, "card/transform.position/Position X", "-1.5");
+  desk_type_number(&d, "card/transform.position/Position Y", "2.25");
+  desk_stop(&d);
+  ses_select_none(d.ses);
+  redraw(&d);
+  check_line(&d, 1, "Position of Well");
+  check_line(&d, 2, "Position of Low ledge");
+  desk_picture(&d, "whose-place");
   desk_close(&d);
 }

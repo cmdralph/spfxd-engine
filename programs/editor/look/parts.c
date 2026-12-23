@@ -219,7 +219,7 @@ const char *look_discard_tip(look *l, const look_prop *p, bool beside) {
                  : look_text(l, "Forget the tried value: %s", p->other);
 }
 
-#define WHOSE_LEAST 120.0f
+#define WHOSE_LEAST 152.0f // Up to this the numbers of all lines stand below each other.
 
 void look_change(look *l, size_t index) {
   const look_tried *c = &l->tried[index];
@@ -230,23 +230,37 @@ void look_change(look *l, size_t index) {
                                       .layout = SPFX_UI_ROW,
                                       .align = SPFX_UI_CENTER,
                                       .gap = LOOK_TOKEN(SPACE_S),
+                                      .width = SPFX_UI_GROW});
+  // The three numbers of a place go to a line of their own under a name that leaves them no room. So a name
+  // is cut only where it has a whole line, and never because of the numbers, nor they because of it.
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "what",
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
                                       .width = SPFX_UI_GROW,
-                                      .height = LOOK_TOKEN(ROW_H)});
+                                      .flags = SPFX_UI_WRAP}); // A gap would also part the two lines.
   // Two coins have the same values. Only of the one thing that is chosen the card's head says whose they are.
   bool known = (c->row && l->chosen_count == 1) || !c->thing[0];
-  // It has the room that the numbers leave, so that a long name is cut and never they.
-  spfx_ui_label(l->ui, known ? c->label : whose,
-                &(spfx_ui_box){.id = "whose",
-                               .tip = whose,
-                               .width = {.kind = SPFX_UI_SIZE_GROW, .value = 1, .min = WHOSE_LEAST}});
-  spfx_ui_label(l->ui, c->before,
-                &(spfx_ui_box){.id = "before", .style = SPFX_UI_STYLE_MUTED, .flags = SPFX_UI_TABULAR});
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.layout = SPFX_UI_ROW, .width = {.min = WHOSE_LEAST}});
+  spfx_ui_label(l->ui, known ? c->label : whose, &(spfx_ui_box){.id = "whose", .tip = whose});
+  look_gap(l, spfx_ui_points(l->ui, SPFX_UI_N_SPACE_S));
+  spfx_ui_end(l->ui);
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "numbers",
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .gap = LOOK_TOKEN(SPACE_XS)});
+  spfx_ui_label(
+      l->ui, c->before,
+      &(spfx_ui_box){
+          .id = "before", .tip = c->before, .style = SPFX_UI_STYLE_MUTED, .flags = SPFX_UI_TABULAR});
   spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "to",
                                      .icon = SPFX_UI_ICON_CHEVRON_RIGHT,
                                      .style = SPFX_UI_STYLE_MUTED,
                                      .role = SPFX_UI_ROLE_HIDDEN});
-  spfx_ui_label(l->ui, c->now,
-                &(spfx_ui_box){.id = "now", .style = SPFX_UI_STYLE_CHANGED, .flags = SPFX_UI_TABULAR});
+  spfx_ui_label(
+      l->ui, c->now,
+      &(spfx_ui_box){.id = "now", .tip = c->now, .style = SPFX_UI_STYLE_CHANGED, .flags = SPFX_UI_TABULAR});
+  spfx_ui_end(l->ui);
+  spfx_ui_end(l->ui);
   if (spfx_ui_button(l->ui, "Discard", &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET}))
     look_ask(l, LOOK_DO_DISCARD, index);
   if (spfx_ui_button(l->ui, "Keep",

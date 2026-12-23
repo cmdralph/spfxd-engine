@@ -89,9 +89,10 @@ one line of a menu and one small pin.
 * While the game runs the card stays where it is and shows running values.
 * A changed value says so under its own field: "Was 2.5 m, Keep, Discard", and after Stop "Tried 3.4 m, Keep, Discard".
   With several things chosen that don't agree it is "Was —" and "Tried —". Changes the open card doesn't show gather
-  in **one bar** of 440 above the pill, one line each, `SPACE_XS` apart, "Reach of High coin 0.9 > 2". Only what
-  belongs to the one thing that is chosen goes without its name, and a line without the room cuts the name, never a
-  number. From three on it folds to "3 values tried", Discard all, Keep all, and opens on click. Then it has every one
+  in **one bar** of 440 above the pill, `SPACE_S` apart, "Reach of High coin 0.9 > 2". Only what belongs to the one
+  thing that is chosen goes without its name. Where the numbers don't fit beside the name, as those of a place never do,
+  they stand right below it, so that a name is cut only if a whole line is too short for it. Numbers that are too long
+  even for a line of their own have all of them in the tooltip. From three on it folds to "3 values tried", Discard all, Keep all, and opens on click. Then it has every one
   of them, also those the card shows, so that "Keep all" means the number beside it.
 * A problem with a thing shows **at the thing**: a sign of 18 on a disc of 24 in the colour of problems, at the
   upper right of the thing: its middle on the oval that fills the thing's bounds, halfway between top and right. Pictures
