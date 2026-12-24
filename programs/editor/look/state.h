@@ -298,7 +298,7 @@ typedef struct look_view { // What an arrangement shows of the scene. Zeroed: no
   look_way way;
   uint8_t place; // The arrangement with the panels it has at its sides, 0 to LOOK_PLACES - 1.
   spfx_id scene;
-  uint64_t chosen;  // look_chosen_key,
+  uint64_t chosen;  // look_chosen_now,
   uint32_t choice;  // and look.choice.
   ses_place thing;  // Where all of that was, to tell whether it was moved since,
   ses_place player; // and the one who is played.

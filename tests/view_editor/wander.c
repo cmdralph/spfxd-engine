@@ -33,8 +33,13 @@ typedef struct place { // A view that somebody left: an arrangement with its pin
   ses_lens lens;
   ses_pose pose;
 } place;
+typedef struct moved {         // The step before this one, if it moved what is chosen.
+  int step, chosen_at, fox_at; // The last two as they were until then.
+  ses_box from;
+} moved;
 typedef struct wander {
   walk w;
+  moved last;
   place turned, left[KEYS];
   uint64_t chosen, close;                // What is chosen (look_chosen_key) and what F brought close.
   uint32_t choice;                       // And look.choice.
@@ -295,6 +300,12 @@ static void move_thing(wander *v) {
   desk_frames(d, 4);
   const ses_box is = box_in_scene(d, NULL), fox_is = box_in_scene(d, &player);
   if (same_box(&was, &is)) return; // It may not go that way.
+  const moved last = v->last;
+  if (last.step && last.step == v->step - 1 && v->chosen_at == last.step && same_box(&last.from, &is)) {
+    v->chosen_at = last.chosen_at, v->fox_at = last.fox_at; // Back again, so it stands where it did.
+    return;
+  }
+  v->last = (moved){v->step, v->chosen_at, v->fox_at, was};
   v->chosen_at = v->step;
   if (!same_box(&fox, &fox_is)) v->fox_at = v->step;
   v->closed = BOTH(v->closed, MAYBE);
@@ -651,13 +662,18 @@ static void turn(wander *v) {
                        l->scene.h - look_free_pixels(l).h > last.height - last.low + 1;
     const bool lacks =
         ((sheet || v->chosen_at > last.step) &&
-         (!shows_as_much(chosen_then, had) || measured(chosen_then) < 1)) ||
+         (!shows_as_much(chosen_then, had) || cut_above_or_below(chosen_then, had) ||
+          measured(chosen_then) < 1)) ||
         ((sheet || v->fox_at > last.step) && (!shows_as_much(fox_then, fox.sight) || measured(fox_then) < 1));
     const float grown = is / clamped(d, last.stretch);
     if (!sized && grown > 1 &&
         (((who.who & CHOSEN) && needed_the_room(d, NULL, grown)) ||
          ((who.who & PLAYER) && needed_the_room(d, &player, grown))))
       return; // In a smaller part of the window.
+    if (!sized && grown < 1 && (who.who & CHOSEN) && is_mixed(d)) {
+      excuse(v, 1u << EDGE_APART); // The only place from which both are seen may be a little nearer.
+      return;
+    }
     if (last.known == YES && !lacks) {
       FAIL(v, "%s: rule 3d: D again shows %g for %g%s", v->w.steps, (double)is, (double)last.stretch,
            sized ? " in the same size" : "");

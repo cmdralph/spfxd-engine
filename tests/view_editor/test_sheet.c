@@ -225,6 +225,31 @@ TEST(what_only_a_narrow_window_showed_still_comes_into_view_in_the_next_arrangem
   }
 }
 
+// Above the sheet it was in view already. But where the window is wide again it isn't, and that it was chosen
+// once more still counts. Without that, somebody has left it out of view.
+TEST(what_is_chosen_again_above_the_sheet_comes_into_the_next_arrangement) {
+  for (int i = 0; i < 4; i++) {
+    const bool deep = i & 1, again = i & 2;
+    desk d;
+    if (!open_with(&d, "sheet-again", deep, "Fox")) return;
+    go_far_away(&d);
+    CHECK(free_share(&d, "Fox") < 0.01f);
+    desk_resize(&d, 800, 700);
+    desk_frames(&d, 40);
+    check_whole(&d, "Fox", "above the sheet");
+    if (again) desk_select(&d, "Fox");
+    desk_resize(&d, 1440, 900);
+    desk_frames(&d, 40);
+    CHECK(free_share(&d, "Fox") < 0.01f);
+    switch_to(&d, LOOK_BENCH);
+    if (again)
+      check_whole(&d, "Fox", "in the Workbench");
+    else
+      CHECK(free_share(&d, "Fox") < 0.01f);
+    desk_close(&d);
+  }
+}
+
 // First its header moves the view, and then the whole sheet does. A wide window has neither.
 TEST(a_sheet_that_opened_later_leaves_nothing_behind_in_a_wide_window) {
   for (int deep = 0; deep < 2; deep++) {
@@ -251,4 +276,57 @@ TEST(a_sheet_that_opened_later_leaves_nothing_behind_in_a_wide_window) {
     check_same_view(&d, &before, "wide again");
     desk_close(&d);
   }
+}
+
+// While a rectangle is drawn, what is chosen changes all the time. Once it is let go, that is a choice like a
+// click, so the wide window doesn't go back to the view from before it.
+static void choose_above_the_sheet(bool by_rectangle) {
+  desk d;
+  if (!open_with(&d, "sheet-box", false, "Fox")) return;
+  static const char *const backdrops[] = {"Sky", "Hills"}; // Or the rectangle would begin on them.
+  for (int i = 0; i < 2; i++)
+    CHECK(spfx_doc_remove(d.ses->store, ses_at(d.ses, desk_item(&d, backdrops[i]).id)));
+  const spfx_rect at = on_screen(&d, "Fox");
+  const spfx_vec2 by = {500 - at.x, 890 - at.y - at.h};
+  ses_view_set_pose(d.ses, ses_view_shifted(d.ses, NULL, ses_view_pose(d.ses), by));
+  desk_frames(&d, 30);
+  desk_resize(&d, 800, 700);
+  desk_frames(&d, 40);
+  check_whole(&d, "Fox", "above the sheet");
+  const ses_item coin = desk_item(&d, "Path coin");
+  put_thing(&d, "Path coin", 0, 0, 0);
+  const spfx_rect fox = on_screen(&d, "Fox"), was = on_screen(&d, "Path coin");
+  put_thing(&d, "Path coin", 1, 0, 0);
+  const float metre = on_screen(&d, "Path coin").x - was.x;
+  // Beside the Fox in the open sky.
+  put_thing(&d, "Path coin", (fox.x + fox.w + 40 - was.x) / metre, (was.y - fox.y + 60) / metre, 0);
+  const spfx_rect r = on_screen(&d, "Path coin");
+  if (by_rectangle) {
+    desk_hold(&d, SPFX_KEY_LEFT_SHIFT, true);
+    desk_move(&d, r.x - 15, r.y - 15);
+    desk_down(&d);
+    desk_move(&d, r.x + r.w / 2, r.y + r.h / 2);
+    desk_move(&d, r.x + r.w + 5, r.y + r.h + 5);
+    CHECK(ses_view_box(d.ses, NULL));
+    desk_frames(&d, 4);
+    desk_up(&d);
+    desk_hold(&d, SPFX_KEY_LEFT_SHIFT, false);
+  } else {
+    ses_select_item(d.ses, coin, SES_SELECT_ADD); // The panels are built again later.
+  }
+  desk_frames(&d, 4);
+  CHECK(ses_selected(d.ses, coin));
+  const float height = ses_view_pose(d.ses).center.y;
+  desk_resize(&d, 1440, 900);
+  desk_frames(&d, 40);
+  CHECK_NEAR(ses_view_pose(d.ses).center.y, height, 0.01f);
+  desk_close(&d);
+}
+
+TEST(what_a_rectangle_chose_above_the_sheet_counts_as_chosen) {
+  choose_above_the_sheet(true);
+}
+
+TEST(what_was_chosen_before_the_panels_know_counts_as_chosen) {
+  choose_above_the_sheet(false);
 }

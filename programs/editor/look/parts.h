@@ -246,6 +246,9 @@ void look_list_empty(
 void look_filter(look *l); // The field above it.
 const look_node *look_node_of(const look *l, uint64_t id);
 uint64_t look_chosen_key(const look *l); // Another one for everything else that is chosen; 0: nothing.
+// The same from the session itself: a step may have been taken back since the panels were built. `last`,
+// which may be NULL, is the one chosen last, and stays as it is if nothing is chosen.
+uint64_t look_chosen_now(const look *l, ses_item *last);
 // The thing to light up in a list because the pointer is on it in the scene, or 0.
 uint64_t look_lit(const look *l);
 uint64_t look_node_id(ses_item item);
@@ -292,6 +295,9 @@ bool look_rect_around(const spfx_rect *all, size_t count, spfx_rect *out); // Fa
 void look_come_close(look *l, float seconds); // F: what is chosen, as large as it gets.
 // From under a sheet or a bar that came with it. That is no movement by somebody.
 void look_uncover_chosen(look *l);
+// Fewer things are chosen than in the last frame, and nobody has chosen anything: taking a step back removed
+// one of them. That is no reason to go to the rest, so the views from before are about those now.
+void look_follow_the_rest(look *l);
 void look_show_above_bar(look *l);
 void look_turn(look *l); // Between flat and depth, with what the work is about in the same place.
 // The view has changed at once. A card that would lie over what it is about now gets another place.

@@ -1,6 +1,8 @@
 // What nobody has moved is exactly what it was after a panel, a change between 2D and 3D, another size of the
 // window or another screen.
+#include "view_editor/rules.h"
 #include "view_editor/switch.h"
+#include "view_editor/things.h"
 
 #include <math.h>
 
@@ -172,5 +174,27 @@ TEST(a_screen_with_another_scale_moves_no_view) {
   CHECK_NEAR(middle_of(&d), middle, 0.01f);
   switch_to(&d, LOOK_CANVAS);
   CHECK_NEAR(middle_of(&d), middle, 0.01f);
+  desk_close(&d);
+}
+
+// The narrow Workbench can't show as much as was in view, so it shows as much as it can. The next one shows
+// as much as somebody chose to see.
+TEST(as_far_away_as_it_goes_a_narrow_arrangement_changes_nothing_for_the_next) {
+  desk d;
+  if (!desk_open_sized(&d, "furthest", LOOK_PAGES, 800, 700)) return;
+  ses_pose pose = ses_view_pose(d.ses);
+  pose.zoom = ses_view_feel(d.ses)->zoom_min * 1.25f;
+  pose.center = (spfx_vec2){-54, -192};
+  ses_view_set_pose(d.ses, pose);
+  desk_frames(&d, 4);
+  const float from = stretch(&d);
+  choose_both(&d, (const char *const[]){"Fox", "Well"}, 2); // Out of view, so the Workbench moves to them.
+  CHECK(!see(&d, NULL).inside);
+  switch_to(&d, LOOK_BENCH);
+  CHECK(see(&d, NULL).inside > 0);
+  CHECK(stretch(&d) < from * 0.9f);
+  switch_to(&d, LOOK_CANVAS);
+  CHECK(see(&d, NULL).inside > 0);
+  CHECK_NEAR(stretch(&d), from, from * 0.01f);
   desk_close(&d);
 }

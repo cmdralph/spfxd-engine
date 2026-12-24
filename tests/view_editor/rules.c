@@ -52,6 +52,15 @@ float part_of_bounds(sight s) {
   return w > 0 && h > 0 ? w * h / (fminf(s.bounds.w, s.free.w) * fminf(s.bounds.h, s.free.h)) : 0;
 }
 
+static bool high_enough(sight s) {
+  const float slack = 2 + spfx_max(s.bounds.w, s.bounds.h) / 100;
+  return s.bounds.y >= s.free.y - slack && s.bounds.y + s.bounds.h <= s.free.y + s.free.h + slack;
+}
+
+bool cut_above_or_below(sight s, sight before) {
+  return high_enough(before) && !high_enough(s);
+}
+
 bool shows_as_much(sight s, sight before) {
   return s.placed && before.placed && (before.behind || !s.behind) &&
          s.inside / s.area >= before.inside / before.area - 2e-3f &&

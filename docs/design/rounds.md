@@ -241,3 +241,11 @@ Mockups don't count.
 | 2026-12-24 | The same with the night chosen last, or with the first one just beyond the edge | The one chosen last wasn't shown | Surroundings are passed over, and the one chosen last has to be in view |
 | 2026-12-24 | A coin chosen and out of view, a game in which the Fox takes it, then another arrangement | The view left there was lost, though nobody had chosen anything | Only a person's choice counts, not what a game takes away |
 | 2026-12-24 | With depth, two things chosen far aside, then another arrangement | They came into view up to a fifth closer than before | The old distance is tried from in front of them as well |
+| 2026-12-24 | A narrow Canvas, the Fox chosen again above the sheet, then a wide window and another arrangement | The Fox was out of view | A choice counts also if the wide window goes back to its old view |
+| 2026-12-24 | A rectangle drawn and ended with Escape, then another arrangement | The view flew to what had been chosen all along | A rectangle is one choice, once it is let go |
+| 2026-12-24 | One of several chosen things taken away by going back a step, then another arrangement | The view flew to the rest, though nobody had chosen anything | The views from before go on with the rest |
+| 2026-12-24 | The Hills chosen, then the Well, neither of them in view | The view stepped back until the Well was 34 points large, and with depth 6 | The one chosen last is at least 40 points large, or as large as before |
+| 2026-12-24 | A narrow Canvas, F on a coin, two other things chosen, the coin again, then another arrangement | It came six times closer, though the sheet had stepped back since | F is over once the sheet steps back for something else |
+| 2026-12-24 | F on two things, a smaller window, another arrangement, both chosen again and back | They were nearly as large as F shows them, and lower | What F brought close comes exactly as F shows it, also chosen again |
+| 2026-12-24 | As far away as it goes, a narrow Workbench, then Canvas | It showed half as much of the scene as before | What a narrow scene can't show changes nothing for the next arrangement |
+| 2026-12-24 | With depth, things that reach behind the camera, then another arrangement | From a few millimetres aside they were twice as large or half | The way back begins in front of them, and ends at one distance |

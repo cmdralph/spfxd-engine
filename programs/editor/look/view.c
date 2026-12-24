@@ -25,7 +25,7 @@ static look_view view_now(const look *l) {
                    .way = l->way,
                    .place = place_of(l),
                    .scene = ses_scene(l->ses),
-                   .chosen = look_chosen_key(l),
+                   .chosen = look_chosen_now(l, NULL),
                    .choice = l->choice};
   const ses_item player = ses_player(l->ses);
   now.thing = ses_place_of(l->ses, NULL);
@@ -46,18 +46,48 @@ static bool same_rect(spfx_rect a, spfx_rect b) {
   return fabsf(a.x - b.x) + fabsf(a.y - b.y) + fabsf(a.w - b.w) + fabsf(a.h - b.h) < 0.01f;
 }
 
+#define VIEWS (LOOK_PLACES + 7)
+
+static void all_views(look *l, look_view *out[VIEWS]) {
+  for (size_t i = 0; i < LOOK_PLACES; i++) *out++ = &l->views[i];
+  *out++ = &l->shown;
+  *out++ = &l->home;
+  *out++ = &l->slide.from;
+  *out++ = &l->slide.to;
+  *out++ = &l->unturned;
+  *out++ = &l->lifted.from;
+  *out++ = &l->lifted.home;
+}
+
 // All views from before are in the pixels of the screen that the window was on.
 static void follow_screen(look *l) {
   float scale = look_pixels_per_point(l), by = l->scale > 0 ? scale / l->scale : 1;
   l->scale = scale;
   if (by == 1) return;
-  look_view *others[] = {&l->shown, &l->home, &l->slide.from, &l->slide.to, &l->unturned, &l->lifted.home};
-  for (size_t i = 0; i < LOOK_COUNT(others) + LOOK_PLACES; i++) {
-    look_view *v = i < LOOK_PLACES ? &l->views[i] : others[i - LOOK_PLACES];
-    spfx_rect *all[] = {&v->scene_at, &v->free};
+  look_view *views[VIEWS];
+  all_views(l, views);
+  for (size_t i = 0; i < VIEWS; i++) {
+    spfx_rect *all[] = {&views[i]->scene_at, &views[i]->free};
     for (size_t k = 0; k < LOOK_COUNT(all); k++)
       *all[k] = (spfx_rect){all[k]->x * by, all[k]->y * by, all[k]->w * by, all[k]->h * by};
   }
+}
+
+void look_follow_the_rest(look *l) {
+  // A choice that the panels have yet to hear of, or a rectangle that is still being drawn.
+  if (ses_selected_times(l->ses) != l->chosen_times || ses_view_box(l->ses, NULL)) return;
+  const uint64_t was = l->shown.chosen, now = look_chosen_now(l, NULL);
+  if (!was || !now || was == now || l->shown.choice != l->choice) return;
+  const ses_place before = l->shown.thing, rest = ses_place_of(l->ses, NULL);
+  look_view *views[VIEWS];
+  all_views(l, views);
+  for (size_t i = 0; i < VIEWS; i++) {
+    if (views[i]->chosen != was) continue;
+    views[i]->chosen = now;
+    if (ses_same_place(&views[i]->thing, &before)) views[i]->thing = rest; // Else it was moved since then.
+  }
+  if (l->slide.chosen == was) l->slide.chosen = now;
+  if (l->sheet_for == was) l->sheet_for = now;
 }
 
 bool look_sees_chosen(look *l) {
@@ -91,7 +121,7 @@ static void put_box(look *l, spfx_rect box) {
 
 // Whether something else is chosen than in a view from before, or it has been moved since.
 static bool is_new_in(const look *l, const look_view *view) {
-  const uint64_t chosen = look_chosen_key(l);
+  const uint64_t chosen = look_chosen_now(l, NULL);
   if (!chosen || view->chosen != chosen) return chosen != 0;
   const ses_place now = ses_place_of(l->ses, NULL);
   return !ses_same_place(&view->thing, &now);
@@ -120,7 +150,7 @@ void look_come_close(look *l, float seconds) {
   ses_view_frame(l->ses, look_close_pixels(l), true, seconds);
   const look_view close = view_now(l);
   put_box(l, here);
-  moved_to(l, &close, look_chosen_key(l));
+  moved_to(l, &close, look_chosen_now(l, NULL));
   l->shown = view_now(l);
   l->slide.on = false;
 }
@@ -132,9 +162,11 @@ void look_uncover_chosen(look *l) {
   const look_lifted lifted = l->lifted;
   const bool still = same_pose(&before.pose, &l->shown.pose); // Unless somebody has moved it just now.
   const look_view unturned = still ? l->unturned : (look_view){0};
-  const uint64_t close = still ? l->close : 0;
+  uint64_t close = still ? l->close : 0;
   look_show_chosen(l);
   const look_view after = view_now(l);
+  const bool stepped = after.pose.zoom != before.pose.zoom || after.pose.distance != before.pose.distance;
+  if (stepped && close != after.chosen) close = 0; // For something else, so F's view is gone.
   if (same_pose(&before.pose, &after.pose)) return;
   moved_to(l, &after, close);
   l->unturned = unturned;
@@ -156,7 +188,7 @@ static bool put_back(look *l, const look_view *left) {
     return false;
   ses_view_set_pose(l->ses, was.from.pose);
   l->home = was.home;
-  l->since = was.since;
+  l->since = was.since || was.from.choice != l->choice; // Chosen again meanwhile, it may be out of view here.
   l->home.width *= l->room.width / was.width;
   l->sheet_for = 0; // So the next one moves it again.
   return true;
@@ -234,7 +266,8 @@ static ses_pose stretch_of(const look *l, const look_view *view) {
 static void show_place(look *l, const look_view *left, bool other) {
   const look_view own = l->views[place_of(l)], now = view_now(l);
   bool wide = own.width > 0 && own.width == l->scene.w; // Another height alone leaves the stretch as it was.
-  if (other && l->close && l->close == look_chosen_key(l) && !(wide && own.height == l->scene.h)) {
+  const bool close = other && l->close && l->close == look_chosen_now(l, NULL);
+  if (close && !(wide && own.height == l->scene.h)) {
     ses_view_frame(l->ses, look_close_pixels(l), true, 0);
     return;
   }
@@ -256,15 +289,24 @@ static void show_place(look *l, const look_view *left, bool other) {
   if (under) n.part = 1, n.fits = n.seen = true;
   ses_item last;
   const bool new = f.who == CHOSEN && !as_before && !look_sight_of(l, NULL, left).some;
-  if (new && l->chosen_count > 1 && find_last(l, &start, &last)) n.also = &last;
+  if (new && l->chosen_count > 1 && find_last(l, &start, &last)) look_need_last(l, &n, &last, &start);
   // What was moved since may be in the view that this one had, too.
   const look_view again = look_posed(l, &now, own.pose);
-  const ses_pose to = wide && !under && look_holds(l, &n, &again) ? own.pose : look_nearest(l, &n, &start);
+  const bool as_there = wide && !under && look_holds(l, &n, &again);
+  if (close && !as_there) { // Chosen again since, and not whole in the view that was left here.
+    ses_view_set_pose(l->ses, now.pose);
+    ses_view_frame(l->ses, look_close_pixels(l), true, 0);
+    return;
+  }
+  const ses_pose to = as_there ? own.pose : look_nearest(l, &n, &start);
   ses_view_set_pose(l->ses, to);
   if (f.who != CHOSEN || at_home || same_pose(&to, &start.pose)) return;
   // It is the view from now on: else a panel at the side would bring back the one without it.
+  const float across = l->home.width / l->home.pose.zoom;
   const look_view moved = view_now(l);
   still_at(l, &moved);
+  // A narrow scene may show less than that at its smallest zoom, which is no choice of anybody.
+  if (moved.mode == SES_VIEW_2D && to.zoom == start.pose.zoom) l->home.width = across * to.zoom;
   l->close = 0;
 }
 
@@ -284,7 +326,7 @@ static void show_in_other(look *l, const look_view *left) {
   if (!same_pose(&now.pose, &own.pose) || !ses_same_place(&now.thing, &own.thing) ||
       !same_rect(now.scene_at, own.scene_at))
     look_card_check(l);
-  l->sheet_for = look_chosen_key(l);
+  l->sheet_for = look_chosen_now(l, NULL);
   l->sheet_for_open = l->sheet_open;
 }
 
@@ -313,7 +355,7 @@ static void begin_slide(look *l, const look_view *left, spfx_rect rest) {
   show_place(l, left, false);
   slide->to = view_now(l);
   put_box(l, here);
-  slide->chosen = look_chosen_key(l);
+  slide->chosen = look_chosen_now(l, NULL);
   slide->on = true;
 }
 
@@ -372,6 +414,7 @@ static void follow_window(look *l, const look_view *left, float width) {
 static void fit_view(look *l, const ses_pose *asked) {
   if (ses_play_state(l->ses) != SES_EDITING || l->scene.w <= 0) return;
   if (l->refit && l->built_way != l->way) return;
+  look_follow_the_rest(l);
   look_view now = view_now(l);
   look_view left = l->shown;
   if (left.width <= 0 || !same_scene(&left, &now)) { // Nothing is left of what was shown before.
@@ -380,7 +423,7 @@ static void fit_view(look *l, const ses_pose *asked) {
     l->slide.on = false;
   } else if (!same_pose(asked, &left.pose)) {
     left.pose = *asked;
-    left.chosen = look_chosen_key(l);
+    left.chosen = look_chosen_now(l, NULL);
     left.choice = l->choice;
     left.thing = now.thing;
     left.player = now.player;
@@ -403,7 +446,7 @@ static void fit_view(look *l, const ses_pose *asked) {
     now = view_now(l);
   } else if (l->slide.on || panels || (l->refit && !same_width) || rest.w != l->scene.w) {
     if (!l->slide.on || panels || fabsf(l->slide.to.width - rest.w) > 0.5f ||
-        l->slide.chosen != look_chosen_key(l))
+        l->slide.chosen != look_chosen_now(l, NULL))
       begin_slide(l, &left, rest);
     go_on_sliding(l);
     now = view_now(l);
@@ -469,7 +512,7 @@ void look_turn(look *l) {
     const look_view again = look_posed(l, &after, stretch_of(l, &old));
     // Under a sheet that came since, the thing isn't where somebody saw it. Then it stays where it is now.
     const float covers = after.scene_at.h - after.free.h, covered = old.scene_at.h - old.free.h;
-    const bool sheet = l->way == LOOK_CANVAS && l->sides.sheet && look_chosen_key(l);
+    const bool sheet = l->way == LOOK_CANVAS && l->sides.sheet && look_chosen_now(l, NULL);
     const bool under = sheet && f.who != NOBODY && covers > covered + 0.01f;
     const bool as_before = is_as_in(l, &old, &f) && !under;
     back = as_before || look_holds(l, &n, &again);

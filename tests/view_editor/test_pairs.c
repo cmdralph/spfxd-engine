@@ -4,6 +4,8 @@
 #include "view_editor/switch.h"
 #include "view_editor/things.h"
 
+#include <math.h>
+
 static void check_both(desk *d, const char *const pair[], int count, const char *when) {
   for (int i = 0; i < count; i++) check_whole(d, pair[i], when);
 }
@@ -481,4 +483,31 @@ TEST(what_lies_far_aside_comes_into_view_from_no_closer) {
                 (double)cases[i].distance, (double)(50 * measured(see(&d, NULL))));
     desk_close(&d);
   }
+}
+
+// A few millimetres to the side the Gate reached as far behind the camera, so it looks the same afterwards.
+TEST(what_reached_behind_the_camera_is_as_large_from_next_to_there) {
+  static const spfx_vec3 aside[] = {{0, 0, 0},       {0.004f, 0, 0}, {0, 0.004f, 0},
+                                    {0, 0, -0.004f}, {0.1f, 0, 0},   {0, 0.1f, 0}};
+  float nearest = 1e9f, furthest = 0;
+  desk d;
+  if (!desk_open_sized(&d, "behind", LOOK_BENCH, 800, 700)) return;
+  desk_do(&d, LOOK_DO_MODE);
+  desk_frames(&d, 40);
+  for (size_t i = 0; i < LOOK_COUNT(aside); i++) {
+    ses_pose pose = ses_view_pose(d.ses);
+    pose.focus = spfx_vec3_add((spfx_vec3){-8.17f, -0.33f, -0.6f}, aside[i]);
+    pose.distance = 8.5f;
+    ses_view_set_pose(d.ses, pose);
+    desk_frames(&d, 4);
+    choose_both(&d, (const char *const[]){"Well", "Gate"}, 2);
+    CHECK(see(&d, NULL).behind);
+    switch_to(&d, LOOK_PAGES);
+    CHECK(whole(see(&d, NULL)));
+    nearest = fminf(nearest, ses_view_pose(d.ses).distance);
+    furthest = fmaxf(furthest, ses_view_pose(d.ses).distance);
+    switch_to(&d, LOOK_BENCH);
+  }
+  CHECK_NEAR(nearest, furthest, furthest * 0.03f);
+  desk_close(&d);
 }

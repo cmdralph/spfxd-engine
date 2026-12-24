@@ -267,3 +267,11 @@ void choose_in_list(desk *d, const char *name) {
   d->look->wanted = desk_item(d, name);
   press(d, LOOK_DO_CHOOSE);
 }
+
+void go_far_away(desk *d) {
+  ses_pose pose = ses_view_pose(d->ses);
+  pose.center.x += 60, pose.center.y += 30;
+  pose.focus.x += 60, pose.focus.y += 30;
+  ses_view_set_pose(d->ses, pose);
+  desk_frames(d, 4);
+}

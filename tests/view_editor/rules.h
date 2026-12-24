@@ -23,6 +23,8 @@ bool whole(sight s);           // As a person would say it: no edge of it is mis
 bool quite_whole(sight s);     // Also if it gets larger.
 float part_of_bounds(sight s); // Of its bounds, and not of what is seen of it.
 bool shows_as_much(sight s, sight before);
+// Whether its upper or lower edge is out of view, and neither was before.
+bool cut_above_or_below(sight s, sight before);
 bool fills_the_scene(desk *d, sight s);
 float against_free(sight s); // The longer of its sides against that side of the free part.
 bool is_deep(desk *d);

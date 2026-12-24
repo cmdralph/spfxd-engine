@@ -33,6 +33,7 @@ bool check_round_trips(desk *d, const char *what); // To both other arrangements
 // The sample in Canvas, 1440 by 900, with one thing chosen as a script would.
 bool open_with(desk *d, const char *name, bool deep, const char *thing);
 void look_straight(desk *d); // With depth: from the front, almost level.
+void go_far_away(desk *d);   // To where nothing is.
 // Moves the view until the right edge of what is chosen is this far from the right edge of the scene.
 void put_at_the_right(desk *d, float points);
 void check_in_view(desk *d, float least, const char *when); // At least so much of it, from 0 to 1.

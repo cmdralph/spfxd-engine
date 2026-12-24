@@ -374,6 +374,18 @@ static void read_tried(look *l) {
   free(list);
 }
 
+uint64_t look_chosen_now(const look *l, ses_item *last) {
+  const size_t count = ses_selection(l->ses, NULL, 0);
+  if (!count) return 0;
+  uint64_t key = 0;
+  ses_item *items = look_grow(NULL, count, sizeof(*items));
+  ses_selection(l->ses, items, count);
+  for (size_t i = 0; i < count; i++) key = (key ^ look_node_id(items[i])) * 0x100000001b3;
+  if (last) *last = items[count - 1];
+  free(items);
+  return key | 1;
+}
+
 void look_read(look *l) {
   l->play = ses_play_state(l->ses);
   read_problems(l);
@@ -381,19 +393,11 @@ void look_read(look *l) {
   l->chosen_count = ses_selection(l->ses, NULL, 0);
   l->chosen = (ses_item){0};
   l->chosen_row = (ses_row){.name = ""};
-  uint64_t key = 0;
-  if (l->chosen_count) {
-    ses_item *items = look_grow(NULL, l->chosen_count, sizeof(*items));
-    ses_selection(l->ses, items, l->chosen_count);
-    for (size_t i = 0; i < l->chosen_count; i++) key = (key ^ look_node_id(items[i])) * 0x100000001b3;
-    key |= 1; // 0 is nothing.
-    l->chosen = items[l->chosen_count - 1];
-    free(items);
-    ses_row_of(l->ses, l->chosen, &l->chosen_row);
-  }
+  l->chosen_key = look_chosen_now(l, &l->chosen);
+  if (l->chosen_count) ses_row_of(l->ses, l->chosen, &l->chosen_row);
   const uint32_t times = ses_selected_times(l->ses);
   if (times != l->chosen_times) l->choice++, l->since = true; // Not if a game took it away for a while.
-  l->chosen_key = key;
+  look_follow_the_rest(l);
   l->chosen_times = times;
   const char *kind = look_kind_word(l, l->chosen_row.kind);
   l->title = !l->chosen_count                              ? ses_scene_name(l->ses)

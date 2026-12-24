@@ -1,4 +1,5 @@
 // What somebody does in between must not cost them the view that they come back to.
+#include "view_editor/rules.h"
 #include "view_editor/switch.h"
 #include "view_editor/things.h"
 
@@ -262,6 +263,71 @@ TEST(what_f_brought_close_is_close_after_a_sheet_came) {
   desk_close(&d);
 }
 
+// What F brought close was cut off in this window when somebody left. Chosen again, it comes as F shows it
+// here, and not in some other size.
+TEST(what_f_brought_close_comes_as_f_shows_it_once_it_is_chosen_again) {
+  for (int deep = 0; deep < 2; deep++) {
+    static const char *const both[] = {"Gate", "Path coin"};
+    desk d;
+    if (!desk_open_sized(&d, "close-again", LOOK_CANVAS, 1440, 900)) return;
+    if (deep) press(&d, LOOK_DO_MODE);
+    choose_both(&d, both, 2);
+    press(&d, LOOK_DO_PIN_CARD);
+    press(&d, LOOK_DO_FRAME);
+    desk_resize(&d, 1000, 700);
+    desk_frames(&d, 40);
+    switch_to(&d, LOOK_BENCH);
+    choose_both(&d, both, 2);
+    switch_to(&d, LOOK_CANVAS);
+    const spfx_rect there = see(&d, NULL).bounds;
+    press(&d, LOOK_DO_FRAME);
+    const spfx_rect shown = see(&d, NULL).bounds;
+    CHECK_NEAR(there.h, shown.h, 1);
+    CHECK_NEAR(there.y, shown.y, 1);
+    desk_close(&d);
+  }
+}
+
+// It moves the view for another thing without stepping back, so what F shows is as large as before.
+TEST(what_f_brought_close_is_close_after_the_sheet_made_way_for_something_else) {
+  desk d;
+  if (!desk_open_sized(&d, "close-stays", LOOK_CANVAS, 800, 700)) return;
+  desk_select(&d, "High coin");
+  press(&d, LOOK_DO_FRAME);
+  const ses_pose close = ses_view_pose(d.ses);
+  desk_select(&d, "Ledge coin");
+  desk_frames(&d, 40);
+  CHECK(ses_view_pose(d.ses).center.x != close.center.x);
+  CHECK_NEAR(ses_view_pose(d.ses).zoom, close.zoom, 1e-4f);
+  desk_select(&d, "High coin");
+  desk_frames(&d, 40);
+  switch_to(&d, LOOK_PAGES);
+  const float there = on_screen(&d, "High coin").h;
+  press(&d, LOOK_DO_FRAME);
+  CHECK_NEAR(on_screen(&d, "High coin").h, there, 1);
+  desk_close(&d);
+}
+
+// The sheet had to step back for two other things, so that is the view now, and no longer the one of F.
+TEST(what_f_brought_close_is_over_once_the_sheet_steps_back_for_something_else) {
+  desk d;
+  if (!desk_open_sized(&d, "close-over", LOOK_CANVAS, 800, 700)) return;
+  desk_select(&d, "High coin");
+  press(&d, LOOK_DO_FRAME);
+  const float close = stretch(&d);
+  ses_select_item(d.ses, desk_item(&d, "Gate"), SES_SELECT_ONLY); // Both at once, as a rectangle does.
+  ses_select_item(d.ses, desk_item(&d, "Path coin"), SES_SELECT_ADD);
+  spfx_ui_invalidate(d.look->ui, d.look->screen);
+  desk_frames(&d, 40);
+  const float left = stretch(&d);
+  CHECK(left > 2 * close);
+  desk_select(&d, "High coin");
+  desk_frames(&d, 40);
+  switch_to(&d, LOOK_PAGES);
+  CHECK_NEAR(stretch(&d), left, left * 0.01f);
+  desk_close(&d);
+}
+
 // The Workbench shows more of what lies below than Canvas did, and the window is lower when Canvas comes
 // back.
 TEST(what_was_chosen_elsewhere_is_in_view_in_a_window_of_another_size) {
@@ -375,14 +441,6 @@ TEST(an_arrangement_shown_for_a_moment_changes_no_view) {
   }
 }
 
-static void go_far_away(desk *d) { // To where nothing is.
-  ses_pose pose = ses_view_pose(d->ses);
-  pose.center.x += 60, pose.center.y += 30;
-  pose.focus.x += 60, pose.focus.y += 30;
-  ses_view_set_pose(d->ses, pose);
-  desk_frames(d, 4);
-}
-
 // While a game runs, what is chosen may be gone from it. It is back once the game stops, and nobody has
 // chosen anything meanwhile.
 TEST(a_game_that_takes_away_what_is_chosen_changes_no_view) {
@@ -409,6 +467,82 @@ TEST(a_game_that_takes_away_what_is_chosen_changes_no_view) {
     CHECK_INT(ses_selection(d.ses, NULL, 0), 1);
     switch_to(&d, LOOK_BENCH);
     check_same_view(&d, &left, "after a game that took the coin");
+    desk_close(&d);
+  }
+}
+
+// The step that is taken back made the coin, and the Fox was chosen before the view was moved away. So nobody
+// has asked for the Fox again.
+TEST(a_step_taken_back_that_leaves_fewer_things_chosen_changes_no_view) {
+  for (int i = 0; i < 4; i++) {
+    const bool deep = i & 1, moved = i & 2;
+    desk d;
+    if (!open_with(&d, "fewer", deep, "Path coin")) return;
+    press(&d, LOOK_DO_DUPLICATE);
+    ses_select_item(d.ses, desk_item(&d, "Fox"), SES_SELECT_ADD);
+    spfx_ui_invalidate(d.look->ui, d.look->screen); // As a click does.
+    desk_frames(&d, 4);
+    CHECK_INT(ses_selection(d.ses, NULL, 0), 2);
+    go_far_away(&d);
+    const ses_pose left = ses_view_pose(d.ses);
+    press(&d, LOOK_DO_UNDO);
+    CHECK_INT(ses_selection(d.ses, NULL, 0), 1);
+    CHECK(ses_selected(d.ses, desk_item(&d, "Fox")));
+    if (moved) put_thing(&d, "Fox", -20, 0, 0); // But this is new.
+    switch_to(&d, LOOK_BENCH);
+    const ses_pose now = ses_view_pose(d.ses);
+    if (moved)
+      check_whole(&d, "Fox", "moved since");
+    else
+      CHECK(free_share(&d, "Fox") < 0.01f && now.center.x == left.center.x && now.focus.x == left.focus.x);
+    desk_close(&d);
+  }
+}
+
+TEST(a_box_that_ends_with_escape_changes_no_view) {
+  desk d;
+  if (!open_with(&d, "box-escape", false, "Fox")) return;
+  switch_to(&d, LOOK_BENCH);
+  put_thing(&d, "Gate", 80, 40, 0);
+  desk_frames(&d, 4);
+  const ses_item gate = desk_item(&d, "Gate");
+  ses_view_set_pose(d.ses,
+                    ses_view_framed(d.ses, &gate, ses_view_pose(d.ses), look_free_pixels(d.look), false));
+  desk_frames(&d, 10);
+  CHECK(free_share(&d, "Fox") < 0.01f);
+  const float middle = middle_of(&d);
+  const spfx_rect r = on_screen(&d, "Gate");
+  desk_move(&d, r.x - 20, r.y - 20);
+  desk_down(&d);
+  desk_move(&d, r.x + r.w / 2, r.y + r.h / 2);
+  desk_move(&d, r.x + r.w + 10, r.y + r.h + 10);
+  CHECK(ses_view_box(d.ses, NULL));
+  CHECK(ses_selection(d.ses, NULL, 0) > 0); // Parts of the Gate.
+  CHECK(!ses_selected(d.ses, desk_item(&d, "Fox")));
+  desk_key(&d, 0, SPFX_UI_KEY_ESCAPE);
+  desk_up(&d);
+  CHECK_INT(ses_selection(d.ses, NULL, 0), 1);
+  CHECK(ses_selected(d.ses, desk_item(&d, "Fox")));
+  switch_to(&d, LOOK_CANVAS);
+  CHECK(free_share(&d, "Fox") < 0.01f);
+  CHECK_NEAR(middle_of(&d), middle, 0.01f);
+  desk_close(&d);
+}
+
+// Somebody has moved the Fox out of view, and that isn't forgotten when the coin beside it is deleted
+// elsewhere.
+TEST(what_was_moved_comes_into_view_also_once_fewer_things_are_chosen) {
+  for (int deep = 0; deep < 2; deep++) {
+    desk d;
+    if (!open_with(&d, "fewer-moved", deep, "Path coin")) return;
+    choose_both(&d, (const char *const[]){"Path coin", "Fox"}, 2);
+    go_far_away(&d);
+    put_thing(&d, "Fox", -20, 0, 0);
+    CHECK(spfx_doc_remove(d.ses->store, ses_at(d.ses, desk_item(&d, "Path coin").id)));
+    desk_frames(&d, 4);
+    CHECK_INT(ses_selection(d.ses, NULL, 0), 1);
+    switch_to(&d, LOOK_BENCH);
+    check_whole(&d, "Fox", "moved before the coin went");
     desk_close(&d);
   }
 }

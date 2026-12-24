@@ -79,3 +79,72 @@ TEST(what_is_in_view_of_things_far_apart_stays_there) {
   CHECK_NEAR(middle_of(&d), middle, 0.01f);
   desk_close(&d);
 }
+
+// Both have room together, but only from so far away that the Well is a speck.
+TEST(something_huge_chosen_too_makes_no_speck_of_the_one_chosen_last) {
+  for (int deep = 0; deep < 2; deep++) {
+    desk d;
+    if (!desk_open_sized(&d, "speck", LOOK_CANVAS, 1440, 900)) return;
+    if (deep) press(&d, LOOK_DO_MODE);
+    ses_pose pose = ses_view_pose(d.ses);
+    pose.zoom *= 2;
+    pose.center.y += 25;
+    pose.focus.y += 25;
+    ses_view_set_pose(d.ses, pose);
+    desk_frames(&d, 4);
+    choose_both(&d, (const char *const[]){"Hills", "Well"}, 2);
+    CHECK(free_share(&d, "Well") < 0.01f);
+    const float from = stretch(&d);
+    switch_to(&d, LOOK_BENCH);
+    const spfx_rect well = on_screen(&d, "Well");
+    CHECK(free_share(&d, "Well") > 0.99f);
+    if (spfx_max(well.w, well.h) < 40)
+      test_fail(__FILE__, __LINE__, "the Well is %.0f by %.0f, from %.1f to %.1f", (double)well.w,
+                (double)well.h, (double)from, (double)stretch(&d));
+    desk_close(&d);
+  }
+}
+
+// With depth as well, and wherever the camera looks: also if the one chosen last is behind it.
+TEST(with_depth_the_one_chosen_last_is_shown_of_things_too_far_apart) {
+  static const float places[][3] = {{60, 0, 0},    {-60, 0, 0},    {0, 0, 60},    {4, 0, 90},
+                                    {90, 0, 3},    {-200, 0, 4},   {30, 0, 3.5f}, {-8, 0, 5},
+                                    {400, 0, -50}, {-400, 0, -90}, {2, 0, 3},     {1000, 0, 0}};
+  for (int i = 0; i < 12; i++) {
+    desk d;
+    if (!open_with(&d, "apart-deep", true, "Fox")) return;
+    look_straight(&d);
+    put_thing(&d, "Well", places[i][0] * 5, places[i][1], places[i][2] * 5);
+    put_thing(&d, "Fox", -places[i][0] * 5, places[i][1], -400);
+    ses_pose pose = ses_view_pose(d.ses);
+    pose.focus.y += 200;
+    ses_view_set_pose(d.ses, pose);
+    desk_frames(&d, 4);
+    choose_both(&d, (const char *const[]){"Fox", "Well"}, 2);
+    CHECK(!see(&d, NULL).inside);
+    switch_to(&d, LOOK_BENCH);
+    if (free_share(&d, "Well") < 0.5f) // Which is what counts as in view.
+      test_fail(__FILE__, __LINE__, "place %d: %.2f of the Well is in view", i,
+                (double)free_share(&d, "Well"));
+    const spfx_rect well = on_screen(&d, "Well");
+    if (spfx_max(well.w, well.h) < 40)
+      test_fail(__FILE__, __LINE__, "place %d: the Well is %.0f by %.0f", i, (double)well.w, (double)well.h);
+    desk_close(&d);
+  }
+}
+
+// From so far away that both are small anyway, there is no reason to show only one of them.
+TEST(things_that_are_small_at_this_stretch_are_shown_together) {
+  desk d;
+  if (!open_apart(&d, 400, 0.1f)) return;
+  put_thing(&d, "Fox", -15, 0, 0);
+  put_thing(&d, "Well", 15, 0, 0);
+  choose_both(&d, (const char *const[]){"Fox", "Well"}, 2);
+  CHECK(!see(&d, NULL).inside);
+  const float from = stretch(&d);
+  switch_to(&d, LOOK_BENCH);
+  CHECK(on_screen(&d, "Well").w < 40);
+  check_last(&d, "Well", from, "small");
+  CHECK(free_share(&d, "Fox") > 0.99f);
+  desk_close(&d);
+}

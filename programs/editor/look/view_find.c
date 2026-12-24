@@ -148,6 +148,22 @@ look_need look_need_as_in(const look *l, const ses_item *about, const look_view 
   return n;
 }
 
+static float longer_side(const look *l, const ses_item *about, const look_view *view) {
+  const spfx_rect r = look_where(l, about, view);
+  return fmaxf(r.w, r.h);
+}
+
+void look_need_last(const look *l, look_need *n, const ses_item *last, const look_view *start) {
+  const look_view near = look_posed(l, start, look_brought(l, last, start));
+  n->also = last;
+  n->least = fminf(longer_side(l, last, &near) * 0.99f,
+                   ses_view_feel(l->ses)->frame_least * look_pixels_per_point(l));
+}
+
+static bool shows_last(const look *l, const look_need *n, const look_view *view) {
+  return !n->also || (look_sight_of(l, n->also, view).seen && longer_side(l, n->also, view) >= n->least);
+}
+
 // Whether it has no room for what has to be in view of it.
 static bool is_too_large(const look *l, const look_need *n, const look_view *view) {
   ses_measure m = {0};
@@ -161,7 +177,7 @@ static bool is_too_large(const look *l, const look_need *n, const look_view *vie
 bool look_holds(const look *l, const look_need *n, const look_view *view) {
   const look_sight is = look_sight_of(l, n->about, view);
   if ((n->seen && !is.seen) || is_too_large(l, n, view)) return false;
-  if (n->also && !look_sight_of(l, n->also, view).seen) return false;
+  if (!shows_last(l, n, view)) return false;
   if (!is.fits && (!n->fits || n->part < ALL)) return true;
   if (n->part < ALL) return is.part >= n->part - 0.01f;
   ses_measure m;
@@ -230,6 +246,10 @@ static ses_pose made_smaller(const look *l, const look_need *n, const look_view 
   const spfx_rect f = look_where(l, n->about, &most);
   const float far = fmaxf(fmaxf(most.pose.distance / view->pose.distance, 1),
                           fmaxf(r.w / fmaxf(f.w, 1), r.h / fmaxf(f.h, 1)));
+  if (was.behind) { // Where it is on the screen says nothing then, so the way back begins in front of it.
+    roomy.pose = most.pose;
+    roomy.pose.distance = view->pose.distance;
+  }
   ses_pose found;
   if (has_room_from(l, n, &roomy, at, far, &found)) return found;
   return is_too_large(l, n, &most) ? view->pose : most.pose;
@@ -278,7 +298,5 @@ ses_pose look_nearest(const look *l, const look_need *n, const look_view *start)
     if (i < 7) to.pose = smaller ? made_smaller(l, n, &to) : moved_in(l, n->about, &to, 1);
   }
   if (straight) return there.pose;
-  if (n->also && !look_sight_of(l, n->also, &best).seen)
-    return ses_view_framed(l->ses, n->also, start->pose, start->free, false);
-  return best.pose;
+  return shows_last(l, n, &best) ? best.pose : look_brought(l, n->also, start);
 }

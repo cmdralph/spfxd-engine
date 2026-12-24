@@ -39,6 +39,7 @@ typedef struct look_need {
   const ses_item *about; // NULL: what is chosen.
   // Of several things of which none was in view: the one chosen last. The others may be too far from it.
   const ses_item *also;
+  float least; // Its longer side, in pixels: no speck beside something huge.
   bool seen;
   float part;      // At least so much of it is in view (sight.part), if it `fits`.
   bool wide, high; // It isn't cut off at the sides, or not at the top and bottom.
@@ -50,6 +51,9 @@ typedef struct look_need {
 // every arrangement, so there it gets no narrower. With another depth, what was cut off anyway may be so a
 // little more: it looks different then, and staying in its place matters more.
 look_need look_need_as_in(const look *l, const ses_item *about, const look_view *view, bool turns);
+// And the last one of them as large as F would have it at least, or as it is without stepping back from
+// `start`.
+void look_need_last(const look *l, look_need *n, const ses_item *last, const look_view *start);
 bool look_holds(const look *l, const look_need *n, const look_view *view);
 // From a view of which something may not hold to the nearest one of which it does: that one itself, or moved
 // the shortest way, or straight to the thing, or further away. If it holds of none, to the best of them.
