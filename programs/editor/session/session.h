@@ -134,7 +134,8 @@ size_t ses_selection(const ses_session *ses, ses_item *out, size_t max);
 bool ses_selected(const ses_session *ses, ses_item item);
 void ses_select_item(ses_session *ses, ses_item item, ses_select how);
 void ses_select_none(ses_session *ses);
-// Another number each time something is selected or nothing is, also if that was so before.
+// Another number each time something is selected or nothing is, also if that was so before. A rectangle
+// counts once it is let go.
 uint32_t ses_selected_times(const ses_session *ses);
 // The thing under the pointer, in a list or in the viewport: both sides light it up.
 void ses_set_hovered(ses_session *ses, ses_item item);
@@ -328,7 +329,7 @@ typedef struct ses_feel {
   float field_of_view; // deg, 10 to 120: of the 3D camera.
   float frame_margin;  // pt, 0 to 512: kept free around what ses_view_frame shows.
   float frame_zoom;    // 0.01 to 64: ses_view_frame doesn't zoom in further than this in 2D.
-  float frame_least;   // pt, 0 to 512: of 2D layers and models that would both be smaller, it shows one kind.
+  float frame_least;   // pt, 0 to 512: things that would be smaller together are shown one kind at a time.
   bool box_live;       // Things are selected while the rectangle is drawn, not only at its end.
   bool empty_pans;     // Dragging empty space pans, and draws a rectangle only with shift.
 } ses_feel;

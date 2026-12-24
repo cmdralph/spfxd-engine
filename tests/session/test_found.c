@@ -86,3 +86,39 @@ TEST(every_choice_is_counted_also_of_the_same_thing) {
   CHECK(ses_selected_times(r.ses) != again);
   rig_end(&r);
 }
+
+// A box is one choice, however far it is drawn, and none if somebody thinks better of it.
+TEST(a_box_is_counted_once_when_it_is_let_go) {
+  rig r;
+  rig_start(&r, "found-box");
+  rig_frames(&r, 2);
+  const uint32_t first = ses_selected_times(r.ses);
+  press(&r, 2, 2);
+  for (int i = 1; i <= 8; i++) move(&r, (float)i * 99, (float)i * 74);
+  CHECK(ses_view_box(r.ses, NULL));
+  CHECK(ses_selection(r.ses, NULL, 0) > 0);
+  CHECK_INT(ses_selected_times(r.ses), first);
+  CHECK(ses_view_cancel(r.ses));
+  CHECK_INT(ses_selection(r.ses, NULL, 0), 0);
+  CHECK_INT(ses_selected_times(r.ses), first);
+  drag(&r, 2, 2, 798, 598);
+  CHECK(ses_selection(r.ses, NULL, 0) > 0);
+  CHECK_INT(ses_selected_times(r.ses), first + 1);
+  drag(&r, 2, 2, 12, 12); // Around nothing, which chooses nothing.
+  CHECK_INT(ses_selection(r.ses, NULL, 0), 0);
+  CHECK_INT(ses_selected_times(r.ses), first + 2);
+  ses_pointer p = {.position = {2, 2}, .button = SPFX_BUTTON_LEFT, .shift = true}; // It adds nothing.
+  ses_view_press(r.ses, &p);
+  p.position = (spfx_vec2){12, 12};
+  ses_view_move(r.ses, &p);
+  ses_view_release(r.ses, &p);
+  CHECK_INT(ses_selected_times(r.ses), first + 2);
+  p.position = (spfx_vec2){2, 2};
+  ses_view_press(r.ses, &p);
+  p.position = (spfx_vec2){798, 598};
+  ses_view_move(r.ses, &p);
+  ses_view_release(r.ses, &p);
+  CHECK(ses_selection(r.ses, NULL, 0) > 0);
+  CHECK_INT(ses_selected_times(r.ses), first + 3);
+  rig_end(&r);
+}
