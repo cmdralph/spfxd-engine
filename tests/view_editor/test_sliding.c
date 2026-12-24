@@ -37,44 +37,96 @@ static bool open_sliding(desk *d, int i, int wait) {
   return true;
 }
 
-TEST(f_and_depth_end_where_they_would_once_the_panel_stands) {
-  static const look_do keys[] = {LOOK_DO_FRAME, LOOK_DO_MODE};
-  for (int k = 0; k < 2; k++)
-    for (int i = 0; i < 16; i++) {
-      ses_pose should = {0};
-      static const int waits[] = {60, 1, 3, 6};
-      for (int w = 0; w < 4; w++) {
-        desk d;
-        if (!open_sliding(&d, i, waits[w])) return;
-        ask(&d, keys[k], 60);
-        if (w)
-          // F takes the left or the right side of a card that floats, and a new one has yet to find its
-          // place.
-          check_same_pose(&d, &should, k || !(i & 8), k ? "D" : "F", waits[w]);
-        else
-          should = ses_view_pose(d.ses);
-        desk_close(&d);
-      }
+// `which`: the panel and whether it goes, as in open_sliding.
+static void check_ends_alike(look_do key, int which) {
+  for (int i = 0; i < 4; i++) {
+    ses_pose should = {0};
+    static const int waits[] = {60, 1, 3, 6};
+    for (int w = 0; w < 4; w++) {
+      desk d;
+      if (!open_sliding(&d, which + i, waits[w])) return;
+      ask(&d, key, 60);
+      // F takes the left or the right side of a card that floats, and a new one has yet to find its place.
+      const bool side = key == LOOK_DO_MODE || !(which & 8);
+      if (w)
+        check_same_pose(&d, &should, side, key == LOOK_DO_MODE ? "D" : "F", waits[w]);
+      else
+        should = ses_view_pose(d.ses);
+      desk_close(&d);
     }
+  }
 }
 
-TEST(another_arrangement_goes_by_where_the_panel_leads) {
+// One test for each, because opening so many editors takes a slow machine half a minute.
+TEST(f_ends_where_it_would_once_the_card_stands) {
+  check_ends_alike(LOOK_DO_FRAME, 0);
+}
+
+TEST(f_ends_where_it_would_once_the_outline_stands) {
+  check_ends_alike(LOOK_DO_FRAME, 4);
+}
+
+TEST(f_ends_where_it_would_once_the_card_is_gone) {
+  check_ends_alike(LOOK_DO_FRAME, 8);
+}
+
+TEST(f_ends_where_it_would_once_the_outline_is_gone) {
+  check_ends_alike(LOOK_DO_FRAME, 12);
+}
+
+TEST(depth_ends_where_it_would_once_the_card_stands) {
+  check_ends_alike(LOOK_DO_MODE, 0);
+}
+
+TEST(depth_ends_where_it_would_once_the_outline_stands) {
+  check_ends_alike(LOOK_DO_MODE, 4);
+}
+
+TEST(depth_ends_where_it_would_once_the_card_is_gone) {
+  check_ends_alike(LOOK_DO_MODE, 8);
+}
+
+TEST(depth_ends_where_it_would_once_the_outline_is_gone) {
+  check_ends_alike(LOOK_DO_MODE, 12);
+}
+
+// Nobody chose what was seen on the way, so it isn't what one finds there later.
+TEST(coming_back_finds_the_place_to_which_the_panel_led) {
+  for (int i = 0; i < 4; i++) {
+    ses_pose should = {0};
+    static const int waits[] = {60, 2, 5};
+    for (int w = 0; w < 3; w++) {
+      desk d;
+      if (!open_sliding(&d, 4 + (i & 1) + 8 * (i >> 1), waits[w])) return;
+      switch_to(&d, LOOK_BENCH);
+      switch_to(&d, LOOK_CANVAS);
+      CHECK(share_of(&d, "Fox") > 0.99f); // An outline that was let go stays open, perhaps over a part of it.
+      if (w)
+        check_same_pose(&d, &should, true, "Canvas again", waits[w]);
+      else
+        should = ses_view_pose(d.ses);
+      desk_close(&d);
+    }
+  }
+}
+
+static void check_leads(look_way to) {
   static const char *const names[] = {"Gate", "High coin", "Signpost", "Old tree"};
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < 4; i++) {
     ses_pose should = {0};
     static const int waits[] = {60, 2, 5};
     for (int w = 0; w < 3; w++) {
       desk d;
       if (!open_with(&d, "leads", true, "Fox")) return;
-      choose_in_list(&d, names[i % 4]);
+      choose_in_list(&d, names[i]);
       ask(&d, LOOK_DO_PIN_OUTLINE, 60);
       const spfx_rect s = d.look->scene, r = see(&d, NULL).bounds;
       const spfx_vec2 by = {s.x + 4 - r.x, s.y + s.h / 2 - r.y - r.h / 2}; // Beside the outline.
       ses_view_set_pose(d.ses, ses_view_shifted(d.ses, NULL, ses_view_pose(d.ses), by));
       desk_frames(&d, 4);
       ask(&d, LOOK_DO_PIN_OUTLINE, waits[w]);
-      switch_to(&d, i < 4 ? LOOK_BENCH : LOOK_PAGES);
-      check_whole(&d, names[i % 4], "beside a panel on its way");
+      switch_to(&d, to);
+      check_whole(&d, names[i], "beside a panel on its way");
       if (w)
         check_same_pose(&d, &should, true, "another arrangement", waits[w]);
       else
@@ -82,6 +134,14 @@ TEST(another_arrangement_goes_by_where_the_panel_leads) {
       desk_close(&d);
     }
   }
+}
+
+TEST(the_workbench_goes_by_where_the_panel_leads) {
+  check_leads(LOOK_BENCH);
+}
+
+TEST(pages_go_by_where_the_panel_leads) {
+  check_leads(LOOK_PAGES);
 }
 
 // ---- The window changes too ----
@@ -118,11 +178,10 @@ TEST(the_window_changes_no_zoom_after_the_view_was_moved_elsewhere) {
 }
 
 // The window's part of the change is its own, and the hand's too, also if they come in one.
-TEST(a_panel_and_the_window_at_once_do_what_they_do_one_after_the_other) {
-  for (int i = 0; i < 24; i++) {
-    const look_do panel = panels[i & 1];
-    const bool goes = i & 2;
-    const int how = i / 4 % 3, to = i < 12 ? 1100 : 1700;
+static void check_at_once(look_do panel, int to) {
+  for (int i = 0; i < 6; i++) {
+    const bool goes = i & 1;
+    const int how = i / 2;
     float should = 0;
     for (int at_once = 0; at_once < 2; at_once++) {
       desk d;
@@ -150,4 +209,20 @@ TEST(a_panel_and_the_window_at_once_do_what_they_do_one_after_the_other) {
       desk_close(&d);
     }
   }
+}
+
+TEST(the_card_and_a_smaller_window_at_once_do_what_they_do_one_after_the_other) {
+  check_at_once(LOOK_DO_PIN_CARD, 1100);
+}
+
+TEST(the_card_and_a_larger_window_at_once_do_what_they_do_one_after_the_other) {
+  check_at_once(LOOK_DO_PIN_CARD, 1700);
+}
+
+TEST(the_outline_and_a_smaller_window_at_once_do_what_they_do_one_after_the_other) {
+  check_at_once(LOOK_DO_PIN_OUTLINE, 1100);
+}
+
+TEST(the_outline_and_a_larger_window_at_once_do_what_they_do_one_after_the_other) {
+  check_at_once(LOOK_DO_PIN_OUTLINE, 1700);
 }

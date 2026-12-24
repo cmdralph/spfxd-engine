@@ -53,8 +53,14 @@ float part_of_bounds(sight s) {
 }
 
 bool shows_as_much(sight s, sight before) {
-  return s.placed && before.placed && s.inside / s.area >= before.inside / before.area - 2e-3f &&
+  return s.placed && before.placed && (before.behind || !s.behind) &&
+         s.inside / s.area >= before.inside / before.area - 2e-3f &&
          part_of_bounds(s) >= part_of_bounds(before) - 2e-3f;
+}
+
+bool fills_the_scene(desk *d, sight s) {
+  const spfx_rect r = look_scene_pixels(d->look), b = s.bounds;
+  return b.x <= r.x && b.y <= r.y && b.x + b.w >= r.x + r.w && b.y + b.h >= r.y + r.h;
 }
 
 float against_free(sight s) {
@@ -92,9 +98,24 @@ bool is_apart(desk *d) {
   return !whole(see_at(d, NULL, &close));
 }
 
+bool shows_the_last(desk *d) {
+  size_t count = ses_selection(d->ses, NULL, 0);
+  ses_item items[8];
+  if (count > LOOK_COUNT(items)) count = LOOK_COUNT(items);
+  ses_selection(d->ses, items, count);
+  while (count && ses_nowhere(d->ses, items[count - 1])) count--;
+  return count && measured(see(d, &items[count - 1])) >= 0.9f;
+}
+
 float stretch(desk *d) {
   const ses_pose pose = ses_view_pose(d->ses);
   return is_deep(d) ? pose.distance : d->look->scene.w / pose.zoom;
+}
+
+float stretch_to_be(desk *d) {
+  const look *l = d->look;
+  if (!l->slide.on) return stretch(d);
+  return is_deep(d) ? l->slide.to.pose.distance : l->slide.to.width / l->slide.to.pose.zoom;
 }
 
 float clamped(desk *d, float across) {

@@ -23,6 +23,7 @@ bool whole(sight s);           // As a person would say it: no edge of it is mis
 bool quite_whole(sight s);     // Also if it gets larger.
 float part_of_bounds(sight s); // Of its bounds, and not of what is seen of it.
 bool shows_as_much(sight s, sight before);
+bool fills_the_scene(desk *d, sight s);
 float against_free(sight s); // The longer of its sides against that side of the free part.
 bool is_deep(desk *d);
 // Where a thing is in the scene, wherever the camera stands. NULL: all that is chosen.
@@ -33,7 +34,10 @@ bool is_mixed(desk *d);
 // They lie apart by the same way at any distance, so a narrow part of the window may have no room for both.
 // Then F has none either.
 bool is_apart(desk *d);
-float stretch(desk *d); // How much of the scene is across a flat view, or how far away a deep one is.
+// Whether the one of several things that was chosen last is in view. Surroundings have no place.
+bool shows_the_last(desk *d);
+float stretch(desk *d);       // How much of the scene is across a flat view, or how far away a deep one is.
+float stretch_to_be(desk *d); // The same of where it ends beside a panel that slides.
 float clamped(desk *d, float across); // A flat view has a nearest and a furthest.
 bool same_lens(const ses_lens *a, const ses_lens *b);
 // Rule 2b: more of the scene comes into view only if the thing wouldn't fit otherwise. At the old stretch it
