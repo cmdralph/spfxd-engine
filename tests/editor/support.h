@@ -17,7 +17,7 @@ typedef struct desk {
   uint8_t mods;
   float scale;
   int width, height;
-  int updates; // Since it was opened. Only every tenth is drawn, and what a test looks at.
+  int updates; // Since it was opened. Only a few are drawn, and what a test looks at.
   bool uncooked;
   bool early;
   look_kept kept; // What the editor remembers from the last time.

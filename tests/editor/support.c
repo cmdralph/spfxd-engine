@@ -210,8 +210,10 @@ void desk_close(desk *d) {
 }
 
 // Computers without a graphics card take 30 ms to draw the window once, and a test needs hundreds of updates.
+// So once the first pictures have been asked for, the window is drawn only once a second.
 static void update(desk *d, double seconds) {
-  d->app->unwatched = d->updates++ % 10 != 0;
+  d->app->unwatched = d->updates % (d->updates < 40 ? 10 : 60) != 0;
+  d->updates++;
   spfx_app_update(d->app, seconds);
 }
 
