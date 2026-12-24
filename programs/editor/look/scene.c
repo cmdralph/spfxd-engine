@@ -473,9 +473,7 @@ const spfx_rect *look_chosen_rects(look *l, size_t *count) {
   return out;
 }
 
-bool look_chosen_rect(look *l, spfx_rect *out) {
-  size_t count;
-  const spfx_rect *all = look_chosen_rects(l, &count);
+bool look_rect_around(const spfx_rect *all, size_t count, spfx_rect *out) {
   if (!count) return false;
   *out = all[0];
   for (size_t i = 1; i < count; i++) {
@@ -486,6 +484,12 @@ bool look_chosen_rect(look *l, spfx_rect *out) {
     out->h = fmaxf(a.y + a.h, b.y + b.h) - out->y;
   }
   return true;
+}
+
+bool look_chosen_rect(look *l, spfx_rect *out) {
+  size_t count;
+  const spfx_rect *all = look_chosen_rects(l, &count);
+  return look_rect_around(all, count, out);
 }
 
 const ses_thing_shape *look_things(look *l, size_t *count) {

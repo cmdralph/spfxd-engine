@@ -58,18 +58,28 @@ static float room_to(spfx_vec2 at, spfx_rect thing, float high, float foot) {
   return room >= fminf(LEAST, high) ? room : 0;
 }
 
-// Whether a card at this place would lie over any of the things it is about, or closer to one than `room`.
-static bool lies_over(look *l, spfx_rect card, float room) {
+typedef struct about { // The things that the card is about, asked for once: there may be thousands.
+  const spfx_rect *things;
   size_t count;
-  const spfx_rect *things = look_chosen_rects(l, &count);
+} about;
+
+static about about_chosen(look *l) {
+  about a;
+  a.things = look_chosen_rects(l, &a.count);
+  return a;
+}
+
+// Whether a card at this place would lie over any of them, or closer to one than `room`.
+static bool lies_over(const look *l, const about *a, spfx_rect card, float room) {
   card.x += canvas_room(l).x;
-  for (size_t i = 0; i < count; i++)
-    if (touches(card, things[i], room)) return true;
+  for (size_t i = 0; i < a->count; i++)
+    if (touches(card, a->things[i], room)) return true;
   return false;
 }
 
-static bool chosen_rect(look *l, spfx_rect *out) { // In the room between the pinned panels.
-  if (!look_chosen_rect(l, out)) return false;
+// Around all of them, in the room between the pinned panels.
+static bool chosen_rect(const look *l, const about *a, spfx_rect *out) {
+  if (!look_rect_around(a->things, a->count, out)) return false;
   out->x -= canvas_room(l).x;
   return true;
 }
@@ -93,7 +103,8 @@ static void place(look *l, uint64_t now, spfx_vec2 size) {
   spfx_vec2 places[7] = {{right, CANVAS_MARGIN}, {left, CANVAS_MARGIN}, {right, lowest}, {left, lowest}};
   int count = 4;
   spfx_rect thing;
-  bool seen = l->play == SES_EDITING && chosen_rect(l, &thing);
+  const about a = l->play == SES_EDITING ? about_chosen(l) : (about){0};
+  bool seen = chosen_rect(l, &a, &thing);
   if (seen) {
     float level = canvas_clamp(thing.y, CANVAS_MARGIN, lowest);
     places[count++] = (spfx_vec2){thing.x + thing.w + CANVAS_MARGIN, level};
@@ -115,7 +126,9 @@ static void place(look *l, uint64_t now, spfx_vec2 size) {
     if (low && most > 0) places[i].y = foot - lower;
     spfx_rect there = {places[i].x, places[i].y, CANVAS_CARD_W, lower};
     float cost = hidden_by(l, there, things, known) + 2 * (high - lower) / high;
-    if (seen && lies_over(l, there, CLEAR)) cost += lies_over(l, there, 0) ? 1000 : 100;
+    // Over them as high as it is now, or only too close, or once a tried value has added its line.
+    const spfx_rect is = {there.x, there.y, there.w, fminf(there.h, size.y)};
+    if (lies_over(l, &a, there, CLEAR)) cost += lies_over(l, &a, is, 0) ? 1000 : 100;
     if (low) cost += 0.3f; // The eye looks for it at the top.
     float strip = fminf(fminf(places[i].x - CANVAS_MARGIN, right - places[i].x) / OWN, 1);
     cost += 5 * strip * (1 - strip);
@@ -176,7 +189,8 @@ spfx_rect look_close_pixels(look *l) {
 
 static bool is_in_the_way(look *l) {
   const look_card *c = &l->card;
-  return lies_over(l, (spfx_rect){c->at.x, c->at.y, l->card_size.x, l->card_size.y}, CLEAR);
+  const about a = about_chosen(l);
+  return lies_over(l, &a, (spfx_rect){c->at.x, c->at.y, l->card_size.x, l->card_size.y}, CLEAR);
 }
 
 // What was brought close, or has moved with a panel at the side, may have come to lie under the card.

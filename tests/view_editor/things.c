@@ -37,6 +37,7 @@ spfx_rect on_screen(desk *d, const char *name) {
 void choose_both(desk *d, const char *const names[], int count) {
   desk_select(d, names[0]);
   for (int i = 1; i < count; i++) ses_select_item(d->ses, desk_item(d, names[i]), SES_SELECT_TOGGLE);
+  spfx_ui_invalidate(d->look->ui, d->look->screen); // Or the card would still be about the first one.
   desk_frames(d, 4);
 }
 

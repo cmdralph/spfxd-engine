@@ -73,7 +73,6 @@ TEST(the_card_is_clear_of_its_thing_after_another_arrangement) {
   desk_close(&d);
 }
 
-// Another thing was brought close, so the hand that put the card there has the last word.
 // The two corners are nearer to them than the card likes, but nothing is hidden there.
 TEST(the_card_leaves_each_of_several_things_free_where_a_corner_is_free) {
   static const char *const three[] = {"Fox", "Well", "High coin"};
@@ -94,6 +93,44 @@ TEST(the_card_leaves_each_of_several_things_free_where_a_corner_is_free) {
   }
 }
 
+static bool lies_on(spfx_rect a, spfx_rect b) {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+// In the corner only the line that a tried value would add has no room. That hides nothing yet.
+TEST(the_card_lies_over_nothing_while_it_has_room_in_a_corner) {
+  static const struct {
+    int w, h;
+    const char *both[2];
+    spfx_vec2 center;
+    float zoom;
+  } cases[] = {{1200, 640, {"Low ledge", "Fox"}, {-3.0116f, 1.2553f}, 1.3086f},
+               {1200, 640, {"Low ledge", "Fox"}, {-4.2660f, 1.2344f}, 0.9517f},
+               {1000, 700, {"Old tree", "Arch"}, {9.2874f, 2.5483f}, 1.0546f},
+               {900, 700, {"Low ledge", "Signpost"}, {-2.3250f, 1.2786f}, 1.5354f}};
+  for (size_t i = 0; i < LOOK_COUNT(cases); i++) {
+    desk d;
+    if (!desk_open_sized(&d, "card-room", LOOK_CANVAS, cases[i].w, cases[i].h)) return;
+    ses_pose pose = ses_view_pose(d.ses);
+    pose.center = cases[i].center;
+    pose.zoom = cases[i].zoom;
+    ses_view_set_pose(d.ses, pose);
+    choose_both(&d, cases[i].both, 2);
+    desk_frames(&d, 30);
+    const spfx_rect card = card_at(&d);
+    const spfx_rect a = on_screen(&d, cases[i].both[0]), b = on_screen(&d, cases[i].both[1]);
+    const float right = d.look->scene.w - CANVAS_MARGIN - card.w;
+    const spfx_rect first = {CANVAS_MARGIN, CANVAS_MARGIN, card.w, card.h};
+    const spfx_rect second = {right, CANVAS_MARGIN, card.w, card.h};
+    CHECK(!(lies_on(first, a) || lies_on(first, b)) || !(lies_on(second, a) || lies_on(second, b)));
+    if (lies_on(card, a) || lies_on(card, b))
+      test_fail(__FILE__, __LINE__, "%d: the card at %.0f, %.0f lies over %s", (int)i, (double)card.x,
+                (double)card.y, cases[i].both[lies_on(card, b)]);
+    desk_close(&d);
+  }
+}
+
+// Another thing was brought close, so the hand that put the card there has the last word.
 TEST(a_dragged_card_may_lie_over_what_nobody_brought_close) {
   desk d;
   if (!desk_open_sized(&d, "stays", LOOK_CANVAS, 900, 700)) return;

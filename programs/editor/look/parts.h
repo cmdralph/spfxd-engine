@@ -288,7 +288,8 @@ bool look_nowhere(const look *l);
 // The part of the scene the selected things cover, in points. False: nothing is selected or it isn't in view.
 bool look_chosen_rect(look *l, spfx_rect *out);
 const spfx_rect *look_chosen_rects(look *l, size_t *count); // Each of them, as long as this build lasts.
-void look_come_close(look *l, float seconds);               // F: what is chosen, as large as it gets.
+bool look_rect_around(const spfx_rect *all, size_t count, spfx_rect *out); // False: there are none.
+void look_come_close(look *l, float seconds); // F: what is chosen, as large as it gets.
 // From under a sheet or a bar that came with it. That is no movement by somebody.
 void look_uncover_chosen(look *l);
 void look_show_above_bar(look *l);
