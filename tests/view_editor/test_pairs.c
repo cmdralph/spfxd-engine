@@ -20,7 +20,8 @@ TEST(depth_steps_back_no_further_than_f_for_two_models_at_different_depths) {
     press(&d, LOOK_DO_FRAME);
     check_both(&d, pair, 2, "F");
     press(&d, LOOK_DO_MODE);
-    check_both(&d, pair, 2, "D");
+    for (int i = 0; i < 2; i++) // Up to a hundredth that nobody misses, for which nothing jumps (rules.c).
+      if (!whole(see_named(&d, pair[i]))) check_whole(&d, pair[i], "D");
     const float turned = ses_view_pose(d.ses).distance;
     press(&d, LOOK_DO_FRAME);
     if (turned > 1.5f * ses_view_pose(d.ses).distance)
@@ -299,6 +300,106 @@ TEST(f_makes_no_dots_of_a_picture_and_a_model) {
     choose_both(&d, pairs[1], 2); // These have room together.
     press(&d, LOOK_DO_FRAME);
     check_both(&d, pairs[1], 2, "F");
+    desk_close(&d);
+  }
+}
+
+// Seen from the side they only have room together from close to the model.
+TEST(f_goes_close_to_a_model_that_has_no_room_beside_a_picture_otherwise) {
+  static const char *const pair[] = {"Fox", "Arch"};
+  static const float pitch[] = {-20, 0, 15};
+  desk d;
+  if (!desk_open_sized(&d, "close-by", LOOK_BENCH, 800, 700)) return;
+  press(&d, LOOK_DO_MODE);
+  choose_both(&d, pair, 2);
+  for (int i = 0; i < 3; i++) {
+    ses_pose pose = ses_view_pose(d.ses);
+    pose.yaw = -40;
+    pose.pitch = pitch[i];
+    ses_view_set_pose(d.ses, pose);
+    desk_frames(&d, 4);
+    press(&d, LOOK_DO_FRAME);
+    check_both(&d, pair, 2, "F");
+  }
+  desk_close(&d);
+}
+
+typedef struct from_afar { // Two things, seen in a window of 800 by 700 with depth.
+  const char *pair[2];
+  spfx_vec3 at[2];
+  look_way from;
+  spfx_vec3 focus;
+  float distance, yaw, pitch;
+} from_afar;
+
+static bool open_from_afar(desk *d, const from_afar *c) {
+  if (!desk_open_sized(d, "afar", c->from, 800, 700)) return false;
+  press(d, LOOK_DO_MODE);
+  for (int i = 0; i < 2; i++) put_thing(d, c->pair[i], c->at[i].x, c->at[i].y, c->at[i].z);
+  choose_both(d, c->pair, 2);
+  ses_pose pose = ses_view_pose(d->ses);
+  pose.focus = c->focus;
+  pose.distance = c->distance;
+  pose.yaw = c->yaw;
+  pose.pitch = c->pitch;
+  ses_view_set_pose(d->ses, pose);
+  desk_frames(d, 4);
+  return true;
+}
+
+// At their old place they would be too wide for the Workbench, and in its middle they aren't.
+TEST(what_has_room_in_the_middle_comes_there_and_no_smaller) {
+  static const from_afar cases[] = {{{"Well", "Gate"},
+                                     {{-8, 0, -0.6f}, {12, 1.5f, 0}},
+                                     LOOK_PAGES,
+                                     {-5.8863f, -10.6563f, 3.8177f},
+                                     41.3188f,
+                                     33.3f,
+                                     -43.9f},
+                                    {{"Well", "Gate"},
+                                     {{-7.5313f, 0, -0.6f}, {12, 1.5f, 0}},
+                                     LOOK_CANVAS,
+                                     {-6.5771f, -13.8516f, -6.7048f},
+                                     40.5563f,
+                                     54.6f,
+                                     -38.8f}};
+  for (size_t i = 0; i < LOOK_COUNT(cases); i++) {
+    desk d;
+    if (!open_from_afar(&d, &cases[i])) return;
+    switch_to(&d, LOOK_BENCH);
+    check_both(&d, cases[i].pair, 2, "in the Workbench");
+    CHECK_NEAR(ses_view_pose(d.ses).distance, cases[i].distance, 0.01f * cases[i].distance);
+    desk_close(&d);
+  }
+}
+
+// They have no room there together. Close to them even less would be in view than from where one was.
+TEST(of_what_has_no_room_as_much_as_possible_stays_in_view) {
+  static const from_afar cases[] = {{{"Fox", "Well"},
+                                     {{-7.713f, 0, 0}, {-7.4531f, 0, -0.6f}},
+                                     LOOK_CANVAS,
+                                     {-13.3692f, -8.4490f, 4.1422f},
+                                     26.6171f,
+                                     49.2f,
+                                     -46.6f},
+                                    {{"Fox", "Well"},
+                                     {{-8.657f, -2.836f, 0}, {-7.7656f, 0, -0.6f}},
+                                     LOOK_CANVAS,
+                                     {-27.0798f, -20.9499f, 2.6884f},
+                                     56.9001f,
+                                     59.7f,
+                                     -38.8f}};
+  for (size_t i = 0; i < LOOK_COUNT(cases); i++) {
+    desk d;
+    if (!open_from_afar(&d, &cases[i])) return;
+    switch_to(&d, LOOK_BENCH);
+    const sight is = see(&d, NULL);
+    const ses_pose close = ses_view_framed(d.ses, NULL, ses_view_pose(d.ses), look_free_pixels(d.look), true);
+    const sight would = see_at(&d, NULL, &close);
+    CHECK(is.inside / is.area < 0.98f);
+    if (is.inside / is.area < would.inside / would.area + 0.05f)
+      test_fail(__FILE__, __LINE__, "%d: %.2f of them is in view, and %.2f from close by", (int)i,
+                (double)(is.inside / is.area), (double)(would.inside / would.area));
     desk_close(&d);
   }
 }

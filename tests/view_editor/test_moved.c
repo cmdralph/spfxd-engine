@@ -2,6 +2,7 @@
 // choice under a sheet, and something behind the camera.
 #include "view_editor/rules.h"
 #include "view_editor/switch.h"
+#include "view_editor/things.h"
 
 static void choose_two(desk *d, const char *one, const char *other) { // As the outline adds to the choice.
   ses_select_item(d->ses, desk_item(d, one), SES_SELECT_ONLY);
@@ -139,4 +140,45 @@ TEST(what_was_whole_comes_into_a_narrower_scene_beside_something_behind_the_came
   switch_to(&d, LOOK_PAGES);
   CHECK(contained(see(&d, &well), 2) || against_free(see(&d, &well)) > 1);
   desk_close(&d);
+}
+
+// A hair of it stands at the edge, which nobody notices.
+TEST(a_trace_of_something_chosen_since_comes_into_view_in_the_next_arrangement) {
+  for (int i = 0; i < 4; i++) {
+    desk d;
+    if (!open_with(&d, "trace", i & 1, "Signpost")) return;
+    spfx_rect r = {0};
+    CHECK(whole_rect(&d, &r));
+    put_at_the_right(&d, -0.99f * r.w);
+    desk_select(&d, "Fox");
+    ses_pose pose = ses_view_pose(d.ses);
+    pose.center.x += 0.001f; // Somebody moves the view.
+    pose.focus.x += 0.0001f;
+    ses_view_set_pose(d.ses, pose);
+    desk_frames(&d, 4);
+    desk_select(&d, "Signpost");
+    desk_frames(&d, 4);
+    CHECK(share_of(&d, "Signpost") > 0 && share_of(&d, "Signpost") < 0.02f);
+    switch_to(&d, i / 2 ? LOOK_PAGES : LOOK_BENCH);
+    check_in_view(&d, 0.99f, "chosen since");
+    desk_close(&d);
+  }
+}
+
+TEST(a_model_behind_the_camera_that_was_chosen_since_comes_into_view) {
+  for (int i = 0; i < 2; i++) {
+    desk d;
+    if (!open_with(&d, "behind-since", true, "Fox")) return;
+    put_thing(&d, "Well", -6, 0, 60);
+    ses_pose pose = ses_view_pose(d.ses);
+    pose.focus.x += 0.0001f;
+    ses_view_set_pose(d.ses, pose);
+    desk_frames(&d, 4);
+    desk_select(&d, "Well");
+    desk_frames(&d, 4);
+    CHECK(see(&d, NULL).behind);
+    switch_to(&d, i ? LOOK_PAGES : LOOK_BENCH);
+    check_in_view(&d, 0.99f, "from behind the camera");
+    desk_close(&d);
+  }
 }

@@ -1,6 +1,8 @@
 // What is chosen may be larger than the view, like the ground, or lie at both ends of it. Then the work is
 // about the one who is played, or about whatever is in the middle.
+#include "view_editor/rules.h"
 #include "view_editor/switch.h"
+#include "view_editor/things.h"
 
 #include <math.h>
 
@@ -266,6 +268,76 @@ TEST(two_things_at_both_ends_of_the_view_stay_in_view_with_depth) {
     press(&d, LOOK_DO_PIN_CARD);
     press(&d, LOOK_DO_PIN_OUTLINE);
     CHECK(share_of(&d, pairs[i][0]) + share_of(&d, pairs[i][1]) > 1.98f);
+    desk_close(&d);
+  }
+}
+
+// The Fox is somewhere else, and still nobody wants to look at nothing but earth.
+TEST(only_the_upper_edge_of_the_ground_comes_up_for_a_choice_in_the_list) {
+  for (int i = 0; i < 2; i++) {
+    desk d;
+    if (!open_with(&d, "ground-edge", i, "Ground")) return;
+    const sight s = see(&d, NULL);
+    const spfx_vec2 by = {-1500, s.free.y + s.free.h - 60 - s.bounds.y}; // The Fox is at the left.
+    ses_view_set_pose(d.ses, ses_view_shifted(d.ses, NULL, ses_view_pose(d.ses), by));
+    desk_do(&d, LOOK_DO_NOTHING);
+    desk_frames(&d, 4);
+    CHECK(share_of(&d, "Fox") < 0.01f);
+    choose_in_list(&d, "Ground");
+    const sight now = see(&d, NULL);
+    CHECK(measured(now) >= 1);
+    if (now.inside > 0.8f * now.free.w * now.free.h)
+      test_fail(__FILE__, __LINE__, "%s: the ground fills %.0f %% of the scene", i ? "3D" : "2D",
+                (double)(100 * now.inside / (now.free.w * now.free.h)));
+    desk_close(&d);
+  }
+}
+
+// Something that fits comes in as a whole, also if the one who is played has to leave for it.
+TEST(what_fits_comes_in_as_a_whole_and_the_fox_leaves_for_it) {
+  desk d;
+  if (!open_with(&d, "fox-leaves", false, "Fox")) return;
+  const sight fox = see(&d, NULL);
+  const spfx_vec2 by = {fox.free.x + 4 - fox.bounds.x, 0};
+  ses_view_set_pose(d.ses, ses_view_shifted(d.ses, NULL, ses_view_pose(d.ses), by));
+  desk_frames(&d, 4);
+  for (float x = 0; x < 40; x += 0.25f) {
+    put_thing(&d, "Well", x, 0, 0);
+    if (free_share(&d, "Well") < 0.4f) break;
+  }
+  CHECK(free_share(&d, "Fox") > 0.99f && share_of(&d, "Well") > 0.01f);
+  choose_in_list(&d, "Well");
+  check_whole(&d, "Well", "chosen in the list");
+  desk_close(&d);
+}
+
+// Two that have no room together, however small they get. Then as much of them is shown as from any place.
+TEST(where_nothing_shows_all_of_it_the_view_that_loses_least_is_taken) {
+  static const char *const pair[] = {"Old tree", "Ground"};
+  static const int sizes[][2] = {{800, 700}, {900, 700}, {1000, 700}};
+  for (int i = 0; i < 6; i++) {
+    desk d;
+    if (!desk_open_sized(&d, "loses-least", LOOK_CANVAS, sizes[i / 2][0], sizes[i / 2][1])) return;
+    if (i & 1) press(&d, LOOK_DO_MODE);
+    choose_both(&d, pair, 2);
+    ses_pose pose = ses_view_pose(d.ses);
+    pose.zoom = ses_view_feel(d.ses)->zoom_min;
+    pose.distance = 200;
+    ses_view_set_pose(d.ses, pose);
+    pose = ses_view_framed(d.ses, NULL, ses_view_pose(d.ses), look_free_pixels(d.look), false);
+    ses_view_set_pose(d.ses, pose);
+    desk_frames(&d, 4);
+    CHECK(see(&d, NULL).inside > 0);
+    switch_to(&d, LOOK_BENCH);
+    const sight now = see(&d, NULL);
+    const ses_pose is = ses_view_pose(d.ses);
+    for (int zoom = 0; zoom < 2; zoom++) {
+      const ses_pose other = ses_view_framed(d.ses, NULL, is, look_free_pixels(d.look), zoom);
+      const sight there = see_at(&d, NULL, &other);
+      if (now.inside / now.area < there.inside / there.area - 0.02f)
+        test_fail(__FILE__, __LINE__, "%d %s: %.2f of it is in view, and %.2f could be", sizes[i / 2][0],
+                  i & 1 ? "3D" : "2D", (double)(now.inside / now.area), (double)(there.inside / there.area));
+    }
     desk_close(&d);
   }
 }

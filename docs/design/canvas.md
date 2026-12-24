@@ -39,7 +39,8 @@ Common rules are in `../design.md`. This file says only what is different here.
     way, counts twice as soon as the card touches it: a coin that the card cuts into looks like a mistake. A strip of
     scene under 500 beside the card counts against a place, because a card there cuts the picture in two. So a small
     window has the card in its calm corners and a large one near the thing. Between equal places the nearest wins. At
-    the lower edge it grows upwards, until it is 12 below its thing.
+    the lower edge it grows upwards, until it is 12 below its thing. Of several chosen things it covers none while a
+    corner is free. The line that a tried value would add is room it would like to have, and hides nothing yet.
   * **The place is chosen once.** The card stays there while the same thing is chosen, while values change and
     while the game runs, because a hand goes back to where a thing was. Dragging its header moves it, and it opens there
     from then on, until a double click on the header sends it back. In a smaller window it is shown as far in as it has
@@ -73,8 +74,8 @@ Common rules are in `../design.md`. This file says only what is different here.
     as much of it as fills an eighth of the scene. The one who is played comes first beside something more than twice as
     large as the scene, like the ground, beside a group that lies far apart, and beside surroundings, which have no
     place. A click on the soil at the lower edge doesn't lead there either.
-  * What it follows stays in view, as much of it as before, also where a narrower scene would cut it off. For a point
-    or two that are missing at its edge nothing moves.
+  * What it follows stays in view, as much of it as before, also where a narrower scene would cut it off. For two
+    points and a hundredth of its size that are missing at an edge nothing moves.
   * What was in view as a whole and would be too high for the scene gets smaller, with its middle where it was. With
     depth, several chosen things that no longer fit get smaller together, from no further away than F would show them.
     Where nothing shows all of it, the view that loses least is taken.
@@ -89,7 +90,7 @@ Common rules are in `../design.md`. This file says only what is different here.
     F brought the thing close. A screen with another scale changes nothing.
   * The size of the window makes nothing larger or smaller, also where a narrow one takes a pinned panel away. Only the
     sheet of a narrow window can move the view, and make several things smaller that have no room above it. Once the
-    window is wide again the view is what it was.
+    window is wide again the view is what it was, and what was out of view still comes into the next arrangement.
   * Canvas keeps a view of its own for each set of pinned panels, by the same rules.
   * The first frame is right already, and only the card fades in. One that wasn't dragged gets its place by the new
     view, and if no place is clear, it goes where it hides least. The same after D, if the card lies over something

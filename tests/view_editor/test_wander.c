@@ -350,7 +350,8 @@ static bool still_there(wander *v, sight s, bool was_whole) {
 }
 
 static void arrive(wander *v, const place *from, bool twice) {
-  if (from->known == NO) { // A panel was sliding when it was left.
+  const place *p = left_here(v);
+  if (from->known == NO || (p->known == MAYBE && p->why == EDGE_SLIDING)) { // A panel slid when it was left.
     excuse(v, 1u << EDGE_SLIDING);
     return;
   }
@@ -390,9 +391,12 @@ static void arrive(wander *v, const place *from, bool twice) {
     excuse(v, 1u << EDGE_F_KEPT);
   }
   // An arrangement comes back with the same stretch in a window of another height, and with what it cut off.
-  const place *p = left_here(v);
   const bool back = p->known != NO && p->width == l->scene.w;
-  const bool chosen_as_left = back && v->chosen_at <= p->step, fox_as_left = back && v->fox_at <= p->step;
+  // What was chosen then as well, and is where it was, isn't new.
+  const ses_box as_is = box_in_scene(d, NULL);
+  const bool again = p->chosen == v->chosen && same_box(&as_is, &p->box);
+  const bool chosen_as_left = back && (again || v->chosen_at <= p->step);
+  const bool fox_as_left = back && v->fox_at <= p->step;
   bool chosen_there = (chosen_as_left && p->chosen_part < 1) ||
                       still_there(v, chosen, from->chosen_whole && !(chosen_as_left && !p->chosen_whole));
   if (!chosen_there && is_apart(d) && measured(chosen) >= 0.3f) {
@@ -404,9 +408,6 @@ static void arrive(wander *v, const place *from, bool twice) {
   const bool about_chosen = (from->who.who & CHOSEN) != 0, about_fox = (from->who.who & PLAYER) != 0;
   if (back && p->height == l->scene.h) {
     // Rule 2c: the reasons to show something else than what was left there.
-    // What was chosen then as well, and is where it was, isn't new.
-    const ses_box box = box_in_scene(d, NULL);
-    const bool again = p->chosen == v->chosen && same_box(&box, &p->box);
     const bool for_chosen = v->chosen_at > p->step && !again, for_fox = v->fox_at > p->step;
     if (same_lens(&p->lens, &now)) { // Only what happened since then has a claim on it.
       if (verdict(v, from->who, chosen_there || !for_chosen, fox_there || !for_fox)) return;
@@ -424,7 +425,7 @@ static void arrive(wander *v, const place *from, bool twice) {
         FAIL(v, "%s: rule 2c: not the view that was left there", v->w.steps);
         return;
       }
-      if (p->known == YES && same_room) {
+      if (p->known == YES && same_room && !twice) {
         FAIL(v, "%s: rule 2c: the view that was left there lacks what is followed now", v->w.steps);
         return;
       }
@@ -484,6 +485,7 @@ static void go(wander *v) {
   const look_way to = (look_way)((d->look->way + 1 + draw(&v->w, LOOK_WAYS - 1)) % LOOK_WAYS);
   const uint32_t how = draw(&v->w, 24);
   const place from = d->look->slide.on ? (place){0} : remember(v, YES, true);
+  if (from.known == NO) *left_here(v) = (place){.known = MAYBE, .why = EDGE_SLIDING};
   if (how < 2) {
     say_step(&v->w, "play");
     desk_play(d);
@@ -577,7 +579,9 @@ static void turn(wander *v) {
   spfx_vec3 point = {0};
   const float slop = d->ses->view.feel.pick_slop;
   d->ses->view.feel.pick_slop = 0; // A pointer may be a little beside a thing, and the middle may not.
-  const spfx_entity hit = open ? ses_pick(d->ses, middle, &point) : (spfx_entity){0};
+  spfx_entity hit = open ? ses_pick(d->ses, middle, &point) : (spfx_entity){0};
+  ses_body mark;
+  if (hit.id && ses_marked(d->ses, d->ses->edit, hit, &mark)) hit.id = 0; // A sign over what is there.
   d->ses->view.feel.pick_slop = slop;
   ses_box box = {0};
   const ses_lens lens_of_hit = lens_to_be(d);

@@ -55,10 +55,11 @@ TEST(a_view_that_a_hand_left_under_the_sheet_stays) {
 
 // The sheet comes over both. Whoever clicked the soil wants to see it, but not nothing else.
 TEST(a_sheet_that_comes_over_the_soil_leaves_the_player_in_view) {
-  for (int deep = 0; deep < 2; deep++) {
+  static const int sizes[][2] = {{800, 700}, {800, 640}, {800, 600}, {720, 600}, {880, 680}};
+  for (int i = 0; i < 10; i++) { // In a low window the Fox stands where the sheet will be.
     desk d;
-    if (!desk_open_sized(&d, "soil-sheet", LOOK_CANVAS, 800, 700)) return;
-    if (deep) press(&d, LOOK_DO_MODE);
+    if (!desk_open_sized(&d, "soil-sheet", LOOK_CANVAS, sizes[i / 2][0], sizes[i / 2][1])) return;
+    if (i & 1) press(&d, LOOK_DO_MODE);
     CHECK(share_of(&d, "Fox") > 0.99f);
     click_under_the_fox(&d);
     CHECK(d.look->sides.sheet);
@@ -177,4 +178,55 @@ TEST(a_view_that_was_moved_above_the_sheet_stays_in_a_wide_window) {
   CHECK_NEAR(now.center.x, moved.center.x, 0.001f);
   CHECK_NEAR(now.center.y, moved.center.y, 0.001f);
   desk_close(&d);
+}
+
+// The narrow window has shown it for a while, but where somebody goes on to work it hasn't been seen yet.
+TEST(what_only_a_narrow_window_showed_still_comes_into_view_in_the_next_arrangement) {
+  for (int deep = 0; deep < 2; deep++) {
+    desk d;
+    if (!desk_open_sized(&d, "sheet-since", LOOK_CANVAS, 1440, 900)) return;
+    if (deep) desk_do(&d, LOOK_DO_MODE);
+    for (int i = 0; i < 2; i++) desk_right_drag(&d, 1300, 200, 300, 200);
+    desk_select(&d, "Fox");
+    desk_frames(&d, 30);
+    CHECK(free_share(&d, "Fox") < 0.01f);
+    seen before = seen_now(&d);
+    desk_resize(&d, 800, 700);
+    desk_frames(&d, 40);
+    check_whole(&d, "Fox", "above the sheet");
+    desk_resize(&d, 1440, 900);
+    desk_frames(&d, 40);
+    check_same_view(&d, &before, "wide again");
+    switch_to(&d, LOOK_PAGES);
+    check_whole(&d, "Fox", "in the next arrangement");
+    desk_close(&d);
+  }
+}
+
+// First its header moves the view, and then the whole sheet does. A wide window has neither.
+TEST(a_sheet_that_opened_later_leaves_nothing_behind_in_a_wide_window) {
+  for (int deep = 0; deep < 2; deep++) {
+    desk d;
+    if (!desk_open_sized(&d, "sheet-twice", LOOK_CANVAS, 1440, 900)) return;
+    if (deep) press(&d, LOOK_DO_MODE);
+    desk_select(&d, "Fox");
+    const spfx_rect fox = on_screen(&d, "Fox");
+    const spfx_vec2 by = {200 - fox.x, 890 - fox.y - fox.h}; // Low, where a lower window ends above it.
+    ses_view_set_pose(d.ses, ses_view_shifted(d.ses, NULL, ses_view_pose(d.ses), by));
+    desk_frames(&d, 30);
+    seen before = seen_now(&d);
+    d.look->sheet_closed = true;
+    desk_resize(&d, 800, 700);
+    desk_frames(&d, 60);
+    check_whole(&d, "Fox", "above the header");
+    const spfx_rect above = on_screen(&d, "Fox");
+    desk_press(&d, "card/head/fold");
+    desk_frames(&d, 60);
+    check_whole(&d, "Fox", "above the sheet");
+    CHECK(on_screen(&d, "Fox").y < above.y - 1);
+    desk_resize(&d, 1440, 900);
+    desk_frames(&d, 60);
+    check_same_view(&d, &before, "wide again");
+    desk_close(&d);
+  }
 }

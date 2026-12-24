@@ -223,3 +223,8 @@ Mockups don't count.
 | 2026-12-24 | Workbench, 800 wide with depth, F on the Fox and the Arch | Two dots in an empty sky | Where neither would be 40 points large, F shows the larger one |
 | 2026-12-24 | Canvas, a pinned panel, the view moved in the Workbench, then a window narrower than 900 | Everything a quarter smaller | The window's part of a change is always taken off, also beside a hand's |
 | 2026-12-24 | Canvas, F, D or another arrangement while a panel slides | Up to a fifth too small, or the chosen thing out of view | All three go by the place that the panel is on its way to |
+| 2026-12-24 | Canvas in a low, narrow window, the soil under the Fox clicked | The sheet came, and only black earth was left in view | The Fox counts also where the sheet has come over it |
+| 2026-12-24 | With depth, the ground chosen in the list from far away | Nothing but earth, without its upper edge | It comes up only until its surface and what stands on it are there |
+| 2026-12-24 | Canvas, something out of view chosen, the window narrow and wide again, then another arrangement | It stayed out of view there | A sheet that comes and goes is no reason to forget it |
+| 2026-12-24 | Canvas, two things chosen, one of them in a corner | The card lay over the other one, because a line that it may need one day had no room in the free corner | Only what the card covers now counts as covered |
+| 2026-12-24 | Canvas, 5,000 things chosen at once | The picture stood still for 50 to 80 ms while the card looked for its place | It asks once where they are, and the picture is there after 35 to 45 ms |

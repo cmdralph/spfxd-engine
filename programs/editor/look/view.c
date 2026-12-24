@@ -170,11 +170,13 @@ static ses_pose moved_in(const look *l, const ses_item *thing, const look_view *
 }
 
 // The same for something too large, but no further than until it counts as in view: so that what stands on
-// the soil is still there. Turned to the side only a corner of it may be where its upper edge is.
+// the soil is still there. Turned to the side only a corner of it may be where its upper edge is, and the
+// rest lies further down.
 static look_view moved_a_little(const look *l, const ses_item *thing, const look_view *view) {
   look_view to = *view;
-  for (int i = 0; i < 10; i++) {
-    to = posed(l, view, moved_in(l, thing, view, 0.55f + 0.05f * (float)i));
+  for (int i = 0; i < 25; i++) {
+    const float fill = i < 10 ? 0.55f + 0.05f * (float)i : 1 + 0.1f * (float)(i - 9);
+    to = posed(l, view, moved_in(l, thing, view, fill));
     if (sight_of(l, thing, &to).seen) break;
   }
   return to;
@@ -188,7 +190,7 @@ void look_bring_chosen(look *l, float seconds) {
   const ses_item player = ses_player(l->ses);
   look_view to = posed(l, &now, brought(l, NULL, &now));
   if (is.near && !is.fits &&
-      (is.large || (sight_of(l, &player, &now).seen && !sight_of(l, &player, &to).seen))) {
+      (is.large || (sight_of(l, &player, &now).near && !sight_of(l, &player, &to).seen))) {
     const look_view up = moved_a_little(l, NULL, &now);
     if (sight_of(l, NULL, &up).seen) to = up;
   }
@@ -241,6 +243,7 @@ void look_come_close(look *l, float seconds) {
 // Nobody moves the view by that, so what F brought close still is, and D still leads back.
 void look_uncover_chosen(look *l) {
   const look_view before = view_now(l), home = l->home;
+  const bool since = l->since;
   const look_lifted lifted = l->lifted;
   const bool still = same_pose(&before.pose, &l->shown.pose); // Unless somebody has moved it just now.
   const look_view unturned = still ? l->unturned : (look_view){0};
@@ -253,7 +256,8 @@ void look_uncover_chosen(look *l) {
   l->shown = after;
   if (l->way != LOOK_CANVAS || !l->sides.sheet) return;
   const bool again = still && same_pose(&before.pose, &lifted.to) && !is_new_in(l, &lifted.from);
-  l->lifted = again ? lifted : (look_lifted){.from = before, .home = home, .width = l->room.width};
+  l->lifted =
+      again ? lifted : (look_lifted){.from = before, .home = home, .width = l->room.width, .since = since};
   l->lifted.to = after.pose;
 }
 
@@ -267,6 +271,7 @@ static bool put_back(look *l, const look_view *left) {
     return false;
   ses_view_set_pose(l->ses, was.from.pose);
   l->home = was.home;
+  l->since = was.since;
   l->home.width *= l->room.width / was.width;
   l->sheet_for = 0; // So the next one moves it again.
   return true;
