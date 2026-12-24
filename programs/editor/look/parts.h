@@ -295,6 +295,8 @@ bool look_rect_around(const spfx_rect *all, size_t count, spfx_rect *out); // Fa
 void look_come_close(look *l, float seconds); // F: what is chosen, as large as it gets.
 // From under a sheet or a bar that came with it. That is no movement by somebody.
 void look_uncover_chosen(look *l);
+// Whether somebody has chosen something since the last time, or nothing. A game that takes something hasn't.
+void look_note_choice(look *l);
 // Fewer things are chosen than in the last frame, and nobody has chosen anything: taking a step back removed
 // one of them. That is no reason to go to the rest, so the views from before are about those now.
 void look_follow_the_rest(look *l);

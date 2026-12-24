@@ -442,6 +442,8 @@ ses_grab ses_view_move(ses_session *ses, const ses_pointer *pointer);
 void ses_view_release(ses_session *ses, const ses_pointer *pointer);
 // Gives up a drag: everything goes back. False if nothing was held.
 bool ses_view_cancel(ses_session *ses);
+// Ends a drag where it is, as if the button had been let go. Nothing if none was held.
+void ses_view_let_go(ses_session *ses);
 // Scroll wheel or trackpad, in points; `pinch` is the change of size, 0 if none: 0.1 is a tenth larger. In
 // 2D, scrolling pans, sideways with shift, and zooms with `command`. In 3D it moves closer, and pans with
 // shift.

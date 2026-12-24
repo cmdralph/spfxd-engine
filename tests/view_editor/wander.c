@@ -491,8 +491,8 @@ static void arrive(wander *v, const place *from, bool twice) {
       return;
     }
     if (about_fox && needed_the_room(d, &player, most_grown)) return;
-    if (twice)
-      excuse(v, 1u << EDGE_TWICE);
+    if (twice) // The one between them may have needed the room, and then the others go by its view.
+      excuse(v, 1u << EDGE_TWICE), v->found = after;
     else if (close && !is_deep(d) && ses_view_pose(d->ses).zoom >= ses_view_feel(d->ses)->frame_zoom * 0.999f)
       excuse(v, 1u << EDGE_F_KEPT); // F goes no closer than this.
     else

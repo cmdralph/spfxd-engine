@@ -532,6 +532,10 @@ void ses_view_release(ses_session *ses, const ses_pointer *p) {
   }
 }
 
+void ses_view_let_go(ses_session *ses) {
+  ses_settle(ses);
+}
+
 bool ses_view_cancel(ses_session *ses) {
   ses_hold hold = ses->held.hold;
   if (hold == SES_HOLD_NONE) return false;

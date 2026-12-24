@@ -499,6 +499,8 @@ bool look_show_scene(look *l) {
 // chosen or moved since: if the old view doesn't show it, it stays where it is as well.
 void look_turn(look *l) {
   if (ses_play_state(l->ses) != SES_EDITING) return;
+  ses_view_let_go(l->ses); // It ends anyway, and what it chooses is chosen before the view turns.
+  look_note_choice(l);
   // A movement is over at once, and ends where it would have, also that of the view beside a panel that
   // slides.
   const ses_pose asked = ses_view_pose(l->ses);

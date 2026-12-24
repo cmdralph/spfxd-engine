@@ -386,6 +386,17 @@ uint64_t look_chosen_now(const look *l, ses_item *last) {
   return key | 1;
 }
 
+void look_note_choice(look *l) {
+  const uint32_t times = ses_selected_times(l->ses);
+  if (times == l->chosen_times) return;
+  l->chosen_times = times;
+  l->choice++;
+  l->since = true;
+  l->chosen_by_hand = look_chosen_now(l, NULL);
+  if (!l->chosen_by_hand) l->card_for = 0;
+  if (l->sheet_for != l->chosen_by_hand) l->sheet_for = 0;
+}
+
 void look_read(look *l) {
   l->play = ses_play_state(l->ses);
   read_problems(l);
@@ -395,14 +406,9 @@ void look_read(look *l) {
   l->chosen_row = (ses_row){.name = ""};
   l->chosen_key = look_chosen_now(l, &l->chosen);
   if (l->chosen_count) ses_row_of(l->ses, l->chosen, &l->chosen_row);
-  const uint32_t times = ses_selected_times(l->ses);
-  if (times != l->chosen_times) { // Not if a game took it away for a while.
-    l->choice++;
-    l->since = true;
-    if (!l->chosen_count) l->card_for = l->sheet_for = 0;
-  }
+  look_note_choice(l);
+  if (l->play == SES_EDITING) l->chosen_by_hand = l->chosen_key;
   look_follow_the_rest(l);
-  l->chosen_times = times;
   const char *kind = look_kind_word(l, l->chosen_row.kind);
   l->title = !l->chosen_count                              ? ses_scene_name(l->ses)
              : l->chosen_count > 1                         ? look_text(l, "%zu things", l->chosen_count)

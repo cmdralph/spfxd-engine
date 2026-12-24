@@ -258,3 +258,6 @@ Mockups don't count.
 | 2026-12-24 | D, a smaller window, two things too wide for it, D again | They were a quarter larger than before the first D, and no more of them in view | The old view comes back unless another shows more |
 | 2026-12-24 | Two things 70 metres apart, then a narrow Workbench | It showed the empty middle between them | At least the one chosen last is in view |
 | 2026-12-24 | With depth, two things cut off at the top, then D | They got smaller, and one of them was cut off at the side | What gets smaller is there as a whole, and the old view is kept if it shows no less |
+| 2026-12-24 | D while a rectangle is drawn, then D again | The view was 3 metres aside and smaller | The rectangle ends first, so what it chose is chosen before the view turns |
+| 2026-12-24 | A game takes one of several chosen things, stop | The card jumped to another corner and stayed there | It is about what somebody chose, so it stays where it is |
+| 2026-12-24 | In a narrow window something else is chosen in a game, then the same again, stop | It stayed out of view | Choosing it again counts, whatever was chosen in between |

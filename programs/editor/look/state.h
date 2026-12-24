@@ -378,10 +378,11 @@ struct look {
   look_section *sections;
   size_t section_count, section_room;
   size_t chosen_count;
-  uint64_t chosen_key;   // look_chosen_key
-  uint32_t chosen_times; // ses_selected_times
-  uint32_t choice;       // Another one each time something is chosen, also if it's what was chosen before.
-  ses_item chosen;       // Whose properties are shown.
+  uint64_t chosen_key;     // look_chosen_key,
+  uint64_t chosen_by_hand; // and what somebody chose, also while a game has taken some of it.
+  uint32_t chosen_times;   // ses_selected_times
+  uint32_t choice;         // Another one each time something is chosen, also if it's what was chosen before.
+  ses_item chosen;         // Whose properties are shown.
   ses_row chosen_row;
   const char *title; // "Fox", "3 things", or the scene's name.
 

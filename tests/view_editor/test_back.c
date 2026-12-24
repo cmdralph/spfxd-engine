@@ -552,6 +552,46 @@ TEST(a_box_that_ends_with_escape_changes_no_view) {
   desk_close(&d);
 }
 
+// D ends the rectangle, which chooses something. Nobody chooses anything after that, so D again leads back.
+TEST(a_box_that_d_ends_is_chosen_before_the_view_turns) {
+  static const spfx_vec2 middles[] = {{-4, 2.6f}, {-8, 2.6f}}, starts[] = {{20, 300}, {20, 60}},
+                         ends[] = {{200, 860}, {1400, 860}};
+  for (int i = 0; i < 2; i++) {
+    desk d;
+    if (!desk_open_sized(&d, "box-d", LOOK_CANVAS, 1440, 900)) return;
+    static const char *const backdrops[] = {"Sky", "Hills"}; // Or the rectangle would begin on them.
+    for (int k = 0; k < 2; k++)
+      CHECK(spfx_doc_remove(d.ses->store, ses_at(d.ses, desk_item(&d, backdrops[k]).id)));
+    ses_select_none(d.ses);
+    ses_pose pose = ses_view_pose(d.ses);
+    pose.center = middles[i];
+    pose.zoom *= 2;
+    ses_view_set_pose(d.ses, pose);
+    desk_frames(&d, 20);
+    desk_hold(&d, SPFX_KEY_LEFT_SHIFT, true);
+    desk_move(&d, starts[i].x, starts[i].y);
+    desk_down(&d);
+    for (int k = 1; k <= 4; k++) {
+      const float part = (float)k / 4;
+      desk_move(&d, starts[i].x + (ends[i].x - starts[i].x) * part,
+                starts[i].y + (ends[i].y - starts[i].y) * part);
+    }
+    desk_hold(&d, SPFX_KEY_LEFT_SHIFT, false);
+    CHECK(ses_view_box(d.ses, NULL));
+    press(&d, LOOK_DO_MODE);
+    CHECK(!ses_view_box(d.ses, NULL));
+    CHECK(ses_selection(d.ses, NULL, 0) > 0);
+    desk_up(&d);
+    desk_frames(&d, 4);
+    press(&d, LOOK_DO_MODE);
+    const ses_pose back = ses_view_pose(d.ses);
+    CHECK_NEAR(back.center.x, pose.center.x, 1e-3f);
+    CHECK_NEAR(back.center.y, pose.center.y, 1e-3f);
+    CHECK_NEAR(back.zoom, pose.zoom, 1e-4f);
+    desk_close(&d);
+  }
+}
+
 // Somebody has moved the Fox out of view, and that isn't forgotten when the coin beside it is deleted
 // elsewhere.
 TEST(what_was_moved_comes_into_view_also_once_fewer_things_are_chosen) {

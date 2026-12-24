@@ -517,14 +517,14 @@ static void sheet(look *l, uint64_t now) {
 static void floating(look *l, uint64_t now) {
   look_card *c = &l->card;
   spfx_vec2 size = l->card_size;
-  bool known = l->card_for == now && c->placed;
+  bool known = l->card_for == l->chosen_by_hand && c->placed; // It stays also when a game takes some of that.
   make_way(l);
   // Its place depends on where the thing is, so it comes once the view has arrived there. After another
   // arrangement the view changes its size first, which it only does while editing (fit_view).
   bool fits = !l->refit || l->play != SES_EDITING;
   if (fits) make_way_once(l);
   if (fits && (known || size.y > 0) && !l->sides.sliding && (known || l->clock >= c->waits))
-    place(l, now, size);
+    place(l, l->chosen_by_hand, size);
   bool ready = known && size.y > 0;
   float shown = ready ? spfx_ui_animate(l->ui, l->card_box, SHOWN, 1, SPFX_UI_D_FADE) : 0;
   // While the thing is carried it would be in the way.
@@ -580,7 +580,7 @@ bool canvas_card_shows(const look *l) {
 
 void canvas_card(look *l) {
   bool pinned = l->sides.right > 0;
-  // What a game took away is back once it stops, and nobody has chosen it anew then (look_read).
+  // What a game took away is back once it stops, and nobody has chosen it anew then (look_note_choice).
   if (!l->chosen_count && l->play == SES_EDITING) l->card_for = l->sheet_for = 0;
   l->low = 0;
   l->card.read = -1;

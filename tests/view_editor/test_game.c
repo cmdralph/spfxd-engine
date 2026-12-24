@@ -56,21 +56,51 @@ TEST(a_game_that_takes_everything_chosen_moves_no_view_above_the_sheet) {
   }
 }
 
-// But somebody who lets go of everything while it runs, and then chooses the same again, wants to see it.
+// But somebody who chooses something else while it runs, or nothing, and then the same again, wants to see
+// it.
 TEST(what_is_chosen_again_after_a_game_stands_above_the_sheet) {
-  desk d;
-  if (!desk_open_sized(&d, "sheet-again", LOOK_CANVAS, 800, 700)) return;
-  desk_select(&d, "Path coin");
-  desk_frames(&d, 40);
-  go_far_away(&d);
-  desk_play(&d);
-  ses_select_none(d.ses);
-  spfx_ui_invalidate(d.look->ui, d.look->screen);
-  desk_frames(&d, 5);
-  desk_select(&d, "Path coin");
-  desk_frames(&d, 5);
-  desk_stop(&d);
-  desk_frames(&d, 40);
-  check_whole(&d, "Path coin", "chosen again");
-  desk_close(&d);
+  for (int other = 0; other < 2; other++) {
+    desk d;
+    if (!desk_open_sized(&d, "sheet-again", LOOK_CANVAS, 800, 700)) return;
+    desk_select(&d, "Path coin");
+    desk_frames(&d, 40);
+    go_far_away(&d);
+    desk_play(&d);
+    if (other)
+      desk_select(&d, "Fox");
+    else
+      ses_select_none(d.ses);
+    spfx_ui_invalidate(d.look->ui, d.look->screen);
+    desk_frames(&d, 5);
+    desk_select(&d, "Path coin");
+    desk_frames(&d, 5);
+    desk_stop(&d);
+    desk_frames(&d, 40);
+    check_whole(&d, "Path coin", other ? "chosen after the Fox" : "chosen after nothing");
+    desk_close(&d);
+  }
+}
+
+// A hand goes back to where the card was, whatever is left of what it is about.
+TEST(the_card_stays_when_a_game_takes_one_of_several_things) {
+  static const char *const names[] = {"Path coin", "High coin"};
+  for (int i = 0; i < 4; i++) {
+    desk d;
+    if (!desk_open_sized(&d, "card-game", LOOK_CANVAS, 1440, 900)) return;
+    choose_both(&d, (const char *const[]){names[i / 2], "Fox"}, 2);
+    desk_frames(&d, 60);
+    if (i & 1) desk_right_drag(&d, 700, 300, 1100, 300);
+    desk_frames(&d, 40);
+    const spfx_rect was = card_at(&d);
+    CHECK(was.w > 0);
+    desk_play(&d);
+    take_away(&d, names[i / 2]);
+    desk_frames(&d, 40);
+    CHECK_NEAR(card_at(&d).x, was.x, 0.5f);
+    desk_stop(&d);
+    desk_frames(&d, 60);
+    CHECK_NEAR(card_at(&d).x, was.x, 0.5f);
+    CHECK_NEAR(card_at(&d).y, was.y, 0.5f);
+    desk_close(&d);
+  }
 }
