@@ -131,6 +131,51 @@ TEST(what_fills_the_height_gets_smaller_where_there_is_less_of_it) {
   }
 }
 
+TEST(what_gets_smaller_keeps_its_middle) {
+  desk d;
+  if (!desk_open_sized(&d, "keeps-middle", LOOK_BENCH, 1440, 900)) return;
+  choose_in_list(&d, "High coin");
+  come_close(&d);
+  spfx_rect r = {0}, s = d.look->scene;
+  CHECK(whole_rect(&d, &r));
+  const spfx_vec2 by = {(s.x + 10 - r.x) * look_pixels_per_point(d.look), 0}; // To the left side.
+  ses_view_set_pose(d.ses, ses_view_shifted(d.ses, NULL, ses_view_pose(d.ses), by));
+  CHECK(whole_rect(&d, &r));
+  const float was = (r.x + r.w / 2 - s.x) / s.w;
+  desk_frames(&d, 2);
+  switch_to(&d, LOOK_CANVAS);
+  s = d.look->scene;
+  CHECK(whole_rect(&d, &r));
+  CHECK_NEAR((r.x + r.w / 2 - s.x) / s.w, was, 2e-3f);
+  desk_close(&d);
+}
+
+// Turned to the side, a picture needs more room than F has left for it. It gets that, and stays where it is.
+TEST(depth_leaves_what_f_brought_close_at_its_place) {
+  static const int heights[] = {600, 640, 700, 760};
+  for (int i = 0; i < 12; i++) {
+    desk d;
+    if (!desk_open_sized(&d, "close-turned", LOOK_CANVAS, 1200, heights[i / 3])) return;
+    press(&d, LOOK_DO_MODE);
+    ses_pose pose = ses_view_pose(d.ses);
+    pose.yaw = 25 + 15 * (float)(i % 3);
+    pose.pitch = -55;
+    ses_view_set_pose(d.ses, pose);
+    desk_frames(&d, 4);
+    press(&d, LOOK_DO_MODE);
+    desk_select(&d, "Signpost");
+    press(&d, LOOK_DO_FRAME);
+    spfx_rect flat = {0}, deep = {0};
+    CHECK(whole_rect(&d, &flat));
+    press(&d, LOOK_DO_MODE);
+    CHECK(whole_rect(&d, &deep));
+    CHECK_NEAR(deep.x + deep.w / 2, flat.x + flat.w / 2, 3);
+    CHECK_NEAR(deep.y + deep.h / 2, flat.y + flat.h / 2, 25); // Or it would be cut off below.
+    check_in_view(&d, 0.98f, "D after F");
+    desk_close(&d);
+  }
+}
+
 TEST(what_fills_the_height_gets_smaller_when_a_pinned_card_goes) {
   desk d;
   if (!open_with(&d, "card-goes", false, "High coin")) return;

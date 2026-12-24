@@ -95,7 +95,9 @@ bool ses_view_measure(ses_session *ses, const ses_item *item, const ses_pose *po
   bool any = false;
   for (size_t i = 0; i < count; i++) {
     ses_measure one;
-    if (!ses_measure_one(ses, ses_entity(ses, items[i]), &lens, part, &one)) continue;
+    const bool seen = ses_measure_one(ses, ses_entity(ses, items[i]), &lens, part, &one);
+    out->behind |= one.behind;
+    if (!seen) continue;
     spfx_rect r = one.bounds, a = any ? out->bounds : r;
     float x = spfx_min(a.x, r.x), y = spfx_min(a.y, r.y);
     out->bounds = (spfx_rect){x, y, spfx_max(a.x + a.w, r.x + r.w) - x, spfx_max(a.y + a.h, r.y + r.h) - y};
@@ -220,13 +222,42 @@ static bool stands_in(spfx_vec3 eye, const ses_box *box) {
 
 static ses_pose framed(ses_session *ses, const ses_pose *from, spfx_rect free, bool zoom, const ses_box *box);
 
-// Both kinds in the middle of the room from this distance, which is the one to the models. False if they
-// don't fit into it.
-static bool fit_from(const ses_session *ses, float distance, const ses_box *box, spfx_rect room,
-                     ses_pose *to) {
-  to->distance = distance;
-  to->focus = centre_of(&box->bodies);
-  return settle(ses, box, room, true, to);
+// The free part for what has no room with the usual margin. A hair less, so that nothing is cut off by
+// rounding.
+static spfx_rect tight(spfx_rect free) {
+  return (spfx_rect){free.x + 1, free.y + 1, spfx_max(free.w - 2, 1), spfx_max(free.h - 2, 1)};
+}
+
+// Both kinds in the middle of the room from this distance to the models. The nearer they are, compared with
+// the point that the camera looks at, the less the two kinds lie apart. False if they don't fit into the
+// room.
+typedef struct fitting {
+  const ses_box *box;
+  spfx_rect room;
+  float nearer; // 1: they are at that point.
+} fitting;
+
+static bool fit_from(const ses_session *ses, float distance, const fitting *f, ses_pose *to) {
+  to->distance = spfx_min(distance / f->nearer, ses->view.feel.distance_max);
+  const ses_lens lens = ses_lens_at(ses, to);
+  to->focus = spfx_vec3_add(centre_of(&f->box->bodies),
+                            spfx_vec3_scale(lens.forward, to->distance - to->distance * f->nearer));
+  return settle(ses, f->box, f->room, true, to);
+}
+
+// First with the usual margin, then without it, and then with the models nearer to the camera than they would
+// be by themselves. False if they have no room together in any of these ways.
+static bool find_room(const ses_session *ses, float distance, spfx_rect free, fitting *f, ses_pose *to) {
+  enum { WAYS = 5 };
+  static const float nearer[WAYS] = {1, 1, 0.85f, 0.7f, 0.55f};
+  const ses_pose from = *to;
+  for (int i = 0; i < WAYS; i++) {
+    if (i) f->room = tight(free);
+    f->nearer = nearer[i];
+    *to = from;
+    if (fit_from(ses, distance, f, to)) return true;
+  }
+  return false;
 }
 
 // Models and 2D layers together. On the screen they lie apart by the same way from any distance, so the
@@ -246,15 +277,16 @@ static ses_pose frame_mixed(ses_session *ses, const ses_pose *from, spfx_rect fr
   // Layers look the same from behind, so there they move against the models.
   const ses_lens lens = ses_lens_at(ses, &to), layers = ses_lens_of_layers(&lens);
   bool alike = spfx_vec3_dot(lens.right, layers.right) > 0.3f;
-  if (!alike || !fit_from(ses, far, box, room, &to)) return larger;
+  fitting f = {.box = box, .room = room};
+  if (!alike || !find_room(ses, far, free, &f, &to)) return larger;
   for (int i = 0; i < 16; i++) {
     float between = sqrtf(near * far);
-    if (fit_from(ses, between, box, room, &to))
+    if (fit_from(ses, between, &f, &to))
       far = between;
     else
       near = between;
   }
-  fit_from(ses, far, box, room, &to);
+  fit_from(ses, far, &f, &to);
   return to;
 }
 
@@ -263,7 +295,10 @@ static ses_pose frame_mixed(ses_session *ses, const ses_pose *from, spfx_rect fr
 static ses_pose move_mixed(ses_session *ses, const ses_pose *from, spfx_rect free, const ses_box *box,
                            spfx_rect room) {
   ses_pose to = *from;
-  if (settle(ses, box, room, false, &to) || fit_from(ses, from->distance, box, room, &to)) return to;
+  fitting f = {.box = box, .room = room};
+  if (settle(ses, box, room, false, &to)) return to;
+  to = *from;
+  if (find_room(ses, from->distance, free, &f, &to)) return to;
   const ses_box one = larger_kind(box);
   return framed(ses, from, free, false, &one);
 }

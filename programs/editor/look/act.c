@@ -200,6 +200,11 @@ static void set_zoom(look *l, float zoom) {
   ses_view_set_zoom(l->ses, fminf(fmaxf(zoom, ZOOM_LEAST), ZOOM_MOST));
 }
 
+static void zoom_by(look *l, float times) {
+  ses_view_set_pose(l->ses, ses_view_pose(l->ses)); // From where the view is on its way to.
+  set_zoom(l, ses_view_zoom(l->ses) * times);
+}
+
 static void to_list(look *l) {
   if (floats(l))
     l->outline_open = !l->outline_open;
@@ -333,8 +338,8 @@ static void do_it(look *l, look_do what, size_t index) {
   case LOOK_DO_SNAP: look_snap_switch(l); break;
   case LOOK_DO_SNAP_SIZE: look_snap_by(l, index ? (float)index / 100 : look_snap_size(l)); break;
   case LOOK_DO_MODE: look_turn(l); break;
-  case LOOK_DO_CLOSER: set_zoom(l, ses_view_zoom(ses) * ZOOM_STEP); break;
-  case LOOK_DO_FURTHER: set_zoom(l, ses_view_zoom(ses) / ZOOM_STEP); break;
+  case LOOK_DO_CLOSER: zoom_by(l, ZOOM_STEP); break;
+  case LOOK_DO_FURTHER: zoom_by(l, 1 / ZOOM_STEP); break;
   case LOOK_DO_FULL_SIZE: set_zoom(l, 1); break;
   case LOOK_DO_LIST: to_list(l); break;
   case LOOK_DO_FIND: find_thing(l); break;

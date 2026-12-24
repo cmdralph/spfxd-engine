@@ -196,4 +196,22 @@ Mockups don't count.
 | 2026-12-24 | A small Canvas with depth, the soil clicked, another arrangement and back | The sheet that had come meanwhile lay over a quarter of the Fox | The old view gives way where a sheet lies over it now |
 | 2026-12-24 | With depth, two things chosen in the list, both behind the camera | They came into view almost twice as far away as needed | The old distance is tried again from in front of them |
 | 2026-12-24 | A window of 800 x 700, the soil under the Fox clicked | The sheet came, and the view ran down into black earth, without the Fox | What is too large for the room above the sheet comes up to its middle and no further |
+| 2026-12-24 | With depth, D with two models at different depths | The camera flew up to 5,000 m away and the scene was empty | It steps back no further than F would |
+| 2026-12-24 | With depth, a group of a picture and a model chosen in the list | Half of it was cut off, though both had room | The usual margin gives way before the thing does |
+| 2026-12-24 | With depth, D with something that then reached behind the camera | It counted as whole | What is behind the camera counts as missing |
+| 2026-12-24 | A thing put into a group or taken out, then another arrangement | The view jumped back to it | Only another place, size or angle counts as moved |
+| 2026-12-24 | A narrow Workbench, a picture and a model chosen, D | The picture was thrown out of view | Of several ways the one that loses least is taken |
+| 2026-12-24 | Canvas with depth, the outline open, F on the Fox and the Well | The Fox was under the outline, or the Well outside the window | The card and the margin give way, and both are whole |
+| 2026-12-24 | Workbench, 900 × 700 with depth, F on the Fox and the Well | F lost the Fox, who had been in view | F shows at least what was there before |
+| 2026-12-24 | A narrow Canvas, the ground chosen in the outline | The view was full of earth, without the Fox | No more of it comes in than counts as in view |
+| 2026-12-24 | A narrow Workbench, the soil clicked, then Canvas or Pages | The view jumped into the soil | The view stays with the Fox there too |
+| 2026-12-24 | Canvas, several things chosen | The card lay over the roof of the Well with two corners free | It keeps clear of each thing, not only of their middle |
+| 2026-12-24 | Canvas, D, the sheet opened, D again | What was chosen lay under the sheet and stayed there | D gives way to a sheet that came since |
+| 2026-12-24 | With depth, a model chosen during a game, then another arrangement | It stayed out of view | It is judged from in front of it, not from where the camera happens to be |
+| 2026-12-24 | Canvas, the edge of a pinned card dragged to half a point | The panel counted as sliding for ever | A slide ends on whole points |
+| 2026-12-24 | Canvas, D while a panel slides, right after a choice in the list | What was chosen could be left out of view | D goes on from where the panel leads |
+| 2026-12-24 | All three, a step closer or further right after F | F stopped halfway | The step goes on from where F leads |
+| 2026-12-24 | Canvas, the window dragged narrow and wide again with a pinned panel | Each round came 15 to 40 % closer | The size of the window changes no zoom, also where it takes a panel away |
+| 2026-12-24 | A trace of something chosen at the edge, then another arrangement | A hair of it counted as in view, so it didn't come | Less than a fiftieth of a thing is nothing |
 | 2026-12-24 | With depth, the ground or another group chosen | A level line crossed the sky, far above the soil | The line runs around the parts of the group, as it does around a single thing |
+| 2026-12-24 | Canvas with a steep camera, F and then D | What fits exactly counted as too large by a rounding, and jumped to the middle | A cut that nobody sees isn't asked for more room |

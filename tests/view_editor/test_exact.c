@@ -138,8 +138,9 @@ TEST(another_arrangement_before_all_pictures_are_there_shows_the_first_view) {
   for (int from = 0; from < LOOK_WAYS; from++) {
     desk d;
     if (!desk_open_early(&d, "early", (look_way)from)) return;
-    desk_frames(&d, 4);
-    CHECK(!d.ses->view.shown); // Else this test shows nothing.
+    // In the first frame that shows the scene its pictures have only just been asked for, on any computer.
+    for (int i = 0; i < 10 && !d.ses->view.looked; i++) desk_frames(&d, 1);
+    CHECK(d.ses->view.looked && !d.ses->view.shown); // Else this test shows nothing.
     look_ask(d.look, LOOK_DO_WAY, (size_t)((from + 1) % LOOK_WAYS));
     spfx_ui_invalidate(d.look->ui, d.look->screen);
     desk_settle(&d);

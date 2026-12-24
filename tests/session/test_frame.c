@@ -372,38 +372,43 @@ static void put(rig *r, const char *object, const char *place) {
   CHECK(spfx_doc_set(r->ses->store, ses_at(r->ses, id_of(object)), "transform.position", place));
 }
 
+static bool is_at(rig *r, const ses_item *item, const ses_place *place) {
+  const ses_place now = ses_place_of(r->ses, item);
+  return ses_same_place(&now, place);
+}
+
 TEST(whether_something_was_moved_is_asked_of_the_scene_and_not_of_the_view) {
   rig r;
   rig_start(&r, "moved");
   ses_view_set_mode(r.ses, SES_VIEW_3D);
   const ses_item fox = item_of(FOX), nobody = {0};
   ses_select_none(r.ses);
-  CHECK(ses_place_key(r.ses, NULL) == 0);
-  CHECK(ses_place_key(r.ses, &nobody) == 0);
+  CHECK(!ses_place_of(r.ses, NULL).parts);
+  CHECK(!ses_place_of(r.ses, &nobody).parts);
   select_only(&r, FOX);
-  const uint64_t at_first = ses_place_key(r.ses, NULL);
-  CHECK(at_first != 0 && at_first == ses_place_key(r.ses, &fox));
+  const ses_place at_first = ses_place_of(r.ses, NULL);
+  CHECK(at_first.parts == 1 && is_at(&r, &fox, &at_first));
   // From wherever it is seen, and also out of view.
   look_from(&r, SPFX_VEC3(300, 4, 12), -25, 120);
-  CHECK(ses_place_key(r.ses, NULL) == at_first);
+  CHECK(is_at(&r, NULL, &at_first));
   // A picture in a layer looks the same further back.
   put(&r, FOX, "[0.0, 0.0, -0.001]");
-  CHECK(ses_place_key(r.ses, NULL) != at_first);
+  CHECK(!is_at(&r, NULL, &at_first));
   put(&r, FOX, "[0.0, 0.0, 0.0]");
-  CHECK(ses_place_key(r.ses, NULL) == at_first);
+  CHECK(is_at(&r, NULL, &at_first));
 
   // Of a group any part counts, and in whatever order several were chosen.
   select_only(&r, TREES);
-  const uint64_t trees = ses_place_key(r.ses, NULL);
+  const ses_place trees = ses_place_of(r.ses, NULL);
   put(&r, ELM, "[0.0, 0.25, 0.0]");
-  CHECK(ses_place_key(r.ses, NULL) != trees);
-  CHECK(ses_place_key(r.ses, &fox) == at_first);
+  CHECK(!is_at(&r, NULL, &trees));
+  CHECK(is_at(&r, &fox, &at_first));
   select_only(&r, FOX);
   select_also(&r, TREES);
-  const uint64_t both = ses_place_key(r.ses, NULL);
+  const ses_place both = ses_place_of(r.ses, NULL);
   select_only(&r, TREES);
   select_also(&r, FOX);
-  CHECK(ses_place_key(r.ses, NULL) == both);
+  CHECK(is_at(&r, NULL, &both));
   rig_end(&r);
 }
 
@@ -428,5 +433,52 @@ TEST(a_picture_and_a_model_behind_the_camera_are_moved_by_as_much_as_was_asked) 
   CHECK_NEAR(is.bounds.x - was.bounds.x, 100, 1);
   CHECK_NEAR(is.bounds.y - was.bounds.y, -50, 1);
   CHECK_NEAR(is.bounds.w, was.bounds.w, 0.1);
+  rig_end(&r);
+}
+
+static void change(rig *r, const char *object, const char *key, const char *value) {
+  CHECK(spfx_doc_set(r->ses->store, ses_at(r->ses, id_of(object)), key, value));
+}
+
+TEST(turning_and_resizing_count_as_moved_and_a_picture_that_faces_the_camera_does_not) {
+  rig r;
+  rig_start(&r, "resized");
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  const ses_item fox = item_of(FOX);
+  const ses_place at_first = ses_place_of(r.ses, &fox);
+  change(&r, FOX, "transform.scale", "[2.0, 2.0, 1.0]");
+  const ses_place larger = ses_place_of(r.ses, &fox);
+  CHECK(!ses_same_place(&larger, &at_first));
+  change(&r, FOX, "transform.rotation", "[0.0, 0.0, 30.0]");
+  const ses_place turned = ses_place_of(r.ses, &fox);
+  CHECK(!ses_same_place(&turned, &larger));
+  change(&r, FOX, "sprite.mode", "\"world\"");
+  change(&r, FOX, "sprite.billboard", "\"facing\"");
+  look_from(&r, SPFX_VEC3(0, 4, 12), -25, 0);
+  const ses_place facing = ses_place_of(r.ses, &fox);
+  look_from(&r, SPFX_VEC3(12, 4, 0), -25, 90);
+  const ses_place aside = ses_place_of(r.ses, &fox);
+  CHECK(ses_same_place(&aside, &facing));
+  rig_end(&r);
+}
+
+TEST(a_picture_and_a_model_in_front_of_the_camera_are_moved_by_the_focus) {
+  rig r;
+  rig_start_with(&r, "in-front",
+                 "\n[entity." OAK "]\nname = \"Flat\"\n"
+                 "sprite.image = \"@" STONE " art/stone.png\"\ntransform.position = [0.0, 0.0, 0.0]\n"
+                 "\n[entity." ELM "]\nname = \"Model\"\n"
+                 "mesh.mesh = \"@" KNIGHT " models/knight.glb\"\ntransform.position = [0.0, 0.0, 6.0]\n");
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  look_from(&r, SPFX_VEC3(0, 0, 12), 0, 0);
+  select_only(&r, OAK);
+  select_also(&r, ELM);
+  const ses_item flat = item_of(OAK);
+  const spfx_rect view = r.ses->view.rect;
+  const ses_pose pose = ses_view_pose(r.ses), aside = ses_view_shifted(r.ses, NULL, pose, SPFX_VEC2(100, 0));
+  ses_measure was = {0}, is = {0};
+  CHECK(ses_view_measure(r.ses, &flat, &pose, view, view, &was));
+  CHECK(ses_view_measure(r.ses, &flat, &aside, view, view, &is));
+  CHECK_NEAR(is.bounds.x - was.bounds.x, 100, 1);
   rig_end(&r);
 }

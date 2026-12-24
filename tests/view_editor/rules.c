@@ -5,9 +5,11 @@
 
 sight see_at(desk *d, const ses_item *item, const ses_pose *pose) {
   sight s = {.free = look_free_pixels(d->look)};
-  ses_measure m;
-  if (!ses_view_measure(d->ses, item, pose, look_scene_pixels(d->look), s.free, &m) || m.area <= 0) return s;
-  return (sight){true, m.bounds, s.free, m.area, m.inside};
+  ses_measure m = {0};
+  s.placed = ses_view_measure(d->ses, item, pose, look_scene_pixels(d->look), s.free, &m) && m.area > 0;
+  s.behind = m.behind;
+  if (s.placed) s.bounds = m.bounds, s.area = m.area, s.inside = m.inside;
+  return s;
 }
 
 sight see(desk *d, const ses_item *item) {
@@ -142,4 +144,33 @@ anchor anchor_of(desk *d, const ses_item *item) {
   }
   a.sight = s;
   return a;
+}
+
+// ---- How sure the walk is ----
+
+tri band(float value, float low, float high, edge e, unsigned *why) {
+  if (value < low) return NO;
+  if (value > high) return YES;
+  *why |= 1u << e;
+  return MAYBE;
+}
+
+tri is_large(sight s, unsigned *why) {
+  if (!s.placed) return NO;
+  const tri huge = band(against_free(s), 1.8f, 2.2f, EDGE_LARGE, why);
+  const tri sparse = NOT(band(s.area / (s.bounds.w * s.bounds.h), 1.0f / 8, 1.0f / 4, EDGE_LARGE, why));
+  return BOTH(band(against_free(s), 0.98f, 1.02f, EDGE_FITS, why), ONE_OF(huge, sparse));
+}
+
+tri is_large_when_shown(desk *d, unsigned *why) {
+  const ses_pose now = ses_view_pose(d->ses);
+  const ses_pose shown = ses_view_framed(d->ses, NULL, now, look_free_pixels(d->look), false);
+  const sight there = see_at(d, NULL, &shown);
+  if (!is_deep(d) || (measured(there) >= 1.1f && !there.behind)) return is_large(there, why);
+  *why |= 1u << EDGE_LARGE;
+  return MAYBE;
+}
+
+bool has_sheet(desk *d) {
+  return d->look->way == LOOK_CANVAS && d->look->sides.sheet;
 }

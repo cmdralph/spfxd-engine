@@ -458,26 +458,34 @@ void look_scene(look *l, const spfx_ui_box *box) {
   spfx_ui_end(l->ui);
 }
 
-bool look_chosen_rect(look *l, spfx_rect *out) {
-  if (!ses_selection(l->ses, NULL, 0)) return false; // As it is now, not as it was when the build began.
-  float k = look_pixels_per_point(l);
-  size_t count = ses_view_shapes(l->ses, NULL, 0);
-  ses_outline_shape *shapes = look_keep(l, (count + 1) * sizeof(*shapes));
-  size_t got = ses_view_shapes(l->ses, shapes, count);
-  if (got < count) count = got;
-  bool any = false;
-  float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-  for (size_t i = 0; i < count; i++) {
-    if (!shapes[i].selected) continue;
-    spfx_rect b = shapes[i].bounds;
-    x0 = any ? fminf(x0, b.x) : b.x;
-    y0 = any ? fminf(y0, b.y) : b.y;
-    x1 = any ? fmaxf(x1, b.x + b.w) : b.x + b.w;
-    y1 = any ? fmaxf(y1, b.y + b.h) : b.y + b.h;
-    any = true;
+const spfx_rect *look_chosen_rects(look *l, size_t *count) {
+  *count = 0;
+  if (!ses_selection(l->ses, NULL, 0)) return NULL; // As it is now, not as it was when the build began.
+  const float k = look_pixels_per_point(l);
+  const size_t known = ses_view_shapes(l->ses, NULL, 0);
+  ses_outline_shape *shapes = look_keep(l, (known + 1) * sizeof(*shapes));
+  spfx_rect *out = look_keep(l, (known + 1) * sizeof(*out));
+  const size_t got = ses_view_shapes(l->ses, shapes, known);
+  for (size_t i = 0; i < known && i < got; i++) {
+    const spfx_rect b = shapes[i].bounds;
+    if (shapes[i].selected) out[(*count)++] = (spfx_rect){b.x / k, b.y / k, b.w / k, b.h / k};
   }
-  *out = (spfx_rect){x0 / k, y0 / k, (x1 - x0) / k, (y1 - y0) / k};
-  return any;
+  return out;
+}
+
+bool look_chosen_rect(look *l, spfx_rect *out) {
+  size_t count;
+  const spfx_rect *all = look_chosen_rects(l, &count);
+  if (!count) return false;
+  *out = all[0];
+  for (size_t i = 1; i < count; i++) {
+    const spfx_rect a = *out, b = all[i];
+    out->x = fminf(a.x, b.x);
+    out->y = fminf(a.y, b.y);
+    out->w = fmaxf(a.x + a.w, b.x + b.w) - out->x;
+    out->h = fmaxf(a.y + a.h, b.y + b.h) - out->y;
+  }
+  return true;
 }
 
 const ses_thing_shape *look_things(look *l, size_t *count) {

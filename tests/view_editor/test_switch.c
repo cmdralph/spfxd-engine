@@ -2,6 +2,7 @@
 // changes nothing.
 #include "look/canvas.h"
 #include "view_editor/switch.h"
+#include "view_editor/things.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -73,6 +74,26 @@ TEST(the_card_is_clear_of_its_thing_after_another_arrangement) {
 }
 
 // Another thing was brought close, so the hand that put the card there has the last word.
+// The two corners are nearer to them than the card likes, but nothing is hidden there.
+TEST(the_card_leaves_each_of_several_things_free_where_a_corner_is_free) {
+  static const char *const three[] = {"Fox", "Well", "High coin"};
+  for (int from = LOOK_BENCH; from < LOOK_WAYS; from++) {
+    desk d;
+    if (!desk_open_sized(&d, "card-corner", (look_way)from, 1280, 720)) return;
+    choose_both(&d, three, 3);
+    press(&d, LOOK_DO_FRAME);
+    press(&d, LOOK_DO_MODE);
+    switch_to(&d, LOOK_CANVAS);
+    const spfx_rect card = card_at(&d);
+    for (int i = 0; i < 3; i++) {
+      const spfx_rect r = on_screen(&d, three[i]);
+      if (card.x < r.x + r.w && r.x < card.x + card.w && card.y < r.y + r.h && r.y < card.y + card.h)
+        test_fail(__FILE__, __LINE__, "from %s: the card lies over %s", desk_way_names[from], three[i]);
+    }
+    desk_close(&d);
+  }
+}
+
 TEST(a_dragged_card_may_lie_over_what_nobody_brought_close) {
   desk d;
   if (!desk_open_sized(&d, "stays", LOOK_CANVAS, 900, 700)) return;
@@ -336,50 +357,19 @@ TEST(what_was_brought_close_is_so_in_every_arrangement) {
   desk_close(&d);
 }
 
-// ---- The sheet of a narrow window ----
-
-static void check_above_the_sheet(desk *d, const char *what) {
-  spfx_rect thing = {0}, pill = {0};
-  CHECK(look_chosen_rect(d->look, &thing) && desk_find(d, "pill", &pill));
-  if (thing.y < 0 || thing.y + thing.h > pill.y)
-    test_fail(__FILE__, __LINE__, "%s: it is at %.0f to %.0f, the pill at %.0f", what, (double)thing.y,
-              (double)(thing.y + thing.h), (double)pill.y);
-}
-
-// Chosen there, or chosen here and the view moved there since. The way back shows the old view.
-TEST(what_is_chosen_stands_above_the_sheet_after_a_switch) {
-  for (int before = 0; before < 2; before++)
-    for (int from = LOOK_BENCH; from < LOOK_WAYS; from++) {
+TEST(of_what_is_cut_off_a_little_no_more_is_lost_in_another_arrangement) {
+  for (int deep = 0; deep < 2; deep++)
+    for (int from = 0; from < LOOK_WAYS; from++) {
       desk d;
-      if (!desk_open_sized(&d, "sheet-switch", LOOK_CANVAS, 800, 700)) return;
-      if (before) desk_select(&d, "Fox");
+      if (!open_with(&d, "cut-a-little", deep, "Well")) return;
       switch_to(&d, (look_way)from);
-      if (before) {
-        spfx_rect s = d.look->scene;
-        desk_right_drag(&d, s.x + s.w / 2, s.y + 60, s.x + s.w / 2 + 10, s.y + 100);
-      } else {
-        desk_select(&d, "Fox");
-      }
-      desk_frames(&d, 30);
-      seen there = seen_now(&d);
-      switch_to(&d, LOOK_CANVAS);
-      check_above_the_sheet(&d, desk_way_names[from]);
-      seen here = seen_now(&d);
-      switch_to(&d, (look_way)from);
-      check_same_view(&d, &there, "the way back");
-      switch_to(&d, LOOK_CANVAS);
-      check_same_view(&d, &here, "Canvas again");
+      spfx_rect r = {0};
+      CHECK(whole_rect(&d, &r));
+      put_at_the_right(&d, -0.15f * r.w);
+      const float was = part_in_view(&d, NULL);
+      CHECK(was < 0.98f);
+      switch_to(&d, (look_way)((from + 1) % LOOK_WAYS));
+      check_in_view(&d, was - 0.01f, "in the next");
       desk_close(&d);
     }
-}
-
-TEST(a_view_that_a_hand_left_under_the_sheet_stays) {
-  desk d;
-  if (!desk_open_sized(&d, "sheet-left", LOOK_CANVAS, 800, 700)) return;
-  desk_select(&d, "Fox");
-  desk_settle(&d);
-  desk_right_drag(&d, 500, 60, 500, 260);
-  desk_frames(&d, 30);
-  check_round_trips(&d, "moved under the sheet");
-  desk_close(&d);
 }

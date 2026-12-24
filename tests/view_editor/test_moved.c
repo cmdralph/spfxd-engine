@@ -61,6 +61,60 @@ TEST(the_way_back_ends_when_the_list_moves_the_view_in_a_narrow_window) {
   }
 }
 
+// It looks long there, where it stands beside the camera, and is not.
+TEST(with_depth_a_model_chosen_during_a_game_is_shown_in_the_next_arrangement) {
+  static const char *const models[] = {"Gate", "Arch"};
+  for (int i = 0; i < 4; i++) {
+    desk d;
+    if (!open_with(&d, "during-deep", true, "Fox")) return;
+    desk_play(&d);
+    choose_in_list(&d, models[i % 2]);
+    desk_stop(&d);
+    switch_to(&d, i / 2 ? LOOK_PAGES : LOOK_BENCH);
+    check_in_view(&d, 0.95f, "changed after the stop");
+    desk_close(&d);
+  }
+}
+
+// A thing that is taken out of a group or put into another stays where it is, to the last bits of its
+// numbers.
+TEST(another_group_is_no_movement) {
+  static const char *const things[] = {"Well", "Arch", "Old tree", "Coins"};
+  for (int i = 0; i < 4; i++) {
+    desk d;
+    if (!open_with(&d, "out", false, things[i])) return;
+    ses_pose pose = ses_view_pose(d.ses);
+    pose.center.x += 200;
+    ses_view_set_pose(d.ses, pose);
+    desk_frames(&d, 4);
+    if (i < 2)
+      press(&d, LOOK_DO_OUT);
+    else if (i == 2)
+      CHECK(ses_move_item(d.ses, desk_item(&d, "Old tree"), desk_item(&d, "Well"), (ses_item){0}));
+    else // Within the group, to another place in the list.
+      CHECK(ses_move_item(d.ses, desk_item(&d, "High coin"), desk_item(&d, "Coins"), (ses_item){0}));
+    desk_frames(&d, 4);
+    switch_to(&d, LOOK_BENCH);
+    CHECK_NEAR(ses_view_pose(d.ses).center.x, pose.center.x, 0.01f);
+    desk_close(&d);
+  }
+}
+
+TEST(what_the_list_brings_into_a_lower_window_is_clear_of_the_bar) {
+  desk d;
+  if (!open_with(&d, "lower", false, "Fox")) return;
+  try_jump(&d, 4); // Its bar comes once something else is chosen.
+  desk_frames(&d, 40);
+  bring_middle(&d, "Signpost", 700, 1000);
+  d.look->wanted = desk_item(&d, "Signpost");
+  look_ask(d.look, LOOK_DO_CHOOSE, 0);
+  desk_resize(&d, 1440, 600); // Before the next frame.
+  desk_frames(&d, 60);
+  CHECK(desk_has(&d, "changes"));
+  CHECK(contained(see(&d, NULL), 1));
+  desk_close(&d);
+}
+
 // The Gate is behind the camera, so of the two only the Well is on the screen, and that has to be so
 // altogether.
 TEST(what_was_whole_comes_into_a_narrower_scene_beside_something_behind_the_camera) {

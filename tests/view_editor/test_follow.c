@@ -2,58 +2,11 @@
 // chosen, keeps its place and size between 2D and 3D, and is shown whole by F. Each of these went wrong once.
 #include "view_editor/rules.h"
 #include "view_editor/switch.h"
+#include "view_editor/things.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-
-// How much of a thing lies in the part of the scene that nothing covers, from 0 to 1.
-static float free_share(desk *d, const char *name) {
-  const ses_item item = desk_item(d, name);
-  const ses_pose pose = ses_view_pose(d->ses);
-  ses_measure m;
-  bool any =
-      ses_view_measure(d->ses, &item, &pose, look_scene_pixels(d->look), look_free_pixels(d->look), &m);
-  return any && m.area > 0 ? m.inside / m.area : 0;
-}
-
-// One hundredth is left for the rounding of outlines.
-static bool check_whole(desk *d, const char *name, const char *when) {
-  const float part = free_share(d, name);
-  if (part > 0.99f) return true;
-  test_fail(__FILE__, __LINE__, "%s, %s, %d x %d, %s: %.0f %% of %s is in view",
-            ses_view_get_mode(d->ses) == SES_VIEW_3D ? "3D" : "2D", desk_way_names[d->look->way], d->width,
-            d->height, when, (double)(100 * part), name);
-  return false;
-}
-
-// Where a thing is on the screen, in pixels, which are points here.
-static spfx_rect on_screen(desk *d, const char *name) {
-  const ses_item item = desk_item(d, name);
-  const ses_pose pose = ses_view_pose(d->ses);
-  const spfx_rect view = look_scene_pixels(d->look);
-  ses_measure m = {0};
-  CHECK(ses_view_measure(d->ses, &item, &pose, view, view, &m));
-  return m.bounds;
-}
-
-// The rule's "in view", 1 being enough: half of the thing, an eighth of the free part filled by it, or half
-// of what fits of something long. NULL: of what is chosen.
-static float in_view(desk *d, const char *name) {
-  ses_item item = {0};
-  if (name) item = desk_item(d, name);
-  const ses_pose pose = ses_view_pose(d->ses);
-  const spfx_rect free = look_free_pixels(d->look);
-  ses_measure m;
-  if (!ses_view_measure(d->ses, name ? &item : NULL, &pose, look_scene_pixels(d->look), free, &m)) return 0;
-  if (m.area <= 0) return 0;
-  const spfx_rect b = m.bounds;
-  const float w = fminf(b.x + b.w, free.x + free.w) - fmaxf(b.x, free.x);
-  const float h = fminf(b.y + b.h, free.y + free.h) - fmaxf(b.y, free.y);
-  const bool filled = w > 0 && h > 0 && m.inside >= w * h / 2;
-  const float along = filled ? 2 * w * h / (fminf(b.w, free.w) * fminf(b.h, free.h)) : 0;
-  return fmaxf(along, fmaxf(2 * m.inside / m.area, 8 * m.inside / (free.w * free.h)));
-}
 
 // Somebody's hand on the view, which every arrangement then goes by.
 static void put_view(desk *d, ses_pose pose) {
@@ -98,12 +51,6 @@ static void turn_to(desk *d, float yaw, float pitch) {
   ses_view_set_pose(d->ses, pose);
 }
 
-static void choose_both(desk *d, const char *const names[], int count) {
-  desk_select(d, names[0]);
-  for (int i = 1; i < count; i++) ses_select_item(d->ses, desk_item(d, names[i]), SES_SELECT_TOGGLE);
-  desk_frames(d, 4);
-}
-
 // Another arrangement, or in Canvas a panel that comes to stay.
 typedef enum elsewhere { IN_BENCH, IN_PAGES, BY_CARD, BY_OUTLINE } elsewhere;
 static const char *const elsewhere_names[] = {"Workbench", "Pages", "pinned card", "pinned outline"};
@@ -121,24 +68,33 @@ static void come_back(desk *d, elsewhere from) {
   if (from == BY_OUTLINE) press(d, LOOK_DO_PIN_OUTLINE);
 }
 
-static void click_under_the_fox(desk *d) {
-  const spfx_rect fox = on_screen(d, "Fox");
-  desk_click(d, fox.x + fox.w / 2, fox.y + fox.h + 25);
-  desk_frames(d, 40);
+// In a small Workbench so much of the piece is in view that it is what the view follows. Elsewhere it doesn't
+// fit, and comes in only so far that what stands on it is still there.
+TEST(soil_clicked_in_a_small_workbench_leaves_the_player_in_view_elsewhere) {
+  static const int widths[] = {800, 900, 1000};
+  for (int i = 0; i < 6; i++) {
+    desk d;
+    if (!desk_open_sized(&d, "soil-small", LOOK_BENCH, widths[i / 2], 700)) return;
+    click_under_the_fox(&d);
+    CHECK(!strncmp(desk_chosen(&d), "Grass", 5));
+    switch_to(&d, i % 2 ? LOOK_PAGES : LOOK_CANVAS);
+    check_whole(&d, "Fox", "soil clicked in the Workbench");
+    CHECK(measured(see(&d, NULL)) >= 1);
+    desk_close(&d);
+  }
 }
 
-// The sheet comes over both. Whoever clicked the soil wants to see it, but not nothing else.
-TEST(a_sheet_that_comes_over_the_soil_leaves_the_player_in_view) {
-  for (int deep = 0; deep < 2; deep++) {
+// By the name, too, in every size of the window. The list shows the soil, and not only soil.
+TEST(soil_chosen_in_the_list_leaves_the_player_in_view) {
+  static const int sizes[][2] = {{800, 700}, {880, 800}, {1200, 700}, {1440, 900}};
+  static const char *const soil[] = {"Ground", "Grass 3"};
+  for (int i = 0; i < 16; i++) {
     desk d;
-    if (!desk_open_sized(&d, "soil-sheet", LOOK_CANVAS, 800, 700)) return;
-    if (deep) press(&d, LOOK_DO_MODE);
-    CHECK(share_of(&d, "Fox") > 0.99f);
-    click_under_the_fox(&d);
-    CHECK(d.look->sides.sheet);
-    CHECK(!strncmp(desk_chosen(&d), "Grass", 5) || !strcmp(desk_chosen(&d), "Ground"));
-    CHECK(in_view(&d, NULL) > 0.1f);
-    check_whole(&d, "Fox", "a sheet over the soil");
+    if (!desk_open_sized(&d, "soil-list", LOOK_CANVAS, sizes[i / 4][0], sizes[i / 4][1])) return;
+    if (i & 1) press(&d, LOOK_DO_MODE);
+    choose_in_list(&d, soil[i / 2 % 2]);
+    check_whole(&d, "Fox", soil[i / 2 % 2]);
+    CHECK(measured(see(&d, NULL)) >= 1);
     desk_close(&d);
   }
 }
@@ -163,7 +119,7 @@ TEST(a_click_on_the_soil_does_not_take_the_player_out_of_view) {
         spfx_rect piece = {0};
         if (strncmp(desk_chosen(&d), "Grass", 5) || !whole_rect(&d, &piece)) continue;
         const spfx_rect free = look_free_pixels(d.look);
-        if ((piece.w <= free.w && piece.h <= free.h) || in_view(&d, NULL) >= 1) continue;
+        if ((piece.w <= free.w && piece.h <= free.h) || measured(see(&d, NULL)) >= 1) continue;
         if (free_share(&d, "Fox") <= 0.99f) continue;
         judged++;
         switch_to(&d, to);
@@ -347,10 +303,13 @@ TEST(depth_brings_the_camera_no_closer_to_chosen_models) {
     // Two models, once brought close by F and once seen from far, keep being in view as a whole.
     for (int far = 0; far < 2; far++) {
       start_over(&d, start, 10 * i + far + 1);
-      for (int k = 0; far && k < 3; k++) press(&d, LOOK_DO_FURTHER);
+      for (int k = 0; far && k < 12; k++) {
+        if (k >= 3 && free_share(&d, both[0]) > 0.99f && free_share(&d, both[1]) > 0.99f) break;
+        press(&d, LOOK_DO_FURTHER);
+      }
       choose_both(&d, both, 2);
       if (!far) press(&d, LOOK_DO_FRAME);
-      if (free_share(&d, both[0]) <= 0.99f || free_share(&d, both[1]) <= 0.99f) continue;
+      for (int k = 0; k < 2; k++) check_whole(&d, both[k], far ? "from far" : "F");
       press(&d, LOOK_DO_MODE);
       for (int k = 0; k < 2; k++) check_whole(&d, both[k], far ? "from far, then D" : "F, then D");
       press(&d, LOOK_DO_MODE);
@@ -429,7 +388,7 @@ TEST(with_nothing_chosen_a_model_in_the_middle_stays_there_when_the_view_loses_i
     char was[64], is[64];
     click_in_the_middle(&d, was, sizeof(was));
     // Something else may stand before it, or the player may be in view beside it.
-    if (strcmp(was, name) || in_view(&d, "Fox") >= 1) continue;
+    if (strcmp(was, name) || measured(see_named(&d, "Fox")) >= 1) continue;
     judged++;
     press(&d, LOOK_DO_MODE);
     const spfx_rect now = on_screen(&d, name), s = d.look->scene;
@@ -585,7 +544,7 @@ TEST(a_group_chosen_in_the_list_is_moved_to_at_the_same_distance) {
     pose.distance = i % 2 ? start.distance : 15;
     pose.yaw = yaws[i / 2];
     choose_from(&d, pose, "Gate", false);
-    CHECK(in_view(&d, NULL) >= 1);
+    CHECK(measured(see(&d, NULL)) >= 1);
   }
   desk_close(&d);
 }

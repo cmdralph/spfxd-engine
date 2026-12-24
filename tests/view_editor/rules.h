@@ -8,6 +8,7 @@
 
 typedef struct sight { // What the editor's camera shows of something, in pixels.
   bool placed;
+  bool behind; // Some of it is behind the camera, and in none of the numbers.
   spfx_rect bounds, free;
   float area, inside;
 } sight;
@@ -51,5 +52,33 @@ anchor anchor_at(desk *d, spfx_vec3 point, bool layer);
 spfx_vec2 centre_of(sight s);
 // The middle of a thing, as it is seen. What doesn't fit, or has pictures and models, has no one place.
 anchor anchor_of(desk *d, const ses_item *item);
+
+// ---- How sure the walk is (test_wander.c) ----
+
+typedef enum tri { NO, MAYBE, YES } tri;
+#define BOTH(a, b)   ((a) < (b) ? (a) : (b))
+#define ONE_OF(a, b) ((a) > (b) ? (a) : (b))
+#define NOT(a)       ((tri)(YES - (a)))
+typedef enum edge {
+  EDGE_IN_VIEW, // 45 to 55 % of it is in view, or as near to the other measures of enough.
+  EDGE_PARTLY,  // So little of it is in view that "partly" and "nothing" are one.
+  EDGE_FITS,    // Within 2 % of the size of the free part.
+  EDGE_LARGE,   // Near twice the free part, or its parts fill about an eighth to a quarter of its bounds.
+  EDGE_BY_LIST, // Choosing in a list chooses and moves the view in one, so neither came after the other.
+  EDGE_SLIDING, // A panel was still on its way, so there was no view that somebody left.
+  EDGE_SHEET,   // The sheet of a narrow window comes up over the scene, and the chosen may make way for it.
+  EDGE_APART,   // With depth a group of pictures and models may have room for the larger kind only.
+  EDGE_TWICE,   // Two changes at once, where the one between them may have needed more room.
+  EDGE_F_KEPT,  // Whether F's close view still counts after D and D, or after the thing was moved.
+  EDGE_CUT,     // It was cut before D: rule 3a moves what isn't whole "any more", the task what isn't whole.
+  EDGE_COUNT
+} edge;
+
+// YES above the band, NO below it. Within it nobody can tell, for this reason.
+tri band(float value, float low, float high, edge e, unsigned *why);
+tri is_large(sight s, unsigned *why); // Rule 1: more than twice as large as the free part, or mostly empty.
+// The same of what is out of view, which looks large beside the camera: as it is once it is shown.
+tri is_large_when_shown(desk *d, unsigned *why);
+bool has_sheet(desk *d); // Only Canvas has one, and the others don't say so.
 
 #endif

@@ -433,12 +433,16 @@ bool ses_body_shape(ses_session *ses, const ses_body *body, const ses_lens *lens
 typedef struct areas { // The sum of each picture's and model's. The box around a group may be far larger.
   spfx_rect part;
   float all, inside; // The second is what of it lies in `part`.
+  bool behind;       // Some of them are behind the camera.
 } areas;
 
 // `whole`: see shape_of(). NULL: only what lies in the view.
 static bool shape_and_area(ses_session *ses, const ses_body *body, const ses_lens *lens, areas *whole,
                            ses_outline_shape *out) {
-  if (!shape_of(ses, body, lens, whole != NULL, out)) return false;
+  if (!shape_of(ses, body, lens, whole != NULL, out)) {
+    if (whole) whole->behind = true;
+    return false;
+  }
   if (whole) {
     whole->all += ses_area(out, NULL);
     whole->inside += ses_area(out, &whole->part);
@@ -500,8 +504,10 @@ bool ses_measure_one(ses_session *ses, spfx_entity entity, const ses_lens *lens,
                      ses_measure *out) {
   ses_outline_shape shape;
   areas of = {.part = part};
-  if (!shape_with_all(ses, entity, lens, &of, &shape)) return false;
-  *out = (ses_measure){.bounds = shape.bounds, .area = of.all, .inside = of.inside};
+  const bool any = shape_with_all(ses, entity, lens, &of, &shape);
+  *out = (ses_measure){.behind = of.behind};
+  if (!any) return false;
+  *out = (ses_measure){.bounds = shape.bounds, .area = of.all, .inside = of.inside, .behind = of.behind};
   return true;
 }
 
@@ -559,35 +565,55 @@ void ses_bounds(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_
 
 // ---- What was moved ----
 
-static uint64_t mixed_in(uint64_t hash, const void *bytes, size_t size) { // FNV-1a.
-  for (size_t i = 0; i < size; i++) hash = (hash ^ ((const uint8_t *)bytes)[i]) * 0x100000001b3u;
-  return hash;
+typedef struct places { // Of what can be seen, and of lights, cameras and empty things.
+  ses_place seen, other;
+} places;
+
+static void add_place(ses_place *to, const ses_body *body) {
+  ses_box box = {0};
+  ses_box_add(&box, body);
+  if (!to->parts++) to->min = box.min, to->max = box.max;
+  to->min = SPFX_VEC3(spfx_min(to->min.x, box.min.x), spfx_min(to->min.y, box.min.y),
+                      spfx_min(to->min.z, box.min.z));
+  to->max = SPFX_VEC3(spfx_max(to->max.x, box.max.x), spfx_max(to->max.y, box.max.y),
+                      spfx_max(to->max.z, box.max.z));
+  const float one = 1 / (float)to->parts; // The mean so far moves by the new one's share.
+  to->middle = spfx_vec3_lerp(to->middle, body->centre, one);
+  for (int k = 0; k < 3; k++)
+    to->half[k] = spfx_vec3_lerp(to->half[k], k < body->axes ? body->half[k] : (spfx_vec3){0}, one);
 }
 
-static void add_places(ses_session *ses, spfx_entity entity, spfx_entity root, uint64_t *hash) {
+static void add_places(ses_session *ses, spfx_entity entity, spfx_entity root, places *to) {
   // Seen from the front, so that a picture that turns to the camera is no other one from elsewhere.
   static const ses_lens front = {.right = {1, 0, 0}, .up = {0, 1, 0}, .forward = {0, 0, -1}, .flat = true};
   ses_body body;
-  if (body_under(ses, ses->edit, entity, root, &front, &body)) {
-    *hash = mixed_in(*hash, &body.centre, sizeof(body.centre));
-    *hash = mixed_in(*hash, body.half, (size_t)body.axes * sizeof(body.half[0]));
-  }
+  if (body_under(ses, ses->edit, entity, root, &front, &body))
+    add_place(body.axes ? &to->seen : &to->other, &body);
   for (spfx_entity c = spfx_first_child(ses->edit, entity); c.id; c = spfx_next_sibling(ses->edit, c))
-    if (c.id != ses->view.camera.id) add_places(ses, c, root, hash);
+    if (c.id != ses->view.camera.id) add_places(ses, c, root, to);
 }
 
-uint64_t ses_place_key(ses_session *ses, const ses_item *item) {
+ses_place ses_place_of(ses_session *ses, const ses_item *item) {
   size_t count = 1;
   const ses_item *items = item ? item : ses_chosen(ses, &count);
-  uint64_t key = 0;
+  places all = {0};
   for (size_t i = 0; ses->edit && i < count; i++) {
     const spfx_entity entity = spfx_find_stable(ses->edit, ses_stable(ses, items[i].id));
-    if (!entity.id || ses_nowhere(ses, items[i])) continue;
-    uint64_t hash = 0xcbf29ce484222325u;
-    add_places(ses, entity, entity, &hash);
-    key += hash; // In whatever order they were chosen.
+    if (entity.id && !ses_nowhere(ses, items[i])) add_places(ses, entity, entity, &all);
   }
-  return key;
+  return all.seen.parts ? all.seen : all.other;
+}
+
+static bool same_point(spfx_vec3 a, spfx_vec3 b) {
+  const float far = spfx_max(spfx_max(fabsf(a.x), fabsf(a.y)), fabsf(a.z));
+  return spfx_vec3_distance(a, b) <= 1e-4f + 2e-6f * far;
+}
+
+bool ses_same_place(const ses_place *a, const ses_place *b) {
+  bool same = a->parts == b->parts && same_point(a->min, b->min) && same_point(a->max, b->max) &&
+              same_point(a->middle, b->middle);
+  for (int k = 0; k < 3; k++) same = same && same_point(a->half[k], b->half[k]);
+  return same;
 }
 
 static bool outline_of(ses_session *ses, ses_item item, bool selected, const ses_lens *lens,

@@ -1,8 +1,7 @@
 // Somebody who does this and that in no order, in 2D and with depth. After every step the editor comes to
 // rest, a change of the arrangement and back changes nothing, the card is clear of what was brought close,
 // and no step moves the view that isn't about the view.
-#include "look/canvas.h"
-#include "view_editor/walk.h"
+#include "view_editor/rules.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -40,7 +39,7 @@ static void choose(walk *w) {
   bool same = strcmp(desk_chosen(d), name) == 0;
   seen before = seen_now(d);
   desk_select(d, name);
-  bool stays = in_view(d) && !d->look->sides.sheet;
+  bool stays = in_view(d) && !has_sheet(d);
   desk_frames(d, 20);
   before.card = seen_now(d).card; // It has a place for each thing.
   if (stays) w->wrong |= !check_same_view(d, &before, w->steps);

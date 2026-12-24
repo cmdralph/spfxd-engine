@@ -11,25 +11,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef enum tri { NO, MAYBE, YES } tri;
-#define BOTH(a, b)   ((a) < (b) ? (a) : (b))
-#define ONE_OF(a, b) ((a) > (b) ? (a) : (b))
-#define NOT(a)       ((tri)(YES - (a)))
-typedef enum edge {
-  EDGE_IN_VIEW, // 45 to 55 % of it is in view, or as near to the other measures of enough.
-  EDGE_PARTLY,  // So little of it is in view that "partly" and "nothing" are one.
-  EDGE_FITS,    // Within 2 % of the size of the free part.
-  EDGE_LARGE,   // Near twice the free part, or its parts fill about an eighth to a quarter of its bounds.
-  EDGE_BY_LIST, // Choosing in a list chooses and moves the view in one, so neither came after the other.
-  EDGE_SLIDING, // A panel was still on its way, so there was no view that somebody left.
-  EDGE_SHEET,   // The sheet of a narrow window comes up over the scene, and the chosen may make way for it.
-  EDGE_APART,   // With depth a group of pictures and models may have room for the larger kind only.
-  EDGE_TWICE,   // Two changes at once, where the one between them may have needed more room.
-  EDGE_F_KEPT,  // Whether F's close view still counts after D and D, or after the thing was moved.
-  EDGE_LACKS,   // The view left there lacks what is followed now: rule 2c has it back, rule 2a doesn't.
-  EDGE_CUT,     // It was cut before D: rule 3a moves what isn't whole "any more", the task what isn't whole.
-  EDGE_COUNT
-} edge;
 enum { CHOSEN = 1, PLAYER = 2, NOBODY = 4, KEYS = LOOK_WAYS * 4 };
 
 typedef struct judged {
@@ -70,12 +51,6 @@ static void excuse(wander *v, unsigned why) {
   for (int i = 0; i < EDGE_COUNT; i++) v->excused[i] += (why >> i) & 1;
 }
 
-static tri band(float value, float low, float high, edge e, unsigned *why) {
-  if (value < low) return NO;
-  if (value > high) return YES;
-  *why |= 1u << e;
-  return MAYBE;
-}
 static tri since(const wander *v, int step, unsigned *why) {
   if (step > v->moved_at) return YES;
   if (step < v->moved_at || !step) return NO;
@@ -88,24 +63,24 @@ static judged followed(wander *v, bool arrangement) {
   desk *d = &v->w.d;
   judged j = {0};
   const sight fox = see_named(d, "Fox"), chosen = see(d, NULL);
-  tri in_view = NO, large = NO, fresh = NO, some = NO, fetched = NO;
-  if (chosen.placed) {
+  tri in_view = NO, large = NO, fresh = NO, some = NO, fetched = NO, large_there = NO;
+  if (chosen.placed || chosen.behind) {
     in_view = band(measured(chosen), 0.9f, 1.1f, EDGE_IN_VIEW, &j.why);
-    const float fill = chosen.area / (chosen.bounds.w * chosen.bounds.h);
-    const tri huge = band(against_free(chosen), 1.8f, 2.2f, EDGE_LARGE, &j.why);
-    const tri sparse = NOT(band(fill, 1.0f / 8, 1.0f / 4, EDGE_LARGE, &j.why));
-    large = BOTH(band(against_free(chosen), 0.98f, 1.02f, EDGE_FITS, &j.why), ONE_OF(huge, sparse));
+    large = is_large(chosen, &j.why);
     fresh = since(v, v->chosen_at, &j.why);
-    some = band(chosen.inside / chosen.area, 1e-6f, 0.02f, EDGE_PARTLY, &j.why);
-    fetched = arrangement ? BOTH(fresh, NOT(some)) : NO;          // Rule 1b, but for the size.
-    const tri first = BOTH(NOT(large), ONE_OF(in_view, fetched)); // Rules 1a and 1b.
+    const float trace =
+        fmaxf(50 * chosen.inside / chosen.area, 1000 * chosen.inside / (chosen.free.w * chosen.free.h));
+    some = chosen.placed ? band(trace, 0.5f, 2, EDGE_PARTLY, &j.why) : NO;
+    fetched = arrangement ? BOTH(fresh, NOT(some)) : NO; // Rule 1b, but for the size.
+    if (fetched != NO) large_there = is_large_when_shown(d, &j.why);
+    const tri first = ONE_OF(BOTH(NOT(large), in_view), BOTH(NOT(large_there), fetched)); // Rules 1a and 1b.
     if (first != NO) j.who |= CHOSEN;
     if (first == YES) return j;
   }
   const tri player = band(measured(fox), 0.9f, 1.1f, EDGE_IN_VIEW, &j.why); // Rule 1c.
   if (player != NO) j.who |= PLAYER;
   if (player == YES) return j;
-  const tri last = ONE_OF(BOTH(fresh, some), BOTH(large, ONE_OF(in_view, fetched))); // Rule 1d.
+  const tri last = ONE_OF(BOTH(fresh, some), ONE_OF(BOTH(large, in_view), fetched)); // Rule 1d.
   if (last != NO) j.who |= CHOSEN;
   if (last != YES) j.who |= NOBODY;
   return j;
@@ -157,7 +132,7 @@ static void check_unmoved(wander *v, const ses_lens *before, const char *what) {
     excuse(v, 1u << EDGE_SLIDING);
     v->home = v->sized = 0;
     for (int i = 0; i < KEYS; i++) v->left[i].known = BOTH(v->left[i].known, MAYBE);
-  } else if (v->w.d.look->sides.sheet) {
+  } else if (has_sheet(&v->w.d)) {
     excuse(v, 1u << EDGE_SHEET);
     v->home = v->sized = stretch(&v->w.d); // It is a new view, but F and D still count.
     v->arrived = false;
@@ -243,7 +218,7 @@ static void choose_in_the_list(wander *v, const char *name) {
   for (int i = 0; (!moved || v->sliding) && i < KEYS; i++)
     v->left[i].known = BOTH(v->left[i].known, MAYBE), v->left[i].why = EDGE_BY_LIST;
   // From under the sheet it comes out by itself, and D still leads back.
-  const bool sheet = d->look->sides.sheet && seen_before >= 0.9f;
+  const bool sheet = has_sheet(d) && seen_before >= 0.9f;
   v->turned.known = BOTH(sheet ? turned : v->turned.known, MAYBE);
   v->moved_at = v->step;
   v->chosen = 0;
@@ -260,7 +235,7 @@ static void choose_in_the_list(wander *v, const char *name) {
   else if (part < 0.9f)
     FAIL(v, "%s: rule 5: chosen, and %.0f %% of enough of it is in view", v->w.steps, (double)(100 * part));
   if (!moved) return;
-  if (seen_before >= 1.1f && (d->look->sides.sheet || v->sliding))
+  if (seen_before >= 1.1f && (has_sheet(d) || v->sliding))
     excuse(v, 1u << (v->sliding ? EDGE_SLIDING : EDGE_SHEET));
   else if (seen_before >= 1.1f)
     FAIL(v, "%s: rule 5: it was in view, and the view moved", v->w.steps);
@@ -434,7 +409,10 @@ static void arrive(wander *v, const place *from, bool twice) {
     const bool again = p->chosen == v->chosen && same_box(&box, &p->box);
     const bool for_chosen = v->chosen_at > p->step && !again, for_fox = v->fox_at > p->step;
     if (same_lens(&p->lens, &now)) { // Only what happened since then has a claim on it.
-      if (!verdict(v, from->who, chosen_there || !for_chosen, fox_there || !for_fox))
+      if (verdict(v, from->who, chosen_there || !for_chosen, fox_there || !for_fox)) return;
+      if (twice)
+        excuse(v, 1u << EDGE_TWICE);
+      else
         FAIL(v, "%s: rule 2a: taken back as it was left, without what is followed now", v->w.steps);
       return;
     }
@@ -442,11 +420,15 @@ static void arrive(wander *v, const place *from, bool twice) {
       const ses_item item = desk_item(d, "Fox");
       const sight then = see_at(d, about_chosen ? NULL : &item, &p->pose);
       const bool same_room = fabsf(p->low - look_free_pixels(l).h) < 1;
-      if (p->known == YES && (same_room ? measured(then) >= 1 : whole(then))) {
+      if (p->known == YES && !twice && (same_room ? measured(then) >= 1 : whole(then))) {
         FAIL(v, "%s: rule 2c: not the view that was left there", v->w.steps);
         return;
       }
-      excuse(v, 1u << (p->known == YES ? EDGE_LACKS : p->why));
+      if (p->known == YES && same_room) {
+        FAIL(v, "%s: rule 2c: the view that was left there lacks what is followed now", v->w.steps);
+        return;
+      }
+      excuse(v, 1u << (p->known == YES ? EDGE_SHEET : p->why));
     }
   }
   if (!verdict(v, from->who, chosen_there, fox_there) && twice) {
@@ -478,6 +460,7 @@ static void arrive(wander *v, const place *from, bool twice) {
     const float most_grown = after / least; // Any of them may be the one that it had no room in.
     const ses_item player = desk_item(d, "Fox");
     if (about_chosen && needed_the_room(d, NULL, most_grown)) {
+      if (is_apart(d)) excuse(v, 1u << EDGE_APART);
       v->found = stretch(d); // It may have come into view by that, and then the others go by this view.
       return;
     }
@@ -589,7 +572,10 @@ static void turn(wander *v) {
   const spfx_vec2 middle = {scene.x + scene.w / 2, scene.y + scene.h / 2};
   const bool open = free.w == scene.w && free.h == scene.h;
   spfx_vec3 point = {0};
+  const float slop = d->ses->view.feel.pick_slop;
+  d->ses->view.feel.pick_slop = 0; // A pointer may be a little beside a thing, and the middle may not.
   const spfx_entity hit = open ? ses_pick(d->ses, middle, &point) : (spfx_entity){0};
+  d->ses->view.feel.pick_slop = slop;
   ses_box box = {0};
   const ses_lens lens_of_hit = lens_to_be(d);
   ses_bounds(d->ses, hit, &lens_of_hit, &box);
@@ -622,9 +608,12 @@ static void turn(wander *v) {
     ses_pose old = last.pose;
     old.zoom *= l->scene.w / last.width;
     const sight chosen_then = see_at(d, NULL, &old), fox_then = see_at(d, &player, &old);
+    const bool sheet = has_sheet(d) && d->look->chosen_count &&
+                       l->scene.h - look_free_pixels(l).h > last.height - last.low + 1;
     const bool lacks =
-        (v->chosen_at > last.step && (!shows_as_much(chosen_then, had) || measured(chosen_then) < 1)) ||
-        (v->fox_at > last.step && (!shows_as_much(fox_then, fox.sight) || measured(fox_then) < 1));
+        ((sheet || v->chosen_at > last.step) &&
+         (!shows_as_much(chosen_then, had) || measured(chosen_then) < 1)) ||
+        ((sheet || v->fox_at > last.step) && (!shows_as_much(fox_then, fox.sight) || measured(fox_then) < 1));
     const float grown = is / clamped(d, last.stretch);
     if (!sized && grown > 1 &&
         (((who.who & CHOSEN) && needed_the_room(d, NULL, grown)) ||
@@ -689,7 +678,7 @@ static void another_size(wander *v) {
   desk_resize(d, size[0], size[1]);
   desk_frames(d, 30);
   const ses_pose is = ses_view_pose(d->ses);
-  if (d->look->sides.sheet && memcmp(&was, &is, sizeof(was)) != 0) { // The sheet that came moved the view.
+  if (has_sheet(d) && memcmp(&was, &is, sizeof(was)) != 0) { // The sheet that came moved the view.
     for (int i = 0; i < KEYS; i++)
       if (v->left[i].known == YES) v->left[i].known = MAYBE, v->left[i].why = EDGE_SHEET;
   }

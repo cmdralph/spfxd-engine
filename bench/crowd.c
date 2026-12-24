@@ -95,7 +95,7 @@ int main(void) {
     seen +=
         ses_view_measure(ses, NULL, &pose, (spfx_rect){0, 0, 1440, 900}, (spfx_rect){0, 0, 900, 900}, &where);
     double measured = bench_ms();
-    seen += ses_place_key(ses, NULL) != 0;
+    seen += ses_place_of(ses, NULL).parts;
     double end = bench_ms();
     bench_add(&fields, middle - start);
     bench_add(&shapes, after - middle);

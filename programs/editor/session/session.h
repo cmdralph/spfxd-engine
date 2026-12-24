@@ -374,6 +374,7 @@ typedef struct ses_measure { // In window pixels, also of what lies outside the 
   float area;   // Of what is seen of it, each picture and model by itself. That is far less than the bounds
                 // if one reaches behind the camera.
   float inside; // How much of that lies in the part of the view asked about.
+  bool behind;  // Some of it is behind the camera, and in none of the numbers above.
 } ses_measure;
 
 // Where all of a thing would be if the editor's camera stood at `pose` and the view at `view`, and how much
@@ -381,9 +382,18 @@ typedef struct ses_measure { // In window pixels, also of what lies outside the 
 // only what is everywhere or behind the camera.
 bool ses_view_measure(ses_session *ses, const ses_item *item, const ses_pose *pose, spfx_rect view,
                       spfx_rect part, ses_measure *out);
-// A number for the place and size that a thing, or the selection, has in the scene, wherever the camera is:
-// it changes when any of it is moved, turned or gets another size. 0 if there is no such thing.
-uint64_t ses_place_key(ses_session *ses, const ses_item *item);
+// Where a thing, or the selection, is in the scene, wherever the camera is: what is to be seen of it, or a
+// light or camera by its middle. Zeroed if there is no such thing.
+typedef struct ses_place {
+  uint32_t parts; // Pictures and models.
+  spfx_vec3 min, max, middle;
+  spfx_vec3 half[3]; // The mean of their sides, so that turning them counts.
+} ses_place;
+
+ses_place ses_place_of(ses_session *ses, const ses_item *item);
+// False if it was moved, turned or got another size: by a tenth of a millimetre at its ends, or as the mean
+// of all its parts. The last digits change with the group that something is in, and tell nothing.
+bool ses_same_place(const ses_place *a, const ses_place *b);
 // The pose that shows a thing, or the selection, this many pixels further right and down, neither turned nor
 // zoomed. The same pose if there is no such thing.
 ses_pose ses_view_shifted(ses_session *ses, const ses_item *item, ses_pose pose, spfx_vec2 pixels);

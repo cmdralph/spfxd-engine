@@ -298,9 +298,9 @@ typedef struct look_view { // What an arrangement shows of the scene. Zeroed: no
   look_way way;
   uint8_t place; // The arrangement with the panels it has at its sides, 0 to LOOK_PLACES - 1.
   spfx_id scene;
-  uint64_t chosen; // look_chosen_key,
-  uint64_t thing;  // and the place that all of that had (ses_place_key), to tell whether it was moved since.
-  uint64_t player; // The same of the one who is played.
+  uint64_t chosen;  // look_chosen_key.
+  ses_place thing;  // Where all of that was, to tell whether it was moved since,
+  ses_place player; // and the one who is played.
 } look_view;
 
 typedef struct look_showed { // What was chosen in a list has been brought into view:
@@ -314,6 +314,14 @@ typedef struct look_slide { // While panels come and go at the sides, the view g
   look_view from, to;
   uint64_t chosen; // With what the end was worked out.
 } look_slide;
+
+typedef struct look_room { // What the scene is as wide as it is by.
+  look_way way;
+  float width; // Once no panel slides any more.
+  float side[2];
+  bool pinned[2]; // The outline and the card, by somebody. A narrow window has neither all the same.
+  bool by_hand;   // Somebody has just changed these, and the panel is still on its way.
+} look_room;
 
 struct look {
   ses_session *ses;
@@ -334,6 +342,7 @@ struct look {
   look_view views[LOOK_PLACES]; // What each place showed last, until somebody moves the view.
   float scale;                  // Of the screen, by which all of these measure.
   look_slide slide;
+  look_room room; // In the last frame.
   look_showed showed;
   look_view unturned; // The one before the last change between flat and depth, until it is moved.
   bool refit;         // The arrangement changed, and the view has yet to follow.

@@ -38,14 +38,15 @@ static void divide(look *l) {
   s->wide = (float)window.width / l->zoom;
   s->high = (float)window.height / l->zoom;
   s->sheet = s->wide < SIDES_FROM;
-  s->right = s->left = 0;
+  s->right = s->left = 0; // Whole points, where a slide ends, too.
   if (!s->sheet && l->card_pinned)
-    s->right = canvas_clamp(wanted(l, 1, CANVAS_CARD_W), CARD_LEAST, fminf(CARD_MOST, s->wide - SCENE_LEAST));
+    s->right = floorf(
+        canvas_clamp(wanted(l, 1, CANVAS_CARD_W), CARD_LEAST, fminf(CARD_MOST, s->wide - SCENE_LEAST)));
   // The card is what the work is about, so it is the outline that waits where both would be too much.
   float left = s->wide - s->right - SCENE_LEAST;
   s->no_room = left < OUTLINE_LEAST;
   if (!s->sheet && l->outline_pinned && !s->no_room)
-    s->left = canvas_clamp(wanted(l, 0, CANVAS_OUTLINE_W), OUTLINE_LEAST, fminf(OUTLINE_MOST, left));
+    s->left = floorf(canvas_clamp(wanted(l, 0, CANVAS_OUTLINE_W), OUTLINE_LEAST, fminf(OUTLINE_MOST, left)));
   // It makes room for the card at once, before that begins to slide.
   if (s->left != before.left && s->right != before.right && s->wide == before.wide) l->refit = true;
   s->left_now = slid(l, 0, s->left);

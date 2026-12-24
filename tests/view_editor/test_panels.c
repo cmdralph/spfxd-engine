@@ -361,3 +361,108 @@ TEST(the_screen_is_built_once_a_frame_while_a_panel_goes) {
   CHECK(d.look->builds - before <= 2 * 8);
   desk_close(&d);
 }
+
+// The edge of a panel may be let go between two points. The slide has an end all the same, and what is asked
+// for next isn't stopped after its first step.
+TEST(a_panel_of_half_a_point_does_not_keep_the_view_from_moving) {
+  static const float scales[] = {1.25f, 2};
+  for (int i = 0; i < 4; i++) {
+    desk d;
+    if (!desk_open_scaled(&d, "half", LOOK_CANVAS, 1440, 900, scales[i / 2])) return;
+    desk_select(&d, "Fox");
+    press(&d, i % 2 ? LOOK_DO_PIN_CARD : LOOK_DO_PIN_OUTLINE);
+    d.look->side[LOOK_CANVAS][i % 2] = 339.5f; // As a hand leaves it there.
+    spfx_ui_invalidate(d.look->ui, d.look->screen);
+    desk_frames(&d, 40);
+    CHECK(!d.look->slide.on && !d.look->sides.sliding);
+    const ses_pose close =
+        ses_view_framed(d.ses, NULL, ses_view_pose(d.ses), look_close_pixels(d.look), true);
+    press(&d, LOOK_DO_FRAME);
+    CHECK_NEAR(ses_view_zoom(d.ses), close.zoom, close.zoom * 1e-3f);
+    desk_close(&d);
+  }
+}
+
+TEST(a_step_closer_right_after_f_goes_on_from_where_f_leads) {
+  for (int deep = 0; deep < 2; deep++) {
+    desk d;
+    if (!open_with(&d, "after-f", deep, "Well")) return;
+    look_ask(d.look, LOOK_DO_FRAME, 0);
+    spfx_ui_invalidate(d.look->ui, d.look->screen);
+    desk_frames(&d, 3);
+    CHECK(ses_busy(d.ses)); // It is still on its way.
+    const ses_pose to = ses_view_pose(d.ses);
+    press(&d, LOOK_DO_FURTHER);
+    const ses_pose is = ses_view_pose(d.ses);
+    CHECK(deep ? is.distance > to.distance : is.zoom < to.zoom);
+    CHECK_NEAR(deep ? is.focus.x : is.center.x, deep ? to.focus.x : to.center.x, 0.01f);
+    check_in_view(&d, 0.99f, "further away than F");
+    desk_close(&d);
+  }
+}
+
+TEST(what_is_chosen_in_a_list_while_a_panel_slides_stays_in_view_with_depth) {
+  for (int wait = 1; wait < 8; wait++) {
+    desk d;
+    if (!open_with(&d, "list-slide", false, "Fox")) return;
+    look_ask(d.look, LOOK_DO_PIN_CARD, 0);
+    spfx_ui_invalidate(d.look->ui, d.look->screen);
+    desk_frames(&d, 3);
+    CHECK(d.look->slide.on);
+    d.look->wanted = desk_item(&d, "Gate");
+    look_ask(d.look, LOOK_DO_CHOOSE, 0);
+    spfx_ui_invalidate(d.look->ui, d.look->screen);
+    desk_frames(&d, wait);
+    press(&d, LOOK_DO_MODE);
+    desk_frames(&d, 30);
+    CHECK_STR(desk_chosen(&d), "Gate");
+    check_in_view(&d, 0.5f, "chosen while a panel came, then D");
+    desk_close(&d);
+  }
+}
+
+// As the system reports it while a hand drags the corner: a new size in every frame.
+static void drag_window(desk *d, int from, int to, int step) {
+  for (int w = from; step > 0 ? w <= to : w >= to; w += step) {
+    spfx_window_info *info = &d->app->window.info;
+    info->width = info->pixel_width = d->width = w;
+    app_ui_resize(d->app);
+    d->app->stale = true;
+    desk_frames(d, 1);
+  }
+  desk_frames(d, 40);
+}
+
+TEST(a_window_dragged_narrow_and_wide_again_shows_the_same_stretch) {
+  static const int steps[] = {20, 85, 680};
+  for (int i = 0; i < 12; i++) {
+    desk d;
+    if (!open_with(&d, "narrow-wide", false, i & 1 ? "Well" : "Fox")) return;
+    press(&d, i & 2 ? LOOK_DO_PIN_OUTLINE : LOOK_DO_PIN_CARD);
+    desk_frames(&d, 40);
+    const float across = d.look->scene.w / ses_view_zoom(d.ses);
+    for (int round = 0; round < 3; round++) {
+      drag_window(&d, 1440, 760, -steps[i / 4]);
+      drag_window(&d, 760, 1440, steps[i / 4]);
+      CHECK_NEAR(d.look->scene.w / ses_view_zoom(d.ses), across, across * 1e-3f);
+    }
+    desk_close(&d);
+  }
+}
+
+// The second panel is asked for while the first is still on its way, or the first is let go again.
+TEST(panels_that_come_and_go_at_once_leave_the_same_stretch) {
+  for (int i = 0; i < 12; i++) {
+    desk d;
+    if (!open_with(&d, "both-panels", false, "Fox")) return;
+    desk_frames(&d, 40);
+    const float across = d.look->scene.w / ses_view_zoom(d.ses);
+    look_ask(d.look, LOOK_DO_PIN_CARD, 0);
+    spfx_ui_invalidate(d.look->ui, d.look->screen);
+    desk_frames(&d, 1 + i / 2);
+    press(&d, i & 1 ? LOOK_DO_PIN_CARD : LOOK_DO_PIN_OUTLINE);
+    desk_frames(&d, 40);
+    CHECK_NEAR(d.look->scene.w / ses_view_zoom(d.ses), across, across * 1e-3f);
+    desk_close(&d);
+  }
+}

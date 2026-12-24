@@ -1,6 +1,6 @@
 # Handoff
 
-State of 23 December 2026, with the scene screen finished in all three arrangements. What each part can do is in
+State of 24 December 2026, with the scene screen finished in all three arrangements. What each part can do is in
 `docs/progress.md`, the goals are in `docs/plan.md`, the rules in `CLAUDE.md` and `docs/architecture.md`. This file
 only says where to go on.
 
@@ -57,6 +57,8 @@ scrolled.
 
 * `./dev test` builds only the tests it runs. The tests of the editor see private headers that the editor's own
   program doesn't, so build `program_editor` too after changing `programs/editor`.
+* The view follows one thing, and one function decides which (`followed_in` in `programs/editor/look/view.c`). `need`
+  says what has to hold of a new view, `nearest` finds one. Change those rather than add a case.
 * The limit for a test program is 60 seconds, and GitHub's machines draw without a graphics card, 30 ms a picture.
   Editor tests draw every tenth frame for that reason. Split a program rather than raise the limit.
 * Tests wait by the clock, never by counting updates, and never measure speed. That belongs in `bench/`.

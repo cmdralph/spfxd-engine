@@ -1,0 +1,126 @@
+// The sheet of a narrow window comes up over the scene. What is chosen stands above it, and the view that was
+// there before gives way where the sheet lies over it.
+#include "look/canvas.h"
+#include "view_editor/rules.h"
+#include "view_editor/switch.h"
+#include "view_editor/things.h"
+
+#include <string.h>
+
+static void check_above_the_sheet(desk *d, const char *what) {
+  spfx_rect thing = {0}, pill = {0};
+  CHECK(look_chosen_rect(d->look, &thing) && desk_find(d, "pill", &pill));
+  if (thing.y < 0 || thing.y + thing.h > pill.y)
+    test_fail(__FILE__, __LINE__, "%s: it is at %.0f to %.0f, the pill at %.0f", what, (double)thing.y,
+              (double)(thing.y + thing.h), (double)pill.y);
+}
+
+// Chosen there, or chosen here and the view moved there since. The way back shows the old view.
+TEST(what_is_chosen_stands_above_the_sheet_after_a_switch) {
+  for (int before = 0; before < 2; before++)
+    for (int from = LOOK_BENCH; from < LOOK_WAYS; from++) {
+      desk d;
+      if (!desk_open_sized(&d, "sheet-switch", LOOK_CANVAS, 800, 700)) return;
+      if (before) desk_select(&d, "Fox");
+      switch_to(&d, (look_way)from);
+      if (before) {
+        spfx_rect s = d.look->scene;
+        desk_right_drag(&d, s.x + s.w / 2, s.y + 60, s.x + s.w / 2 + 10, s.y + 100);
+      } else {
+        desk_select(&d, "Fox");
+      }
+      desk_frames(&d, 30);
+      seen there = seen_now(&d);
+      switch_to(&d, LOOK_CANVAS);
+      check_above_the_sheet(&d, desk_way_names[from]);
+      seen here = seen_now(&d);
+      switch_to(&d, (look_way)from);
+      check_same_view(&d, &there, "the way back");
+      switch_to(&d, LOOK_CANVAS);
+      check_same_view(&d, &here, "Canvas again");
+      desk_close(&d);
+    }
+}
+
+TEST(a_view_that_a_hand_left_under_the_sheet_stays) {
+  desk d;
+  if (!desk_open_sized(&d, "sheet-left", LOOK_CANVAS, 800, 700)) return;
+  desk_select(&d, "Fox");
+  desk_settle(&d);
+  desk_right_drag(&d, 500, 60, 500, 260);
+  desk_frames(&d, 30);
+  check_round_trips(&d, "moved under the sheet");
+  desk_close(&d);
+}
+
+// The sheet comes over both. Whoever clicked the soil wants to see it, but not nothing else.
+TEST(a_sheet_that_comes_over_the_soil_leaves_the_player_in_view) {
+  for (int deep = 0; deep < 2; deep++) {
+    desk d;
+    if (!desk_open_sized(&d, "soil-sheet", LOOK_CANVAS, 800, 700)) return;
+    if (deep) press(&d, LOOK_DO_MODE);
+    CHECK(share_of(&d, "Fox") > 0.99f);
+    click_under_the_fox(&d);
+    CHECK(d.look->sides.sheet);
+    CHECK(!strncmp(desk_chosen(&d), "Grass", 5) || !strcmp(desk_chosen(&d), "Ground"));
+    CHECK(measured(see(&d, NULL)) > 0.1f);
+    check_whole(&d, "Fox", "a sheet over the soil");
+    desk_close(&d);
+  }
+}
+
+// Chosen while only the header was there, it comes out when the sheet opens. The view from before is too low
+// now.
+TEST(the_way_back_from_another_depth_stays_above_a_sheet_that_opened_since) {
+  for (int deep = 0; deep < 2; deep++) {
+    desk d;
+    if (!desk_open_sized(&d, "sheet-turn", LOOK_CANVAS, 800, 700)) return;
+    if (deep) press(&d, LOOK_DO_MODE);
+    desk_select(&d, "Well");
+    desk_press(&d, "card/head/fold");
+    desk_select(&d, "Fox");
+    spfx_rect fox = {0};
+    CHECK(whole_rect(&d, &fox));
+    const spfx_vec2 by = {400 - fox.x - fox.w / 2, 500 - fox.y - fox.h / 2};
+    ses_view_set_pose(d.ses, ses_view_shifted(d.ses, NULL, ses_view_pose(d.ses), by));
+    desk_frames(&d, 4);
+    press(&d, LOOK_DO_MODE);
+    desk_press(&d, "card/head/fold");
+    desk_settle(&d);
+    check_above_the_sheet(&d, "the sheet opened");
+    press(&d, LOOK_DO_MODE);
+    check_above_the_sheet(&d, deep ? "back in 3D" : "back in 2D");
+    desk_close(&d);
+  }
+}
+
+TEST(the_way_back_goes_on_when_the_sheet_lifts_something) {
+  desk d;
+  if (!desk_open_sized(&d, "lifted", LOOK_CANVAS, 800, 700)) return;
+  desk_do(&d, LOOK_DO_NOTHING);
+  desk_frames(&d, 40);
+  const seen before = seen_now(&d);
+  press(&d, LOOK_DO_MODE);
+  desk_select(&d, "Fox"); // The sheet comes.
+  desk_frames(&d, 40);
+  press(&d, LOOK_DO_NOTHING);
+  press(&d, LOOK_DO_MODE);
+  check_same_view(&d, &before, "D again");
+  desk_close(&d);
+}
+
+TEST(what_was_cut_off_at_the_side_stands_above_the_sheet_as_a_whole) {
+  static const float cut[] = {0.3f, 0.8f};
+  for (int i = 0; i < 2; i++) {
+    desk d;
+    if (!desk_open_sized(&d, "sheet-cut", LOOK_PAGES, 800, 700)) return;
+    desk_select(&d, "Well");
+    spfx_rect r = {0};
+    CHECK(whole_rect(&d, &r));
+    put_at_the_right(&d, -cut[i] * r.w);
+    switch_to(&d, LOOK_CANVAS);
+    check_in_view(&d, 0.99f, "above the sheet");
+    check_above_the_sheet(&d, "cut off at the side");
+    desk_close(&d);
+  }
+}

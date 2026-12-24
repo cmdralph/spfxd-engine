@@ -58,6 +58,16 @@ static float room_to(spfx_vec2 at, spfx_rect thing, float high, float foot) {
   return room >= fminf(LEAST, high) ? room : 0;
 }
 
+// Whether a card at this place would lie over any of the things it is about, or closer to one than `room`.
+static bool lies_over(look *l, spfx_rect card, float room) {
+  size_t count;
+  const spfx_rect *things = look_chosen_rects(l, &count);
+  card.x += canvas_room(l).x;
+  for (size_t i = 0; i < count; i++)
+    if (touches(card, things[i], room)) return true;
+  return false;
+}
+
 static bool chosen_rect(look *l, spfx_rect *out) { // In the room between the pinned panels.
   if (!look_chosen_rect(l, out)) return false;
   out->x -= canvas_room(l).x;
@@ -105,7 +115,7 @@ static void place(look *l, uint64_t now, spfx_vec2 size) {
     if (low && most > 0) places[i].y = foot - lower;
     spfx_rect there = {places[i].x, places[i].y, CANVAS_CARD_W, lower};
     float cost = hidden_by(l, there, things, known) + 2 * (high - lower) / high;
-    if (seen && touches(there, thing, CLEAR)) cost += 1000;
+    if (seen && lies_over(l, there, CLEAR)) cost += lies_over(l, there, 0) ? 1000 : 100;
     if (low) cost += 0.3f; // The eye looks for it at the top.
     float strip = fminf(fminf(places[i].x - CANVAS_MARGIN, right - places[i].x) / OWN, 1);
     cost += 5 * strip * (1 - strip);
@@ -128,12 +138,19 @@ static spfx_vec2 in_view(const look *l, spfx_vec2 at) {
                      canvas_clamp(at.y, edge, fmaxf(room.h - l->card_size.y - foot, edge))};
 }
 
-// Whether what is chosen fits into this width once it is as small as the view gets.
-static bool gets_as_narrow(look *l, float pixels) {
+// Whether what is chosen fits into this part of the view once it is as small as it gets there.
+static bool gets_as_narrow(look *l, spfx_rect part) {
   spfx_rect thing;
-  if (ses_view_get_mode(l->ses) != SES_VIEW_2D || !look_chosen_rect(l, &thing)) return true;
+  if (ses_view_get_mode(l->ses) ==
+      SES_VIEW_3D) { // Pictures and models get no closer together from further away.
+    const ses_pose close = ses_view_framed(l->ses, NULL, ses_view_pose(l->ses), part, true);
+    ses_measure m;
+    return !ses_view_measure(l->ses, NULL, &close, look_scene_pixels(l), part, &m) ||
+           (!m.behind && m.inside >= m.area * 0.98f);
+  }
+  if (!look_chosen_rect(l, &thing)) return true;
   float least = ses_view_feel(l->ses)->zoom_min / ses_view_zoom(l->ses);
-  return thing.w * look_pixels_per_point(l) * least <= pixels;
+  return thing.w * look_pixels_per_point(l) * least <= part.w;
 }
 
 // The card needs a side of its own beside what is shown as large as it gets. One that was dragged stays where
@@ -153,27 +170,28 @@ spfx_rect look_close_pixels(look *l) {
     take = at_left ? at + CANVAS_CARD_W - left : right - at;
   }
   float rest = free.w - take * k;
-  if (rest < CLOSE_LEAST * k || !gets_as_narrow(l, rest)) return free;
-  if (at_left) free.x += take * k;
-  free.w = rest;
-  return free;
+  const spfx_rect beside = {at_left ? free.x + take * k : free.x, free.y, rest, free.h};
+  return rest < CLOSE_LEAST * k || !gets_as_narrow(l, beside) ? free : beside;
+}
+
+static bool is_in_the_way(look *l) {
+  const look_card *c = &l->card;
+  return lies_over(l, (spfx_rect){c->at.x, c->at.y, l->card_size.x, l->card_size.y}, CLEAR);
 }
 
 // What was brought close, or has moved with a panel at the side, may have come to lie under the card.
 static void make_way_once(look *l) {
   look_card *c = &l->card;
-  spfx_rect thing, here = {c->at.x, c->at.y, l->card_size.x, l->card_size.y};
   if (!c->looks_again || l->clock < c->waits) return;
   c->looks_again = false;
-  if (!c->placed || c->moved || !chosen_rect(l, &thing) || !touches(here, thing, CLEAR)) return;
+  if (!c->placed || c->moved || !is_in_the_way(l)) return;
   c->placed = false;
   c->slides = true;
 }
 
 void look_card_check(look *l) {
   look_card *c = &l->card;
-  spfx_rect thing, here = {c->at.x, c->at.y, l->card_size.x, l->card_size.y};
-  if (c->placed && !c->moved && chosen_rect(l, &thing) && touches(here, thing, CLEAR)) c->placed = false;
+  if (c->placed && !c->moved && is_in_the_way(l)) c->placed = false;
 }
 
 // The outline opens where the card may stand. Then the card steps aside until the outline closes: one that

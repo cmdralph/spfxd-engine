@@ -75,16 +75,18 @@ Common rules are in `../design.md`. This file says only what is different here.
   * What it follows stays in view, as much of it as before, also where a narrower scene would cut it off. For a point
     or two that are missing at its edge nothing moves.
   * What was in view as a whole and would be too high for the scene gets smaller, with its middle where it was. With
-    depth, several chosen things that no longer fit get smaller together.
+    depth, several chosen things that no longer fit get smaller together, from no further away than F would show them.
+    Where nothing shows all of it, the view that loses least is taken.
   * The same stretch is that of the view that somebody last chose to see. Where one arrangement had to step back, the next
     doesn't have to.
-  * What was chosen or moved since somebody last moved the view, and is out of view altogether, comes into view, also if a
-    game was in between or a value kept from it did the moving. It comes to the nearest place that is free, and is not
-    brought close.
+  * What was chosen or moved since somebody last moved the view, and is out of view or only a trace at the edge, comes
+    into view, also if a game was in between or a value kept from it did the moving. It comes to the nearest place that
+    is free, and is not brought close. Putting a thing into a group doesn't move it.
   * What counts is the view that somebody left while editing, or had just asked for: a movement that isn't over or a
     panel that still slides makes no difference.
   * A scene that has another width by now, as in a smaller window, gets its view anew, and one of another height only if
     F brought the thing close. A screen with another scale changes nothing.
+  * The size of the window makes nothing larger or smaller, also where a narrow one takes a pinned panel away.
   * Canvas keeps a view of its own for each set of pinned panels, by the same rules.
   * The first frame is right already, and only the card fades in. One that wasn't dragged gets its place by the new
     view, and if no place is clear, it goes where it hides least. In a narrow window what is chosen stands above the
@@ -175,8 +177,8 @@ usual amber is the accent here. Comfortable density. Floating surfaces: `RADIUS_
   From 640 wide the sections stand in two columns. While a thing is dragged the sheet closes to its header and opens
   again.
   * What was just chosen may lie where the sheet opens. Then the view moves once, so that all of it stands above the
-    sheet and the pill. What is too large for that room, as the soil, comes up to its middle and no further, so that what
-    stands on it is still in view. The same goes for what was carried there, and for what was chosen while the sheet was
+    sheet and the pill. Of what is too large for that room, as the soil, no more comes up than counts as in view, so that
+    what stands on it is still there. The same goes for what was carried there, and for what was chosen while the sheet was
     closed or a game was there: it comes out when the sheet opens or the game has stopped. Whoever moves the view has the
     last word: it stays where the hand left it.
   * While playing only the header is there until the sheet is asked for, because a game is played in the whole window.
