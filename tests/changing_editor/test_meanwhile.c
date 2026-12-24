@@ -193,6 +193,35 @@ TEST(a_drag_is_given_up_when_the_window_loses_the_keyboard) {
   desk_close(&d);
 }
 
+// The left button is still down, so the hand holds the Fox until that one is let go.
+TEST(another_button_in_the_middle_of_a_drag_does_not_let_go) {
+  desk d;
+  if (!desk_open(&d, "other_button", LOOK_BENCH, LOOK_DARK, 1)) return;
+  const spfx_vec3 before = place_of(&d, "Fox");
+  const spfx_vec2 fox = at_fox(&d);
+  desk_move(&d, fox.x, fox.y);
+  desk_down(&d);
+  for (int i = 1; i <= 4; i++) desk_move(&d, fox.x + (float)i * 10, fox.y);
+  desk_frames(&d, 2);
+  desk_right_click_here(&d);
+  CHECK(!desk_has(&d, "Menu/Rename"));
+  CHECK(d.look->scene_held);
+  desk_move(&d, fox.x + 80, fox.y);
+  desk_frames(&d, 2);
+  const spfx_vec3 held = place_of(&d, "Fox");
+  CHECK(held.x > before.x + 0.1f);
+  desk_up(&d);
+  desk_frames(&d, 4);
+  desk_move(&d, fox.x + 220, fox.y);
+  desk_frames(&d, 4);
+  CHECK(same(place_of(&d, "Fox"), held));
+  CHECK(!d.look->scene_held);
+  desk_do(&d, LOOK_DO_UNDO); // All of it was one step.
+  desk_frames(&d, 4);
+  CHECK(same(place_of(&d, "Fox"), before));
+  desk_close(&d);
+}
+
 TEST(a_name_of_spaces_changes_nothing) {
   desk d;
   if (!desk_open(&d, "spaces", LOOK_CANVAS, LOOK_DARK, 1)) return;

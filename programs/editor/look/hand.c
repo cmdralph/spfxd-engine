@@ -86,7 +86,8 @@ static bool as_right(const look *l, const spfx_event *event) {
 }
 
 static void press(look *l, const spfx_event *event) {
-  if (!look_inside_scene(l, event->position)) return;
+  // Another button in the middle of a drag does nothing, and only the one that began it ends it.
+  if (l->scene_held || !look_inside_scene(l, event->position)) return;
   bool again = near(event->position, l->pressed_pixel, 8) && l->clock - l->pressed_at < DOUBLE_CLICK_S;
   l->clicks = again ? l->clicks + 1 : 1;
   l->pressed_at = l->clock;
@@ -113,18 +114,19 @@ static void press(look *l, const spfx_event *event) {
   }
   l->turning = p.button == SPFX_BUTTON_RIGHT;
   l->turned_from = p.position;
-  if (l->turning && !l->scene_held) { // The view may have moved under a pointer that didn't.
+  if (l->turning) { // The view may have moved under a pointer that didn't.
     ses_pointer rests = p;
     rests.button = 0;
     ses_view_move(l->ses, &rests);
   }
   if (!l->turning || !look_pointed(l, &l->turned_on)) l->turned_on = (ses_item){0};
   l->scene_held = true;
+  l->held_by = event->button;
   ses_view_press(l->ses, &p);
 }
 
 static void release(look *l, const spfx_event *event) {
-  if (!l->scene_held) return;
+  if (!l->scene_held || event->button != l->held_by) return;
   bool right = l->as_right && event->button == SPFX_BUTTON_LEFT; // Until it is let go, whatever the keys do.
   ses_pointer p = pointer_at(l, event->position, right ? SPFX_BUTTON_RIGHT : (int)event->button);
   ses_view_release(l->ses, &p);

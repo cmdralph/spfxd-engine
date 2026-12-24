@@ -478,6 +478,7 @@ struct look {
   ses_grab grab;
   bool scene_held, over_scene;
   bool turning;          // It is held by the right button,
+  spfx_button held_by;
   bool as_right;         // which may be the left one with Ctrl held, on a Mac,
   spfx_vec2 turned_from; // and went down here, in pixels,
   ses_item turned_on;    // on this. Zero: on nothing that lights up.
