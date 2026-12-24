@@ -328,6 +328,29 @@ TEST(what_f_brought_close_is_over_once_the_sheet_steps_back_for_something_else) 
   desk_close(&d);
 }
 
+// The window was narrow for a moment, and its sheet stepped back for them. That is undone with it.
+TEST(what_f_brought_close_is_close_after_the_window_was_narrow_for_a_moment) {
+  desk d;
+  if (!desk_open_sized(&d, "close-moment", LOOK_CANVAS, 1440, 900)) return;
+  desk_select(&d, "High coin");
+  press(&d, LOOK_DO_FRAME);
+  const ses_pose close = ses_view_pose(d.ses);
+  choose_both(&d, (const char *const[]){"Gate", "Path coin"}, 2);
+  desk_resize(&d, 800, 700);
+  desk_frames(&d, 40);
+  CHECK(ses_view_pose(d.ses).zoom < close.zoom);
+  desk_resize(&d, 1440, 900);
+  desk_frames(&d, 40);
+  CHECK_NEAR(ses_view_pose(d.ses).zoom, close.zoom, 1e-4f);
+  desk_select(&d, "High coin");
+  desk_frames(&d, 4);
+  switch_to(&d, LOOK_PAGES);
+  const float there = on_screen(&d, "High coin").h;
+  press(&d, LOOK_DO_FRAME);
+  CHECK_NEAR(on_screen(&d, "High coin").h, there, 1);
+  desk_close(&d);
+}
+
 // The Workbench shows more of what lies below than Canvas did, and the window is lower when Canvas comes
 // back.
 TEST(what_was_chosen_elsewhere_is_in_view_in_a_window_of_another_size) {

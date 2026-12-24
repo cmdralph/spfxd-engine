@@ -322,7 +322,8 @@ typedef struct look_lifted { // The sheet of a narrow window has moved the view 
   ses_pose to;
   look_view home; // look.home before that, and for which width of the scene.
   float width;
-  bool since; // look.since before that.
+  bool since; // look.since and look.close before that.
+  uint64_t close;
 } look_lifted;
 
 typedef struct look_room { // What the scene is as wide as it is by.
@@ -477,8 +478,8 @@ struct look {
   spfx_rect scene; // Points.
   ses_grab grab;
   bool scene_held, over_scene;
-  bool turning;          // It is held by the right button,
   spfx_button held_by;
+  bool turning;          // It is held by the right button,
   bool as_right;         // which may be the left one with Ctrl held, on a Mac,
   spfx_vec2 turned_from; // and went down here, in pixels,
   ses_item turned_on;    // on this. Zero: on nothing that lights up.

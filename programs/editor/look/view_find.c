@@ -156,8 +156,8 @@ static float longer_side(const look *l, const ses_item *about, const look_view *
 void look_need_last(const look *l, look_need *n, const ses_item *last, const look_view *start) {
   const look_view near = look_posed(l, start, look_brought(l, last, start));
   n->also = last;
-  n->least = fminf(longer_side(l, last, &near) * 0.99f,
-                   ses_view_feel(l->ses)->frame_least * look_pixels_per_point(l));
+  n->least =
+      fminf(longer_side(l, last, &near) / 2, ses_view_feel(l->ses)->frame_least * look_pixels_per_point(l));
 }
 
 static bool shows_last(const look *l, const look_need *n, const look_view *view) {
@@ -255,8 +255,7 @@ static ses_pose made_smaller(const look *l, const look_need *n, const look_view 
   return is_too_large(l, n, &most) ? view->pose : most.pose;
 }
 
-// How much of what has to be seen is, to choose between views of which none shows all of it.
-static float worth(const look *l, const look_need *n, const look_view *view) {
+float look_worth(const look *l, const look_need *n, const look_view *view) {
   ses_measure m = {0};
   if (!measure(l, n->about, view, &m)) return 0;
   const float part = m.inside / fmaxf(m.area, 1);
@@ -269,6 +268,15 @@ static bool is_no_larger(const look *l, const look_need *n, const look_view *vie
   if (look_sight_of(l, n->about, than).behind) return true;
   const spfx_rect is = look_where(l, n->about, view), was = look_where(l, n->about, than);
   return is.w <= was.w * 1.01f && is.h <= was.h * 1.01f;
+}
+
+// With depth, the way back may have led to a place from which the old distance does as well.
+static ses_pose no_further(const look *l, const look_need *n, const look_view *view, const look_view *start) {
+  if (view->mode == SES_VIEW_2D || !is_further(view, &start->pose)) return view->pose;
+  ses_pose pose = view->pose;
+  pose.distance = start->pose.distance;
+  const look_view near = look_posed(l, view, ses_view_framed(l->ses, n->about, pose, start->free, false));
+  return !is_further(&near, &start->pose) && look_holds(l, n, &near) ? near.pose : view->pose;
 }
 
 ses_pose look_nearest(const look *l, const look_need *n, const look_view *start) {
@@ -289,8 +297,8 @@ ses_pose look_nearest(const look *l, const look_need *n, const look_view *start)
     if (i == 8) to = there;
     if (i == 9) to.pose = ses_view_framed(l->ses, n->about, start->pose, start->free, true);
     if (i == 9 && !is_no_larger(l, n, &to, &there)) break;
-    if (look_holds(l, n, &to)) return to.pose;
-    const float is = worth(l, n, &to);
+    if (look_holds(l, n, &to)) return no_further(l, n, &to, start);
+    const float is = look_worth(l, n, &to);
     if (is > most + 0.01f) best = to, most = is; // The one that is less of a change, if they are as good.
     // Of small things that just fit, a hair at both ends is a lot, wherever they stand.
     const bool smaller = is_too_large(l, n, &to) || (i == 6 && (n->wide || n->high));

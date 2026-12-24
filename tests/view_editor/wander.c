@@ -670,7 +670,7 @@ static void turn(wander *v) {
         (((who.who & CHOSEN) && needed_the_room(d, NULL, grown)) ||
          ((who.who & PLAYER) && needed_the_room(d, &player, grown))))
       return; // In a smaller part of the window.
-    if (!sized && grown < 1 && (who.who & CHOSEN) && is_mixed(d)) {
+    if (!sized && grown < 1 && (who.who & CHOSEN) && is_mixed(d) && whole(see(d, NULL))) {
       excuse(v, 1u << EDGE_APART); // The only place from which both are seen may be a little nearer.
       return;
     }

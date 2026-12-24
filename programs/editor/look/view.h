@@ -51,10 +51,13 @@ typedef struct look_need {
 // every arrangement, so there it gets no narrower. With another depth, what was cut off anyway may be so a
 // little more: it looks different then, and staying in its place matters more.
 look_need look_need_as_in(const look *l, const ses_item *about, const look_view *view, bool turns);
-// And the last one of them as large as F would have it at least, or as it is without stepping back from
-// `start`.
+// And the last one of them at least as large as F would have it, or half as large as it is without stepping
+// back from `start`: something small, as a coin, may get a little smaller to be seen together with the
+// others.
 void look_need_last(const look *l, look_need *n, const ses_item *last, const look_view *start);
 bool look_holds(const look *l, const look_need *n, const look_view *view);
+// How much of what has to be seen is, from 0 to 1, to choose between views of which none shows all of it.
+float look_worth(const look *l, const look_need *n, const look_view *view);
 // From a view of which something may not hold to the nearest one of which it does: that one itself, or moved
 // the shortest way, or straight to the thing, or further away. If it holds of none, to the best of them.
 ses_pose look_nearest(const look *l, const look_need *n, const look_view *start);

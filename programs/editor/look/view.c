@@ -163,11 +163,11 @@ void look_uncover_chosen(look *l) {
   const look_lifted lifted = l->lifted;
   const bool still = same_pose(&before.pose, &l->shown.pose); // Unless somebody has moved it just now.
   const look_view unturned = still ? l->unturned : (look_view){0};
-  uint64_t close = still ? l->close : 0;
+  const uint64_t had = still ? l->close : 0;
   look_show_chosen(l);
   const look_view after = view_now(l);
   const bool stepped = after.pose.zoom != before.pose.zoom || after.pose.distance != before.pose.distance;
-  if (stepped && close != after.chosen) close = 0; // For something else, so F's view is gone.
+  const uint64_t close = stepped && had != after.chosen ? 0 : had; // For something else, F's view is gone.
   if (same_pose(&before.pose, &after.pose)) return;
   moved_to(l, &after, close);
   l->unturned = unturned;
@@ -175,7 +175,9 @@ void look_uncover_chosen(look *l) {
   if (l->way != LOOK_CANVAS || !l->sides.sheet) return;
   const bool again = still && same_pose(&before.pose, &lifted.to) && !is_new_in(l, &lifted.from);
   l->lifted =
-      again ? lifted : (look_lifted){.from = before, .home = home, .width = l->room.width, .since = since};
+      again
+          ? lifted
+          : (look_lifted){.from = before, .home = home, .width = l->room.width, .since = since, .close = had};
   l->lifted.to = after.pose;
 }
 
@@ -189,6 +191,7 @@ static bool put_back(look *l, const look_view *left) {
     return false;
   ses_view_set_pose(l->ses, was.from.pose);
   l->home = was.home;
+  l->close = was.close;
   l->since = was.since || was.from.choice != l->choice; // Chosen again meanwhile, it may be out of view here.
   l->home.width *= l->room.width / was.width;
   l->sheet_for = 0; // So the next one moves it again.
@@ -290,7 +293,13 @@ static void show_place(look *l, const look_view *left, bool other) {
   if (under) n.part = 1, n.fits = n.seen = true;
   ses_item last;
   const bool new = f.who == CHOSEN && !as_before && !look_sight_of(l, NULL, left).some;
-  if (new && l->chosen_count > 1 && find_last(l, &start, &last)) look_need_last(l, &n, &last, &start);
+  if (new && l->chosen_count > 1 && find_last(l, &start, &last)) {
+    look_need_last(l, &n, &last, &start);
+    look_need all = n;
+    all.part = 1, all.fits = all.before = all.wide = all.high = true;
+    const look_view shown = look_posed(l, &start, look_nearest(l, &all, &start));
+    if (look_holds(l, &all, &shown)) n = all;
+  }
   // What was moved since may be in the view that this one had, too.
   const look_view again = look_posed(l, &now, own.pose);
   const bool as_there = wide && !under && look_holds(l, &n, &again);
@@ -508,9 +517,10 @@ void look_turn(look *l) {
     ses_view_set_mode(l->ses, mode);
   else
     ses_view_turn(l->ses, mode, n.about);
-  look_view after = view_now(l);
+  look_view after = view_now(l), again = after;
+  const bool may = back;
   if (back) {
-    const look_view again = look_posed(l, &after, stretch_of(l, &old));
+    again = look_posed(l, &after, stretch_of(l, &old));
     // Under a sheet that came since, the thing isn't where somebody saw it. Then it stays where it is now.
     const float covers = after.scene_at.h - after.free.h, covered = old.scene_at.h - old.free.h;
     const bool sheet = l->way == LOOK_CANVAS && l->sides.sheet && look_chosen_now(l, NULL);
@@ -526,7 +536,13 @@ void look_turn(look *l) {
   }
   // Nor may a sheet have come over it since.
   bool same = back && old.width == after.width && fabsf(old.free.h - after.free.h) < 0.01f;
-  if (!same && f.who != NOBODY) ses_view_set_pose(l->ses, look_nearest(l, &n, &after));
+  if (!same && f.who != NOBODY) {
+    const look_view to = look_posed(l, &after, look_nearest(l, &n, &after));
+    // Where no view shows all that it should, the old one is as good as any that shows no more.
+    const bool old_one =
+        may && !back && !look_holds(l, &n, &to) && look_worth(l, &n, &again) >= look_worth(l, &n, &to);
+    ses_view_set_pose(l->ses, old_one ? again.pose : to.pose);
+  }
   after = view_now(l);
   // The frame that comes shows it by the arrangement that is built by then, from the one of the last.
   before.way = after.way = l->shown.way;

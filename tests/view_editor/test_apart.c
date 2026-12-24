@@ -3,6 +3,8 @@
 #include "view_editor/switch.h"
 #include "view_editor/things.h"
 
+#include <stdio.h>
+
 // The Fox and the Well far apart, and a view of the empty scene from `x` that shows so many points of a
 // metre.
 static bool open_apart(desk *d, float x, float zoom) {
@@ -147,4 +149,53 @@ TEST(things_that_are_small_at_this_stretch_are_shown_together) {
   check_last(&d, "Well", from, "small");
   CHECK(free_share(&d, "Fox") > 0.99f);
   desk_close(&d);
+}
+
+// The larger one makes up nearly all of both, so it alone would be more than half of them. And the smaller
+// one may be a little smaller than before, whichever was chosen last.
+TEST(all_of_several_things_come_into_view_beside_something_larger) {
+  static const char *const orders[][2] = {{"Path coin", "Well"}, {"Well", "Path coin"}, {"Fox", "Well"}};
+  for (int i = 0; i < 6; i++) {
+    const char *const *both = orders[i / 2];
+    desk d;
+    if (!open_with(&d, "beside", i & 1, "Lantern")) return;
+    const ses_pose start = ses_view_pose(d.ses);
+    for (int far = 8; far <= 26; far += 6) {
+      if (d.look->way != LOOK_CANVAS) switch_to(&d, LOOK_CANVAS);
+      ses_select_none(d.ses);
+      put_thing(&d, "Path coin", (float)far, 1, 0);
+      put_thing(&d, "Fox", (float)far, 1, 0);
+      put_thing(&d, "Well", 0, 0, 0);
+      ses_view_set_pose(d.ses, start);
+      go_far_away(&d);
+      choose_both(&d, both, 2);
+      CHECK(!see(&d, NULL).inside);
+      switch_to(&d, LOOK_BENCH);
+      char when[32];
+      snprintf(when, sizeof(when), "%d m apart", far);
+      check_whole(&d, both[0], when);
+      check_whole(&d, both[1], when);
+    }
+    desk_close(&d);
+  }
+}
+
+// It has a place, but nothing of it can be seen from anywhere.
+TEST(something_scaled_to_nothing_leaves_the_others_in_view) {
+  static const float places[][3] = {{0, 0, 0}, {5, 1, 0}, {-30, 0, 8}};
+  for (int i = 0; i < 6; i++) {
+    const bool deep = i & 1;
+    const float *at = places[i / 2];
+    desk d;
+    if (!open_with(&d, "nothing-left", deep, "Fox")) return;
+    CHECK(spfx_doc_set(d.ses->store, ses_at(d.ses, desk_item(&d, "Well").id), "transform.scale",
+                       "[0.0, 0.0, 0.0]"));
+    put_thing(&d, "Well", at[0], at[1], at[2]);
+    go_far_away(&d);
+    choose_both(&d, (const char *const[]){"Fox", "Well"}, 2);
+    CHECK(free_share(&d, "Fox") < 0.01f);
+    switch_to(&d, LOOK_BENCH);
+    check_whole(&d, "Fox", "beside nothing");
+    desk_close(&d);
+  }
 }

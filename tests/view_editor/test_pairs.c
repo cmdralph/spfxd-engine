@@ -511,3 +511,59 @@ TEST(what_reached_behind_the_camera_is_as_large_from_next_to_there) {
   CHECK_NEAR(nearest, furthest, furthest * 0.03f);
   desk_close(&d);
 }
+
+// With depth, the nearest place that shows both is sometimes a little further away. From there the old
+// distance does as well, so nothing gets smaller.
+TEST(two_things_with_depth_come_into_view_without_a_step_back) {
+  static const float starts[][5] = {{-22.391f, 5.588f, 5.457f, 20.19f, 10.863f},
+                                    {-25.866f, -11.984f, -8.794f, 34.026f, 12.205f},
+                                    {0.594f, 10.726f, -8.739f, 39.661f, 15.441f},
+                                    {-17.778f, -5.437f, -3.345f, 38.674f, 13.18f}};
+  desk d;
+  if (!desk_open_sized(&d, "no-step", LOOK_BENCH, 800, 700)) return;
+  press(&d, LOOK_DO_MODE);
+  for (size_t i = 0; i < LOOK_COUNT(starts); i++) {
+    if (d.look->way != LOOK_BENCH) switch_to(&d, LOOK_BENCH);
+    ses_select_none(d.ses);
+    ses_pose pose = ses_view_pose(d.ses);
+    pose.focus = (spfx_vec3){starts[i][0], starts[i][1], starts[i][2]};
+    pose.yaw = starts[i][3];
+    pose.distance = starts[i][4];
+    ses_view_set_pose(d.ses, pose);
+    desk_frames(&d, 3);
+    choose_both(&d, (const char *const[]){"Well", "Gate"}, 2);
+    CHECK(!see(&d, NULL).inside);
+    switch_to(&d, LOOK_PAGES);
+    CHECK(whole(see(&d, NULL)));
+    CHECK_NEAR(ses_view_pose(d.ses).distance, pose.distance, 0.01f);
+  }
+  desk_close(&d);
+}
+
+// Both reach out of any view that is as near, also out of the one before the first D. That one shows no less
+// than the others.
+TEST(d_again_shows_the_old_view_if_no_view_shows_all) {
+  desk d;
+  if (!desk_open_sized(&d, "d-again", LOOK_BENCH, 1440, 600)) return;
+  press(&d, LOOK_DO_MODE);
+  ses_pose old = ses_view_pose(d.ses);
+  old.focus = (spfx_vec3){3.16f, -1.59f, 13.63f};
+  old.distance = 26.78f;
+  old.yaw = 50.1f;
+  old.pitch = -32.8f;
+  ses_view_set_pose(d.ses, old);
+  desk_frames(&d, 3);
+  press(&d, LOOK_DO_MODE);
+  switch_to(&d, LOOK_CANVAS);
+  press(&d, LOOK_DO_PIN_OUTLINE);
+  press(&d, LOOK_DO_PIN_OUTLINE); // It stays open, and lies over the scene.
+  desk_resize(&d, 1000, 700);
+  desk_frames(&d, 40);
+  switch_to(&d, LOOK_PAGES);
+  desk_select(&d, "Grass 4");
+  switch_to(&d, LOOK_CANVAS);
+  choose_both(&d, (const char *const[]){"Gate", "Path coin"}, 2);
+  press(&d, LOOK_DO_MODE);
+  CHECK_NEAR(ses_view_pose(d.ses).distance, old.distance, 0.01f);
+  desk_close(&d);
+}

@@ -79,15 +79,17 @@ Common rules are in `../design.md`. This file says only what is different here.
   * What was in view as a whole and would be too high for the scene gets smaller, with its middle where it was. With
     depth, several chosen things that no longer fit get smaller together, from no further away than F would show them.
     Where nothing shows all of it, the view that loses least is taken, but none from closer.
-  * Where none of several chosen things was in view, all of them come, unless they are too far apart for any view, or
-    the one chosen last would be under 40 points large only for that. Then it shows at least that one.
+  * Where none of several chosen things was in view, all of them come as a whole, unless they are too far apart for any
+    view, or the one chosen last would be a speck in it: under 40 points large, and less than half as large as without
+    the others. Then the view shows at least that one.
   * The same stretch is that of the view that somebody last chose to see. Where one arrangement had to step back, the next
     doesn't have to.
   * What was chosen or moved since somebody last moved the view, and is out of view or only a trace at the edge, comes
     into view, also if a game was in between or a value kept from it did the moving. It comes to the nearest place that
     is free, and is not brought close. Putting a thing into a group doesn't move it.
-  * Only a person's choice counts: a rectangle once it is let go, but not one that ends with Escape, and not that a step
-    back, a game or another window took away one of several things.
+  * Only a person's choice counts: a rectangle once it is let go or something else begins, but not one that ends with
+    Escape, and not that a step back, a game or another window took away one of several things. What a game took is back
+    once it stops, as if it had been there all the time.
   * What counts is the view that somebody left while editing, or had just asked for: a movement that isn't over or a
     panel that still slides makes no difference.
   * A scene that has another width by now, as in a smaller window, gets its view anew, and one of another height only if

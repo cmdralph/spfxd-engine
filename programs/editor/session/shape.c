@@ -389,7 +389,13 @@ static bool shape_of(ses_session *ses, const ses_body *body, const ses_lens *len
   // A model may reach behind the eye, like the ground one stands on. It is always outlined by what is seen of
   // it, so that nothing jumps when a corner passes the eye.
   if (body->axes == 3 && deep) {
-    if (seen) rect_shape(out, box.x, box.y, box.x + box.w, box.y + box.h);
+    spfx_vec2 at;
+    if (seen) {
+      rect_shape(out, box.x, box.y, box.x + box.w, box.y + box.h);
+    } else if (whole && ses_lens_to_pixel(through, body->centre, &at)) { // Scaled to nothing it has a place.
+      rect_shape(out, at.x, at.y, at.x, at.y);
+      return true;
+    }
     return seen;
   }
   float x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;

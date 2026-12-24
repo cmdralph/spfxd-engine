@@ -249,3 +249,10 @@ Mockups don't count.
 | 2026-12-24 | F on two things, a smaller window, another arrangement, both chosen again and back | They were nearly as large as F shows them, and lower | What F brought close comes exactly as F shows it, also chosen again |
 | 2026-12-24 | As far away as it goes, a narrow Workbench, then Canvas | It showed half as much of the scene as before | What a narrow scene can't show changes nothing for the next arrangement |
 | 2026-12-24 | With depth, things that reach behind the camera, then another arrangement | From a few millimetres aside they were twice as large or half | The way back begins in front of them, and ends at one distance |
+| 2026-12-24 | A coin and the Well out of view, both chosen, then another arrangement | Only the Well came, cut off | All of several things come as a whole if there is a view that shows them |
+| 2026-12-24 | A game takes one of two chosen things, a value of the other is kept, then another arrangement | The one that was moved stayed out of view | What a game takes counts as there all the time |
+| 2026-12-24 | A narrow window, everything chosen is taken by a game, stop | The view jumped 46 metres | The sheet moves nothing for what only comes back |
+| 2026-12-24 | F, a window that is narrow for a moment, another arrangement | What F brought close was half as large | The wide window has its view of F back, too |
+| 2026-12-24 | A right click while the left button drags the Fox | It stuck to the pointer after both were let go | Only the button that began a drag ends it |
+| 2026-12-24 | With depth, two things out of view, both chosen, then another arrangement | It stepped back a little, by up to 8 percent | The old distance is kept if both are in view from there, too |
+| 2026-12-24 | D, a smaller window, two things too wide for it, D again | They were a quarter larger than before the first D, and no more of them in view | The old view comes back unless another shows more |
