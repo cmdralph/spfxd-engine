@@ -80,7 +80,7 @@ int main(void) {
     return 1;
   }
 
-  static bench_series fields, shapes, places, all;
+  static bench_series fields, shapes, places, moved, all;
   ses_outline_shape *out = malloc((CROWD + 1) * sizeof(*out));
   size_t set = 0, seen = 0;
   for (int i = 0; out && i < ROUNDS; i++) {
@@ -94,10 +94,13 @@ int main(void) {
     ses_measure where;
     seen +=
         ses_view_measure(ses, NULL, &pose, (spfx_rect){0, 0, 1440, 900}, (spfx_rect){0, 0, 900, 900}, &where);
+    double measured = bench_ms();
+    seen += ses_place_key(ses, NULL) != 0;
     double end = bench_ms();
     bench_add(&fields, middle - start);
     bench_add(&shapes, after - middle);
-    bench_add(&places, end - after);
+    bench_add(&places, measured - after);
+    bench_add(&moved, end - measured);
     bench_add(&all, end - start);
   }
   free(out);
@@ -109,6 +112,7 @@ int main(void) {
   bench_info("  their fields", &fields, "ms");
   bench_info("  their outlines", &shapes, "ms");
   bench_info("  where they are", &places, "ms");
+  bench_info("  whether they were moved", &moved, "ms");
   ses_close(ses);
   return within ? 0 : 1;
 }
