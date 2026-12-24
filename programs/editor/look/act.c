@@ -62,10 +62,10 @@ static void on_the_way(look *l) { // The card finds its place once the thing is 
   if (ses_busy(l->ses)) l->card.waits = l->clock + (double)in_time(l);
 }
 
-void look_show_chosen(look *l) { // Without changing the zoom.
+void look_show_chosen(look *l) {
   if (l->play != SES_EDITING) return;
   if (!look_sees_chosen(l)) {
-    ses_view_frame(l->ses, look_free_pixels(l), false, in_time(l));
+    look_bring_chosen(l, in_time(l));
     on_the_way(l);
   }
   l->showed = (look_showed){ses_view_pose(l->ses), l->low, l->clock + BAR_COMES_S};

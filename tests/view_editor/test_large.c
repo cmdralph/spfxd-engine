@@ -1,0 +1,226 @@
+// What is chosen may be larger than the view, like the ground, or lie at both ends of it. Then the work is
+// about the one who is played, or about whatever is in the middle.
+#include "view_editor/switch.h"
+
+#include <math.h>
+
+TEST(with_the_ground_chosen_the_player_stays_in_view_in_every_arrangement) {
+  const char *const large[] = {"Ground", "Coins", "Sky", "Level"};
+  for (int i = 0; i < 4; i++)
+    for (int from = 0; from < LOOK_WAYS; from++) {
+      desk d;
+      if (!desk_open_sized(&d, "ground", (look_way)from, 1440, 900)) return;
+      choose_in_list(&d, large[i]);
+      if (share_of(&d, "Fox") > 0.99f) // Choosing the coins may have brought them into view, without the Fox.
+        for (int k = 1; k < 2 * LOOK_WAYS; k++) {
+          switch_to(&d, (look_way)((from + k) % LOOK_WAYS));
+          if (share_of(&d, "Fox") > 0.99f) continue;
+          test_fail(__FILE__, __LINE__, "with %s chosen, from %s to %s: %.0f %% of the Fox is in view",
+                    large[i], desk_way_names[from], desk_way_names[d.look->way],
+                    (double)(100 * share_of(&d, "Fox")));
+        }
+      desk_close(&d);
+    }
+}
+
+static spfx_vec2 middle_of_the_fox(desk *d) {
+  spfx_rect r = {0};
+  desk_select(d, "Fox");
+  CHECK(whole_rect(d, &r));
+  return (spfx_vec2){r.x + r.w / 2, r.y + r.h / 2};
+}
+
+TEST(with_the_ground_chosen_the_player_stays_in_place_when_the_view_gets_depth) {
+  const char *const large[] = {"Ground", "Sky", "Hills", "Level", "Camera"};
+  for (int i = 0; i < 5; i++)
+    for (int near = 0; near < 2; near++) {
+      desk d;
+      if (!open_with(&d, "deep-ground", false, "Fox")) return;
+      if (near) press(&d, LOOK_DO_FRAME);
+      put_at_the_right(&d, near ? 500 : 100);
+      const spfx_vec2 before = middle_of_the_fox(&d);
+      desk_select(&d, large[i]);
+      desk_frames(&d, 2);
+      press(&d, LOOK_DO_MODE);
+      const float part = share_of(&d, "Fox");
+      const spfx_vec2 now = middle_of_the_fox(&d);
+      if (part < 0.9f || fabsf(now.x - before.x) > 2 || fabsf(now.y - before.y) > 2)
+        test_fail(__FILE__, __LINE__, "with %s chosen, %s: the Fox went by %.0f and %.0f, %.0f %% in view",
+                  large[i], near ? "close to the Fox" : "from the first view", (double)(now.x - before.x),
+                  (double)(now.y - before.y), (double)(100 * part));
+      desk_close(&d);
+    }
+}
+
+TEST(with_nothing_chosen_any_more_the_player_stays_in_view_in_a_narrow_scene) {
+  desk d;
+  if (!desk_open_sized(&d, "narrow", LOOK_CANVAS, 800, 700)) return;
+  desk_do(&d, LOOK_DO_MODE);
+  choose_in_list(&d, "Ledge coin"); // Chosen since the view was, and then no longer.
+  desk_select(&d, "Fox");
+  desk_frames(&d, 5);
+  put_at_the_right(&d, 700);
+  desk_select(&d, "Ledge coin");
+  desk_frames(&d, 5);
+  desk_resize(&d, 800, 690);
+  desk_do(&d, LOOK_DO_NOTHING);
+  CHECK(share_of(&d, "Fox") > 0.99f);
+  switch_to(&d, LOOK_BENCH);
+  CHECK(share_of(&d, "Fox") > 0.99f);
+  desk_close(&d);
+}
+
+TEST(of_a_group_whose_parts_lie_apart_all_come_into_view) {
+  static const char *const coins[] = {"Path coin", "Ledge coin", "High coin", "Far coin"};
+  for (int deep = 0; deep < 2; deep++) {
+    desk d;
+    if (!open_with(&d, "apart", deep, "Fox")) return;
+    press(&d, LOOK_DO_FRAME);
+    choose_in_list(&d, "Coins"); // Halfway between them there is nothing to see.
+    for (int i = 0; i < 4; i++) CHECK(share_of(&d, coins[i]) > 0.99f);
+    desk_close(&d);
+  }
+}
+
+TEST(with_depth_a_group_of_pictures_and_models_is_brought_close_as_a_whole) {
+  static const char *const parts[] = {"Well", "Arch", "Gate", "Low ledge", "Old tree"};
+  desk d;
+  if (!open_with(&d, "mixed", true, "Level")) return;
+  press(&d, LOOK_DO_FRAME);
+  for (int i = 0; i < 5; i++) CHECK(share_of(&d, parts[i]) > 0.99f);
+  const ses_pose pose = ses_view_pose(d.ses);
+  press(&d, LOOK_DO_FRAME);
+  const ses_pose again = ses_view_pose(d.ses);
+  CHECK_NEAR(again.distance, pose.distance, 1e-3f);
+  CHECK_NEAR(again.focus.x, pose.focus.x, 1e-3f);
+  desk_close(&d);
+}
+
+// Moves the view closer until the chosen thing fills most of the height, and still lies in it altogether.
+static void come_close(desk *d) {
+  spfx_rect r = {0};
+  const spfx_rect s = d->look->scene;
+  press(d, LOOK_DO_FRAME);
+  CHECK(whole_rect(d, &r));
+  ses_pose pose = ses_view_pose(d->ses);
+  pose.zoom *= (s.h - 70) / r.h;
+  ses_view_set_pose(d->ses, pose);
+  CHECK(whole_rect(d, &r));
+  const float k = look_pixels_per_point(d->look);
+  const spfx_vec2 by = {(s.x + s.w / 2 - r.x - r.w / 2) * k, (s.y + s.h / 2 - r.y - r.h / 2) * k};
+  ses_view_set_pose(d->ses, ses_view_shifted(d->ses, NULL, pose, by));
+  desk_frames(d, 5);
+  check_in_view(d, 0.99f, "close");
+}
+
+TEST(what_fills_the_height_gets_smaller_where_there_is_less_of_it) {
+  static const char *const names[] = {"High coin", "Far coin", "Gate", "Fox"};
+  for (int i = 0; i < 4; i++) {
+    desk d;
+    if (!desk_open_sized(&d, "fills", LOOK_BENCH, 1440, 900)) return;
+    choose_in_list(&d, names[i]);
+    come_close(&d);
+    seen before = seen_now(&d);
+    for (int k = 1; k < LOOK_WAYS; k++) {
+      switch_to(&d, (look_way)((LOOK_BENCH + k) % LOOK_WAYS));
+      check_in_view(&d, 0.99f, desk_way_names[d.look->way]);
+    }
+    switch_to(&d, LOOK_BENCH);
+    check_same_view(&d, &before, "back in the Workbench");
+    desk_close(&d);
+  }
+}
+
+TEST(what_fills_the_height_gets_smaller_when_a_pinned_card_goes) {
+  desk d;
+  if (!open_with(&d, "card-goes", false, "High coin")) return;
+  press(&d, LOOK_DO_PIN_CARD);
+  come_close(&d);
+  press(&d, LOOK_DO_PIN_CARD);
+  check_in_view(&d, 0.99f, "without the card");
+  desk_close(&d);
+}
+
+TEST(what_is_brought_into_view_stands_on_something) {
+  desk d;
+  if (!open_with(&d, "room", true, "Fox")) return;
+  put_at_the_right(&d, 0);
+  press(&d, LOOK_DO_PIN_CARD); // With depth the scene doesn't get smaller, so the panel would cover it.
+  const spfx_rect s = d.look->scene;
+  spfx_rect r = {0};
+  CHECK(whole_rect(&d, &r));
+  CHECK_NEAR(s.x + s.w - r.x - r.w, 48, 1);
+  desk_close(&d);
+}
+
+TEST(a_player_who_was_cut_off_is_not_fetched_in_a_narrow_window) {
+  for (int most = 0; most < 2; most++) { // Of the Fox is in view, or a sliver.
+    desk d;
+    if (!desk_open_sized(&d, "sliver", LOOK_BENCH, 800, 700)) return;
+    desk_select(&d, "Fox");
+    spfx_rect r = {0};
+    put_at_the_right(&d, 0);
+    CHECK(whole_rect(&d, &r));
+    put_at_the_right(&d, most ? -0.3f * r.w : -0.85f * r.w);
+    desk_do(&d, LOOK_DO_NOTHING);
+    float middle = middle_of(&d);
+    switch_to(&d, LOOK_PAGES);
+    CHECK_NEAR(middle_of(&d), middle, 0.01f);
+    switch_to(&d, LOOK_CANVAS);
+    CHECK_NEAR(middle_of(&d), middle, 0.01f);
+    desk_close(&d);
+  }
+}
+
+// With nothing to go by, what is in the middle of the view stays there. Somebody who has chosen the ground
+// looks at a part of it.
+TEST(where_nobody_is_the_middle_stays_in_the_middle_when_the_view_gets_depth) {
+  for (int ground = 0; ground < 2; ground++) {
+    desk d;
+    if (!open_with(&d, "nobody", false, "Fox")) return;
+    desk_do(&d, LOOK_DO_NOTHING);
+    desk_drag(&d, 1250, 200, 350, 200);
+    desk_drag(&d, 1250, 200, 350, 200);
+    if (ground) desk_select(&d, "Ground");
+    desk_frames(&d, 30);
+    CHECK(share_of(&d, "Fox") <= 0);
+    const spfx_vec3 eye = ses_lens_edit(d.ses).position; // Flat pictures lie before the eye in both.
+    press(&d, LOOK_DO_MODE);
+    spfx_vec3 now = ses_lens_edit(d.ses).position;
+    CHECK_NEAR(now.x, eye.x, 0.01f);
+    CHECK_NEAR(now.y, eye.y, 0.01f);
+    desk_right_drag(&d, 900, 300, 860, 310); // Else the way back would be the old view.
+    const spfx_vec3 turned = ses_lens_edit(d.ses).position;
+    press(&d, LOOK_DO_MODE);
+    now = ses_lens_edit(d.ses).position;
+    CHECK_NEAR(now.x, turned.x, 0.01f);
+    CHECK_NEAR(now.y, turned.y, 0.01f);
+    desk_close(&d);
+  }
+}
+
+TEST(two_things_at_both_ends_of_the_view_stay_in_view_with_depth) {
+  const char *const pairs[][2] = {
+      {"Path coin", "Far coin"}, {"Ledge coin", "High coin"}, {"Ledge coin", "Path coin"}};
+  for (int i = 0; i < 3; i++) {
+    desk d;
+    if (!open_with(&d, "pair", true, pairs[i][0])) return;
+    ses_select_item(d.ses, desk_item(&d, pairs[i][1]), SES_SELECT_TOGGLE);
+    desk_frames(&d, 2);
+    press(&d, LOOK_DO_FRAME);
+    desk_right_drag(&d, 700, 120, 716, 124); // So that F no longer counts.
+    desk_frames(&d, 30);
+    CHECK(share_of(&d, pairs[i][0]) + share_of(&d, pairs[i][1]) > 1.98f);
+    for (int k = 1; k < 4; k++) {
+      switch_to(&d, (look_way)(k % LOOK_WAYS));
+      if (share_of(&d, pairs[i][0]) + share_of(&d, pairs[i][1]) < 1.98f)
+        test_fail(__FILE__, __LINE__, "%s: %.0f %% of %s and %.0f %% of %s are in view",
+                  desk_way_names[d.look->way], (double)(100 * share_of(&d, pairs[i][0])), pairs[i][0],
+                  (double)(100 * share_of(&d, pairs[i][1])), pairs[i][1]);
+    }
+    press(&d, LOOK_DO_PIN_CARD);
+    press(&d, LOOK_DO_PIN_OUTLINE);
+    CHECK(share_of(&d, pairs[i][0]) + share_of(&d, pairs[i][1]) > 1.98f);
+    desk_close(&d);
+  }
+}

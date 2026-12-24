@@ -287,6 +287,8 @@ typedef struct look_hsv { // Hue, how strong, how bright: 0 to 1.
   float h, s, v;
 } look_hsv;
 
+#define LOOK_PLACES (LOOK_WAYS + 3)
+
 typedef struct look_view { // What an arrangement shows of the scene. Zeroed: nothing is known.
   ses_pose pose;
   ses_view_mode mode;
@@ -294,6 +296,7 @@ typedef struct look_view { // What an arrangement shows of the scene. Zeroed: no
   spfx_rect scene_at;  // The same box in window pixels,
   spfx_rect free;      // and the part of it that nothing covers.
   look_way way;
+  uint8_t place; // The arrangement with the panels it has at its sides, 0 to LOOK_PLACES - 1.
   spfx_id scene;
   uint64_t chosen; // look_chosen_key,
   spfx_rect thing; // and where all of that was in window pixels, to tell whether it has been moved since.
@@ -327,7 +330,8 @@ struct look {
   look_view home;  // What somebody last chose to see. The other arrangements show the same stretch.
   uint64_t close;  // What F brought close there (look_chosen_key). 0: nothing, or it is over.
   bool since;      // Something else was chosen since, or what is chosen was moved.
-  look_view views[LOOK_WAYS]; // What each arrangement showed last, until somebody moves the view.
+  look_view views[LOOK_PLACES]; // What each place showed last, until somebody moves the view.
+  float scale;                  // Of the screen, by which all of these measure.
   look_slide slide;
   look_showed showed;
   look_view turned, unturned; // What the change between 2D and 3D has made of which view.

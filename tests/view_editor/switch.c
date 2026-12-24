@@ -94,8 +94,10 @@ bool whole_rect(desk *d, spfx_rect *out) {
 static bool within(const spfx_vec2 at[8], float x, float y) {
   for (int i = 0; i < 8; i++) {
     bool one_hand = true;
-    for (int k = 0; one_hand && k < 8; k++)
+    for (int k = 0; one_hand && k < 8; k++) {
+      if (at[k].x == at[i].x && at[k].y == at[i].y) continue; // Rounding would put it on either hand.
       one_hand = (at[i].x - x) * (at[k].y - y) - (at[i].y - y) * (at[k].x - x) >= 0;
+    }
     if (one_hand) return false;
   }
   return true;
@@ -158,6 +160,14 @@ float part_in_view(desk *d, const spfx_rect *free) {
   float part = line ? both.w * both.h : covered(at, both);
   if (line) all = r.w * r.h;
   return free ? fmaxf(2 * part / all, 8 * part / (s.w * s.h)) : part / all;
+}
+
+float share_of(desk *d, const char *name) {
+  const ses_item item = desk_item(d, name);
+  const ses_pose pose = ses_view_pose(d->ses);
+  const spfx_rect scene = look_scene_pixels(d->look);
+  ses_measure m;
+  return ses_view_measure(d->ses, &item, &pose, scene, scene, &m) && m.area > 0 ? m.inside / m.area : 0;
 }
 
 bool touches_it(desk *d) {

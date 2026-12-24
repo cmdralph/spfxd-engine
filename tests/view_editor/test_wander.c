@@ -1,8 +1,9 @@
 // Somebody who changes the arrangement now and then, in a window of any size, with a game in between, two
 // changes at once, or before what they did last has come to rest. On arrival this asks what the rule
 // promises: what F brought close is as F would show it there, what was in view still is, and so is what was
-// chosen in between. Unlike the other walk it doesn't go back after every step, which lets every arrangement
-// see all.
+// chosen in between. Beside something larger than the view, or with nothing in view that is chosen, the one
+// who is played stays. Twice D changes nothing. Unlike the other walk it doesn't go back after every step,
+// which lets every arrangement see all.
 #include "look/canvas.h"
 #include "view_editor/walk.h"
 
@@ -13,14 +14,30 @@
 
 typedef struct place { // How an arrangement was left.
   bool known;          // The view has not been moved since.
+  bool perhaps;        // Nobody can tell, because a panel was on its way.
   float width, height;
   char chosen[32];
   spfx_vec3 thing; // Where it stood.
   ses_lens lens;
 } place;
 
+typedef struct turned { // The last D, and what it was pressed in.
+  bool known;
+  float width, height;
+  ses_lens before;
+  ses_pose after;
+  char chosen[32];
+  spfx_vec3 thing;
+} turned;
+
+typedef struct watched { // Who has to stay in view.
+  bool chosen, player;
+  bool either; // Somebody may argue which of them.
+} watched;
+
 typedef struct wander {
   walk w;
+  turned turned;
   place left[LOOK_WAYS];
   char close[32];   // What F brought close, while nobody has moved the view.
   char home[32];    // What was chosen where the view was moved last,
@@ -29,11 +46,16 @@ typedef struct wander {
   bool framed;      // F counts as a movement in any case.
   bool in_a_hurry;  // Nothing has come to rest after the last step.
   bool unsure;      // A panel was still on its way, so `arrived` is too early.
+  bool large;       // The ground, the sky and groups are chosen as well.
 } wander;
 
-static void forget_views(wander *v) {
+static void forget_views(wander *v, bool perhaps) {
   v->home_is_new = true;
-  for (int i = 0; i < LOOK_WAYS; i++) v->left[i].known = false;
+  for (int i = 0; i < LOOK_WAYS; i++) {
+    place *p = &v->left[i];
+    p->perhaps = perhaps && (p->known || p->perhaps);
+    p->known = false;
+  }
 }
 
 static bool same_lens(const ses_lens *a, const ses_lens *b) {
@@ -41,8 +63,29 @@ static bool same_lens(const ses_lens *a, const ses_lens *b) {
          fabsf(b->height - a->height) <= a->height * 1e-4f;
 }
 
-// How much of what is chosen is in view, or will be: 1 is what the editor calls enough.
+// How much of something is in view by the editor's own measure: 1 is what it calls enough. NULL: of what is
+// chosen.
+static float measured(desk *d, const char *name) {
+  ses_item item = {0};
+  if (name) item = desk_item(d, name);
+  const ses_pose pose = ses_view_pose(d->ses);
+  const spfx_rect free = look_free_pixels(d->look);
+  ses_measure m;
+  if (!ses_view_measure(d->ses, name ? &item : NULL, &pose, look_scene_pixels(d->look), free, &m)) return 0;
+  if (m.area <= 0) return 0;
+  const spfx_rect b = m.bounds;
+  const float x = fmaxf(b.x, free.x), y = fmaxf(b.y, free.y);
+  const float w = fminf(b.x + b.w, free.x + free.w) - x, h = fminf(b.y + b.h, free.y + free.h) - y;
+  bool filled = w > 0 && h > 0 && m.inside >= w * h / 2; // Of something long, half of what fits into it.
+  const float along = filled ? 2 * w * h / (fminf(b.w, free.w) * fminf(b.h, free.h)) : 0;
+  return fmaxf(along, fmaxf(2 * m.inside / m.area, 8 * m.inside / (free.w * free.h)));
+}
+
+// The same of what is chosen, or will be in view of it, by the thing itself. Groups have none.
 static float in_view(desk *d) {
+  static const char *const groups[] = {"Ground", "Coins", "Level"};
+  for (size_t i = 0; i < LOOK_COUNT(groups); i++)
+    if (!strcmp(desk_chosen(d), groups[i])) return measured(d, NULL);
   float k = look_pixels_per_point(d->look);
   const spfx_rect p = look_free_pixels(d->look), free = {p.x / k, p.y / k, p.w / k, p.h / k};
   return part_in_view(d, &free);
@@ -50,6 +93,42 @@ static float in_view(desk *d) {
 
 static bool is_in_view(desk *d) { // Clearly, so that nobody argues about the edge.
   return in_view(d) >= 1.4f;
+}
+
+// With depth the pictures and the models of this group lie apart, and if there is no room for both, the
+// larger kind is shown.
+static bool is_apart(desk *d) {
+  return ses_view_get_mode(d->ses) == SES_VIEW_3D && !strcmp(desk_chosen(d), "Level");
+}
+
+// Larger than twice the view, or close to that, or a group whose parts lie far apart.
+static bool is_large(desk *d) {
+  const ses_pose pose = ses_view_pose(d->ses);
+  const spfx_rect free = look_free_pixels(d->look);
+  ses_measure m;
+  if (!ses_view_measure(d->ses, NULL, &pose, look_scene_pixels(d->look), free, &m)) return false;
+  const spfx_rect b = m.bounds;
+  if (b.w <= free.w && b.h <= free.h) return false;
+  return b.w > 1.6f * free.w || b.h > 1.6f * free.h || m.area < b.w * b.h / 6;
+}
+
+static watched who_is_in_view(const wander *v) {
+  desk *d = (desk *)&v->w.d;
+  // Not what is only there while the view is on its way elsewhere.
+  bool passing = v->in_a_hurry && measured(d, NULL) < 1;
+  watched who = {.chosen = d->look->chosen_count && is_in_view(d) && !passing};
+  const float fox = measured(d, "Fox");
+  who.player = (!who.chosen || is_large(d)) && fox >= 1.4f;
+  who.either = !who.player && who.chosen && is_large(d) && fox >= 0.6f;
+  return who;
+}
+
+static void check_still_there(wander *v, watched who) {
+  desk *d = &v->w.d;
+  if (d->look->chosen_count && in_view(d) >= (is_apart(d) ? 0.3f : 0.6f)) return;
+  if (who.player || who.either ? measured(d, "Fox") >= 0.6f : !who.chosen) return;
+  test_fail(__FILE__, __LINE__, "%s: %s is out of view", v->w.steps, who.player ? "Fox" : desk_chosen(d));
+  v->w.wrong = true;
 }
 
 static spfx_vec3 stands_at(desk *d) {
@@ -70,10 +149,12 @@ static void rest(wander *v, int frames) {
   desk_frames(&v->w.d, v->in_a_hurry ? 1 + (int)draw(&v->w, 6) : frames);
 }
 
-static void choose_small(wander *v) {
-  static const char *const names[] = {"Fox", "Well", "High coin", "Signpost", "Gate", "Ledge coin"};
+static void choose_one(wander *v) {
+  enum { SMALL = 6 };
+  static const char *const names[] = {"Fox",        "Well",   "High coin", "Signpost", "Gate",
+                                      "Ledge coin", "Ground", "Coins",     "Sky",      "Level"};
   desk *d = &v->w.d;
-  const char *name = names[draw(&v->w, LOOK_COUNT(names))];
+  const char *name = names[draw(&v->w, v->large ? LOOK_COUNT(names) : SMALL)];
   bool list = draw(&v->w, 2);
   say_step(&v->w, name);
   ses_lens before = lens_to_be(d);
@@ -91,7 +172,7 @@ static void choose_small(wander *v) {
     CHECK_STR(desk_chosen(d), name);
     if (d->look->slide.on) desk_frames(d, 20);
     float part = in_view(d);
-    if (part < 0.6f) {
+    if (part < (is_apart(d) ? 0.3f : 0.6f)) {
       test_fail(__FILE__, __LINE__, "%s: chosen, and %.0f %% of enough of it is in view", v->w.steps,
                 (double)(100 * part));
       v->w.wrong = true;
@@ -109,7 +190,7 @@ static void pin(wander *v) {
   if (d->look->way != LOOK_CANVAS || d->look->sides.sheet || !look_can(d->look, what, NULL)) return;
   say_step(&v->w, what == LOOK_DO_PIN_CARD ? "pin card" : "pin outline");
   bool over = what == LOOK_DO_PIN_OUTLINE && d->look->outline_pinned;
-  bool before = is_in_view(d);
+  const watched before = who_is_in_view(v);
   ses_pose pose = ses_view_pose(d->ses);
   bool moved = memcmp(&v->arrived, &pose, sizeof(pose)) != 0;
   look_ask(d->look, what, 0);
@@ -119,9 +200,9 @@ static void pin(wander *v) {
   if (moved) v->framed = true;
   v->arrived = ses_view_pose(d->ses);
   v->unsure |= v->in_a_hurry;
-  if (v->in_a_hurry || !before || in_view(d) >= 0.6f || (over && part_in_view(d, NULL) >= 0.45f)) return;
-  test_fail(__FILE__, __LINE__, "%s: %s is out of view", v->w.steps, desk_chosen(d));
-  v->w.wrong = true;
+  const float under = d->look->chosen_count ? part_in_view(d, NULL) : share_of(d, "Fox");
+  if (v->in_a_hurry || (over && under >= 0.45f)) return;
+  check_still_there(v, before);
 }
 
 // What is chosen goes some steps to one side.
@@ -139,17 +220,33 @@ static void move_thing(wander *v) {
   desk_frames(d, 4);
 }
 
-// To depth or back. What is chosen and in view stays there.
+// To depth or back. What is chosen and in view stays there, and right after another D all is as before that.
 static void turn(wander *v) {
   desk *d = &v->w.d;
+  const look *l = d->look;
   say_step(&v->w, "D");
-  bool before = is_in_view(d);
+  const watched who = who_is_in_view(v);
+  const ses_pose pose = ses_view_pose(d->ses);
+  const turned last = v->turned;
+  bool rests = !v->in_a_hurry && !l->slide.on;
+  bool same = !l->chosen_count ||
+              (!strcmp(last.chosen, desk_chosen(d)) && spfx_vec3_distance(last.thing, stands_at(d)) < 1e-4f);
+  bool back = same && !memcmp(&pose, &last.after, sizeof(pose)) && last.width == l->scene.w &&
+              last.height == l->scene.h;
+  turned now = {.known = rests, .width = l->scene.w, .height = l->scene.h, .before = lens_to_be(d)};
   desk_do(d, LOOK_DO_MODE);
   rest(v, 30);
   v->framed = true;
   v->close[0] = 0;
-  if (!before || in_view(d) >= 0.6f) return;
-  test_fail(__FILE__, __LINE__, "%s: %s is out of view", v->w.steps, desk_chosen(d));
+  now.after = ses_view_pose(d->ses);
+  now.thing = stands_at(d);
+  snprintf(now.chosen, sizeof(now.chosen), "%s", desk_chosen(d));
+  v->turned = now;
+  if (!back) check_still_there(v, who);
+  if (!back || !last.known || !rests) return; // Nobody knows what was on its way then.
+  const ses_lens lens = lens_to_be(d);
+  if (same_lens(&last.before, &lens)) return;
+  test_fail(__FILE__, __LINE__, "%s: twice D, and the view is another one", v->w.steps);
   v->w.wrong = true;
 }
 
@@ -182,7 +279,9 @@ static void check_close(wander *v) {
   ses_view_frame(d->ses, look_close_pixels(d->look), true, 0);
   CHECK(look_chosen_rect(d->look, &would));
   ses_view_set_pose(d->ses, pose);
-  if (fabsf(is.h - would.h) <= 1 && fabsf(is.y - would.y) <= 1) return;
+  // On the other side of the card, the models in it look a little different.
+  const float off = is_apart(d) ? 0.1f * would.h : 1;
+  if (fabsf(is.h - would.h) <= off && fabsf(is.y - would.y) <= off) return;
   test_fail(__FILE__, __LINE__, "%s: %.0f points high at %.0f, and F shows it %.0f high at %.0f", v->w.steps,
             (double)is.h, (double)is.y, (double)would.h, (double)would.y);
   v->w.wrong = true;
@@ -195,9 +294,10 @@ static void go(wander *v) {
   place here = {.known = true, .width = l->scene.w, .height = l->scene.h, .lens = lens_to_be(d)};
   here.thing = stands_at(d);
   snprintf(here.chosen, sizeof(here.chosen), "%s", desk_chosen(d));
-  bool any = l->chosen_count > 0, seen_here = any && is_in_view(d);
+  bool any = l->chosen_count > 0;
+  const watched who = who_is_in_view(v);
   ses_pose pose = ses_view_pose(d->ses);
-  if (v->framed || memcmp(&v->arrived, &pose, sizeof(pose)) != 0) forget_views(v);
+  if (v->framed || memcmp(&v->arrived, &pose, sizeof(pose)) != 0) forget_views(v, v->unsure && !v->framed);
   v->framed = false;
   if (v->home_is_new) snprintf(v->home, sizeof(v->home), "%s", here.chosen);
   v->home_is_new = false;
@@ -215,10 +315,8 @@ static void go(wander *v) {
     check_close(v);
   } else {
     bool chosen_since = wide ? !same : strcmp(v->home, here.chosen) != 0;
-    if (any && (seen_here || chosen_since) && in_view(d) < 0.6f) {
-      test_fail(__FILE__, __LINE__, "%s: %s is out of view", v->w.steps, here.chosen);
-      v->w.wrong = true;
-    }
+    if (!was->perhaps)
+      check_still_there(v, (watched){who.chosen || (any && chosen_since), who.player, who.either});
     if (any && !(wide && stays)) v->close[0] = 0; // Perhaps the view was moved to show it.
     if (chosen_since) snprintf(v->home, sizeof(v->home), "%s", here.chosen); // It has been shown now.
   }
@@ -238,18 +336,18 @@ static void another_size(wander *v) {
   desk_frames(d, 30);
 }
 
-static void wander_on(uint32_t seed, bool deep) {
-  wander v = {.w.at = seed};
+static void wander_on(uint32_t seed, bool deep, bool large) {
+  wander v = {.w.at = seed, .large = large};
   walk *w = &v.w;
   if (!desk_open_sized(&w->d, "wander", LOOK_CANVAS, 1440, 900)) return;
   if (deep) desk_do(&w->d, LOOK_DO_MODE);
-  forget_views(&v);
+  forget_views(&v, false);
   v.arrived = ses_view_pose(w->d.ses);
   int i = 0;
   while (i++ < 60 && !w->wrong) {
     switch (draw(w, 14)) {
     case 0:
-    case 1: choose_small(&v); break;
+    case 1: choose_one(&v); break;
     case 2:
       say_step(w, "nothing");
       ses_select_none(w->d.ses);
@@ -282,11 +380,16 @@ static void wander_on(uint32_t seed, bool deep) {
 }
 
 TEST(what_is_promised_on_arrival_holds_wherever_somebody_comes_from) {
-  wander_on(286, false); // These are walks that found something.
-  wander_on(1087, false);
+  wander_on(286, false, false); // These are walks that found something.
+  wander_on(1087, false, false);
 }
 
 TEST(what_is_promised_on_arrival_holds_with_depth) {
-  wander_on(210, true);
-  wander_on(297, true);
+  wander_on(210, true, false);
+  wander_on(297, true, false);
+}
+
+TEST(what_is_promised_on_arrival_holds_with_large_things_and_groups) {
+  wander_on(220, false, true);
+  wander_on(753, true, true);
 }

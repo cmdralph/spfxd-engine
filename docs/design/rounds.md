@@ -168,3 +168,14 @@ Mockups don't count.
 | 2026-12-23 | Canvas, a thing moved in another arrangement to where the card stands | The card lay over it | The card gets another place |
 | 2026-12-23 | All three, nothing chosen, a narrower scene | The Fox was cut off | Without a choice the one who is played stays in view |
 | 2026-12-23 | With depth, a group or a ground that reaches behind the camera, chosen in the list | It counted as in view, though only the space between its parts was | What counts is the area that its pictures and models really cover |
+| 2026-12-23 | All three, the ground or a scattered group chosen, then another arrangement or D | The Fox was gone and the view full of soil | Beside something that large the view follows the Fox, and only the Fox |
+| 2026-12-23 | Workbench, something as high as the scene, then Canvas | It was cut off at the top and bottom | It gets smaller, as was meant from the start |
+| 2026-12-23 | With depth, two things at both ends of the view, then a narrower scene | Both were out of view | The view steps back until both are in it |
+| 2026-12-23 | All three, D, another arrangement, D | Each round came closer | The way back shows the old stretch, whatever the width |
+| 2026-12-23 | Canvas, D twice with the outline open, or with something cut off at the edge | The view had moved a little | Twice D changes nothing |
+| 2026-12-23 | Canvas, the card pinned, then the outline pinned and let go | The view was another one | Each set of pinned panels has its own view |
+| 2026-12-23 | Another arrangement while the first pictures are still being read | Everything stayed too small or too large | The first view waits for the pictures in every arrangement |
+| 2026-12-23 | The window on a screen with another scale, then another arrangement | The view jumped to what was chosen | A view is remembered whatever the scale |
+| 2026-12-23 | All three, something chosen and then nothing, a narrower scene | The Fox was cut off | An older choice no longer counts |
+| 2026-12-24 | All three, close to the Fox, the group of coins chosen in the list | The view went halfway between the coins, where there is nothing | It zooms out until all of them are in view |
+| 2026-12-24 | With depth, F with the whole level chosen, or with nothing chosen | Half of it was outside the window, small and in a corner | Pictures and models are framed together, each as it is seen |

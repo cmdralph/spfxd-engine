@@ -118,7 +118,7 @@ static bool open_there(desk *d, look_way way, look_shade shade) {
     shut(d);
     return false;
   }
-  desk_settle(d);
+  if (!d->early) desk_settle(d);
   return true;
 }
 
@@ -161,6 +161,11 @@ bool desk_open_on(desk *d, const char *name, look_way way, look_shade shade, int
 
 bool desk_open_uncooked(desk *d, const char *name, look_way way) {
   *d = (desk){.width = 1440, .height = 900, .scale = 1, .uncooked = true};
+  return copy_and_open(d, name, way, LOOK_DARK);
+}
+
+bool desk_open_early(desk *d, const char *name, look_way way) {
+  *d = (desk){.width = 1440, .height = 900, .scale = 1, .early = true};
   return copy_and_open(d, name, way, LOOK_DARK);
 }
 

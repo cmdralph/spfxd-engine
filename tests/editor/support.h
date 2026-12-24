@@ -19,6 +19,7 @@ typedef struct desk {
   int width, height;
   int updates; // Since it was opened. Only every tenth is drawn, and what a test looks at.
   bool uncooked;
+  bool early;
   look_kept kept; // What the editor remembers from the last time.
   spfx_graphics graphics;
 } desk;
@@ -30,6 +31,8 @@ bool desk_open_on(desk *d, const char *name, look_way way, look_shade shade, int
                   spfx_graphics graphics);
 // As on a computer that has never opened this project: nothing is cooked yet. Dark.
 bool desk_open_uncooked(desk *d, const char *name, look_way way);
+// While its pictures and models are still being read. Dark.
+bool desk_open_early(desk *d, const char *name, look_way way);
 // In a window of another size, light.
 bool desk_open_sized(desk *d, const char *name, look_way way, int width, int height);
 // The same on a screen with `scale` pixels to a point, such as 1.25.

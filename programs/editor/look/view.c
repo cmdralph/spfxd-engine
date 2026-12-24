@@ -17,6 +17,11 @@ static spfx_rect where_chosen(const look *l, const look_view *view) {
   return measure(l, NULL, view, &m) ? m.bounds : (spfx_rect){0};
 }
 
+static uint8_t place_of(const look *l) {
+  if (l->way != LOOK_CANVAS) return (uint8_t)(l->way + LOOK_PLACES - LOOK_WAYS);
+  return (uint8_t)((l->sides.left > 0) + 2 * (l->sides.right > 0));
+}
+
 static look_view view_now(const look *l) {
   look_view now = {.pose = ses_view_pose(l->ses),
                    .mode = ses_view_get_mode(l->ses),
@@ -25,6 +30,7 @@ static look_view view_now(const look *l) {
                    .scene_at = look_scene_pixels(l),
                    .free = look_free_pixels(l),
                    .way = l->way,
+                   .place = place_of(l),
                    .scene = ses_scene(l->ses),
                    .chosen = look_chosen_key(l)};
   now.thing = where_chosen(l, &now);
@@ -41,7 +47,23 @@ static bool same_pose(const ses_pose *a, const ses_pose *b) {
 }
 
 static bool same_rect(spfx_rect a, spfx_rect b) {
-  return fabsf(a.x - b.x) + fabsf(a.y - b.y) + fabsf(a.w - b.w) + fabsf(a.h - b.h) < 0.01f;
+  // What reaches behind the camera has no end, and is not the same to a hundredth of a pixel.
+  float size = fabsf(a.x) + fabsf(a.y) + fabsf(a.w) + fabsf(a.h);
+  return fabsf(a.x - b.x) + fabsf(a.y - b.y) + fabsf(a.w - b.w) + fabsf(a.h - b.h) < 0.01f + size * 1e-5f;
+}
+
+// All views from before are in the pixels of the screen that the window was on.
+static void follow_screen(look *l) {
+  float scale = look_pixels_per_point(l), by = l->scale > 0 ? scale / l->scale : 1;
+  l->scale = scale;
+  if (by == 1) return;
+  look_view *others[] = {&l->shown, &l->home, &l->slide.from, &l->slide.to, &l->turned, &l->unturned};
+  for (size_t i = 0; i < LOOK_COUNT(others) + LOOK_PLACES; i++) {
+    look_view *v = i < LOOK_PLACES ? &l->views[i] : others[i - LOOK_PLACES];
+    spfx_rect *all[] = {&v->scene_at, &v->free, &v->thing};
+    for (size_t k = 0; k < LOOK_COUNT(all); k++)
+      *all[k] = (spfx_rect){all[k]->x * by, all[k]->y * by, all[k]->w * by, all[k]->h * by};
+  }
 }
 
 // ---- What is in view ----
@@ -53,9 +75,12 @@ static float shared(float a, float a_size, float b, float b_size) {
 
 typedef struct sight {
   float part; // Of what the free part of the view could show of it at once, 0 to 1.
-  bool seen;  // Half of the thing, or as much as fills an eighth of the free part.
+  bool seen;  // Half of it, or half of what fits of something long, or so much as fills an eighth of the free
+              // part.
   bool near;  // Some of it is in the scene, perhaps under something.
-  bool fits;
+  bool fits;  // Into the free part.
+  bool large; // More than twice as wide or high as that, like the ground, or in parts with much between them.
+  bool middle; // Its middle is in the free part.
 } sight;
 
 // A sky or the ground never fits, and moving to its middle would only lose what somebody was looking at.
@@ -65,12 +90,18 @@ static sight sight_of(const look *l, const ses_item *about, const look_view *vie
   const spfx_rect r = m.bounds, free = view->free, s = view->scene_at;
   float w = fmaxf(r.w, 1), h = fmaxf(r.h, 1), most = free.w * free.h;
   float seen = shared(r.x, w, free.x, free.w) * shared(r.y, h, free.y, free.h);
+  float share = seen / (fminf(w, free.w) * fminf(h, free.h));
   bool line = m.area < 1;                             // As a picture seen from its edge.
   float inside = line ? seen : fminf(m.inside, seen); // Its parts may lie over each other.
-  return (sight){.part = seen / (fminf(w, free.w) * fminf(h, free.h)),
-                 .seen = inside >= (line ? w * h : m.area) / 2 || inside >= most / 8,
+  bool fits = w <= free.w && h <= free.h;
+  bool whole = share >= 0.5f && inside >= seen / 2; // Like a long wall, and not like scattered coins.
+  return (sight){.part = share,
+                 .seen = inside >= (line ? w * h : m.area) / 2 || inside >= most / 8 || whole,
                  .near = shared(r.x, w, s.x, s.w) * shared(r.y, h, s.y, s.h) > 0,
-                 .fits = w <= free.w && h <= free.h};
+                 .fits = fits,
+                 .large = !fits && (w > 2 * free.w || h > 2 * free.h || inside < seen / 8),
+                 .middle =
+                     shared(r.x + w / 2, 1, free.x, free.w) * shared(r.y + h / 2, 1, free.y, free.h) > 0};
 }
 
 bool look_sees_chosen(look *l) {
@@ -79,6 +110,15 @@ bool look_sees_chosen(look *l) {
   if (!measure(l, NULL, &now, &m)) return look_nowhere(l); // The light of those shows where the view is now.
   sight is = sight_of(l, NULL, &now);
   return is.seen && !(l->sheet_shows && is.fits); // From under the sheet it comes out altogether.
+}
+
+void look_bring_chosen(look *l, float seconds) {
+  const spfx_rect free = look_free_pixels(l);
+  ses_view_frame(l->ses, free, false, seconds);
+  const look_view there = view_now(l);
+  ses_measure m;
+  if (measure(l, NULL, &there, &m) && !sight_of(l, NULL, &there).seen)
+    ses_view_frame(l->ses, free, true, seconds);
 }
 
 // ---- What somebody chose to see ----
@@ -151,26 +191,33 @@ static void bring_in(look *l, const ses_item *about) {
   look_view now = view_now(l);
   if (about || sight_of(l, about, &now).near) move_into(l, about);
   now = view_now(l);
-  if (!about && !sight_of(l, about, &now).seen) ses_view_frame(l->ses, now.free, false, 0);
+  if (!about && !sight_of(l, about, &now).seen) look_bring_chosen(l, 0);
 }
 
-// In a flat scene something gets smaller if all of its height was in view and no longer fits.
-static void make_lower(look *l, const ses_item *about) {
+// What fitted and no longer does gets smaller: true if it did. A flat scene shows the same stretch, so only
+// its height matters there, and only if all of it was in view.
+static bool make_fit(look *l, const ses_item *about, bool fitted) {
   look_view now = view_now(l);
+  if (now.mode == SES_VIEW_3D) {
+    if (about || !fitted || sight_of(l, about, &now).fits) return false;
+    ses_view_frame(l->ses, now.free, true, 0);
+    return true;
+  }
   const spfx_rect before = l->home.scene_at;
   ses_measure was, is;
-  float fits = now.free.h - 2 * SUBJECT_ROOM * look_pixels_per_point(l);
-  if (now.mode != SES_VIEW_2D || !measure(l, about, &l->home, &was) || !measure(l, about, &now, &is)) return;
+  float room = now.free.h - 2 * SUBJECT_ROOM * look_pixels_per_point(l);
+  if (!measure(l, about, &l->home, &was) || !measure(l, about, &now, &is)) return false;
   bool whole = was.bounds.y >= before.y && was.bounds.y + was.bounds.h <= before.y + before.h;
-  if (!whole || is.bounds.h <= fits || fits <= 0) return;
-  now.pose.zoom *= fits / is.bounds.h;
+  if (!whole || is.bounds.h <= room || room <= 0) return false;
+  now.pose.zoom *= room / is.bounds.h;
   ses_view_set_pose(l->ses, now.pose);
+  return true;
 }
 
 typedef struct change {
   const look_view *left; // What was in view for whoever made it.
   bool other;            // The arrangement is another one, not only its panels.
-  bool own;              // And it shows its own view again.
+  bool own;              // What it shows is what somebody saw there before.
   bool new;              // What is chosen was chosen or moved since that view.
   bool sheet;            // Which has a sheet, and things come out from under it.
 } change;
@@ -178,20 +225,19 @@ typedef struct change {
 // Brings a thing into view if it was in view before, or if it is new and nobody has seen it since. True if
 // that took a movement.
 static bool keep_in_view(look *l, const ses_item *about, const change *c) {
-  look_view now = view_now(l);
-  if (!c->other && now.width == l->home.width) { // The panel has gone again, and the view is what it was,
-    now.free.x = now.scene_at.x;                 // also if the outline floats over it now.
-    now.free.w = now.scene_at.w;
-  }
+  const look_view now = view_now(l);
   sight left = sight_of(l, about, c->left), home = sight_of(l, about, &l->home),
         is = sight_of(l, about, &now);
-  bool out = c->sheet && is.fits && is.near;
+  bool out = !about && c->sheet && is.fits && is.near;
   bool found = !about && c->new && (c->other || (left.part > 0 && home.part <= 0)); // By whoever chose it.
   if (!left.seen && !out && !found) return false;
-  // As much of it as before. What was cut off when somebody chose the view may be so again.
-  float least = c->own ? 0 : home.seen ? home.part : left.part;
-  if (is.seen && is.part >= (out ? 1 : least) - 0.01f) return false;
-  if (!c->own) make_lower(l, about);
+  // As much of it as before. What was cut off when somebody chose the view may be so again, and what doesn't
+  // fit always is.
+  float least = c->own || !(left.fits || is.fits) ? 0 : home.seen ? home.part : left.part;
+  bool enough = is.seen && is.part >= (out ? 1 : least) - 0.01f;
+  if (enough && (is.fits || c->own)) return false;
+  bool smaller = (!c->own || now.mode == SES_VIEW_3D) && make_fit(l, about, left.fits);
+  if (enough && !smaller) return false;
   bring_in(l, about);
   const look_view after = view_now(l);
   return !same_pose(&now.pose, &after.pose);
@@ -204,46 +250,54 @@ static void show_stretch(look *l) {
   ses_view_set_pose(l->ses, to);
 }
 
-// What is chosen stays in view. Without that, or if it is out of view or larger than that, like the ground,
-// the work is about the one who is played.
+// The work is about what is chosen. Without that, or if it is out of view or larger than that, like the
+// ground, it is about the one who is played. Never about both: there may be no view that shows both.
 static void keep_subject(look *l, const change *c) {
   const ses_item player = ses_player(l->ses);
-  uint64_t chosen = look_chosen_key(l);
   sight home = sight_of(l, NULL, &l->home), left = sight_of(l, NULL, c->left);
-  if (!chosen || !left.fits || !(left.seen || c->new)) keep_in_view(l, &player, c);
-  if (!chosen || !keep_in_view(l, NULL, c) || home.seen) return;
+  if ((left.large || !(left.seen || c->new)) && sight_of(l, &player, c->left).seen) {
+    keep_in_view(l, &player, c);
+    return;
+  }
+  if (!look_chosen_key(l) || !keep_in_view(l, NULL, c) || home.seen) return;
   // It is the view from now on: else a panel at the side would bring back the one without it.
   const look_view now = view_now(l);
   still_at(l, &now);
   l->close = 0;
 }
 
-// Every arrangement has its own view of what somebody last chose to see: a thing that F brought close is
-// brought close there too, and anything else is the same stretch of the scene. It keeps that view until the
-// view is moved in one of them, so going back changes nothing.
+// Every arrangement, and Canvas with every set of panels, has its own view of what somebody last chose to
+// see. It keeps that until somebody moves the view in one of them, so going back changes nothing. One that
+// has none yet shows the same stretch of the scene.
+static void show_place(look *l, const look_view *left, bool other) {
+  const look_view own = l->views[place_of(l)];
+  bool wide = own.width > 0 && own.width == l->scene.w, same_size = wide && own.height == l->scene.h;
+  if (wide) // Another height alone leaves the stretch as it was.
+    ses_view_set_pose(l->ses, own.pose);
+  else
+    show_stretch(l);
+  bool new = look_chosen_key(l) && (wide ? is_new_in(l, &own) : l->since || is_new_in(l, &l->home));
+  if (same_size && !new) return;
+  bool sheet = other && l->way == LOOK_CANVAS && l->sides.sheet;
+  keep_subject(l, &(change){.left = left, .other = other, .own = wide, .new = new, .sheet = sheet});
+}
+
 static void show_in_other(look *l, const look_view *left) {
   look_card *card = &l->card;
-  const look_view own = l->views[l->way];
-  bool canvas = l->way == LOOK_CANVAS, wide = own.width > 0 && own.width == l->scene.w;
-  bool same_size = wide && own.height == l->scene.h;
+  const look_view own = l->views[place_of(l)];
+  bool canvas = l->way == LOOK_CANVAS;
+  bool same_size = own.width > 0 && own.width == l->scene.w && own.height == l->scene.h;
   if (canvas) { // It gets its place by the view that comes now, unless it had found one for the same view.
     if ((!same_size || card->looks_again) && !card->moved) card->placed = false;
     card->waits = 0;
     card->slides = card->looks_again = false;
   }
-  if (l->close && l->close == look_chosen_key(l) && !same_size) {
+  if (l->close && l->close == look_chosen_key(l) && !same_size) { // F brings it close here as well.
     ses_view_frame(l->ses, look_close_pixels(l), true, 0);
     const look_view now = view_now(l);
     still_at(l, &now); // A panel at the side leaves what is shown now.
   } else {
-    if (wide) // Another height alone leaves the stretch as it was.
-      ses_view_set_pose(l->ses, own.pose);
-    else
-      show_stretch(l);
-    bool new = wide ? is_new_in(l, &own) : l->since || is_new_in(l, &l->home);
-    bool sheet = canvas && l->sides.sheet;
-    if (!same_size || new)
-      keep_subject(l, &(change){.left = left, .other = true, .own = wide, .new = new, .sheet = sheet});
+    show_place(l, left, true);
   }
   if (!canvas) return;
   const look_view now = view_now(l);
@@ -278,8 +332,7 @@ static void begin_slide(look *l, const look_view *left, spfx_rect rest) {
   // All that measures goes by the box, so it stands at its last place for a moment.
   const spfx_rect here = l->scene;
   put_box(l, rest);
-  show_stretch(l);
-  keep_subject(l, &(change){.left = left, .new = l->since || is_new_in(l, &l->home)});
+  show_place(l, left, false);
   slide->to = view_now(l);
   put_box(l, here);
   slide->chosen = look_chosen_key(l);
@@ -331,14 +384,15 @@ static void fit_view(look *l, const ses_pose *asked) {
     l->slide.on = false;
   }
   const spfx_rect rest = box_at_rest(l);
-  bool same_width = left.width == l->scene.w && rest.w == l->scene.w;
+  bool same_width = left.width == l->scene.w && rest.w == l->scene.w, panels = left.place != now.place;
+  if (panels) l->views[left.place] = left;
   if (left.way != l->way) {
-    l->views[left.way] = left;
     l->slide.on = false;
     show_in_other(l, &left);
     now = view_now(l);
-  } else if (l->slide.on || (l->refit && !same_width) || rest.w != l->scene.w) {
-    if (!l->slide.on || fabsf(l->slide.to.width - rest.w) > 0.5f || l->slide.chosen != look_chosen_key(l))
+  } else if (l->slide.on || panels || (l->refit && !same_width) || rest.w != l->scene.w) {
+    if (!l->slide.on || panels || fabsf(l->slide.to.width - rest.w) > 0.5f ||
+        l->slide.chosen != look_chosen_key(l))
       begin_slide(l, &left, rest);
     go_on_sliding(l);
     now = view_now(l);
@@ -347,7 +401,7 @@ static void fit_view(look *l, const ses_pose *asked) {
   }
   if (l->refit) spfx_ui_invalidate(l->ui, l->screen);
   l->refit = false;
-  l->views[l->way] = l->shown = now;
+  l->views[now.place] = l->shown = now;
 }
 
 bool look_show_scene(look *l) {
@@ -360,8 +414,11 @@ bool look_show_scene(look *l) {
   const ses_pose before = ses_view_pose_now(l->ses);
   ses_view_set_rect(l->ses, look_scene_pixels(l));
   const ses_pose after = ses_view_pose_now(l->ses);
-  if (!same_pose(&before, &after))
-    asked = after; // The scene's pictures are there, and it got its first view.
+  if (!same_pose(&before, &after)) {
+    asked = after; // More of the scene's pictures are there, and it got its first view anew.
+    l->shown = (look_view){0};
+  }
+  follow_screen(l);
   fit_view(l, &asked);
   // A flat scene has its grid over the pictures, which would hide the one behind them (scene.c).
   bool deep = ses_view_get_mode(l->ses) == SES_VIEW_3D;
@@ -372,27 +429,43 @@ bool look_show_scene(look *l) {
 
 // ---- Between 2D and 3D ----
 
-// Pictures face the view and models don't, so the middle of the view can't stay the same for both. What the
-// work is about stays where it is: what is chosen, or else the one who is played.
+// What the work is about stays where it is: what is chosen, or else the one who is played. Without either,
+// what is in the middle stays there (ses_view_set_mode).
 void look_turn(look *l) {
+  // A movement is over at once, and ends where it would have.
+  ses_view_set_pose(l->ses, ses_view_pose(l->ses));
   const ses_item player = ses_player(l->ses);
   const ses_item *about = NULL;
-  const look_view before = view_now(l);
+  const look_view before = view_now(l), old = l->unturned;
+  bool back = same_scene(&before, &l->turned) && same_pose(&before.pose, &l->turned.pose);
   sight had = sight_of(l, about, &before);
-  if (!had.seen) had = sight_of(l, about = &player, &before);
+  if (!had.seen || had.large) {
+    const sight of_player = sight_of(l, &player, &before);
+    if (of_player.seen) {
+      had = of_player;
+      about = &player;
+    }
+  }
+  // Of something large whose middle is elsewhere, somebody was looking at a part.
+  bool stays = had.seen && (!had.large || had.middle);
   ses_measure was = {0}, is;
   if (had.seen) measure(l, about, &before, &was);
-  bool back = same_scene(&before, &l->turned) && same_pose(&before.pose, &l->turned.pose);
   ses_view_set_mode(l->ses, before.mode == SES_VIEW_2D ? SES_VIEW_3D : SES_VIEW_2D);
-  if (back) ses_view_set_pose(l->ses, l->unturned.pose); // Nobody has moved the view since.
+  if (back) { // Nobody has moved the view since.
+    ses_pose pose = old.pose;
+    if (old.mode == SES_VIEW_2D) pose.zoom *= l->scene.w / old.width;
+    ses_view_set_pose(l->ses, pose);
+  }
   const look_view now = view_now(l);
-  if (!back && had.seen && measure(l, about, &now, &is)) {
+  if (!back && stays && measure(l, about, &now, &is)) {
     const spfx_rect a = was.bounds, b = is.bounds;
     spfx_vec2 by = {a.x + a.w / 2 - b.x - b.w / 2, a.y + a.h / 2 - b.y - b.h / 2};
     ses_view_set_pose(l->ses, ses_view_shifted(l->ses, about, now.pose, by));
   }
+  bool same = back && old.width == now.width && old.height == now.height && !is_new_in(l, &old);
   const look_view there = view_now(l);
-  if (had.seen && sight_of(l, about, &there).part < had.part - 0.01f) bring_in(l, about);
+  const sight has = sight_of(l, about, &there);
+  if (!same && had.seen && (!has.seen || (!had.large && has.part < had.part - 0.01f))) bring_in(l, about);
   l->unturned = before;
   l->turned = view_now(l);
 }

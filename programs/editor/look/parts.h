@@ -84,6 +84,9 @@ void look_go(look *l);  // To the problem in look.going, when a frame begins.
 // Brings what is chosen into the part of the scene that no panel covers, if it isn't there. Not while
 // playing.
 void look_show_chosen(look *l);
+// The same in any case. Without another zoom, unless nothing of it would be seen then, as halfway between
+// coins that lie far apart, or the camera would stand in it.
+void look_bring_chosen(look *l, float seconds);
 bool look_sees_chosen(look *l); // Whether that is so. True for what is everywhere, false for nothing chosen.
 void look_keys(look *l);
 // The sentence over the scene, for what a person couldn't know otherwise. It goes by itself.

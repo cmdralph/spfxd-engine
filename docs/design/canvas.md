@@ -63,18 +63,23 @@ Common rules are in `../design.md`. This file says only what is different here.
 * **F** and a double click bring what is chosen close, into the part of the scene that the open outline and the card leave
   free. A card that was dragged stays, and the thing gets the larger side of it. Any other goes to a free place if it
   would lie over the thing. Where less than 280 of the scene would be left, or what is chosen doesn't get narrow enough, as
-  the ground in a small window, it takes the side of the card too.
+  the ground in a small window, it takes the side of the card too. With depth, pictures in layers and models lie apart on
+  the screen, and F shows both; only from far aside or from behind, where there is no room for both, the larger kind.
 * **Another arrangement** shows a thing that F brought close as its own F would, and anything else as the same stretch
   of the scene. Each keeps its view until somebody moves the view in one of them, so going back changes nothing.
   * What is chosen and was in view stays in view, also where a narrower scene would cut it off. "In view" is half of
-    it, or as much of it as fills an eighth of the scene. With nothing chosen, or something as large as the ground, that
-    holds for the one who is played.
+    it, or as much of it as fills an eighth of the scene. With nothing chosen, that holds for the one who is played, and
+    also if what is chosen is more than twice as large as the scene, like the ground, or a group that lies far apart.
+    The view follows only one of the two.
+  * What was in view as a whole and would be too high for the scene gets smaller. With depth, several chosen things that
+    no longer fit get smaller together.
   * What was chosen or moved since somebody last moved the view comes into view, also if a game was in between or a value
     kept from it did the moving. It comes to the nearest place that is free, and is not brought close.
   * What counts is the view that somebody left while editing, or had just asked for: a movement that isn't over or a
     panel that still slides makes no difference.
   * A scene that has another width by now, as in a smaller window, gets its view anew, and one of another height only if
-    F brought the thing close.
+    F brought the thing close. A screen with another scale changes nothing.
+  * Canvas keeps a view of its own for each set of pinned panels, by the same rules.
   * The first frame is right already, and only the card fades in. One that wasn't dragged gets its place by the new
     view, and if no place is clear, it goes where it hides least. In a narrow window what is chosen stands above the
     sheet.

@@ -22,6 +22,7 @@ bool whole_rect(desk *d, spfx_rect *out);
 // How much of that lies in the scene, from 0 to 1. `free`: in the part of it that nothing covers, and 1 is
 // what the editor calls seen: half of it, or as much as an eighth of that part.
 float part_in_view(desk *d, const spfx_rect *free);
+float share_of(desk *d, const char *name); // Of any thing in the scene, chosen or not, from 0 to 1.
 spfx_rect card_at(desk *d);
 bool touches_it(desk *d); // Whether the card lies over what it is about, or closer to it than 8 points.
 float middle_of(desk *d); // What the middle of a flat view shows, from the left.
