@@ -14,7 +14,7 @@ if [ -z "${SPFX_LOCKED:-}" ] && [ "${1:-}" != fmt ] && [ $# -gt 0 ]; then
 fi
 
 export CCACHE_DIR="${CCACHE_DIR:-$cache/ccache}" CCACHE_BASEDIR="$PWD" CCACHE_NOHASHDIR=1 CCACHE_MAXSIZE=8G
-export SPFX_JOBS="${SPFX_JOBS:-6}"
+export SPFX_JOBS="${SPFX_JOBS:-6}" SPFX_TEST_JOBS="${SPFX_TEST_JOBS:-4}" # Fewer where memory or open files are short.
 launcher=
 if command -v ccache >/dev/null; then
   launcher="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache"
@@ -37,7 +37,7 @@ build_for() {
 }
 # Where programs run in parts, "^canvas_editor$" means all of them, also as one of several alternatives.
 with_parts() { echo "$1" | sed -E 's/\$([|)]|$)/(_[0-9]+)?$\1/g'; }
-run_tests() { p=$1; shift; ctest --test-dir "build/$p" --output-on-failure --no-tests=error -j 4 ${1:+-R "$1"}; }
+run_tests() { p=$1; shift; ctest --test-dir "build/$p" --output-on-failure --no-tests=error -j "$SPFX_TEST_JOBS" ${1:+-R "$1"}; }
 
 command=${1:-help}
 [ $# -gt 0 ] && shift
