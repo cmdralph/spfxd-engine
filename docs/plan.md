@@ -100,6 +100,40 @@ packages and Luau editor plugins, mobile, replay. Nothing in phases 1–5 may bl
 * Mobile: the platformer plays by touch in the Android emulator, and the iOS project builds.
 * Replay: rewind the last 30 seconds, and bug reports that replay a session.
 
+## Our own C library
+
+The pass between phases 1 and 2, before the project format is frozen, because the way numbers are printed ends up in
+saved files. Engine, tools, editor and games stop using the system's C library on every platform. The portable parts of
+[lib-spfxd](https://github.com/cmdralph/lib-spfxd) take its place (MIT, commit `1acdc4916d16`).
+
+**Done means**
+* None of that code includes a header of the system's C library or calls one of its functions, and the build fails if
+  that changes. Only the platform module may, to talk to the system where SDL can't. `memcpy` and its like that the
+  compiler inserts by itself may stay.
+* The portable parts are a base module here, with their tests and the source commit: reading and printing numbers,
+  formatting, strings, sorting, maths. The allocator comes along only if it measures better. Every name has our prefix.
+  System calls, program start and the dynamic linker stay out.
+* SDL, the inside of Luau, other dependencies and graphics drivers keep the system's library. No process ever loads two.
+* Simulation gives the same bits on every platform, on processors with and without FMA. So does the maths of scripts, as
+  far as Luau allows it without a patch. A test compares exact results on all of them.
+* Rendering, animation and particles have fast versions of the trigonometry with a stated error.
+* Measured before and after. What gets slower in a hot path is fixed in our version. All budgets still hold.
+* Nothing is pushed to lib-spfxd without the owner's yes.
+
+**Known before the start** (read in its documentation and in the sources, not tried yet)
+* It was written for 64-bit Linux. `long` has 32 bits on Windows, and `long double` is a plain `double` there and on
+  Apple silicon, 80 bits on x86-64 Linux and 128 on ARM64 Linux. Every use of either has to go or be checked.
+* Clang joins `a * b + c` into one FMA instruction on ARM64 and not on x86-64, and nothing in the build says otherwise.
+  Simulation, Luau and the physics libraries need `-ffp-contract=off` before any result can match.
+* `exp`, `log`, `pow` and `atan` are correctly rounded, so they can't differ. `sin`, `cos` and `tan` are only close to
+  it (0.6 ulp) and have to take the same steps everywhere.
+* Luau: the functions in `math` can be replaced by ours, with `disabledBuiltins` so that the compiler neither inlines
+  nor precomputes the old ones. What that costs has to be measured. The operator `^` and `vector.angle` call the system's
+  `pow` and `atan2` directly, so they need another way or stay the documented exception.
+* SDL's own headers include some of the system's. The check therefore looks at the includes we write and at the
+  functions our object files ask for.
+* The tests and benchmarks follow too. Only those that compare with the system's library may still call it.
+
 ## Budgets
 
 Measured under sustained load on a fanless M5 MacBook Air. A change needs a measurement that justifies it.

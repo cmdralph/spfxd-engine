@@ -26,7 +26,10 @@ at, `docs/design/actions.md` everything that can be done, with its keys. The gam
 ## Next
 
 1. Show the owner the three screens. What is rejected goes into `docs/rejected.md` the same day.
-2. Then Phase 2, the 2D platformer. Freeze its shared headers and formats first. Designs for physics and sound are
+2. Then the system's C library goes, in favour of the owner's lib-spfxd: "Our own C library" in `docs/plan.md` says what
+   done means and what is known. It comes before the project format is frozen. Pushing anything back to lib-spfxd needs
+   a yes first.
+3. Then Phase 2, the 2D platformer. Freeze its shared headers and formats first. Designs for physics and sound are
    written on two local branches (`worktree-agent-a8f0cebb4ea54cea9`, `worktree-agent-a54298425aeff01a0`) and wait for
    the owner's decisions.
 
@@ -37,9 +40,9 @@ scrolled.
 
 ## Decisions waiting for the owner
 
-* The project format, before anything depends on it. With it: a unit and a range for variables of event sheets
-  (recommended), a list of earlier names for them, so that values in scenes survive a renaming (recommended), and the
-  git merge driver.
+* The project format, once our own number printing is in and before anything depends on it. With it: a unit and a range
+  for variables of event sheets (recommended), a list of earlier names for them, so that values in scenes survive a
+  renaming (recommended), and the git merge driver.
 * A bundled font with several weights (recommended). It costs a download and makes programs larger.
 * A public way in SDL to draw straight from upload memory. It would save about 30 MB in games where things move.
 * Whether GitHub may keep a Windows build as a download, so that the check on the PC needs no compiler.
@@ -65,6 +68,7 @@ scrolled.
 * `desk_do` in the editor's tests presses the action's key and fails if it has none. Use `look_ask` for those.
 * `tests/view_editor/test_wander.c` does things at random and asks what `design/canvas.md` promises. After a change of
   how the view is kept, try many more seeds than the few it runs with.
+* A file that is put back with its old date isn't built again, so the program keeps the version before. `touch` it.
 * A name added to a hand-written public header has to be added to `tools/schemagen/names.c` too.
 * `tests/script_tools/test_compile.c` holds a hash of a compiled script. It changes with Luau or with
   `walker.luau`, and has to be the same on every system.
