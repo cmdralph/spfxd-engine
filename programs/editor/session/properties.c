@@ -255,9 +255,11 @@ static bool finish_live(ses_session *ses, bool keep) {
 void ses_settle(ses_session *ses) {
   finish_live(ses, true);
   ses_held *held = &ses->held;
-  if (held->hold == SES_HOLD_MOVE) ses_finish_drag(ses);
+  const ses_hold hold = held->hold;
   held->hold = SES_HOLD_NONE;
   held->grab = SES_GRAB_NONE;
+  if (hold == SES_HOLD_MOVE) ses_finish_drag(ses);
+  if (hold == SES_HOLD_BOX) ses_finish_box(ses);
 }
 
 void ses_live_update(ses_session *ses) {

@@ -122,3 +122,51 @@ TEST(a_box_is_counted_once_when_it_is_let_go) {
   CHECK_INT(ses_selected_times(r.ses), first + 3);
   rig_end(&r);
 }
+
+typedef enum ender { BY_A_GAME, BY_DEPTH, BY_UNDO, ENDERS } ender;
+
+static void end_by(rig *r, ender what) {
+  if (what == BY_A_GAME) CHECK(ses_play_start(r->ses));
+  if (what == BY_DEPTH) ses_view_set_mode(r->ses, SES_VIEW_3D);
+  if (what == BY_UNDO) ses_undo(r->ses);
+}
+
+// Something else begins while it is drawn. What it had caught stays chosen, so somebody has chosen it.
+TEST(a_box_counts_also_if_something_else_ends_it) {
+  for (int i = 0; i < 2 * ENDERS; i++) {
+    rig r;
+    rig_start(&r, "found-box-ended");
+    rig_play(&r);
+    rig_frames(&r, 2);
+    const uint32_t first = ses_selected_times(r.ses);
+    ses_view_feel(r.ses)->box_live = i < ENDERS; // Else nothing is caught before the end.
+    press(&r, 2, 2);
+    for (int k = 1; k <= 8; k++) move(&r, (float)k * 99, (float)k * 74);
+    CHECK(ses_view_box(r.ses, NULL));
+    end_by(&r, (ender)(i % ENDERS));
+    CHECK(!ses_view_box(r.ses, NULL));
+    CHECK(ses_selection(r.ses, NULL, 0) > 0);
+    CHECK_INT(ses_selected_times(r.ses), first + 1);
+    ses_pointer p = {.position = {798, 598}, .button = SPFX_BUTTON_LEFT}; // The hand lets go later.
+    ses_view_release(r.ses, &p);
+    CHECK_INT(ses_selected_times(r.ses), first + 1);
+    rig_end(&r);
+  }
+}
+
+// It was only pressed so far, so what was chosen stays that.
+TEST(a_press_that_something_else_ends_chooses_nothing) {
+  for (int i = 0; i < ENDERS; i++) {
+    rig r;
+    rig_start(&r, "found-press-ended");
+    rig_play(&r);
+    rig_frames(&r, 2);
+    select_only(&r, FOX);
+    const uint32_t first = ses_selected_times(r.ses);
+    press(&r, 2, 2);
+    end_by(&r, (ender)i);
+    CHECK_INT(ses_selected_times(r.ses), first);
+    CHECK_INT(ses_selection(r.ses, NULL, 0), 1);
+    rig_end(&r);
+  }
+}

@@ -304,7 +304,7 @@ static void box_below(ses_session *ses, spfx_entity entity, const ses_lens *lens
   }
 }
 
-// It is one choice, and only once it is let go. One that adds nothing to what is selected is none.
+// It is one choice, and only once it is let go. One that is to add something and catches nothing is none.
 static void select_box(ses_session *ses, bool ended) {
   const uint32_t times = ses->selected_times;
   const bool adds = ses->held.add || ses->held.toggle;
@@ -507,6 +507,10 @@ ses_grab ses_view_move(ses_session *ses, const ses_pointer *p) {
   return held->grab;
 }
 
+void ses_finish_box(ses_session *ses) {
+  if (ses->edit && ses->held.far) select_box(ses, true);
+}
+
 void ses_view_release(ses_session *ses, const ses_pointer *p) {
   ses_held *held = &ses->held;
   drop_if_gone(ses);
@@ -517,7 +521,7 @@ void ses_view_release(ses_session *ses, const ses_pointer *p) {
   if (hold == SES_HOLD_MOVE) {
     ses_finish_drag(ses);
   } else if (held->far) {
-    if (hold == SES_HOLD_BOX) select_box(ses, true);
+    if (hold == SES_HOLD_BOX) ses_finish_box(ses);
   } else if (held->on_click || (held->empty && held->item.id.value)) {
     ses_select_item(ses, held->item,
                     held->toggle ? SES_SELECT_TOGGLE

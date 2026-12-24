@@ -520,7 +520,8 @@ bool ses_flattened(const ses_session *ses, spfx_entity parent); // Scaled to not
 // Where something new goes: under a pixel, or in the middle of the view. Snapped.
 spfx_vec3 ses_new_place(ses_session *ses, const spfx_vec2 *pixel);
 void ses_finish_drag(
-    ses_session *ses); // The same for one that moves things, or gives it up if nothing moved.
+    ses_session *ses);                 // The same for one that moves things, or gives it up if nothing moved.
+void ses_finish_box(ses_session *ses); // Selects what the rectangle holds, as when it is let go.
 
 spfx_world *ses_world(const ses_session *ses); // The edited one, or the running game while playing.
 // The game's, from the moment its scene is placed: before ses_running, which waits for the next update.
