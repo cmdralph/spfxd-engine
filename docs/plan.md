@@ -118,7 +118,7 @@ saved files. Engine, tools, editor and games stop using the system's C library o
   far as Luau allows it without a patch. A test compares exact results on all of them.
 * Rendering, animation and particles have fast versions of the trigonometry with a stated error.
 * Measured before and after. What gets slower in a hot path is fixed in our version. All budgets still hold.
-* Nothing is pushed to lib-spfxd without the owner's yes.
+* Nothing is pushed to lib-spfxd without a yes first.
 
 **Known before the start** (read in its documentation and in the sources, not tried yet)
 * It was written for 64-bit Linux. `long` has 32 bits on Windows, and `long double` is a plain `double` there and on

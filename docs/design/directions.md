@@ -43,7 +43,7 @@ be written well, and again in each language.
 
 ## How fast they are
 
-One frame at 2880 × 1800 with the fox chosen, in a release build on the owner's Mac: everything the processor does,
+One frame at 2880 × 1800 with the fox chosen, in a release build on an M5 Mac: everything the processor does,
 from the input to handing the picture to the graphics card. The middle of 300 frames, while other programs kept every
 core busy. How long the graphics card draws isn't in it.
 

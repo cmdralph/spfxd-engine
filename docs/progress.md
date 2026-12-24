@@ -5,8 +5,8 @@ Updated with every commit that finishes something. Newest facts replace older on
 ## Now: the scene screen is finished in all three arrangements
 
 Phase 1, the prototype, is approved and on `main` since 23 December 2026. The scene screen is finished in Canvas,
-Workbench and Pages (`decisions/0004-three-arrangements-of-one-editor.md`) on the branch `editor-screens`, and waits for
-the owner's eyes. No other panel is built before that.
+Workbench and Pages (`decisions/0004-three-arrangements-of-one-editor.md`) on the branch `editor-screens`, and waits to
+be looked at. No other panel is built before that.
 
 ## What there is
 
@@ -48,7 +48,7 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 | Editor logic for the finished scene screen: moving several things, copy, cut and paste, a preview of what is added, switching things off, going back to the saved version, unsaved changes that survive closing, a file that is away for a while and a project that is moved, arrangement and window kept between two starts | done and tested without a window. Of several windows of one project one keeps what is unsaved, and the others say so (`decisions/0005-one-window-keeps-unsaved-changes.md`). What a killed program hadn't saved is still lost, and keeping the arrangement hasn't been tried in a visible window; with 5,000 things chosen it still answers in 7 ms, and only dragging all of them is slow (`benchmarks.md`) |
 | Lists: dragging rows to another place, fields inside rows, headings that stay in view, menus that say why something can't be done | done, tested with a mouse, a finger and keys that tests send |
 | Sample project | runs, checks, packs and exports, with smooth edges and its final light |
-| Design of the editor, templates and games | one owner, rules in `CLAUDE.md`; controls approved, art for the sample drawn; three directions in the engine |
+| Design of the editor, templates and games | in one hand, rules in `CLAUDE.md`; controls approved, art for the sample drawn; three directions in the engine |
 | Benchmarks: `./dev bench`, results in `benchmarks.md` | run on a busy M5; a changed script is live in 77 ms (goal 100); an empty game takes 61 MB (goal 80), but 92 MB once something moves (`benchmarks.md` says why and what would help); moving 50,000 entities keeps its goals (0.2 to 0.4 ms a pass, goal 0.5), while turning them all takes about 1 ms |
 | The scene screen in three arrangements (Canvas, Workbench, Pages) | done and judged in several rounds in light, dark and high contrast from 900 × 700 to 2560 × 1440 (`design/rounds.md`), faults of several reviews fixed; what one can do all can, with the same keys and words; what is chosen in a list or brought close ends up in sight; each arrangement keeps its view until somebody moves it, so going to another one and back changes nothing; the view follows one thing, what is chosen or else the one who is played, and keeps it in view, at its size and with depth at its place, also between 2D and 3D, beside panels that come and go, in a window that changes its size, and with a game or a movement in between, which walks at random check, also with the ground, scattered groups and several things chosen; with depth the line of a group runs around its parts; the card covers none of the chosen things while a corner is free; not yet used by hand in a visible window |
 | One list of everything a person can do on the scene screen (`design/actions.md`): menus, keys, tooltips and reasons come from it, in all three arrangements; adding by placing, renaming in place, order by dragging and by key, components, scenes, notices | done; a test goes through the list in each arrangement. 5,000 sprites cost 0.3 ms a frame and 1.1 ms while the pointer moves |
@@ -61,7 +61,7 @@ Windows they also pass with the address sanitizer. No real graphics card but App
 * Everything in a visible window, with a real mouse, keyboard and controller. All tests use hidden windows.
 * The same on a Windows PC with a real graphics card: `checks/phase-1-windows.md`, about 15 minutes.
 
-## Decisions waiting for the owner
+## Open decisions
 
 * The bundled font has one weight, so bold headings look like normal text on the web, on Linux without fonts and in
   test pictures. Recommended: bundle a variable font. It costs one download and makes programs larger.

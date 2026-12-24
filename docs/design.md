@@ -275,5 +275,5 @@ The editor steps back, and games do the opposite: each has one strong look of it
 1. Run it on the real project and use it: drag, type, tab, resize, play, stop, undo.
 2. Look at full size at 1x and 2x, in light and dark, beside `references/` and beside the system's own programs.
 3. Name the single weakest part in one sentence. Fix that one. Look again.
-4. Write the sentence and the fix into `design/rounds.md`. At least five rounds before the owner sees it.
-5. What the owner turns down goes into `rejected.md` the same day, in the owner's words.
+4. Write the sentence and the fix into `design/rounds.md`. At least five rounds before it is shown.
+5. What is turned down goes into `rejected.md` the same day, with the reason as it was given.

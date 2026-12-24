@@ -30,7 +30,7 @@ Without a POSIX shell: `cmake --workflow --preset check`.
 * Every behaviour change gets a test, including the failure path.
 * A visible change is checked by looking at a screenshot of the running program.
 * Look at a new reference image before approving it. Never regenerate references to make a test pass.
-* New runtime dependencies, project-format changes and dropped features need the owner's approval.
+* New runtime dependencies, project-format changes and dropped features need approval first.
 
 ## Look and feel
 
@@ -41,13 +41,13 @@ Look and feel matter as much as the code. Passing tests says nothing about them,
   sizes, icons or motion of your own. If a component is missing, ask the design owner for it.
 * Judge visuals by using the running program and looking at it full size, next to anything in `references/`.
   Find the weakest part, fix it, and look again, for several rounds. Note each round's weakest part and its fix.
-* `references/` holds the owner's example pictures. It lies in the main checkout only and stays out of git, because
-  this repository is public and the pictures may be other people's work.
-* What the owner rejects goes into `docs/rejected.md` with the reason, the same day. Read it before designing
-  anything. Never bring a rejected idea back unless the owner asks for it.
+* `references/` holds example pictures. It lies in the main checkout only and stays out of git, because this
+  repository is public and the pictures may be other people's work.
+* What is rejected goes into `docs/rejected.md` with the reason, the same day. Read it before designing anything.
+  Never bring a rejected idea back unasked.
 * The editor keeps three arrangements, Canvas (the default), Workbench and Pages: `docs/decisions/0004-*.md`. The scene
-  screen is finished completely in all three, in that order, and shown to the owner again before any other panel is
-  built. What can be done in one can be done in all, with the same shortcut and words.
+  screen is finished completely in all three, in that order, and shown again before any other panel is built.
+  What can be done in one can be done in all, with the same shortcut and words.
 * Values that shape how a game feels (speeds, gravity, jump height, coyote time, camera lag, shake, hit-stop,
   timings) are named fields with a unit and a range, never numbers buried in code. They can be changed while the game
   is running, take effect at once, and can be kept or discarded.

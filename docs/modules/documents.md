@@ -733,4 +733,4 @@ The sheet file layout is fixed here (`row`, `if`, `do`, `variable` blocks, order
 * inotify and ReadDirectoryChangesW details; non-NFC file names moving between macOS and Linux.
 * Git's handling of common lines in conflicts; the Godot and Unity comparison.
 * The schema, world, script and graphics interfaces are assumed, not yet written.
-* The project format and the merge driver (it changes git's configuration) need the owner's approval.
+* The project format and the merge driver (it changes git's configuration) need approval.
