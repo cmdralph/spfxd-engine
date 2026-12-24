@@ -348,7 +348,8 @@ float ses_view_zoom(const ses_session *ses);
 void ses_view_set_zoom(ses_session *ses, float zoom);
 // Brings the selection, or everything if nothing is selected, into a part of the window that no panel covers.
 // Without `zoom` it only moves, and only if it isn't inside already. With depth it also steps back if it
-// would stand in the selection otherwise. `seconds` 0: at once.
+// would stand in the selection otherwise. Models and pictures in layers lie apart then: both are shown, or
+// from far aside and from behind the larger kind. `seconds` 0: at once.
 void ses_view_frame(ses_session *ses, spfx_rect free, bool zoom, float seconds);
 // Shows what the scene's own active camera sees in a window of the project's size, all of it inside `free`. A
 // scene opens like this. Without such a camera, everything is shown.

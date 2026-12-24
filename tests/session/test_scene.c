@@ -254,12 +254,15 @@ TEST(new_things_appear_where_they_are_dropped) {
   ses_view_set_snap(r.ses, 0);
   ses_view_set_mode(r.ses, SES_VIEW_3D);
   pixel = SPFX_VEC2(300, 500);
-  CHECK(ses_create(r.ses, "empty", (ses_item){0}, &pixel));
-  spfx_vec3 place = place_of_selected(&r);
-  CHECK_NEAR(place.y, 0, 1e-6);
-  CHECK(ses_view_to_pixel(r.ses, place, &seen));
-  CHECK_NEAR(seen.x, 300, 0.5);
-  CHECK_NEAR(seen.y, 500, 0.5);
+  for (int above = 0; above < 2; above++) { // From the height of the ground there is none under the pointer.
+    look_from(&r, SPFX_VEC3(5, above ? 4 : 0, 9), -25, 30);
+    CHECK(ses_create(r.ses, "empty", (ses_item){0}, &pixel));
+    spfx_vec3 place = place_of_selected(&r);
+    if (above) CHECK_NEAR(place.y, 0, 1e-6);
+    CHECK(ses_view_to_pixel(r.ses, place, &seen));
+    CHECK_NEAR(seen.x, 300, 0.5);
+    CHECK_NEAR(seen.y, 500, 0.5);
+  }
   rig_end(&r);
 }
 

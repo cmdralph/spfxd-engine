@@ -347,6 +347,15 @@ spfx_entity ses_pick(ses_session *ses, spfx_vec2 pixel, spfx_vec3 *point) {
   return s.best.entity;
 }
 
+bool ses_layer_at(ses_session *ses, spfx_vec2 pixel) {
+  if (!ses->edit) return false;
+  ses_lens lens = ses_lens_edit(ses), layers = ses_lens_of_layers(&lens);
+  search s = {.ses = ses, .world = ses->edit, .lens = &lens, .layers = &layers, .pixel = pixel};
+  try_type(&s, SPFX_TYPE_SPRITE);
+  try_type(&s, SPFX_TYPE_MESH);
+  return s.best.entity.id && !s.best.world;
+}
+
 // ---- Outlines ----
 
 #define SAME 0.01f // Pixels. Corners this close are one, and one this close to a line lies on it.
@@ -560,16 +569,30 @@ bool ses_measure_one(ses_session *ses, spfx_entity entity, const ses_lens *lens,
   return true;
 }
 
+static void widen(ses_extent *of, const ses_extent *by) {
+  if (!by->any) return;
+  if (!of->any) *of = *by;
+  const spfx_vec3 a = of->min, b = of->max, lo = by->min, hi = by->max;
+  of->min = SPFX_VEC3(spfx_min(a.x, lo.x), spfx_min(a.y, lo.y), spfx_min(a.z, lo.z));
+  of->max = SPFX_VEC3(spfx_max(b.x, hi.x), spfx_max(b.y, hi.y), spfx_max(b.z, hi.z));
+}
+
+static void sum_up(ses_box *box) {
+  ses_extent all = box->bodies;
+  widen(&all, &box->flats);
+  box->any = all.any;
+  box->layers = box->flats.any && !box->bodies.any;
+  box->min = all.min;
+  box->max = all.max;
+}
+
 void ses_box_add(ses_box *box, const ses_body *body) {
   spfx_vec3 r = {0};
   for (int k = 0; k < body->axes; k++)
     r = spfx_vec3_add(r, SPFX_VEC3(fabsf(body->half[k].x), fabsf(body->half[k].y), fabsf(body->half[k].z)));
-  spfx_vec3 lo = spfx_vec3_sub(body->centre, r), hi = spfx_vec3_add(body->centre, r);
-  if (box->any) {
-    lo = SPFX_VEC3(spfx_min(box->min.x, lo.x), spfx_min(box->min.y, lo.y), spfx_min(box->min.z, lo.z));
-    hi = SPFX_VEC3(spfx_max(box->max.x, hi.x), spfx_max(box->max.y, hi.y), spfx_max(box->max.z, hi.z));
-  }
-  *box = (ses_box){true, body->layer && (!box->any || box->layers), lo, hi};
+  const ses_extent one = {true, spfx_vec3_sub(body->centre, r), spfx_vec3_add(body->centre, r)};
+  widen(body->layer ? &box->flats : &box->bodies, &one);
+  sum_up(box);
 }
 
 static void add_below(ses_session *ses, spfx_entity entity, spfx_entity root, const ses_lens *lens,
@@ -593,9 +616,9 @@ void ses_bounds(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_
       if (e.id != ses->view.camera.id) add_below(ses, e, (spfx_entity){0}, lens, places, &own);
   }
   if (!own.any) return;
-  ses_body all = {.centre = spfx_vec3_lerp(own.min, own.max, 0.5f), .axes = 1, .layer = own.layers};
-  all.half[0] = spfx_vec3_scale(spfx_vec3_sub(own.max, own.min), 0.5f);
-  ses_box_add(box, &all);
+  widen(&box->bodies, &own.bodies);
+  widen(&box->flats, &own.flats);
+  sum_up(box);
 }
 
 static bool outline_of(ses_session *ses, ses_item item, bool selected, const ses_lens *lens,

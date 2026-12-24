@@ -196,3 +196,80 @@ TEST(between_the_parts_of_a_group_there_is_nothing_of_it) {
   CHECK_NEAR(group.area, left.area + right.area, group.area * 1e-3f);
   rig_end(&r);
 }
+
+TEST(what_is_in_the_middle_stays_there_when_the_view_gets_depth_and_loses_it) {
+  for (int model = 0; model < 2; model++) {
+    rig r;
+    rig_start_with(&r, "middle",
+                   model ? "\n[entity." FOX "]\nname = \"Knight\"\nmesh.mesh = \"@" KNIGHT
+                           " models/knight.glb\"\ntransform.position = [7.0, 3.0, 0.0]\n"
+                         : "\n[entity." FOX "]\nname = \"Stone\"\nsprite.image = \"@" STONE
+                           " art/stone.png\"\ntransform.position = [7.0, 3.0, 0.0]\n");
+    ses_view_set_mode(r.ses, SES_VIEW_2D);
+    select_only(&r, FOX);
+    const spfx_rect view = r.ses->view.rect;
+    ses_view_frame(r.ses, view, true, 0);
+    ses_view_set_zoom(r.ses, ses_view_zoom(r.ses) / 4);
+    for (int i = 0; i < 4; i++) {
+      ses_outline_shape shape = {0};
+      CHECK_INT(outline(&r, &shape), 1);
+      const spfx_rect b = shape.bounds;
+      CHECK(b.w < view.w / 2 && b.h < view.h / 2);
+      CHECK(b.x < view.x + view.w / 2 && b.x + b.w > view.x + view.w / 2);
+      CHECK(b.y < view.y + view.h / 2 && b.y + b.h > view.y + view.h / 2);
+      ses_view_set_mode(r.ses, i % 2 ? SES_VIEW_2D : SES_VIEW_3D);
+    }
+    rig_end(&r);
+  }
+}
+
+// Flat pictures in layers and models lie apart on the screen as soon as the view is turned, by the same way
+// at any distance.
+TEST(pictures_in_layers_and_models_are_shown_together) {
+  rig r;
+  rig_start_with(&r, "mixed",
+                 "\n[entity." TREES "]\nname = \"Group\"\n"
+                 "\n[entity." OAK "]\nname = \"Flat\"\nparent = \"" TREES "\"\n"
+                 "sprite.image = \"@" STONE " art/stone.png\"\ntransform.position = [-4.0, 1.0, 0.0]\n"
+                 "\n[entity." ELM "]\nname = \"Model\"\nparent = \"" TREES "\"\n"
+                 "mesh.mesh = \"@" KNIGHT " models/knight.glb\"\ntransform.position = [5.0, 0.0, 0.0]\n");
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  const spfx_rect room = {60, 40, 700, 520};
+  const float yaws[] = {0, 30, -30, 15};
+  for (int i = 0; i < 4; i++) {
+    look_from(&r, SPFX_VEC3(3.0f * (float)i, 4, 12), -25, yaws[i]);
+    select_only(&r, TREES);
+    ses_view_frame(r.ses, room, true, 0);
+    ses_outline_shape shape = {0};
+    CHECK_INT(outline(&r, &shape), 1);
+    const spfx_rect b = shape.bounds;
+    CHECK(b.x >= room.x && b.y >= room.y && b.x + b.w <= room.x + room.w && b.y + b.h <= room.y + room.h);
+    CHECK_NEAR(b.x + b.w / 2, room.x + room.w / 2, 2);
+    CHECK_NEAR(b.y + b.h / 2, room.y + room.h / 2, 2);
+    CHECK(b.w > room.w * 0.6f || b.h > room.h * 0.6f); // As large as it gets.
+    // Without zoom, what is inside already doesn't move, and what isn't comes in.
+    const ses_pose pose = r.ses->view.pose;
+    ses_view_frame(r.ses, room, false, 0);
+    CHECK(memcmp(&pose, &r.ses->view.pose, sizeof(pose)) == 0);
+    ses_view_set_pose(r.ses, ses_view_shifted(r.ses, NULL, pose, SPFX_VEC2(500, 100)));
+    ses_view_frame(r.ses, room, false, 0);
+    CHECK_INT(outline(&r, &shape), 1);
+    CHECK(shape.bounds.x >= room.x - 1 && shape.bounds.x + shape.bounds.w <= room.x + room.w + 1);
+    CHECK_NEAR(r.ses->view.pose.distance, pose.distance, 1e-3f);
+  }
+  // Seen from the side they lie further apart than the window is wide. Better one of them than two dots.
+  // From behind they move against each other.
+  for (int behind = 0; behind < 2; behind++) {
+    look_from(&r, SPFX_VEC3(0, 4, behind ? -12 : 12), -5, behind ? 180 : 88);
+    ses_view_frame(r.ses, (spfx_rect){0, 0, 300, 200}, true, 0);
+    const ses_item flat = item_of(OAK), model = item_of(ELM);
+    const spfx_rect view = r.ses->view.rect;
+    const ses_pose pose = r.ses->view.pose;
+    ses_measure a = {0}, b = {0};
+    CHECK(ses_view_measure(r.ses, &flat, &pose, view, (spfx_rect){0, 0, 300, 200}, &a));
+    CHECK(ses_view_measure(r.ses, &model, &pose, view, (spfx_rect){0, 0, 300, 200}, &b));
+    CHECK(a.inside > 0.99f * a.area || b.inside > 0.99f * b.area);
+    CHECK(a.bounds.h > 30 || b.bounds.h > 30);
+  }
+  rig_end(&r);
+}

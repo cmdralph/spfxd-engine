@@ -155,6 +155,8 @@ void ses_body_from(ses_session *ses, const spfx_sprite *sprite, spfx_id mesh, co
                    const ses_lens *lens, ses_body *out);
 // What is seen at a pixel, and which point of it is (may be NULL).
 spfx_entity ses_pick(ses_session *ses, spfx_vec2 pixel, spfx_vec3 *point);
+// Whether the front picture or model at a pixel of the edited scene is a picture in a 2D layer.
+bool ses_layer_at(ses_session *ses, spfx_vec2 pixel);
 // Whether something without looks has a mark in the view, and where. It may be switched off.
 bool ses_marked(ses_session *ses, spfx_world *world, spfx_entity entity, ses_body *out);
 // Whether a light is seen by a picture or model in it, which its icon would hide.
@@ -167,10 +169,16 @@ bool ses_shape(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_o
 // Where all of it is that lies before the eye, also outside the view. False: nowhere.
 bool ses_measure_one(ses_session *ses, spfx_entity entity, const ses_lens *lens, spfx_rect part,
                      ses_measure *out);
+typedef struct ses_extent {
+  bool any;
+  spfx_vec3 min, max;
+} ses_extent;
+
 typedef struct ses_box { // Around several bodies.
   bool any;
   bool layers; // Only 2D layers are in it, which are seen through a lens of their own.
   spfx_vec3 min, max;
+  ses_extent bodies, flats; // Around what stands in the world itself, and around the 2D layers.
 } ses_box;
 
 // Widens a box to hold a body.
