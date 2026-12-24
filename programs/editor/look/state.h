@@ -313,11 +313,20 @@ typedef struct look_slide { // While panels come and go at the sides, the view g
   bool on;
   look_view from, to;
   uint64_t chosen; // With what the end was worked out.
+  spfx_rect rest;  // The box of the scene at the end of it.
 } look_slide;
+
+typedef struct look_lifted { // The sheet of a narrow window has moved the view for what is chosen:
+  look_view from;            // from here. Zeroed: it hasn't.
+  ses_pose to;
+  look_view home; // look.home before that, and for which width of the scene.
+  float width;
+} look_lifted;
 
 typedef struct look_room { // What the scene is as wide as it is by.
   look_way way;
   float width; // Once no panel slides any more.
+  float wide;  // The window, in Canvas.
   float side[2];
   bool pinned[2]; // The outline and the card, by somebody. A narrow window has neither all the same.
   bool by_hand;   // Somebody has just changed these, and the panel is still on its way.
@@ -345,6 +354,7 @@ struct look {
   look_room room; // In the last frame.
   look_showed showed;
   look_view unturned; // The one before the last change between flat and depth, until it is moved.
+  look_lifted lifted;
   bool refit;         // The arrangement changed, and the view has yet to follow.
   look_way built_way; // The arrangement of the last build, and so of `scene_box`.
   uint8_t settling;   // Builds until another arrangement stands and the scene is shown in it.

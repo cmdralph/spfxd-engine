@@ -30,6 +30,7 @@ static const ses_feel first_feel = {.drag_start = 4,
                                     .field_of_view = 50,
                                     .frame_margin = 48,
                                     .frame_zoom = 4,
+                                    .frame_least = 40,
                                     .box_live = true};
 
 static void within(float *v, float lo, float hi, float usual) {
@@ -55,6 +56,7 @@ void ses_feel_check(ses_feel *f) {
   within(&f->field_of_view, 10, 120, u->field_of_view);
   within(&f->frame_margin, 0, 512, u->frame_margin);
   within(&f->frame_zoom, 0.01f, 64, u->frame_zoom);
+  within(&f->frame_least, 0, 512, u->frame_least);
 }
 
 ses_feel *ses_view_feel(ses_session *ses) {

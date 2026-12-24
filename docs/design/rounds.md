@@ -215,3 +215,11 @@ Mockups don't count.
 | 2026-12-24 | A trace of something chosen at the edge, then another arrangement | A hair of it counted as in view, so it didn't come | Less than a fiftieth of a thing is nothing |
 | 2026-12-24 | With depth, the ground or another group chosen | A level line crossed the sky, far above the soil | The line runs around the parts of the group, as it does around a single thing |
 | 2026-12-24 | Canvas with a steep camera, F and then D | What fits exactly counted as too large by a rounding, and jumped to the middle | A cut that nobody sees isn't asked for more room |
+| 2026-12-24 | With depth, two things far apart from the side, in a smaller scene | The view stepped back as far as F, a third too far | It steps back until both have room, with the usual margin |
+| 2026-12-24 | With depth, a panel comes while a part of what is chosen is behind the camera | The camera stepped back until that part was in view, too | What was out of view may stay so |
+| 2026-12-24 | Canvas with depth, several things chosen, the window narrow and wide again | The sheet had moved the view, and it stayed smaller | The view goes back with the sheet |
+| 2026-12-24 | Canvas, several things chosen, D | The card lay over the Well, with a corner free | After D it looks for a free place, as after F |
+| 2026-12-24 | With depth, something that misses a pixel at the edge, then a narrower scene | Up to a third of it was cut off | What misses less than anybody sees is whole, and stays whole |
+| 2026-12-24 | Workbench, 800 wide with depth, F on the Fox and the Arch | Two dots in an empty sky | Where neither would be 40 points large, F shows the larger one |
+| 2026-12-24 | Canvas, a pinned panel, the view moved in the Workbench, then a window narrower than 900 | Everything a quarter smaller | The window's part of a change is always taken off, also beside a hand's |
+| 2026-12-24 | Canvas, F, D or another arrangement while a panel slides | Up to a fifth too small, or the chosen thing out of view | All three go by the place that the panel is on its way to |

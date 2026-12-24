@@ -124,3 +124,57 @@ TEST(what_was_cut_off_at_the_side_stands_above_the_sheet_as_a_whole) {
     desk_close(&d);
   }
 }
+
+// The sheet covers the lower half, so with depth the view steps back until both have room above it. A wider
+// window has no sheet, and nothing is a reason for that any more.
+TEST(a_window_made_narrow_and_wide_again_shows_the_same_as_before) {
+  static const char *const pair[] = {"Fox", "Well"};
+  static const int sizes[][2] = {{1440, 900}, {1280, 720}};
+  for (int i = 0; i < 8; i++) {
+    const bool deep = i & 1, pinned = i & 2;
+    const int *size = sizes[i / 4];
+    desk d;
+    if (!desk_open_sized(&d, "narrow-wide", LOOK_CANVAS, size[0], size[1])) return;
+    if (deep) press(&d, LOOK_DO_MODE);
+    choose_both(&d, pair, 2);
+    if (pinned) press(&d, LOOK_DO_PIN_OUTLINE);
+    if (pinned) press(&d, LOOK_DO_PIN_CARD);
+    desk_frames(&d, 60);
+    const ses_pose before = ses_view_pose(d.ses);
+    const spfx_rect fox = on_screen(&d, "Fox");
+    for (int round = 0; round < 2; round++) {
+      desk_resize(&d, 880, 700);
+      desk_frames(&d, 60);
+      CHECK(d.look->sides.sheet);
+      for (int k = 0; k < 2; k++) check_whole(&d, pair[k], "above the sheet");
+      desk_resize(&d, size[0], size[1]);
+      desk_frames(&d, 60);
+      const ses_pose now = ses_view_pose(d.ses);
+      const spfx_rect is = on_screen(&d, "Fox");
+      if (fabsf(now.distance / before.distance - 1) > 0.001f || fabsf(now.zoom / before.zoom - 1) > 0.001f ||
+          fabsf(is.x - fox.x) > 0.5f || fabsf(is.y - fox.y) > 0.5f || fabsf(is.w - fox.w) > 0.5f)
+        test_fail(__FILE__, __LINE__,
+                  "%s%s%d wide: the Fox was at %.1f %.1f, %.1f wide, and is at %.1f %.1f, %.1f wide",
+                  deep ? "with depth, " : "", pinned ? "pinned, " : "", size[0], (double)fox.x, (double)fox.y,
+                  (double)fox.w, (double)is.x, (double)is.y, (double)is.w);
+    }
+    desk_close(&d);
+  }
+}
+
+TEST(a_view_that_was_moved_above_the_sheet_stays_in_a_wide_window) {
+  desk d;
+  if (!desk_open_sized(&d, "moved-narrow", LOOK_CANVAS, 1440, 900)) return;
+  desk_select(&d, "Fox");
+  desk_resize(&d, 800, 700);
+  desk_frames(&d, 60);
+  desk_right_drag(&d, 500, 60, 540, 90);
+  desk_frames(&d, 30);
+  const ses_pose moved = ses_view_pose(d.ses);
+  desk_resize(&d, 1440, 900);
+  desk_frames(&d, 60);
+  const ses_pose now = ses_view_pose(d.ses);
+  CHECK_NEAR(now.center.x, moved.center.x, 0.001f);
+  CHECK_NEAR(now.center.y, moved.center.y, 0.001f);
+  desk_close(&d);
+}

@@ -64,7 +64,8 @@ Common rules are in `../design.md`. This file says only what is different here.
   free. A card that was dragged stays, and the thing gets the larger side of it. Any other goes to a free place if it
   would lie over the thing. Where less than 280 of the scene would be left, or what is chosen doesn't get narrow enough, as
   the ground in a small window, it takes the side of the card too. With depth, pictures in layers and models lie apart on
-  the screen, and F shows both; only from far aside or from behind, where there is no room for both, the larger kind.
+  the screen, and F shows both. Where there is no room for both, as from behind, or only from so far away that neither
+  would be 40 points large, it shows the larger kind.
 * **Another arrangement** shows a thing that F brought close as its own F would, and anything else as the same stretch
   of the scene. Each keeps its view until somebody moves the view in one of them, so going back changes nothing, unless
   what is chosen was chosen or moved since and that view shows less of it.
@@ -86,10 +87,13 @@ Common rules are in `../design.md`. This file says only what is different here.
     panel that still slides makes no difference.
   * A scene that has another width by now, as in a smaller window, gets its view anew, and one of another height only if
     F brought the thing close. A screen with another scale changes nothing.
-  * The size of the window makes nothing larger or smaller, also where a narrow one takes a pinned panel away.
+  * The size of the window makes nothing larger or smaller, also where a narrow one takes a pinned panel away. Only the
+    sheet of a narrow window can move the view, and make several things smaller that have no room above it. Once the
+    window is wide again the view is what it was.
   * Canvas keeps a view of its own for each set of pinned panels, by the same rules.
   * The first frame is right already, and only the card fades in. One that wasn't dragged gets its place by the new
-    view, and if no place is clear, it goes where it hides least. In a narrow window what is chosen stands above the
+    view, and if no place is clear, it goes where it hides least. The same after D, if the card lies over something
+    chosen then. In a narrow window what is chosen stands above the
     sheet.
 * **Add** opens above its button in the pill, the **scenes** above the scene's name, both as a pick list.
 * Several things selected: one card with what they share, beside their common outline.

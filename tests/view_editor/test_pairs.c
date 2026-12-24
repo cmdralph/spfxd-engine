@@ -108,3 +108,197 @@ TEST(f_loses_nothing_that_depth_showed_whole) {
     desk_close(&d);
   }
 }
+
+static void turn_to(desk *d, float yaw, float pitch) {
+  ses_pose pose = ses_view_pose(d->ses);
+  pose.yaw = yaw;
+  pose.pitch = pitch;
+  ses_view_set_pose(d->ses, pose);
+  desk_frames(d, 4);
+}
+
+// Leaning to the side they need more height than the scene has. They get that and the usual margin, and not
+// all of F's distance.
+TEST(scattered_things_step_back_no_further_than_they_need) {
+  static const int sizes[][2] = {{1440, 600}, {1440, 640}, {800, 700}, {800, 760}};
+  for (int i = 0; i < 4; i++) {
+    desk d;
+    if (!desk_open_sized(&d, "coins-lean", LOOK_PAGES, sizes[i][0], sizes[i][1])) return;
+    press(&d, LOOK_DO_MODE);
+    turn_to(&d, 50, -50);
+    press(&d, LOOK_DO_MODE);
+    choose_in_list(&d, "Well");
+    press(&d, LOOK_DO_FRAME);
+    choose_in_list(&d, "Coins"); // None of them was in view, so the view steps back until all are.
+    CHECK(whole(see(&d, NULL)));
+    press(&d, LOOK_DO_MODE);
+    const sight deep = see(&d, NULL);
+    CHECK(whole(deep));
+    CHECK_NEAR(deep.free.h - deep.bounds.h, 2 * 48, 8);
+    desk_close(&d);
+  }
+}
+
+// Only the Well was in view, and the Gate far outside. Depth brings it behind the camera, where it is as
+// much out of view as before.
+TEST(what_was_out_of_view_may_be_behind_the_camera) {
+  for (int way = 0; way < LOOK_WAYS; way++) {
+    static const char *const both[] = {"Well", "Gate"};
+    desk d;
+    if (!desk_open_sized(&d, "gate-behind", (look_way)way, 1280, 720)) return;
+    press(&d, LOOK_DO_MODE);
+    turn_to(&d, 60, -10);
+    press(&d, LOOK_DO_MODE);
+    desk_select(&d, "Well");
+    press(&d, LOOK_DO_FRAME);
+    const spfx_rect was = on_screen(&d, "Well");
+    choose_both(&d, both, 2);
+    press(&d, LOOK_DO_MODE);
+    const spfx_rect is = on_screen(&d, "Well");
+    if (is.h < 0.5f * was.h)
+      test_fail(__FILE__, __LINE__, "%s: the Well was %.0f high and is %.0f", desk_way_names[way],
+                (double)was.h, (double)is.h);
+    desk_close(&d);
+  }
+}
+
+// The distance is measured to the middle of the view. If that lies far behind the things, F may stand at the
+// same distance and show far more of them.
+TEST(things_in_front_of_the_focus_are_shown_in_the_next_arrangement) {
+  static const char *const both[] = {"Well", "Gate"};
+  static const spfx_vec3 gates[] = {{12, 1.5f, 0}, {10, 5, -5}};
+  for (int i = 0; i < 2; i++) {
+    desk d;
+    if (!desk_open_sized(&d, "front", LOOK_CANVAS, 1440, 900)) return;
+    put_thing(&d, "Gate", gates[i].x, gates[i].y, gates[i].z);
+    press(&d, LOOK_DO_MODE);
+    ses_pose pose = ses_view_pose(d.ses); // At 30 and -25 degrees.
+    pose.focus = (spfx_vec3){-9.5f, -14.6f, 0};
+    pose.distance = 29.3f;
+    ses_view_set_pose(d.ses, pose);
+    desk_frames(&d, 4);
+    choose_both(&d, both, 2);
+    CHECK(measured(see(&d, NULL)) < 0.02f);
+    switch_to(&d, LOOK_BENCH);
+    const sight s = see(&d, NULL);
+    if (measured(s) < 1)
+      test_fail(__FILE__, __LINE__, "%d: %.0f %% of enough of them is in view", i,
+                (double)(100 * measured(s)));
+    desk_close(&d);
+  }
+}
+
+static void check_clear_card(desk *d, const char *const names[], int count, const char *when) {
+  spfx_rect card = {0};
+  if (!desk_find(d, "card", &card)) return test_fail(__FILE__, __LINE__, "%s: there is no card", when);
+  for (int i = 0; i < count; i++) {
+    const spfx_rect r = on_screen(d, names[i]);
+    if (card.x < r.x + r.w && r.x < card.x + card.w && card.y < r.y + r.h && r.y < card.y + card.h)
+      test_fail(__FILE__, __LINE__, "%s: the card lies over the %s", when, names[i]);
+  }
+}
+
+// Things that lie beside each other in one depth may lie elsewhere in the other, just where the card is.
+TEST(the_card_goes_to_a_free_corner_when_depth_moves_things_under_it) {
+  static const char *const three[] = {"Fox", "Well", "High coin"};
+  static const int sizes[][2] = {{1440, 900}, {1000, 700}};
+  for (int i = 0; i < 2; i++) {
+    desk d;
+    if (!desk_open_sized(&d, "card-turn", i ? LOOK_PAGES : LOOK_CANVAS, sizes[i][0], sizes[i][1])) return;
+    const int count = i ? 2 : 3;
+    choose_both(&d, three, count);
+    press(&d, LOOK_DO_FRAME);
+    switch_to(&d, LOOK_CANVAS);
+    press(&d, LOOK_DO_MODE);
+    check_clear_card(&d, three, count, "with depth");
+    press(&d, LOOK_DO_MODE);
+    check_clear_card(&d, three, count, "flat again");
+    desk_close(&d);
+  }
+}
+
+// Depth leaves a few pixels of the Low ledge outside, which nobody sees. It is whole, and stays so.
+TEST(what_misses_a_few_pixels_is_whole_in_the_next_arrangement) {
+  static const char *const pairs[][2] = {{"Low ledge", "High ledge"}, {"Low ledge", "Signpost"}};
+  static const int sizes[][2] = {{1920, 1080}, {2200, 1200}, {1600, 1000}};
+  for (int i = 0; i < 6; i++) {
+    desk d;
+    if (!desk_open_sized(&d, "ledges", LOOK_CANVAS, sizes[i / 2][0], sizes[i / 2][1])) return;
+    choose_both(&d, pairs[i % 2], 2);
+    press(&d, LOOK_DO_FRAME);
+    press(&d, LOOK_DO_MODE);
+    check_both(&d, pairs[i % 2], 2, "D");
+    switch_to(&d, LOOK_BENCH);
+    check_both(&d, pairs[i % 2], 2, "in the Workbench");
+    desk_close(&d);
+  }
+}
+
+// The same of one thing that depth makes as large as the window.
+TEST(what_fills_the_window_but_for_a_pixel_stays_whole_in_the_workbench) {
+  static const int sizes[][2] = {{900, 650}, {990, 800}, {990, 750}, {900, 640}};
+  for (int i = 0; i < 4; i++) {
+    desk d;
+    if (!desk_open_sized(&d, "a-pixel", LOOK_CANVAS, sizes[i][0], sizes[i][1])) return;
+    choose_in_list(&d, "Well");
+    press(&d, LOOK_DO_FRAME);
+    press(&d, LOOK_DO_MODE);
+    check_whole(&d, "Well", "D");
+    switch_to(&d, LOOK_BENCH);
+    check_whole(&d, "Well", "in the Workbench");
+    desk_close(&d);
+  }
+}
+
+// Half a pixel of it is missing above and below, which says nothing about the side.
+TEST(a_panel_keeps_whole_what_misses_half_a_pixel) {
+  static const float more[] = {-2, 0.5f, 2, 4}; // Than the height of the free part.
+  for (int i = 0; i < 4; i++) {
+    desk d;
+    if (!open_with(&d, "half-pixel", true, "Old tree")) return;
+    press(&d, LOOK_DO_FRAME);
+    for (int k = 0; k < 40; k++) {
+      const sight s = see(&d, NULL);
+      ses_pose pose = ses_view_pose(d.ses);
+      pose.distance *= s.bounds.h / (s.free.h + more[i]);
+      const spfx_vec2 by = {s.free.x + s.free.w - 20 - s.bounds.x - s.bounds.w,
+                            s.free.y + s.free.h / 2 - s.bounds.y - s.bounds.h / 2};
+      ses_view_set_pose(d.ses, ses_view_shifted(d.ses, NULL, pose, by));
+    }
+    desk_frames(&d, 4);
+    CHECK_NEAR(see(&d, NULL).bounds.h, see(&d, NULL).free.h + more[i], 0.3f);
+    check_whole(&d, "Old tree", "before");
+    press(&d, LOOK_DO_PIN_CARD);
+    check_whole(&d, "Old tree", "beside the card");
+    desk_close(&d);
+  }
+}
+
+// The Arch stands far behind the Fox, so with depth a narrow window may have room for both only from so far
+// away that nobody could tell what they are. Canvas has more room once the card lies over a corner.
+TEST(f_makes_no_dots_of_a_picture_and_a_model) {
+  static const char *const pairs[][2] = {{"Fox", "Arch"}, {"Fox", "Well"}};
+  static const struct {
+    look_way way;
+    int width;
+    bool both;
+    float least; // The height of the Arch, in points.
+  } cases[] = {{LOOK_BENCH, 800, false, 190}, {LOOK_CANVAS, 900, true, 70}, {LOOK_CANVAS, 1440, true, 90}};
+  for (int i = 0; i < 3; i++) {
+    desk d;
+    if (!desk_open_sized(&d, "dots", cases[i].way, cases[i].width, 700)) return;
+    choose_both(&d, pairs[0], 2);
+    press(&d, LOOK_DO_MODE);
+    press(&d, LOOK_DO_FRAME);
+    const spfx_rect arch = on_screen(&d, "Arch");
+    check_whole(&d, "Arch", "F");
+    if (arch.h < cases[i].least)
+      test_fail(__FILE__, __LINE__, "%d wide: the Arch is %.0f high", cases[i].width, (double)arch.h);
+    if (cases[i].both) check_whole(&d, "Fox", "F");
+    desk_do(&d, LOOK_DO_NOTHING);
+    choose_both(&d, pairs[1], 2); // These have room together.
+    press(&d, LOOK_DO_FRAME);
+    check_both(&d, pairs[1], 2, "F");
+    desk_close(&d);
+  }
+}

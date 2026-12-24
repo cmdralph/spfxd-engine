@@ -260,6 +260,14 @@ static bool find_room(const ses_session *ses, float distance, spfx_rect free, fi
   return false;
 }
 
+static bool is_a_dot(const ses_session *ses, const ses_pose *pose, const ses_box *box) {
+  ses_lens lens = ses_lens_at(ses, pose);
+  if (box->layers) lens = ses_lens_of_layers(&lens);
+  spfx_rect seen;
+  return seen_together(&lens, box, &seen) &&
+         spfx_max(seen.w, seen.h) < ses->view.feel.frame_least * ses->view.scale;
+}
+
 // Models and 2D layers together. On the screen they lie apart by the same way from any distance, so the
 // nearest one from which both fit has to be found. Where that would make dots of them, only the larger kind
 // is shown.
@@ -287,11 +295,11 @@ static ses_pose frame_mixed(ses_session *ses, const ses_pose *from, spfx_rect fr
       near = between;
   }
   fit_from(ses, far, &f, &to);
-  return to;
+  return is_a_dot(ses, &to, &one) ? larger : to;
 }
 
-// The same without another zoom: by the shortest way if there is one, or else from the front of the models.
-// If both have no room at this distance, the larger kind is shown.
+// The same without another zoom, by the shortest way if there is one. Or else from the front of the models,
+// and only as much further away as both need. If they have no room even so, the larger kind is shown.
 static ses_pose move_mixed(ses_session *ses, const ses_pose *from, spfx_rect free, const ses_box *box,
                            spfx_rect room) {
   ses_pose to = *from;

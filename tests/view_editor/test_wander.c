@@ -454,7 +454,10 @@ static void arrive(wander *v, const place *from, bool twice) {
   const float least = fminf(fminf(fminf(left, own), found), fminf(home, sized));
   const float most = fmaxf(fmaxf(fmaxf(left, own), found), fmaxf(home, sized));
   const float before = after < least ? least : fmaxf(fminf(after, most), least), grown = after / before;
-  if (grown < 0.995f) {
+  const ses_box box = box_in_scene(d, NULL);
+  if (grown < 0.995f && is_deep(d) && about_chosen && box.flats.any && box.bodies.any) {
+    excuse(v, 1u << EDGE_APART); // The only place from which both are seen may be a little nearer.
+  } else if (grown < 0.995f) {
     FAIL(v, "%s: rule 2b: the view came closer, from %g to %g", v->w.steps, (double)before, (double)after);
   } else if (grown > 1.005f) {
     const float most_grown = after / least; // Any of them may be the one that it had no room in.
@@ -675,6 +678,7 @@ static void another_size(wander *v) {
   const place old = *here;
   remember(v, v->sliding ? MAYBE : YES, false);
   const ses_pose was = ses_view_pose(d->ses);
+  const float width = d->look->scene.w;
   desk_resize(d, size[0], size[1]);
   desk_frames(d, 30);
   const ses_pose is = ses_view_pose(d->ses);
@@ -684,7 +688,8 @@ static void another_size(wander *v) {
   }
   if (left_here(v) == here) *here = old; // Else a panel came or went by that, and this is what it left.
   v->arrived = false;
-  v->sized = stretch(d); // The zoom stays, so another stretch may be what the others go by now.
+  v->home *= d->look->scene.w / width; // The zoom stays, so the others go by another stretch now.
+  v->sized = stretch(d);
 }
 
 static void step(wander *v) {
