@@ -74,6 +74,7 @@ static void follow_screen(look *l) {
 }
 
 void look_follow_the_rest(look *l) {
+  if (ses_play_state(l->ses) != SES_EDITING) return; // What a game takes away is back once it stops.
   // A choice that the panels have yet to hear of, or a rectangle that is still being drawn.
   if (ses_selected_times(l->ses) != l->chosen_times || ses_view_box(l->ses, NULL)) return;
   const uint64_t was = l->shown.chosen, now = look_chosen_now(l, NULL);

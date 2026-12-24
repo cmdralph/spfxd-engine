@@ -580,7 +580,8 @@ bool canvas_card_shows(const look *l) {
 
 void canvas_card(look *l) {
   bool pinned = l->sides.right > 0;
-  if (!l->chosen_count) l->card_for = l->sheet_for = 0;
+  // What a game took away is back once it stops, and nobody has chosen it anew then (look_read).
+  if (!l->chosen_count && l->play == SES_EDITING) l->card_for = l->sheet_for = 0;
   l->low = 0;
   l->card.read = -1;
   uint64_t now = look_chosen_key(l);

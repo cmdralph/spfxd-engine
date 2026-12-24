@@ -280,7 +280,7 @@ TEST(a_sheet_that_opened_later_leaves_nothing_behind_in_a_wide_window) {
 
 // While a rectangle is drawn, what is chosen changes all the time. Once it is let go, that is a choice like a
 // click, so the wide window doesn't go back to the view from before it.
-static void choose_above_the_sheet(bool by_rectangle) {
+static void choose_above_the_sheet(bool by_rectangle, bool game) {
   desk d;
   if (!open_with(&d, "sheet-box", false, "Fox")) return;
   static const char *const backdrops[] = {"Sky", "Hills"}; // Or the rectangle would begin on them.
@@ -316,6 +316,15 @@ static void choose_above_the_sheet(bool by_rectangle) {
   }
   desk_frames(&d, 4);
   CHECK(ses_selected(d.ses, coin));
+  if (game) { // It takes the coin, so for a while only the Fox is chosen, as at first.
+    desk_play(&d);
+    spfx_despawn(ses_world(d.ses), ses_entity(d.ses, coin));
+    desk_frames(&d, 5);
+    CHECK_INT(ses_selection(d.ses, NULL, 0), 1);
+    desk_stop(&d);
+    desk_frames(&d, 40);
+    CHECK(ses_selected(d.ses, coin));
+  }
   const float height = ses_view_pose(d.ses).center.y;
   desk_resize(&d, 1440, 900);
   desk_frames(&d, 40);
@@ -324,9 +333,13 @@ static void choose_above_the_sheet(bool by_rectangle) {
 }
 
 TEST(what_a_rectangle_chose_above_the_sheet_counts_as_chosen) {
-  choose_above_the_sheet(true);
+  choose_above_the_sheet(true, false);
 }
 
 TEST(what_was_chosen_before_the_panels_know_counts_as_chosen) {
-  choose_above_the_sheet(false);
+  choose_above_the_sheet(false, false);
+}
+
+TEST(what_was_chosen_above_the_sheet_counts_as_chosen_also_after_a_game) {
+  choose_above_the_sheet(true, true);
 }

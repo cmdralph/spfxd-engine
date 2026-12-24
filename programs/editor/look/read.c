@@ -396,7 +396,11 @@ void look_read(look *l) {
   l->chosen_key = look_chosen_now(l, &l->chosen);
   if (l->chosen_count) ses_row_of(l->ses, l->chosen, &l->chosen_row);
   const uint32_t times = ses_selected_times(l->ses);
-  if (times != l->chosen_times) l->choice++, l->since = true; // Not if a game took it away for a while.
+  if (times != l->chosen_times) { // Not if a game took it away for a while.
+    l->choice++;
+    l->since = true;
+    if (!l->chosen_count) l->card_for = l->sheet_for = 0;
+  }
   look_follow_the_rest(l);
   l->chosen_times = times;
   const char *kind = look_kind_word(l, l->chosen_row.kind);
