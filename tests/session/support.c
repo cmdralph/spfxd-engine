@@ -113,9 +113,10 @@ void rig_start_with(rig *r, const char *name, const char *objects) {
   rig_write(r, "project.toml",
             "spfx = \"project 1\"\nid = \"59s346q3d25v\"\nname = \"Forest\"\n"
             "start_scene = \"@" SCENE " scenes/one.scene.toml\"\nworld.pixels_per_unit = 32.0\n");
-  char text[16384];
-  snprintf(text, sizeof(text), "spfx = \"scene 1\"\nid = \"" SCENE "\"\n%s", objects);
+  char *text = NULL;
+  CHECK(SDL_asprintf(&text, "spfx = \"scene 1\"\nid = \"" SCENE "\"\n%s", objects) > 0);
   rig_write(r, "scenes/one.scene.toml", text);
+  SDL_free(text);
   rig_write(r, "scenes/two.scene.toml",
             "spfx = \"scene 1\"\nid = \"" SECOND "\"\n\n[entity." FOX "]\nname = \"Knight\"\n"
             "mesh.mesh = \"@" KNIGHT " models/knight.glb\"\n");

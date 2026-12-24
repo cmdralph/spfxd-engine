@@ -412,6 +412,19 @@ TEST(whether_something_was_moved_is_asked_of_the_scene_and_not_of_the_view) {
   rig_end(&r);
 }
 
+// A light has no size, and a picture that is turned around fills the same place.
+TEST(a_light_that_was_moved_and_a_picture_turned_around_count_as_moved) {
+  rig r;
+  rig_start(&r, "light-moved");
+  const ses_item sun = item_of(SUN), fox = item_of(FOX);
+  const ses_place light = ses_place_of(r.ses, &sun), picture = ses_place_of(r.ses, &fox);
+  put(&r, SUN, "[50.0, 0.0, 0.0]");
+  CHECK(!is_at(&r, &sun, &light));
+  CHECK(spfx_doc_set(r.ses->store, ses_at(r.ses, id_of(FOX)), "transform.rotation", "[0.0, 0.0, 180.0]"));
+  CHECK(!is_at(&r, &fox, &picture));
+  rig_end(&r);
+}
+
 // The model stands behind the camera, so that nothing between the two is on the screen.
 TEST(a_picture_and_a_model_behind_the_camera_are_moved_by_as_much_as_was_asked) {
   rig r;

@@ -104,6 +104,13 @@ static unsigned edges_at(spfx_vec2 p, spfx_rect view) {
          (p.y == view.y + view.h ? 16u : 0);
 }
 
+// Exactly on the edges of the view that both lie on, and not beside them by a rounding.
+static void stay_on_edges(ses_spot *corner, const ses_spot *other) {
+  const unsigned both = corner->edges & other->edges;
+  if (both & (2u | 4u)) corner->at.x = other->at.x;
+  if (both & (8u | 16u)) corner->at.y = other->at.y;
+}
+
 // Takes away the side that widens the line least if the two beside it go on until they meet.
 static int without_a_side(ses_spot *band, int size) {
   int best = -1;
@@ -123,7 +130,10 @@ static int without_a_side(ses_spot *band, int size) {
   if (best < 0) return size - 1; // Only of numbers that make no sense.
   const int next = (best + 1) % size;
   const unsigned before = band[(best + size - 1) % size].edges, after = band[(next + 1) % size].edges;
-  band[best] = (ses_spot){meet, (band[best].edges & before) | (band[next].edges & after)};
+  ses_spot corner = {meet, (band[best].edges & before) | (band[next].edges & after)};
+  stay_on_edges(&corner, &band[best]);
+  stay_on_edges(&corner, &band[next]);
+  band[best] = corner;
   for (int i = next; i + 1 < size; i++) band[i] = band[i + 1];
   return size - 1;
 }
