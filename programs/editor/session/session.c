@@ -105,6 +105,7 @@ ses_session *ses_open(const ses_desc *desc) {
                                                         .keep_unsaved = !desc->forget_unsaved});
   if (ses->project) {
     ses->root = ses_dup(a, desc->project);
+    ses->keeps = spfx_project_keeps_unsaved(ses->project); // Else the first update takes it for news.
     ses->store = spfx_project_store(ses->project);
     ses->env = spfx_project_script_env(ses->project);
     ses->listener = spfx_store_listen(ses->store, heard, ses);

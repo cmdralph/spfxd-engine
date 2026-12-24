@@ -190,18 +190,24 @@ TEST(what_could_not_be_read_at_first_comes_from_last_time) {
   rig_end(&r);
 }
 
-TEST(what_comes_back_with_its_file_is_told_as_well) {
+// A project whose second scene has changes from last time, and another scene in its place. Returns its text.
+static char *open_without_its_file(rig *r, const char *name) {
   static const char other[] = "spfx = \"scene 1\"\nid = \"3w7t9c2mr5xa\"\n";
+  rig_start(r, name);
+  char *text = rig_read(r, "scenes/two.scene.toml");
+  CHECK(ses_open_scene(r->ses, id_of(SECOND)));
+  CHECK(ses_rename(r->ses, item_of(FOX), "Mine"));
+  rig_close(r);
+  rig_write(r, "scenes/two.scene.toml", other);
+  rig_open(r);
+  CHECK_INT(problems_with(r, "another file took its place", NULL), 1);
+  CHECK_INT(ses_came_back(r->ses), SES_BACK_NOT);
+  return text;
+}
+
+TEST(what_comes_back_with_its_file_is_told_as_well) {
   rig r;
-  rig_start(&r, "kept-with-file");
-  char *text = rig_read(&r, "scenes/two.scene.toml");
-  CHECK(ses_open_scene(r.ses, id_of(SECOND)));
-  CHECK(ses_rename(r.ses, item_of(FOX), "Mine"));
-  rig_close(&r);
-  rig_write(&r, "scenes/two.scene.toml", other); // Another scene has its place.
-  rig_open(&r);
-  CHECK_INT(problems_with(&r, "another file took its place", NULL), 1);
-  CHECK_INT(ses_came_back(r.ses), SES_BACK_NOT);
+  char *text = open_without_its_file(&r, "kept-with-file");
   CHECK(ses_save(r.ses));
   CHECK_INT(problems_with(&r, "another file took its place", NULL), 1); // They still wait.
   rig_write(&r, "scenes/two.scene.toml", text);
@@ -209,6 +215,22 @@ TEST(what_comes_back_with_its_file_is_told_as_well) {
   CHECK_INT(ses_came_back(r.ses), SES_BACK_WITH_FILE);
   CHECK(ses_open_scene(r.ses, id_of(SECOND)));
   CHECK_STR(name_of(&r, item_of(FOX)), "Mine");
+  free(text);
+  rig_end(&r);
+}
+
+// On a busy computer the file may be there again before the editor has drawn its first picture.
+TEST(a_file_that_is_back_by_the_first_update_is_told_as_one) {
+  rig r;
+  char *text = open_without_its_file(&r, "kept-at-once");
+  rig_write(&r, "scenes/two.scene.toml", text);
+  const Uint64 end = SDL_GetTicks() + 20000;
+  while (!problems_with(&r, "are back", NULL) && SDL_GetTicks() < end) {
+    spfx_project_update(r.ses->project); // The first part of ses_update.
+    SDL_Delay(5);
+  }
+  ses_update(r.ses, 0.01f);
+  CHECK_INT(ses_came_back(r.ses), SES_BACK_WITH_FILE);
   free(text);
   rig_end(&r);
 }
