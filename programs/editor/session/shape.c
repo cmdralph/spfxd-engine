@@ -360,8 +360,6 @@ bool ses_front_at(ses_session *ses, spfx_vec2 pixel, spfx_vec3 *point, bool *lay
 
 // ---- Outlines ----
 
-#define SAME 0.01f // Pixels. Corners this close are one, and one this close to a line lies on it.
-
 static void rect_shape(ses_outline_shape *out, float x0, float y0, float x1, float y1) {
   out->bounds = (spfx_rect){x0, y0, x1 - x0, y1 - y0};
   out->corner[0] = SPFX_VEC2(x0, y0);
@@ -375,79 +373,6 @@ static void points_from_corners(ses_outline_shape *out) {
   for (int i = 0; i < 4; i++) out->point[i] = (ses_outline_point){out->corner[i], false};
 }
 
-// What is left of a sprite or model before the eye, or in the view, as the corners of each of its sides.
-static int seen_spots(const ses_body *body, const ses_lens *lens, bool in_view,
-                      ses_spot out[6 * SES_MOST_SPOTS]) {
-  int count = 0;
-  for (int k = 0; k < (body->axes == 3 ? 3 : 1); k++) // The two sides of a model that face along each axis.
-    for (int side = -1; side <= (body->axes == 3 ? 1 : -1); side += 2) {
-      spfx_vec3 centre = body->centre;
-      if (body->axes == 3) centre = spfx_vec3_add(centre, spfx_vec3_scale(body->half[k], (float)side));
-      spfx_vec3 a = body->half[body->axes == 3 ? (k + 1) % 3 : 0];
-      spfx_vec3 b = body->half[body->axes == 3 ? (k + 2) % 3 : 1];
-      spfx_vec3 sum = spfx_vec3_add(a, b), difference = spfx_vec3_sub(a, b);
-      spfx_vec3 corners[4] = {spfx_vec3_add(centre, sum), spfx_vec3_add(centre, difference),
-                              spfx_vec3_sub(centre, sum), spfx_vec3_sub(centre, difference)};
-      count += ses_lens_cut(lens, corners, 4, in_view, out + count);
-    }
-  return count;
-}
-
-// The box in pixels around them. False: nothing is seen, and what only touches the edge of the view isn't.
-static bool spots_bounds(const ses_spot *spots, int count, spfx_rect *out) {
-  if (!count) return false;
-  spfx_vec2 least = spots[0].at, most = least;
-  for (int i = 1; i < count; i++) {
-    least = SPFX_VEC2(spfx_min(least.x, spots[i].at.x), spfx_min(least.y, spots[i].at.y));
-    most = SPFX_VEC2(spfx_max(most.x, spots[i].at.x), spfx_max(most.y, spots[i].at.y));
-  }
-  *out = (spfx_rect){least.x, least.y, most.x - least.x, most.y - least.y};
-  return out->w > 0 || out->h > 0;
-}
-
-static int by_place(const void *a, const void *b) {
-  spfx_vec2 p = ((const ses_spot *)a)->at, q = ((const ses_spot *)b)->at;
-  if (p.x != q.x) return p.x < q.x ? -1 : 1;
-  return (p.y > q.y) - (p.y < q.y);
-}
-
-// Whether the way from `a` over `b` to `c` turns right on the screen, by more than nothing.
-static bool turns(spfx_vec2 a, spfx_vec2 b, spfx_vec2 c) {
-  float x = c.x - a.x, y = c.y - a.y;
-  return (b.x - a.x) * y - (b.y - a.y) * x > SAME * sqrtf(x * x + y * y);
-}
-
-// The line around ses->spots, like a rubber band. Sorts and merges them.
-static void points_around(ses_session *ses, int count, ses_outline_shape *out) {
-  ses_spot *spots = ses->spots, *band = ses->band;
-  int kept = 0;
-  for (int i = 0; i < count; i++) { // The sides of a box share their corners.
-    int k = 0;
-    while (k < kept &&
-           (fabsf(spots[k].at.x - spots[i].at.x) > SAME || fabsf(spots[k].at.y - spots[i].at.y) > SAME))
-      k++;
-    if (k < kept)
-      spots[k].edges |= spots[i].edges;
-    else
-      spots[kept++] = spots[i];
-  }
-  count = kept;
-  qsort(spots, (size_t)count, sizeof(*spots), by_place);
-  int size = 0;
-  for (int half = 0, first = 0; half < 2; half++) { // Above from left to right, and below back again.
-    for (int i = 0; i < count; i++) {
-      ses_spot next = spots[half ? count - 1 - i : i];
-      while (size >= first + 2 && !turns(band[size - 2].at, band[size - 1].at, next.at)) size--;
-      band[size++] = next;
-    }
-    if (size > 1) size--; // The last one of this half is the first of the other.
-    first = size;
-  }
-  out->point_count = 0;
-  for (int i = 0; i < size && i < SES_OUTLINE_POINTS; i++, out->point_count++)
-    out->point[i] = (ses_outline_point){band[i].at, (band[i].edges & band[(i + 1) % size].edges) != 0};
-}
-
 // `whole`: also what lies outside the view.
 static bool shape_of(ses_session *ses, const ses_body *body, const ses_lens *lens, bool whole,
                      ses_outline_shape *out) {
@@ -456,10 +381,10 @@ static bool shape_of(ses_session *ses, const ses_body *body, const ses_lens *len
   bool deep = body->axes && !through->flat, seen = false;
   spfx_rect box = {0};
   if (deep) {
-    int count = seen_spots(body, through, !whole, ses->spots);
-    seen = spots_bounds(ses->spots, count, &box);
+    int count = ses_spots_of(body, through, !whole, ses->spots);
+    seen = ses_spots_bounds(ses->spots, count, &box);
     out->point_count = 0;
-    if (seen) points_around(ses, count, out);
+    if (seen) ses_points_around(ses, count, out);
   }
   // A model may reach behind the eye, like the ground one stands on. It is always outlined by what is seen of
   // it, so that nothing jumps when a corner passes the eye.
@@ -521,10 +446,11 @@ static bool shape_and_area(ses_session *ses, const ses_body *body, const ses_len
   return true;
 }
 
-// Joins the outlines of everything below an entity that is seen. `looks` tells whether there is anything to
-// see, even if none of it is in the view now.
+// Joins the outlines of everything below an entity that is seen, and the lines around them if there is a
+// `band`. `looks` tells whether there is anything to see, even if none of it is in the view now.
 static bool shape_below(ses_session *ses, spfx_world *world, spfx_entity entity, spfx_entity root,
-                        const ses_lens *lens, areas *whole, bool any, bool *looks, ses_outline_shape *out) {
+                        const ses_lens *lens, areas *whole, ses_band *band, bool any, bool *looks,
+                        ses_outline_shape *out) {
   for (spfx_entity c = spfx_first_child(world, entity); c.id; c = spfx_next_sibling(world, c)) {
     ses_body body;
     ses_outline_shape one;
@@ -535,9 +461,10 @@ static bool shape_below(ses_session *ses, spfx_world *world, spfx_entity entity,
       rect_shape(out, spfx_min(a.x, b.x), spfx_min(a.y, b.y), spfx_max(a.x + a.w, b.x + b.w),
                  spfx_max(a.y + a.h, b.y + b.h));
       points_from_corners(out);
+      if (band) ses_band_add(ses, &one, lens->rect, band);
       any = true;
     }
-    any = shape_below(ses, world, c, root, lens, whole, any, looks, out);
+    any = shape_below(ses, world, c, root, lens, whole, band, any, looks, out);
   }
   return any;
 }
@@ -552,7 +479,14 @@ static bool shape_with_all(ses_session *ses, spfx_entity entity, const ses_lens 
   body_under(ses, world, entity, entity, lens, &body);
   if (body.axes) return shape_and_area(ses, &body, lens, whole, out);
   bool looks = false;
-  if (shape_below(ses, world, entity, entity, lens, whole, false, &looks, out)) return true;
+  // With depth hardly any side of a group is level, and a level box around it would say something wrong. The
+  // measures of it are asked for far more often, and need no line.
+  ses_band band = {0};
+  const bool lined = !lens->flat && !whole;
+  if (shape_below(ses, world, entity, entity, lens, whole, lined ? &band : NULL, false, &looks, out)) {
+    if (lined) ses_band_shape(&band, out);
+    return true;
+  }
   // The surroundings are everywhere, so lines around their place would say something wrong.
   if (looks || ses_kind_of(ses, entity) == SES_KIND_ENVIRONMENT) return false;
   return shape_and_area(ses, &body, lens, whole, out);
@@ -744,8 +678,8 @@ static void add_things(sighting *s, spfx_entity parent) {
     spfx_rect b = {0};
     int spots = 0;
     if (ses_body_of(s->ses, world, e, &s->lens, &body) && body.axes)
-      spots = seen_spots(&body, body.layer ? &s->layers : &s->lens, false, s->ses->spots);
-    if (spots_bounds(s->ses->spots, spots, &b) && b.x < r.x + r.w && b.y < r.y + r.h && b.x + b.w > r.x &&
+      spots = ses_spots_of(&body, body.layer ? &s->layers : &s->lens, false, s->ses->spots);
+    if (ses_spots_bounds(s->ses->spots, spots, &b) && b.x < r.x + r.w && b.y < r.y + r.h && b.x + b.w > r.x &&
         b.y + b.h > r.y) {
       if (s->count < s->max) s->out[s->count] = (ses_thing_shape){ses_item_of(s->ses, e), b};
       s->count++;

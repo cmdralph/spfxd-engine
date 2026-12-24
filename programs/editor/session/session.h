@@ -447,8 +447,8 @@ typedef struct ses_outline_shape {
   ses_item item;
   // The line around it as it appears, in order. The last point is joined to the first. In a 3D view it runs
   // around the thing's own turned box, as far as that is in the view: 3 to 10 or so points, 2 if it is seen
-  // exactly from its edge, and 0 for a sprite out of sight. A group, a mark and everything in a 2D view
-  // has 4.
+  // exactly from its edge, and 0 for a sprite out of sight. That of a group runs around all of its parts. A
+  // mark and everything in a 2D view has 4.
   ses_outline_point point[SES_OUTLINE_POINTS];
   size_t point_count;
   spfx_vec2 corner[4]; // Its bounds in window pixels, in order around the shape.

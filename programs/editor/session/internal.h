@@ -171,6 +171,29 @@ bool ses_seen_inside(ses_session *ses, spfx_world *world, spfx_entity entity);
 // Whether something is a model that can't be shown: its file, or the wanted part of it, is gone or damaged.
 bool ses_model_gone(ses_session *ses, const spfx_world *world, spfx_entity entity);
 bool ses_body_shape(ses_session *ses, const ses_body *body, const ses_lens *lens, ses_outline_shape *out);
+// ---- Lines around things (outline.c) ----
+
+// What is left of a sprite or model before the eye, or in the view, as the corners of each of its sides.
+int ses_spots_of(const ses_body *body, const ses_lens *lens, bool in_view, ses_spot out[6 * SES_MOST_SPOTS]);
+// The box in pixels around them. False: nothing is seen, and what only touches the edge of the view isn't.
+bool ses_spots_bounds(const ses_spot *spots, int count, spfx_rect *out);
+// The line around the first ones of ses->spots, like a rubber band. Sorts and merges them.
+void ses_points_around(ses_session *ses, int count, ses_outline_shape *out);
+
+#define SES_BAND_POINTS 64
+
+typedef struct ses_band { // The same around several things. Zeroed: around nothing.
+  ses_spot at[SES_BAND_POINTS];
+  int count;
+} ses_band;
+
+// Widens it by the line of one more.
+void ses_band_add(ses_session *ses, const ses_outline_shape *one, spfx_rect view, ses_band *to);
+// Sets only the points. If it has more than an outline can have, the line gets a little too wide.
+void ses_band_shape(ses_band *band, ses_outline_shape *out);
+
+// ---- Shapes on the screen (shape.c) ----
+
 // Its place on the screen, with that of its children if it shows nothing itself.
 bool ses_shape(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_outline_shape *out);
 // Where all of it is that lies before the eye, also outside the view. False: nowhere.

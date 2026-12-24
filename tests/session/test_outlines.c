@@ -214,6 +214,111 @@ TEST(everything_else_has_four_points) {
   rig_end(&r);
 }
 
+// ---- Groups ----
+
+#define IN_TREES(id, name) "\n[entity." id "]\nname = \"" name "\"\nparent = \"" TREES "\"\n"
+#define GROUP              "\n[entity." TREES "]\nname = \"Group\"\n"
+
+static void with_depth(rig *r, const char *name, const char *things) {
+  rig_start_with(r, name, things);
+  ses_view_set_mode(r->ses, SES_VIEW_3D);
+}
+
+// Every point of `one` lies in the line, and every point of the line on one of `parts`.
+static void check_around(rig *r, const ses_outline_shape *all, const char *const *parts, int count,
+                         float slack) {
+  float nearest[SES_OUTLINE_POINTS];
+  for (int i = 0; i < SES_OUTLINE_POINTS; i++) nearest[i] = INFINITY;
+  for (int k = 0; k < count; k++) {
+    ses_outline_shape one = {0};
+    CHECK(ses_view_shape(r->ses, item_of(parts[k]), &one));
+    for (size_t i = 0; i < one.point_count; i++) CHECK(outside(all, one.point[i].at) < 0.05f);
+    for (size_t i = 0; i < all->point_count; i++)
+      nearest[i] = spfx_min(nearest[i], outside(&one, all->point[i].at));
+  }
+  for (size_t i = 0; i < all->point_count; i++) CHECK(nearest[i] <= slack);
+}
+
+TEST(with_depth_the_line_of_a_group_runs_around_its_parts) {
+  static const char *const parts[] = {OAK, FOX};
+  rig r;
+  with_depth(&r, "points-group",
+             GROUP IN_TREES(OAK, "Low") KNIGHT_MESH IN_TREES(FOX, "High") KNIGHT_MESH
+             "transform.position = [4.0, 3.0, 0.0]\ntransform.rotation = [0.0, 30.0, 0.0]\n");
+  look_from(&r, SPFX_VEC3(2, 2, 12), 0, 10);
+  select_only(&r, TREES);
+  ses_outline_shape shape;
+  CHECK_INT(outline(&r, &shape), 1);
+  CHECK(is_sound(&shape));
+  check_around(&r, &shape, parts, 2, 0.05f);
+  // The upright rectangle around both is still there, and has two corners where nothing of them is.
+  int empty = 0;
+  for (int i = 0; i < 4; i++) empty += outside(&shape, shape.corner[i]) > 20;
+  CHECK_INT(empty, 2);
+  rig_end(&r);
+}
+
+TEST(a_group_of_one_has_the_line_of_that_one) {
+  rig r;
+  with_depth(&r, "points-one",
+             GROUP IN_TREES(FOX, "Ground") KNIGHT_MESH "transform.scale = [30.0, 0.01, 30.0]\n");
+  static const float pitch[] = {-10, -80, 0};
+  for (int i = 0; i < 3; i++) {
+    look_from(&r, SPFX_VEC3(0, i == 2 ? 0 : 2, i == 2 ? 40 : 0), pitch[i], 0);
+    ses_outline_shape group = {0}, one = {0};
+    CHECK(ses_view_shape(r.ses, item_of(TREES), &group));
+    CHECK(ses_view_shape(r.ses, item_of(FOX), &one));
+    CHECK(is_sound(&group));
+    CHECK(apart(&group, &one) < 0.05f);
+    int cuts[2] = {0};
+    for (size_t k = 0; k < group.point_count; k++) cuts[0] += group.point[k].cut;
+    for (size_t k = 0; k < one.point_count; k++) cuts[1] += one.point[k].cut;
+    CHECK_INT(cuts[0], cuts[1]);
+  }
+  rig_end(&r);
+}
+
+// Pictures in 2D layers are seen by a lens of their own, which leans to the side when the camera turns.
+TEST(with_depth_the_line_around_a_row_of_pictures_leans_with_them) {
+  static const char *const parts[] = {OAK, FOX};
+#define STONE_AT(x) "sprite.image = \"@" STONE " art/stone.png\"\ntransform.position = [" x ", 0.0, 0.0]\n"
+  rig r;
+  with_depth(&r, "points-row",
+             GROUP IN_TREES(OAK, "Left") STONE_AT("-4.0") IN_TREES(FOX, "Right") STONE_AT("4.0"));
+  look_from(&r, SPFX_VEC3(0, 0, 9), -30, 30);
+  ses_outline_shape shape = {0};
+  CHECK(ses_view_shape(r.ses, item_of(TREES), &shape));
+  CHECK_INT(shape.point_count, 4);
+  check_around(&r, &shape, parts, 2, 0.05f);
+  rig_end(&r);
+}
+
+TEST(a_group_of_many_parts_has_a_line_of_few_points) {
+  enum { MANY = 48 };
+  char things[MANY * 200 + 200] = GROUP;
+  char ids[MANY][SPFX_ID_TEXT_SIZE];
+  const char *parts[MANY];
+  for (int i = 0; i < MANY; i++) { // In a circle, which would need as many points.
+    const float turn = (float)i * 2 * 3.14159274f / MANY;
+    spfx_id_format((spfx_id){1000 + (uint64_t)i}, ids[i]);
+    parts[i] = ids[i];
+    const size_t at = strlen(things);
+    snprintf(things + at, sizeof(things) - at,
+             "\n[entity.%s]\nname = \"Part %d\"\nparent = \"" TREES "\"\n" KNIGHT_MESH
+             "transform.position = [%.3f, %.3f, 0.0]\ntransform.scale = [0.1, 0.1, 0.1]\n",
+             ids[i], i, (double)(4 * cosf(turn)), (double)(4 * sinf(turn)));
+  }
+  rig r;
+  with_depth(&r, "points-many", things);
+  look_from(&r, SPFX_VEC3(0, 0, 12), 0, 0);
+  ses_outline_shape shape = {0};
+  CHECK(ses_view_shape(r.ses, item_of(TREES), &shape));
+  CHECK_INT(shape.point_count, SES_OUTLINE_POINTS);
+  CHECK(is_sound(&shape));
+  check_around(&r, &shape, parts, MANY, shape.bounds.w * 0.04f);
+  rig_end(&r);
+}
+
 TEST(one_thing_has_its_outline_whether_it_is_chosen_or_not) {
   rig r;
   rig_start(&r, "one-shape");

@@ -196,3 +196,4 @@ Mockups don't count.
 | 2026-12-24 | A small Canvas with depth, the soil clicked, another arrangement and back | The sheet that had come meanwhile lay over a quarter of the Fox | The old view gives way where a sheet lies over it now |
 | 2026-12-24 | With depth, two things chosen in the list, both behind the camera | They came into view almost twice as far away as needed | The old distance is tried again from in front of them |
 | 2026-12-24 | A window of 800 x 700, the soil under the Fox clicked | The sheet came, and the view ran down into black earth, without the Fox | What is too large for the room above the sheet comes up to its middle and no further |
+| 2026-12-24 | With depth, the ground or another group chosen | A level line crossed the sky, far above the soil | The line runs around the parts of the group, as it does around a single thing |
