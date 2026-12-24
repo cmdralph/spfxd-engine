@@ -45,6 +45,9 @@ bool same_lens(const ses_lens *a, const ses_lens *b);
 // Rule 2b: more of the scene comes into view only if the thing wouldn't fit otherwise. At the old stretch it
 // would be this much larger. The margin that F keeps, and perspective with depth, allow 15 and 25 %.
 bool needed_the_room(desk *d, const ses_item *item, float grown);
+// With depth: whether what is chosen is a whole in the middle of the view from so much nearer than it is now
+// already, and its last thing is no speck there.
+bool fits_from_nearer(desk *d, float times);
 
 typedef struct anchor { // A point by which the place and size of something on the screen are told.
   bool ok, layer;

@@ -200,6 +200,8 @@ static void choose_in_the_list(wander *v, const char *name) {
   if (part >= 0.9f && part < 1) excuse(v, 1u << EDGE_IN_VIEW);
   if (part < 0.9f && is_apart(d) && part >= 0.3f)
     excuse(v, 1u << EDGE_APART);
+  else if (part < 0.9f && v->sliding && against_free(see(d, NULL)) > 1 && part >= 0.3f)
+    excuse(v, 1u << EDGE_SLIDING); // Beside something so large the panel on its way keeps the player in view.
   else if (part < 0.9f)
     FAIL(v, "%s: rule 5: chosen, and %.0f %% of enough of it is in view", v->w.steps, (double)(100 * part));
   if (!moved) return;
@@ -478,13 +480,18 @@ static void arrive(wander *v, const place *from, bool twice) {
   const float most = fmaxf(fmaxf(fmaxf(left, own), found), fmaxf(home, sized));
   const float before = after < least ? least : fmaxf(fminf(after, most), least), grown = after / before;
   const ses_box box = box_in_scene(d, NULL);
-  if (grown < 0.995f && is_deep(d) && about_chosen && box.flats.any && box.bodies.any) {
+  if (grown < 0.995f && grown > 0.8f && is_deep(d) && about_chosen && box.flats.any && box.bodies.any) {
     excuse(v, 1u << EDGE_APART); // The only place from which both are seen may be a little nearer.
   } else if (grown < 0.995f) {
     FAIL(v, "%s: rule 2b: the view came closer, from %g to %g", v->w.steps, (double)before, (double)after);
   } else if (grown > 1.005f) {
     const float most_grown = after / least; // Any of them may be the one that it had no room in.
     const ses_item player = desk_item(d, "Fox");
+    if (about_chosen && is_deep(d) && !twice && most_grown > 1.6f && fits_from_nearer(d, 1.5f)) {
+      FAIL(v, "%s: rule 2b: the view stepped back too far, from %g to %g", v->w.steps, (double)before,
+           (double)after);
+      return;
+    }
     if (about_chosen && needed_the_room(d, NULL, most_grown)) {
       if (is_apart(d)) excuse(v, 1u << EDGE_APART);
       v->found = stretch(d); // It may have come into view by that, and then the others go by this view.

@@ -235,17 +235,22 @@ static followed followed_in(const look *l, const look_view *left, bool other) {
   return f;
 }
 
-// The one chosen last that is anywhere: surroundings have no place.
+// The one chosen last that is anywhere: surroundings have no place. One without any size, as a model scaled
+// to nothing, only if there is no other: there is nothing of it to see.
 static bool find_last(const look *l, const look_view *view, ses_item *out) {
-  bool found = false;
+  bool found = false, point = false;
   ses_item *items = look_grow(NULL, l->chosen_count, sizeof(*items));
   size_t i = ses_selection(l->ses, items, l->chosen_count);
   for (i = i < l->chosen_count ? i : l->chosen_count; i-- > 0 && !found;) {
     const look_sight is = look_sight_of(l, &items[i], view);
-    if (is.somewhere || is.behind) *out = items[i], found = true;
+    const spfx_rect r = look_where(l, &items[i], view);
+    if (is.behind || r.w > 0 || r.h > 0)
+      *out = items[i], found = true;
+    else if (is.somewhere && !point)
+      *out = items[i], point = true;
   }
   free(items);
-  return found;
+  return found || point;
 }
 
 // Whether what is followed is still where it was in a view from before, and nobody has pointed at it since.

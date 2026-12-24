@@ -151,6 +151,21 @@ bool needed_the_room(desk *d, const ses_item *item, float grown) {
   return s.placed && against_free(s) <= 1.02f && against_free(s) * grown >= (is_deep(d) ? 0.75f : 0.85f);
 }
 
+bool fits_from_nearer(desk *d, float times) {
+  const ses_pose is = ses_view_pose(d->ses);
+  ses_pose nearer = is;
+  nearer.distance /= times;
+  nearer = ses_view_framed(d->ses, NULL, nearer, look_free_pixels(d->look), false);
+  if (nearer.distance > is.distance / times * 1.01f || !whole(see_at(d, NULL, &nearer))) return false;
+  ses_item items[16];
+  const size_t count = ses_selection(d->ses, items, 16);
+  for (size_t i = 0; i < count && i < 16; i++) {
+    const sight s = see_at(d, &items[i], &nearer);
+    if (s.placed && fmaxf(s.bounds.w, s.bounds.h) < 40) return false;
+  }
+  return count > 0;
+}
+
 anchor anchor_at(desk *d, spfx_vec3 point, bool layer) {
   ses_lens lens = lens_to_be(d);
   if (layer) lens = ses_lens_of_layers(&lens);

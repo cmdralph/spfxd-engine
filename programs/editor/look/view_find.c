@@ -223,6 +223,17 @@ static bool has_room_from(const look *l, const look_need *n, const look_view *vi
   return true;
 }
 
+// Whether it looks no larger than in another view. With depth the distance alone doesn't say so.
+static bool is_no_larger(const look *l, const look_need *n, const look_view *view, const look_view *than) {
+  if (view->mode == SES_VIEW_2D) return !is_further(than, &view->pose);
+  if (look_sight_of(l, n->about, than).behind) return true;
+  ses_measure is = {0}, was = {0};
+  if (!measure(l, n->about, view, &is) || !measure(l, n->about, than, &was)) return true;
+  // Of several things most of that may be what lies between them, and they are nearer to each other.
+  return is.bounds.w <= was.bounds.w * 1.01f && is.bounds.h <= was.bounds.h * 1.01f &&
+         is.area <= was.area * 1.02f;
+}
+
 // Further away, so that it has room again, with its middle where it was, and with some room around it if it
 // can have that. F's place shows anything that has room at all.
 static ses_pose made_smaller(const look *l, const look_need *n, const look_view *view) {
@@ -235,7 +246,11 @@ static ses_pose made_smaller(const look *l, const look_need *n, const look_view 
   roomy.free.h = fmaxf(free.h - around, free.h / 2);
   if (view->mode == SES_VIEW_2D) {
     const float w = n->wide ? r.w / roomy.free.w : 1, h = n->high ? r.h / roomy.free.h : 1;
-    return from_afar(l, n->about, view, middle_of(r), fmaxf(fmaxf(w, h), 1)).pose;
+    const look_view to = from_afar(l, n->about, view, middle_of(r), fmaxf(fmaxf(w, h), 1));
+    if (n->least <= 0 || longer_side(l, n->last, &to) >= n->least) return to.pose;
+    // Rather without that room than with a speck, and then without the others.
+    const float wide = n->wide ? r.w / free.w : 1, high = n->high ? r.h / free.h : 1;
+    return from_afar(l, n->about, view, middle_of(r), fmaxf(fmaxf(wide, high), 1)).pose;
   }
   // What reaches behind the camera has no middle on the screen, and what stands beside it may have it far
   // outside of the view. Both come into the middle of the free part.
@@ -251,7 +266,7 @@ static ses_pose made_smaller(const look *l, const look_need *n, const look_view 
   }
   ses_pose found;
   if (has_room_from(l, n, &roomy, at, far, &found)) return found;
-  return is_too_large(l, n, &most) ? view->pose : most.pose;
+  return is_too_large(l, n, &most) || !is_no_larger(l, n, &most, view) ? view->pose : most.pose;
 }
 
 // Its place is lost by that, so it isn't cut off there either, as it may be where it keeps its size.
@@ -268,21 +283,62 @@ float look_worth(const look *l, const look_need *n, const look_view *view) {
   return n->before && m.behind ? part / 2 : part;
 }
 
-// Whether it looks no larger than in another view. With depth the distance alone doesn't say so.
-static bool is_no_larger(const look *l, const look_need *n, const look_view *view, const look_view *than) {
-  if (view->mode == SES_VIEW_2D) return !is_further(than, &view->pose);
-  if (look_sight_of(l, n->about, than).behind) return true;
-  const spfx_rect is = look_where(l, n->about, view), was = look_where(l, n->about, than);
-  return is.w <= was.w * 1.01f && is.h <= was.h * 1.01f;
+// From so far away, in the middle, or the shortest way from there: pictures and models lie apart on the
+// screen, and one of them may reach over an edge. It may have to go further away than it was asked to. True
+// if that holds and is nearer than `best`.
+static bool holds_from(const look *l, const look_need *n, const look_view *view, ses_pose from,
+                       ses_pose *best) {
+  look_view to = *view;
+  to.pose = ses_view_framed(l->ses, n->about, from, view->free, false);
+  for (int i = 0; i < 3 && to.pose.distance < best->distance; i++) {
+    if (look_holds(l, n, &to)) return *best = to.pose, true;
+    to.pose = moved_in(l, n->about, &to, 1);
+  }
+  return false;
 }
 
-// With depth, the way back may have led to a place from which the old distance does as well.
+// From the old distance, or from the least one beyond it that does, with some room around it. Pictures and
+// models may fit from here, not from further away, and then again, so no distance is left out.
+static bool nearer_from(const look *l, const look_need *n, const look_view *start, ses_pose from,
+                        ses_pose *best) {
+  const spfx_rect free = start->free;
+  const float around = SUBJECT_ROOM / 2 * look_pixels_per_point(l);
+  const float x = fminf(around, free.w / 4), y = fminf(around, free.h / 4);
+  look_view roomy = *start;
+  roomy.free = (spfx_rect){free.x + x, free.y + y, free.w - 2 * x, free.h - 2 * y};
+  from.distance = start->pose.distance;
+  bool any = holds_from(l, n, start, from, best);
+  while ((from.distance *= 1.06f) < best->distance) any |= holds_from(l, n, &roomy, from, best);
+  return any;
+}
+
+// What has no place in the view that it could keep, with depth: the least step back that shows it, but no
+// further away than F. Where the middle of several things is depends on where the camera comes from, so what
+// was found is one more place to come from.
+static bool least_step_back(const look *l, const look_need *n, const look_view *start, ses_pose *out) {
+  const look_view framed =
+      look_posed(l, start, ses_view_framed(l->ses, n->about, start->pose, start->free, true));
+  const float old = start->pose.distance, far = framed.pose.distance;
+  ses_pose best = framed.pose;
+  bool any = far >= old && look_holds(l, n, &framed);
+  if (!any) best.distance = fminf(8 * fmaxf(far, old), ses_view_feel(l->ses)->distance_max);
+  any |= nearer_from(l, n, start, start->pose, &best);
+  any |= nearer_from(l, n, start, framed.pose, &best);
+  if (any) nearer_from(l, n, start, best, &best);
+  *out = best;
+  return any;
+}
+
+// With depth, the way back may have led to a place from which the old distance does as well. Or the middle of
+// it stayed where it was, and that isn't worth going much further away than it has to.
 static ses_pose no_further(const look *l, const look_need *n, const look_view *view, const look_view *start) {
   if (view->mode == SES_VIEW_2D || !is_further(view, &start->pose)) return view->pose;
-  ses_pose pose = view->pose;
+  ses_pose pose = view->pose, back;
   pose.distance = start->pose.distance;
   const look_view near = look_posed(l, view, ses_view_framed(l->ses, n->about, pose, start->free, false));
-  return !is_further(&near, &start->pose) && look_holds(l, n, &near) ? near.pose : view->pose;
+  if (!is_further(&near, &start->pose) && look_holds(l, n, &near)) return near.pose;
+  const bool nearer = least_step_back(l, n, start, &back) && back.distance * 1.5f < view->pose.distance;
+  return nearer ? back : view->pose;
 }
 
 ses_pose look_nearest(const look *l, const look_need *n, const look_view *start) {
@@ -291,6 +347,8 @@ ses_pose look_nearest(const look *l, const look_need *n, const look_view *start)
   if (!look_sight_of(l, n->about, start).fits && look_holds(l, n, &to)) return to.pose;
   const look_view there = look_posed(l, start, look_brought(l, n->about, start));
   const bool straight = !is_further(&there, &start->pose) && look_holds(l, n, &there);
+  ses_pose back;
+  if (n->least > 0 && start->mode == SES_VIEW_3D && least_step_back(l, n, start, &back)) return back;
   look_view best = *start;
   float most = -1;
   to = *start;
@@ -300,6 +358,9 @@ ses_pose look_nearest(const look *l, const look_need *n, const look_view *start)
   }
   if (!look_sight_of(l, n->about, &to).near) to.pose = look_brought(l, n->about, &to);
   for (int i = 0; i < 10; i++) { // With depth one step isn't exact, and in another place it may look larger.
+    // With depth, no other way than further back. What was cut off before isn't worth that for a last corner.
+    const bool far = start->mode == SES_VIEW_3D && (n->part >= ALL || most < 0.5f);
+    if (i == 8 && far && least_step_back(l, n, start, &back)) return back;
     if (i == 8) to = there;
     if (i == 9) to.pose = ses_view_framed(l->ses, n->about, start->pose, start->free, true);
     if (i == 9 && !is_no_larger(l, n, &to, &there)) break;
