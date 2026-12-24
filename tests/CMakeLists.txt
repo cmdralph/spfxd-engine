@@ -32,7 +32,7 @@ set(parts_session 2)
 set(parts_slice 2)
 set(parts_tried_editor 3)
 set(parts_ui_gallery 2)
-set(parts_view_editor 72)
+set(parts_view_editor 84)
 
 file(GLOB folders LIST_DIRECTORIES true CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*")
 foreach(folder IN LISTS folders)

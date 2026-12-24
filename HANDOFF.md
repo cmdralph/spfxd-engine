@@ -68,7 +68,8 @@ scrolled.
 * Tests wait by the clock, never by counting updates, and never measure speed. That belongs in `bench/`.
 * `desk_do` in the editor's tests presses the action's key and fails if it has none. Use `look_ask` for those.
 * `tests/view_editor/wander.c` does things at random and asks what `design/canvas.md` promises. After a change of
-  how the view is kept, try many more seeds than the few it runs with.
+  how the view is kept, try thousands more than the few it runs with, in several processes at once:
+  `SPFX_WANDER_SEEDS="600000 100" build/dev/bin/test_view_editor as_many_walks`.
 * A file that is put back with its old date isn't built again, so the program keeps the version before. `touch` it.
 * A name added to a hand-written public header has to be added to `tools/schemagen/names.c` too.
 * `tests/script_tools/test_compile.c` holds a hash of a compiled script. It changes with Luau or with

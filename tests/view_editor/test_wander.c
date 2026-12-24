@@ -2,6 +2,9 @@
 #include "test.h"
 #include "view_editor/wander.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+
 // These are walks that found something. The list of seeds ends with 0. Few in each test, because a machine
 // that draws without a graphics card takes ten seconds for some.
 static void walk_all(const uint32_t *seeds, bool deep, bool large) {
@@ -38,4 +41,13 @@ TEST(what_is_promised_on_arrival_holds_with_groups) {
 
 TEST(what_is_promised_on_arrival_holds_with_large_things_and_depth) {
   walk_all((const uint32_t[]){753, 127, 2145, 0}, true, true);
+}
+
+// The few above only keep what was found once. After a change of how the view is kept, thousands more look
+// for what is new: SPFX_WANDER_SEEDS="600000 100" does a hundred from there, which takes about a minute.
+TEST(what_is_promised_on_arrival_holds_in_as_many_walks_as_asked_for) {
+  const char *asked = getenv("SPFX_WANDER_SEEDS");
+  unsigned first = 1, count = 1;
+  if (asked) CHECK_INT(sscanf(asked, "%u %u", &first, &count), 2);
+  for (unsigned seed = first; seed < first + count; seed++) wander_on(seed, seed & 1, seed & 2);
 }
