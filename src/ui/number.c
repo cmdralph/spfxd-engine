@@ -7,6 +7,7 @@
 
 #define NUMBER_TEXT_MAX 256 // What the sum reader takes.
 #define DRAG_STEP       0.01
+#define LINE_FROM       80.0f // Points. In a narrower box, the line for the range looks like a slip.
 #define RANGE_POINTS    200.0 // Dragging this far crosses a range that has no step of its own.
 #define SLIDER_STEPS    100.0 // Arrow presses from one end to the other.
 
@@ -82,6 +83,15 @@ static float value_span(spfx_ui *ui, const ui_surface *s, const ui_node *n) {
   return ui_text_span(ui, s, n, d->view.text) + (d->typing ? UI_CARET_W : 0);
 }
 
+// English writes 70% and 45° without a space, and 1.5 m with one.
+static bool stands_close(const char *unit) {
+  return !strcmp(unit, "%") || !strcmp(unit, "°");
+}
+
+static float unit_gap(const spfx_ui *ui, const char *unit) {
+  return stands_close(unit) ? UI_SIGN_GAP : spfx_ui_points(ui, UI_XS);
+}
+
 // The room the prefix and the unit take, with their gap. A number must never look like another one, so when
 // room lacks the unit goes first, then the prefix, and only then is the value cut, which shows.
 void ui_number_sides(spfx_ui *ui, const ui_surface *s, const ui_node *n, float *before, float *after) {
@@ -90,7 +100,7 @@ void ui_number_sides(spfx_ui *ui, const ui_surface *s, const ui_node *n, float *
   float room = n->rect.w - (float)(n->pad[UI_X][0] + n->pad[UI_X][1]) + 0.5f / s->scale;
   float value = value_span(ui, s, n);
   *before = d->prefix && d->prefix[0] ? ui_text_span(ui, s, n, d->prefix) + gap : 0;
-  *after = d->unit && d->unit[0] ? ui_text_span(ui, s, n, d->unit) + gap : 0;
+  *after = d->unit && d->unit[0] ? ui_text_span(ui, s, n, d->unit) + unit_gap(ui, d->unit) : 0;
   if (value + *before + *after > room) *after = 0;
   if (value + *before > room) *before = 0;
 }
@@ -126,7 +136,8 @@ static void number_paint(spfx_ui_draw *draw, const ui_node *n) {
   spfx_rect r = n->rect, area = number_area(ui, s, n);
   bool focused = s->focus == n->id && !ui_inert(n);
   bool mixed = n->decl.box.flags & SPFX_UI_MIXED;
-  if (d->max > d->min && !mixed && (s->hot == n->id || focused || d->dragging)) {
+  bool wide = r.w >= LINE_FROM;
+  if (d->max > d->min && !mixed && (d->dragging || (wide && (s->hot == n->id || focused)))) {
     double t = limit((d->current - d->min) / (d->max - d->min), 0, 1);
     spfx_color accent = ui_color(ui, SPFX_UI_C_ACCENT);
     spfx_ui_draw_rect(draw, (spfx_rect){r.x, r.y + r.h - UI_ACCENT_LINE, r.w * (float)t, UI_ACCENT_LINE},
@@ -167,6 +178,7 @@ typedef struct number_call {
   double *value;
   double step; // Per point dragged or key press.
   bool mixed;
+  uint64_t row; // The row of a list or tree around it, or 0.
   uint32_t flags;
 } number_call;
 
@@ -174,10 +186,10 @@ typedef struct number_call {
 static void apply(number_call *c, double v) {
   v = limit(v, c->desc->min, c->desc->max);
   if (!c->d->editing) {
-    if (v == *c->value) return;
+    if (v == *c->value && !c->mixed) return; // Where values differ, it is new for some of them.
     c->d->editing = true;
     c->d->original = *c->value;
-    c->flags |= SPFX_UI_EDIT_BEGAN;
+    c->flags |= SPFX_UI_EDIT_BEGAN | SPFX_UI_EDIT_CHANGED;
   }
   if (v != c->d->current) c->flags |= SPFX_UI_EDIT_CHANGED;
   c->d->current = *c->value = v;
@@ -238,13 +250,16 @@ static void end_typing(number_call *c, bool leaving) {
       d->invalid = true;
     return;
   }
-  if (touched(d)) apply(c, v);
-  finish(c, true);
+  // What typing began with stands there again, so nothing was typed. Where values differ that is nothing.
+  bool typed = touched(d);
+  if (typed) apply(c, v);
+  finish(c, typed);
 }
 
-// Someone who clicked in wants the next key to reach the game or the scene again.
+// In a row the keys go back to the row. Else someone who clicked in wants the next key to reach the game or
+// the scene again.
 static void let_go(number_call *c) {
-  if (c->d->by_click && !c->d->typing && c->s->focus == c->n->id) ui_focus_set(c->s, 0);
+  if ((c->row || c->d->by_click) && !c->d->typing && c->s->focus == c->n->id) ui_focus_set(c->s, c->row);
 }
 
 static void typed(number_call *c, const ui_event *ev) {
@@ -319,8 +334,10 @@ static void number_event(number_call *c, const ui_event *ev) {
     typed(c, ev);
     return;
   }
-  if (pressed && (e->mods & SPFX_UI_MOD_PRIMARY) &&
-      (e->key == 'c' || e->key == 'x' || e->key == 'v' || e->key == 'a')) {
+  if (c->row && ((pressed && e->key == SPFX_UI_KEY_ESCAPE) || (pad && e->nav == SPFX_UI_NAV_CANCEL))) {
+    let_go(c);
+  } else if (pressed && (e->mods & SPFX_UI_MOD_PRIMARY) &&
+             (e->key == 'c' || e->key == 'x' || e->key == 'v' || e->key == 'a')) {
     clipboard_key(c, ev);
   } else if (pressed && (e->key == SPFX_UI_KEY_UP || e->key == SPFX_UI_KEY_DOWN)) {
     nudge(c, e->key == SPFX_UI_KEY_UP ? 1 : -1);
@@ -400,6 +417,7 @@ uint32_t spfx_ui_number(spfx_ui *ui, const char *name, double *value, const spfx
               : range > 0    ? range / RANGE_POINTS
                              : DRAG_STEP,
       .mixed = box.flags & SPFX_UI_MIXED,
+      .row = ui_row_around(ui),
   };
   ui_surface *s = c.s;
   bool disabled = ui_declared_disabled(ui);
@@ -456,22 +474,23 @@ uint32_t spfx_ui_number(spfx_ui *ui, const char *name, double *value, const spfx
   } else {
     d->view = (ui_line_view){.text = d->shown, .len = strlen(d->shown), .caret = strlen(d->shown)};
     if (!(box.flags & SPFX_UI_MIXED))
-      n->decl.value = d->unit ? bas_arena_printf(ui->arena, "%s %s", d->shown, d->unit)
-                              : bas_arena_strdup(ui->arena, bas_str(d->shown));
+      n->decl.value =
+          d->unit ? bas_arena_printf(ui->arena, "%s%s%s", d->shown, stands_close(d->unit) ? "" : " ", d->unit)
+                  : bas_arena_strdup(ui->arena, bas_str(d->shown));
   }
   float digits = c.mixed && !d->typing ? spfx_ui_points(ui, SPFX_UI_N_MARK)
                                        : ui_text_span(ui, s, n, d->view.text) + UI_CARET_W;
   if (fits) {
     float gap = spfx_ui_points(ui, UI_XS);
     float before = ui_text_span(ui, s, n, d->prefix), after = ui_text_span(ui, s, n, d->unit);
-    digits += (before > 0 ? before + gap : 0) + (after > 0 ? after + gap : 0);
+    digits += (before > 0 ? before + gap : 0) + (after > 0 ? after + unit_gap(ui, d->unit) : 0);
     ui_fit_width(ui, n, digits, &d->kept, d->editing || d->typing);
   } else {
     // It keeps room for its own digits, and while it is edited it doesn't give any up.
     d->kept = d->editing || d->typing ? BAS_MAX(d->kept, digits) : digits;
     ui_keep_room(ui, n, d->kept);
   }
-  n->decl.keys = UI_KEYS_TEXT | UI_KEYS_X | UI_KEYS_Y;
+  n->decl.keys = UI_KEYS_TEXT | UI_KEYS_X | UI_KEYS_Y | (c.row ? UI_KEYS_ROW : 0);
   n->decl.actions |= 1u << SPFX_UI_ACT_SET_VALUE | 1u << SPFX_UI_ACT_INCREMENT | 1u << SPFX_UI_ACT_DECREMENT;
   n->decl.paint = number_paint;
   n->decl.placed = number_placed;
@@ -534,20 +553,20 @@ typedef struct slider_call {
   ui_slider *d;
   double *value;
   double min, max;
+  bool mixed;
   uint32_t flags;
 } slider_call;
 
 static void slide_to(slider_call *c, double v) {
   v = c->max > c->min ? limit(v, c->min, c->max) : c->min;
-  if (v != *c->value) c->flags |= SPFX_UI_EDIT_CHANGED;
+  if (v != *c->value || (c->mixed && !c->d->editing)) c->flags |= SPFX_UI_EDIT_CHANGED;
   c->d->current = *c->value = v;
 }
 
 // A key or a test: a whole edit at once.
 static void slide_once(slider_call *c, double v) {
-  double before = *c->value;
   slide_to(c, v);
-  if (*c->value != before) c->flags |= SPFX_UI_EDIT_BEGAN | SPFX_UI_EDIT_COMMITTED;
+  if (c->flags & SPFX_UI_EDIT_CHANGED) c->flags |= SPFX_UI_EDIT_BEGAN | SPFX_UI_EDIT_COMMITTED;
 }
 
 static void slider_key(slider_call *c, const ui_event *ev) {
@@ -585,7 +604,7 @@ uint32_t spfx_ui_slider(spfx_ui *ui, const char *name, double *value, double min
   }
   ui_surface *s = ui->building;
   ui_slider *d = ui_widget_state(ui, n, sizeof(*d), slider_drop);
-  slider_call c = {.d = d, .value = value, .min = min, .max = max};
+  slider_call c = {.d = d, .value = value, .min = min, .max = max, .mixed = box.flags & SPFX_UI_MIXED};
   bool disabled = ui_declared_disabled(ui);
   spfx_ui_signal signal = ui_signal_of(s, n);
   if (d->editing) *value = d->current;

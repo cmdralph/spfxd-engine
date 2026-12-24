@@ -211,6 +211,47 @@ TEST(a_mixed_choice_shows_no_item_until_one_is_picked) {
   LACKS(&f, "pos=1/3 focused checked");
   click(&f, "Two");
   CHECK_INT(a.mode, 1);
+  CHECK_INT(a.mode_changes, 1);
+  click(&f, "Mode"); // The one it is given is new for the others.
+  click(&f, "Two");
+  CHECK_INT(a.mode, 1);
+  CHECK_INT(a.mode_changes, 2);
+  click(&f, "Mode");
+  press(&f, SPFX_UI_KEY_ESCAPE, 0);
+  CHECK_INT(a.mode_changes, 2);
+  ui_fixture_close(&f);
+}
+
+static void sizes_build(spfx_ui *ui, void *user) {
+  int *index = user;
+  spfx_ui_style large = {.text_size = SPFX_UI_PT(30)};
+  spfx_ui_begin(ui, NULL);
+  spfx_ui_combo(ui, "Plain", index, modes, 3, NULL);
+  spfx_ui_combo(ui, "Large", index, modes, 3, UI_BOX(.style = spfx_ui_style_set(ui, "large", &large)));
+  spfx_ui_combo(ui, "Own", index, modes, 3, UI_BOX(.text_size = 20));
+  spfx_ui_end(ui);
+}
+
+TEST(a_choice_writes_its_words_in_the_size_of_its_style) {
+  int index = 1;
+  ui_fixture f;
+  ui_fixture_open(&f, 400, 200, sizes_build, &index);
+  settle(&f);
+  ui_surface *s = ui_inner(&f);
+  static const struct {
+    const char *name;
+    float size;
+  } wanted[] = {{"Plain", 0}, {"Large", 30}, {"Own", 20}};
+  for (int i = 0; i < 3; i++) {
+    const ui_node *combo = ui_node_by_id(s, ui_id_at(&f, wanted[i].name).id), *words = NULL;
+    for (uint32_t at = combo->first_child; at; at = ui_at(s, at)->next)
+      if (ui_at(s, at)->decl.box.text) words = ui_at(s, at);
+    CHECK(words != NULL);
+    if (!words) continue;
+    CHECK_STR(words->decl.box.text, "Two");
+    float size = wanted[i].size > 0 ? wanted[i].size : spfx_ui_points(f.ui, SPFX_UI_N_TEXT_M);
+    CHECK_NEAR(ui_text_points(f.ui, words), size, 0.001);
+  }
   ui_fixture_close(&f);
 }
 

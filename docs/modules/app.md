@@ -108,8 +108,8 @@ the logic:
 
 The screen is the scene screen: outline, viewport, properties, play controls and problems, on a real project. The three
 ways (`docs/design.md`) run in the same program on the same session, chosen with `--look=canvas|bench|pages` and
-switched live with a key, so they can be compared on the same content. After the owner picks one, the other two are deleted.
-The event sheet has a plain working view made of the same components; its real design waits for that choice.
+switched live with a key, so the same content can be seen in each. All three stay (`docs/decisions/0004-three-arrangements-of-one-editor.md`).
+The event sheet has a plain working view made of the same components; its real design comes with its panel.
 
 The session holds two worlds:
 

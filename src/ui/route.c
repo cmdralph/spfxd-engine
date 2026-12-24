@@ -15,6 +15,7 @@ void ui_signals_clear(ui_surface *surface) {
   surface->routed = (ui_event){0};
   surface->hit_shortcut = (ui_shortcut){0};
   surface->commit_edit = false;
+  surface->context_by_key = false;
 }
 
 spfx_ui_signal ui_signal_of(const ui_surface *surface, const ui_node *node) {
@@ -24,6 +25,7 @@ spfx_ui_signal ui_signal_of(const ui_surface *surface, const ui_node *node) {
   out.held = surface->active == node->id;
   out.focused = surface->focus == node->id;
   out.focus_ring = out.focused && surface->focus_visible;
+  out.focus_within = ui_focus_within(surface, node);
   out.pointer = (spfx_vec2){surface->pointer.x - node->rect.x, surface->pointer.y - node->rect.y};
   if (out.held || surface->released == node->id) {
     out.dragging = surface->dragging;
@@ -88,7 +90,7 @@ static void route_move(spfx_ui *ui, ui_surface *s, const spfx_ui_event *e) {
     ui_pan_move(s, delta);
   } else if (s->bar_node) {
     ui_bar_drag(ui, s);
-  } else if (s->touch && s->pan_node && !s->pointer_locked) {
+  } else if (s->touch && s->pan_node && !s->pointer_locked && !s->carrying) {
     const ui_node *active = ui_node_by_id(s, s->active);
     ui_node *pressed = ui_node_by_id(s, s->pan_node);
     spfx_vec2 moved = {s->pointer.x - s->press_at.x, s->pointer.y - s->press_at.y};
@@ -111,11 +113,23 @@ static int popup_around(const ui_surface *s, const ui_node *n) {
   return -1;
 }
 
+// Which click of a quick series a press is, for the box it lands on. The platform counts everything within
+// half a second and 32 points, so it also counts a click on the row above. Only that is a first click again:
+// on the same box a shaky hand may land anywhere, and a list may move under a pointer that rests.
+static uint8_t count_clicks(ui_surface *s, const spfx_ui_event *e, uint64_t on) {
+  uint8_t clicks = e->clicks ? e->clicks : 1;
+  bool there = hypotf(s->pointer.x - s->press_at.x, s->pointer.y - s->press_at.y) <= UI_SLOP_CLICK;
+  if (clicks <= s->press_earlier) s->press_earlier = 0; // The platform began again.
+  if (!s->touch && !there && on != s->press_on) s->press_earlier = clicks - 1;
+  return clicks - s->press_earlier;
+}
+
 static bool route_press(spfx_ui *ui, ui_surface *s, const ui_event *ev) {
   const spfx_ui_event *e = &ev->e;
   point(s, e);
   s->gliding = false;
   s->focus_visible = false;
+  if (!s->panning) s->pan_node = 0; // Left from a glide. This press may be none of that list's business.
   if (!ev->taken) {
     if (!s->game_drag) s->through = ui_through(s, s->pointer);
     s->game_drag = true;
@@ -128,23 +142,33 @@ static bool route_press(spfx_ui *ui, ui_surface *s, const ui_event *ev) {
     const ui_popup *modal = ui_modal(s);
     int keep = BAS_MAX(inside, modal ? (int)(modal - s->popups) : -1) + 1;
     if (keep < s->popup_count) ui_popup_pop_to(s, keep);
-    if (inside < 0) return false; // Closing was all it did.
+    if (inside < 0) {
+      // Closing was all it did. The next press is a first one, also on what was clicked before.
+      if (e->button == 0) {
+        s->press_earlier = e->clicks ? e->clicks : 1;
+        s->press_on = 0;
+      }
+      return false;
+    }
   }
   if (!hit.node || e->button == 2) return false;
   ui_node *target = ui_click_target(s, hit.node);
   if (e->button == 1) {
     ui_node *menu = ui_context_target(s, hit.node);
     ui_focus_click(s, hit.node);
-    return tell(s, menu ? menu : target, (spfx_ui_signal){.context = true, .mods = e->mods});
+    return tell(s, menu ? menu : target,
+                (spfx_ui_signal){.context = true, .at_pointer = true, .mods = e->mods});
   }
   if (s->active || s->bar_node) return false;
   if (hit.bar) {
     ui_bar_press(ui, s, hit.node, hit.bar - 1);
     return false;
   }
+  uint64_t on = target ? target->id : 0;
+  s->press_clicks = count_clicks(s, e, on);
+  s->press_on = on;
   s->press_at = s->pointer;
   s->press_mods = e->mods;
-  s->press_clicks = e->clicks ? e->clicks : 1;
   s->drag = (spfx_vec2){0};
   s->dragging = false;
   s->pan_node = s->touch ? hit.node->id : 0;
@@ -222,17 +246,22 @@ static spfx_ui_nav direction_of(const spfx_ui_event *e) {
                                        : SPFX_UI_NAV_DOWN;
 }
 
-static bool route_key(ui_surface *s, const ui_event *ev) {
+static bool route_key(spfx_ui *ui, ui_surface *s, const ui_event *ev) {
   const spfx_ui_event *e = &ev->e;
   ui_node *focus = ui_node_by_id(s, s->focus);
   switch (ui_use_of(s, e)) {
   case UI_USE_FOCUS: return pass_on(s, ev, s->focus);
   case UI_USE_CANCEL: return pass_on(s, ev, s->editing);
+  case UI_USE_ABANDON: // What was dragged sees in the next build that it is no longer held.
+    ui_release_pointer(ui, s);
+    s->carrying = 0;
+    return false;
   case UI_USE_ACTIVATE:
     s->focus_visible = true;
     return !e->repeat && tell(s, focus, (spfx_ui_signal){.activated = true, .mods = e->mods});
   case UI_USE_CONTEXT:
     s->focus_visible = true;
+    s->context_by_key = true;
     return !e->repeat &&
            tell(s, ui_context_target(s, focus), (spfx_ui_signal){.context = true, .mods = e->mods});
   case UI_USE_SHORTCUT:
@@ -245,7 +274,15 @@ static bool route_key(ui_surface *s, const ui_event *ev) {
     s->focus_visible = true;
     return ui_focus_step(s, back ? -1 : 1);
   }
-  case UI_USE_MOVE: s->focus_visible = true; return ui_focus_move(s, direction_of(e));
+  case UI_USE_MOVE: {
+    // A menu that was clicked open shows no item as the current one yet: the first press shows where it
+    // starts.
+    bool unseen = focus && focus->decl.widget == UI_W_MENU_ITEM && !s->focus_visible && !ui_hovered(s, focus);
+    s->focus_visible = true;
+    if (!unseen) return ui_focus_move(s, direction_of(e));
+    s->dirty = true;
+    return true;
+  }
   case UI_USE_SCROLL: scroll_by_key(s, e->key); return false;
   default: return false;
   }
@@ -278,7 +315,7 @@ static void join_text(ui_surface *s, ui_event *ev) {
 
 static bool route_text(ui_surface *s, ui_event *ev) {
   const ui_node *focus = ui_node_by_id(s, s->focus);
-  uint8_t keys = focus && !ui_inert(focus) ? focus->decl.keys : 0;
+  uint8_t keys = ui_keys_of(focus);
   bool text = ev->e.type == SPFX_UI_EVENT_TEXT;
   if (text) join_text(s, ev);
   if (!(keys & (text ? UI_KEYS_TEXT | UI_KEYS_FIND : UI_KEYS_TEXT))) return false;
@@ -317,8 +354,8 @@ static bool leaves_edit(const spfx_ui *ui, const ui_surface *s, const ui_event *
   case SPFX_UI_EVENT_KEY_DOWN:
   case SPFX_UI_EVENT_NAV: {
     ui_use use = ui_use_of(s, e);
-    return use != UI_USE_NONE && use != UI_USE_CANCEL && use != UI_USE_BLOCKED && use != UI_USE_SCROLL &&
-           !(use == UI_USE_FOCUS && s->focus == s->editing);
+    return use != UI_USE_NONE && use != UI_USE_CANCEL && use != UI_USE_ABANDON && use != UI_USE_BLOCKED &&
+           use != UI_USE_SCROLL && !(use == UI_USE_FOCUS && s->focus == s->editing);
   }
   default: return false;
   }
@@ -342,7 +379,7 @@ static bool route_one(spfx_ui *ui, ui_surface *s, ui_event *ev) {
   case SPFX_UI_EVENT_POINTER_LEAVE: s->pointer_inside = false; return false;
   case SPFX_UI_EVENT_SCROLL: route_scroll(ui, s, &ev->e, ev->taken); return false;
   case SPFX_UI_EVENT_KEY_DOWN:
-  case SPFX_UI_EVENT_NAV: return route_key(s, ev);
+  case SPFX_UI_EVENT_NAV: return route_key(ui, s, ev);
   case SPFX_UI_EVENT_TEXT:
   case SPFX_UI_EVENT_COMPOSITION:
   case SPFX_UI_EVENT_PASTE: return route_text(s, ev);

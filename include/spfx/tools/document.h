@@ -167,6 +167,9 @@ SPFX_API bool spfx_doc_get_string(const spfx_store *store, spfx_at at, const cha
                                   size_t size);
 SPFX_API bool spfx_doc_get_ref(const spfx_store *store, spfx_at at, const char *key, spfx_ref *out);
 
+// Copies the comment lines right above the object's header, without their "#", to `out` and ends it with a
+// zero byte. Returns how long they are in full, which may be more than fits; 0 if there are none.
+SPFX_API size_t spfx_doc_comment(const spfx_store *store, spfx_at at, char *out, size_t size);
 // "entity", "row", ...; NULL if the object does not exist.
 SPFX_API const char *spfx_doc_kind(const spfx_store *store, spfx_at at);
 // Zero for top-level objects.
@@ -205,6 +208,9 @@ SPFX_API bool spfx_doc_set_floats(spfx_store *store, spfx_at at, const char *key
 SPFX_API bool spfx_doc_set_string(spfx_store *store, spfx_at at, const char *key, const char *value);
 SPFX_API bool spfx_doc_set_ref(spfx_store *store, spfx_at at, const char *key, const spfx_ref *ref,
                                const char *hint);
+// Like spfx_doc_set, for a value that spfx_doc_get gave: one that breaks its field's rule is kept as well, as
+// reading a file keeps it, so that a copy has all that its original has. False if it isn't a TOML value.
+SPFX_API bool spfx_doc_copy_value(spfx_store *store, spfx_at at, const char *key, const char *value);
 
 // A component is present while any of its keys is. These add it with defaults, or unset all of it.
 SPFX_API bool spfx_doc_add_component(spfx_store *store, spfx_at at, const char *component);

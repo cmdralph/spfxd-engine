@@ -199,6 +199,21 @@ TEST(a_scene_without_a_camera_is_mentioned_once) {
   }
 }
 
+TEST(a_camera_that_is_switched_off_is_not_called_missing) {
+  for (graphics_test g = {0}; graphics_next(&g);) {
+    play p;
+    if (!play_open_hidden(&p, &g)) continue;
+    spfx_world *world = spfx_app_world(p.app);
+    CHECK(spfx_count(world, SPFX_TYPE_CAMERA) > 0);
+    spfx_camera_row row = {0};
+    while (spfx_camera_next(world, &row)) spfx_set_active(world, row.entity, false);
+    for (int i = 0; i < 6; i++) spfx_app_update(p.app, 0.02);
+    CHECK_STR(p.reports.message, "Nothing can be seen, because the scene's camera is switched off.");
+    play_expect(&p, "app.no-camera");
+    play_close(&p);
+  }
+}
+
 TEST(hidden_apps_come_and_go) {
   for (graphics_test g = {0}; graphics_next(&g);)
     for (int i = 0; i < 5; i++) {

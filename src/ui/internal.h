@@ -26,6 +26,7 @@
 #define UI_HELD_KEYS      32
 #define UI_SLOP_MOUSE     4.0f // How far a pointer moves before a press becomes a drag, points.
 #define UI_SLOP_TOUCH     8.0f
+#define UI_SLOP_CLICK     4.0f // Between two clicks a hand that means the same place moves no further, points.
 
 typedef enum ui_widget { // What made the box; decides its default role, style, keys and cursor.
   UI_W_BOX = 0,
@@ -66,12 +67,15 @@ enum {
   UI_KEYS_Y = 4,        // Up and down.
   UI_KEYS_PAGES = 8,    // Home, End, Page Up and Page Down.
   UI_KEYS_TEXT = 16,    // Text, compositions, pastes and editing keys.
-  UI_KEYS_FIND = 32     // Typed characters, to find a row by name.
+  UI_KEYS_FIND = 32,    // Typed characters, to find a row by name.
+  // A field inside a row: up, down, the pages and Escape are its own too, so that the row never sees them.
+  UI_KEYS_ROW = 64
 };
 
 typedef enum ui_place { // Where a popup goes. The layout flips and clamps it to stay inside the surface.
   UI_PLACE_CENTER = 0,
-  UI_PLACE_BELOW,  // Under its anchor, else above.
+  UI_PLACE_BELOW,  // Under its anchor, else above: lists and the menu bar's menus, which touch it.
+  UI_PLACE_APART,  // As BELOW with a little space between: menus and popups that hang from a box.
   UI_PLACE_BESIDE, // Right of its anchor, else left: submenus.
   UI_PLACE_POINT   // Top left at the anchor's corner, else on the other sides of it.
 } ui_place;
@@ -86,6 +90,7 @@ typedef struct ui_decl {
   spfx_ui_box box;
   const char *value;   // Shown in dumps and to screen readers.
   ui_paint_fn paint;   // Drawn over the box's own look.
+  ui_paint_fn over;    // Drawn over the box and all it holds: where a dragged row would go.
   ui_placed_fn placed; // Called after each layout, when the rectangles are known.
   int32_t level, position, set_size;
   uint8_t widget;      // ui_widget
@@ -95,9 +100,12 @@ typedef struct ui_decl {
   uint16_t actions;    // Bit 1 << spfx_ui_action for those it handles besides activate, focus, show and menu.
   bool no_tab;         // Focusable, but Tab passes it by: rows of a list.
   bool drags;          // Uses drags itself, so a finger moving on it doesn't scroll.
+  bool chevron;        // Opens and closes its row of a tree.
+  bool reachable;      // Disabled, but the focus can stand on it, to read why.
   bool context_menu;   // Takes secondary clicks.
   bool no_click_focus; // A press never gives it the focus, so the keyboard stays with a game being tuned.
   bool cancels;        // While it is edited, Escape goes to it, whatever has the focus.
+  bool keyed_cells;    // A list whose rows hold boxes that are known by their keys alone.
   float grab;          // Points its hit area reaches beyond it, over its neighbours: splitters.
   // Popups only.
   uint8_t place;    // ui_place
@@ -133,9 +141,12 @@ struct ui_node {
   double scroll[2];     // Points.
   double content[2];    // Size of what it holds with its padding: scrolls when larger than the box.
   bool disabled;        // Itself or an ancestor.
-  bool passthrough;     // Itself or an ancestor.
-  bool invisible;       // Itself or an ancestor is faded out, so it takes no input.
-  bool takes;           // Takes the pointer.
+  uint32_t sticks;      // A sticky box: the scrolling box whose top it keeps to; else 0.
+  spfx_color ink;       // What those inside inherit, as last recorded.
+  float alpha;
+  bool passthrough; // Itself or an ancestor.
+  bool invisible;   // Itself or an ancestor is faded out, so it takes no input.
+  bool takes;       // Takes the pointer.
 
   double pos[2], size[2], pad[2][2], gap; // Layout, before snapping to pixels.
   double fit[2], least[2];                // The size it wants, and how far it shrinks when space is short.
@@ -172,6 +183,7 @@ typedef struct ui_event {
 
 typedef struct ui_popup {
   uint64_t id, focus_before;
+  uint64_t from;   // The box it was opened in.
   uint64_t opened; // The build that opened it. It closes if a later one doesn't declare it.
   bool shown, modal;
   // Decided when it opened, for the widget to copy into the popup's ui_decl. Pushing leaves them zero.
@@ -218,7 +230,9 @@ struct ui_surface {
   uint32_t root, overlay;
   bool grabs;                // Some box has a `grab`.
   uint32_t box_count;        // Declared in this build.
-  BAS_ARRAY(uint32_t) order; // Draw order: parents before children, popups last.
+  BAS_ARRAY(uint32_t) order; // The tree's order: parents before children, popups last.
+  // The order of drawing when something is sticky, which lies over what was declared after it; else empty.
+  BAS_ARRAY(uint32_t) painted, waiting;
   bas_arena build_arenas[2]; // This build's strings and the last one's.
   int build_arena;           // Which is this build's.
   ui_scroll_memory forgotten[UI_SCROLL_MEMORY];
@@ -241,7 +255,9 @@ struct ui_surface {
   bool pointer_inside, pointer_locked, touch;
   spfx_vec2 pointer, press_at, drag;
   uint8_t press_mods, press_clicks;
-  uint8_t mods; // As of the last pointer event.
+  uint64_t press_on;     // What the last press landed on,
+  uint8_t press_earlier; // and how many of the platform's quick series went to something else before it.
+  uint8_t mods;          // As of the last pointer event.
   // Whoever acted last leads: true once the pointer moved, pressed or scrolled after the last key, pad press
   // or text. A pointer that only rests doesn't take over from keys.
   bool pointer_led;
@@ -271,6 +287,12 @@ struct ui_surface {
   bool panning, gliding;
   spfx_vec2 pan_speed, pan_moved; // Points per second; points since the last update.
   uint64_t pan_ns;
+
+  // Set by each build for a row that is being dragged: Escape gives it up, and the cursor says whether the
+  // place it is over takes it.
+  bool context_by_key; // This build's context request came from the Menu key or the pad.
+  uint64_t carrying;
+  uint8_t drag_cursor; // spfx_ui_cursor; 0: nothing is dragged.
 
   uint64_t reveal; // Scrolled into view after the next layout.
   bool dirty;      // Build at the next update, or once more in this one.
@@ -332,6 +354,18 @@ static inline bool ui_inert(const ui_node *node) {
 static inline bool ui_contains(spfx_rect r, spfx_vec2 p) {
   return p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h;
 }
+// The boxes from back to front, `order.count` of them.
+static inline const uint32_t *ui_painted(const ui_surface *surface) {
+  return surface->painted.count ? surface->painted.items : surface->order.items;
+}
+
+// ---- sticky.c ----
+
+// Moves a sticky box to where it is seen, once its parent and scrolling box are placed.
+void ui_stick(const ui_surface *surface, ui_node *node);
+void ui_paint_order(spfx_ui *ui, ui_surface *surface); // After a layout.
+// How much of the top of `scroller` the headings above `node` can cover.
+double ui_sticky_cover(const ui_surface *surface, const ui_node *node, uint32_t scroller);
 
 // ---- context.c ----
 
@@ -422,10 +456,13 @@ ui_node *ui_context_target(const ui_surface *surface,
                            ui_node *hit);        // Innermost with a context menu, or NULL.
 void ui_hover(spfx_ui *ui, ui_surface *surface); // Finds `hot` and `over` in the current layout.
 
+// What a focused box does with keys; nothing while it is disabled or hidden. NULL is allowed.
+uint8_t ui_keys_of(const ui_node *focus);
 typedef enum ui_use { // What a key or pad press does, decided the same way when fed and when routed.
   UI_USE_NONE = 0,
-  UI_USE_FOCUS,  // The focused box handles it itself.
-  UI_USE_CANCEL, // The edited box does, which need not be the focused one.
+  UI_USE_FOCUS,   // The focused box handles it itself.
+  UI_USE_CANCEL,  // The edited box does, which need not be the focused one.
+  UI_USE_ABANDON, // Escape and pad cancel while something is dragged.
   UI_USE_ACTIVATE,
   UI_USE_CONTEXT,
   UI_USE_SHORTCUT,
@@ -433,7 +470,7 @@ typedef enum ui_use { // What a key or pad press does, decided the same way when
   UI_USE_STEP,
   UI_USE_MOVE,
   UI_USE_SCROLL,
-  UI_USE_BLOCKED // A modal popup keeps it from the program.
+  UI_USE_BLOCKED // A popup keeps it from the program.
 } ui_use;
 ui_use ui_use_of(const ui_surface *surface, const spfx_ui_event *event);
 
@@ -461,6 +498,8 @@ void ui_focus_click(ui_surface *surface, ui_node *hit);         // What a press 
 // The popup stack. Pushing remembers the focus and takes it inside when the popup is first built; closing
 // gives it back. Pushing an open popup closes those above it.
 void ui_popup_push(spfx_ui *ui, ui_surface *surface, uint64_t id, bool modal);
+// Whether the focus is in the box, or in a popup that was opened in it.
+bool ui_focus_within(const ui_surface *surface, const ui_node *node);
 void ui_popup_pop_to(ui_surface *surface, int count);       // Closes the newest until `count` are left.
 int ui_popup_index(const ui_surface *surface, uint64_t id); // -1 if not open.
 const ui_popup *ui_modal(const ui_surface *surface);        // The newest modal one, or NULL.

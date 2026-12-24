@@ -20,6 +20,20 @@ struct tls_watch {
   size_t root_len;
 };
 
+// The kernel maps each batch of events into the program without malloc. The thread sanitizer doesn't notice
+// that, and blames whoever used the same address before. So this one function reads them without it, and all
+// else is checked. `volatile` keeps the loop from becoming a call that is checked again. False: too long.
+#if __has_feature(thread_sanitizer)
+__attribute__((no_sanitize("thread")))
+#endif
+static bool copy_event(const volatile char *from, const volatile FSEventStreamEventFlags *from_flags,
+                       char path[MAXPATHLEN], FSEventStreamEventFlags *flags) {
+  *flags = *from_flags;
+  for (size_t i = 0; i < MAXPATHLEN; i++)
+    if (!(path[i] = from[i])) return true;
+  return false;
+}
+
 static void on_events(ConstFSEventStreamRef stream, void *info, size_t count, void *paths,
                       const FSEventStreamEventFlags flags[], const FSEventStreamEventId ids[]) {
   (void)stream;
@@ -30,12 +44,14 @@ static void on_events(ConstFSEventStreamRef stream, void *info, size_t count, vo
       kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagUserDropped |
       kFSEventStreamEventFlagKernelDropped | kFSEventStreamEventFlagEventIdsWrapped |
       kFSEventStreamEventFlagRootChanged | kFSEventStreamEventFlagMount | kFSEventStreamEventFlagUnmount;
+  char path[MAXPATHLEN];
+  FSEventStreamEventFlags what;
   pthread_mutex_lock(&watch->lock);
   for (size_t i = 0; i < count; i++) {
-    if (flags[i] & lost)
+    if (!copy_event(names[i], &flags[i], path, &what) || (what & lost))
       tls_path_set_rescan(&watch->pending);
-    else if (!strncmp(names[i], watch->root, watch->root_len) && names[i][watch->root_len] == '/')
-      tls_path_set_add(&watch->pending, names[i] + watch->root_len + 1);
+    else if (!strncmp(path, watch->root, watch->root_len) && path[watch->root_len] == '/')
+      tls_path_set_add(&watch->pending, path + watch->root_len + 1);
   }
   pthread_mutex_unlock(&watch->lock);
 }

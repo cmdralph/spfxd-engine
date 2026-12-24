@@ -15,6 +15,7 @@
 #define UI_PROGRESS_H    6.0f
 #define UI_TRACK_H       4.0f // A slider's.
 #define UI_ACCENT_LINE   2.0f // Under the active tab, a number's range, a dragged splitter.
+#define UI_SIGN_GAP      1.0f // Between a number and a unit that stands close to it, as in 70% and 45°.
 #define UI_CARET_W       1.5f
 #define UI_CARET_START   1.0f // How much further out it stands before the first letter.
 #define UI_SPLIT_GRAB    3.5f // Reach on each side of a splitter's point of layout.
@@ -71,6 +72,8 @@ void ui_draw_track(spfx_ui_draw *draw, spfx_rect track, float filled, spfx_color
 bool ui_starts_with(const char *text, spfx_str start);
 // A child that is only drawn: screen readers and dumps have the widget's own name instead.
 void ui_part(spfx_ui *ui, spfx_ui_box box);
+// The same for words, in the text size of the control they belong to.
+void ui_part_text(spfx_ui *ui, const ui_node *whole, spfx_ui_box box);
 
 // ---- number.c ----
 
@@ -191,6 +194,15 @@ ui_node *ui_rows_open(spfx_ui *ui, const ui_rows *rows, int64_t row, spfx_ui_box
 bool ui_rows_show(ui_node *container, double height, int64_t row);
 // The row of the container, in the last build, that is the box `id` or holds it.
 ui_node *ui_rows_holding(const ui_surface *surface, const ui_node *container, uint64_t id);
+// Whether a row gets the focus back when a menu closes. That row, the one at the cursor, is built wherever it
+// is: the menu may hang from it, and goes when it isn't built.
+bool ui_rows_await(const ui_surface *surface, const ui_node *container);
+// The id of the row of a list or tree around the box being built, or 0.
+uint64_t ui_row_around(const spfx_ui *ui);
+// Gives the focus back to `row`, the one numbered `at`, if a field in it has been scrolled wholly out of
+// view.
+void ui_rows_leave(ui_surface *surface, const ui_node *container, const ui_node *row, int64_t at,
+                   double height);
 // Where Up, Down, Home, End and the page keys or the pad lead from `row`, or -1.
 int64_t ui_rows_step(const ui_rows *rows, const ui_node *container, const spfx_ui_event *event, int64_t row);
 // Starts a list just opened with its cursor on `row` and that row in view.

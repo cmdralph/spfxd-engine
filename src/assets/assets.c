@@ -351,8 +351,7 @@ static bool take_in(spfx_assets *a, ast_entry *e, uint64_t limit, uint64_t *budg
   return true;
 }
 
-void ast_update(spfx_assets *a, bool all) {
-  a->update++;
+static void notice_changes(spfx_assets *a) {
   spfx_id id;
   while (a->source && a->source->changed(a->source->user, &id)) {
     ast_entry *e = find_entry(a, id);
@@ -361,6 +360,11 @@ void ast_update(spfx_assets *a, bool all) {
     ast_job_cancel(a->gfx, &e->job);
     wait_for(a, e);
   }
+}
+
+void ast_update(spfx_assets *a, bool all) {
+  a->update++;
+  notice_changes(a);
 
   // Everyone has a turn before anyone has a second one, so a huge picture can't hold up the small ones.
   uint64_t budget = all ? UINT64_MAX : UPDATE_BYTES;
@@ -507,11 +511,12 @@ static const ast_entry *walk_next(spfx_assets *a) {
 }
 
 bool ast_preload(spfx_assets *a, const spfx_id *ids, size_t count) {
+  notice_changes(a);
   walk_begin(a);
   for (size_t i = 0; i < count; i++) walk_to(a, ids[i]);
   bool arrived = true;
   for (const ast_entry *e; (e = walk_next(a));)
-    if (e->state == AST_LOADING) arrived = false;
+    if (e->state == AST_LOADING || e->waiting) arrived = false;
   return arrived;
 }
 

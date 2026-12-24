@@ -1,19 +1,67 @@
 // Canvas: the game is the window. Everything else appears beside what it is about and leaves again
-// (docs/design/canvas.md).
-#include "look/parts.h"
+// (docs/design/canvas.md). Here: how the window is divided, and the outline.
+#include "look/canvas.h"
 
-#define MARGIN    16.0f
-#define PILL_H    40.0f
-#define PILL_PLAY 120.0f // The same while playing, when only "Playing a copy" and the problems are beside it.
-#define PILL_SIDE 248.0f // Both halves of the pill are as wide, so that Play stands in the window's middle.
-#define CLEAR     12.0f  // Between the card and the outline of what it is about.
-#define LEAST     360.0f // A card that is lower than this shows too little of what it is for.
-#define CARD_W    304.0f
-#define OUTLINE_W 264.0f
-#define BAR_WIDE  440.0f
-#define FOLDED    3 // From so many tried values on, the bar shows only their number.
+#define SIDES_FROM    900.0f // In a narrower window nothing is pinned, and the card is a sheet.
+#define SCENE_LEAST   440.0f // Between two pinned panels: the pill still fits.
+#define PILL_ROOM     664.0f // Below this it leaves out what is also in the menu.
+#define OUTLINE_LEAST 200.0f
+#define OUTLINE_MOST  400.0f
+#define CARD_LEAST    280.0f
+#define CARD_MOST     480.0f
 
-static spfx_ui_box floating(look *l, const char *id, const char *label, float width) {
+// Channels of what is animated here. Channel 0 of the scene's box is the notice's.
+enum { SLIDE_LEFT = 1, SLIDE_RIGHT, SHOW_OUTLINE };
+
+// ---- How the window is divided ----
+
+static float wanted(const look *l, int side, float usual) {
+  float dragged = l->side[LOOK_CANVAS][side];
+  return dragged > 0 ? dragged : usual;
+}
+
+// How wide a pinned panel is now, on its way in or out. The scene follows it with the same stretch in view.
+static float slid(look *l, int side, float to) {
+  look_sides *s = &l->sides;
+  if (to > 0) s->was[side] = to;
+  float part = spfx_ui_animate(l->ui, l->scene_box, side ? SLIDE_RIGHT : SLIDE_LEFT, to > 0 ? 1.0f : 0.0f,
+                               SPFX_UI_D_PANEL);
+  if (part != s->part[side]) l->refit = true;
+  s->part[side] = part;
+  return roundf(s->was[side] * part);
+}
+
+static void divide(look *l) {
+  look_sides *s = &l->sides;
+  spfx_window_info window = spfx_get_window(l->app);
+  const look_sides before = *s;
+  s->wide = (float)window.width / l->zoom;
+  s->high = (float)window.height / l->zoom;
+  s->sheet = s->wide < SIDES_FROM;
+  s->right = s->left = 0; // Whole points, where a slide ends, too.
+  if (!s->sheet && l->card_pinned)
+    s->right = floorf(
+        canvas_clamp(wanted(l, 1, CANVAS_CARD_W), CARD_LEAST, fminf(CARD_MOST, s->wide - SCENE_LEAST)));
+  // The card is what the work is about, so it is the outline that waits where both would be too much.
+  float left = s->wide - s->right - SCENE_LEAST;
+  s->no_room = left < OUTLINE_LEAST;
+  if (!s->sheet && l->outline_pinned && !s->no_room)
+    s->left = floorf(canvas_clamp(wanted(l, 0, CANVAS_OUTLINE_W), OUTLINE_LEAST, fminf(OUTLINE_MOST, left)));
+  // It makes room for the card at once, before that begins to slide.
+  if (s->left != before.left && s->right != before.right && s->wide == before.wide) l->refit = true;
+  s->left_now = slid(l, 0, s->left);
+  s->right_now = slid(l, 1, s->right);
+  s->sliding = s->left_now != s->left || s->right_now != s->right;
+  s->tight = s->wide - s->left - s->right < PILL_ROOM;
+}
+
+bool canvas_scene_fits(const look *l) {
+  const look_sides *s = &l->sides;
+  return fabsf(l->scene.w - (s->wide - s->left_now - s->right_now)) < 0.5f &&
+         fabsf(l->scene.h - s->high) < 0.5f;
+}
+
+spfx_ui_box canvas_float(look *l, const char *id, const char *label, float width) {
   return (spfx_ui_box){.id = id,
                        .label = label,
                        .style = l->classes[LOOK_FLOAT],
@@ -22,325 +70,143 @@ static spfx_ui_box floating(look *l, const char *id, const char *label, float wi
                        .role = SPFX_UI_ROLE_GROUP};
 }
 
-// ---- The pill ----
-
-static void pill(look *l) {
-  spfx_ui_box box = floating(l, "pill", "Tools", 0);
-  box.layout = SPFX_UI_ROW;
-  box.align = SPFX_UI_CENTER;
-  box.pad_x = LOOK_TOKEN(SPACE_S);
-  box.height = SPFX_UI_PT(PILL_H);
+spfx_ui_box canvas_bar(look *l, const char *id, const char *label, float width, float up) {
+  const look_sides *s = &l->sides;
+  float most = s->wide - s->left - s->right - 2 * CANVAS_MARGIN;
+  spfx_ui_box box = canvas_float(l, id, label, width < most ? width : most);
   box.anchor = SPFX_UI_BOTTOM;
-  box.offset = (spfx_vec2){0, -MARGIN};
-  bool editing = l->play == SES_EDITING;
-  spfx_ui_begin(l->ui, &box);
-
-  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "before",
-                                      .layout = SPFX_UI_ROW,
-                                      .align = SPFX_UI_CENTER,
-                                      .gap = LOOK_TOKEN(SPACE_XS),
-                                      .width = SPFX_UI_PT(editing ? PILL_SIDE : PILL_PLAY)});
-  if (editing) {
-    if (spfx_ui_button(l->ui, ses_scene_name(l->ses),
-                       &(spfx_ui_box){.id = "outline",
-                                      .label = look_text(l, "Outline of %s", ses_scene_name(l->ses)),
-                                      .tip = "What is in this scene  O",
-                                      .icon = SPFX_UI_ICON_OUTLINE,
-                                      .style = SPFX_UI_STYLE_QUIET,
-                                      .width = {.kind = SPFX_UI_SIZE_FIT, .max = 104}}))
-      l->outline_open = !l->outline_open;
-    if (look_icon_button(l, SPFX_UI_ICON_PLUS, "Add something", LOOK_DO_NONE, false))
-      spfx_ui_popup_open(l->ui, "add");
-    look_add_menu(l, "add");
-    look_history(l);
-  } else {
-    look_gap(l, 4);
-    spfx_ui_label(l->ui, "Playing a copy", &(spfx_ui_box){.id = "copy", .style = SPFX_UI_STYLE_MUTED});
-  }
-  spfx_ui_end(l->ui);
-
-  look_transport(l, false, true);
-
-  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "after",
-                                      .layout = SPFX_UI_ROW,
-                                      .align = SPFX_UI_CENTER,
-                                      .gap = LOOK_TOKEN(SPACE_XS),
-                                      .width = SPFX_UI_PT(editing ? PILL_SIDE : PILL_PLAY - 60)});
-  look_gap(l, 4);
-  if (l->trouble_count &&
-      spfx_ui_button(l->ui, look_text(l, "%zu", l->trouble_count),
-                     &(spfx_ui_box){.id = "problems",
-                                    .label = look_text(l, "%zu problems", l->trouble_count),
-                                    .tip = "Show the next problem  F8",
-                                    .icon = SPFX_UI_ICON_PROBLEM,
-                                    .style = SPFX_UI_STYLE_QUIET}))
-    look_ask(l, LOOK_DO_PROBLEM, 0);
-  look_space(l);
-  if (editing) {
-    look_icon_button(l, SPFX_UI_ICON_GRID, "Grid", LOOK_DO_GRID, l->grid);
-    look_zoom(l);
-  }
-  spfx_ui_end(l->ui);
-  spfx_ui_end(l->ui);
+  box.offset = (spfx_vec2){roundf((s->left_now - s->right_now) / 2), -up};
+  return box;
 }
 
-// ---- Tried values ----
+void canvas_pin(look *l, look_do what, bool pinned) {
+  const char *name = pinned ? "Let it float again" : "Keep at the side";
+  if (spfx_ui_button(l->ui, NULL,
+                     &(spfx_ui_box){.id = "pin",
+                                    .label = name,
+                                    .tip = look_tip(l, what, name),
+                                    .icon = SPFX_UI_ICON_PIN,
+                                    .style = l->classes[pinned ? LOOK_ROW_CHOSEN : LOOK_FAINT],
+                                    .width = LOOK_TOKEN(CONTROL_H),
+                                    .height = LOOK_TOKEN(CONTROL_H),
+                                    .justify = SPFX_UI_CENTER,
+                                    .text_align = SPFX_UI_CENTER,
+                                    .pad_x = SPFX_UI_PT(1),
+                                    .flags = look_can(l, what, NULL) ? 0 : SPFX_UI_DISABLED}))
+    look_ask(l, what, 0);
+}
 
-// What the card shows is kept or discarded there, beside its value. The bar has the rest: other things'
-// values, and all of them when nothing is chosen.
-static void changes(look *l) {
-  size_t *rest = look_keep(l, (l->tried_count + 1) * sizeof(*rest)), count = 0;
-  for (size_t i = 0; i < l->tried_count; i++)
-    if (!look_form_shows_tried(l, !l->all_open, i)) rest[count++] = i;
-  if (!count) return;
-  bool others = count < l->tried_count;
-  spfx_ui_box box = floating(l, "changes", "Tried while playing", BAR_WIDE);
-  box.anchor = SPFX_UI_BOTTOM;
-  box.offset = (spfx_vec2){0, -(MARGIN + PILL_H + 8)};
-  box.pad_x = LOOK_TOKEN(SPACE_M);
-  box.pad_y = LOOK_TOKEN(SPACE_XS);
-  spfx_ui_begin(l->ui, &box);
-  bool folded = count >= FOLDED;
-  if (folded) {
-    spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "all",
-                                        .layout = SPFX_UI_ROW,
-                                        .align = SPFX_UI_CENTER,
-                                        .gap = LOOK_TOKEN(SPACE_S),
-                                        .width = SPFX_UI_GROW,
-                                        .height = LOOK_TOKEN(ROW_H)});
-    if (spfx_ui_button(
-            l->ui, look_text(l, others ? "%zu more values tried" : "%zu values tried", count),
-            &(spfx_ui_box){.id = "open",
-                           .icon = l->strip_open ? SPFX_UI_ICON_CHEVRON_DOWN : SPFX_UI_ICON_CHEVRON_RIGHT,
-                           .style = SPFX_UI_STYLE_QUIET}))
-      l->strip_open = !l->strip_open;
-    look_space(l);
-    if (spfx_ui_button(l->ui, "Discard all", &(spfx_ui_box){.style = SPFX_UI_STYLE_QUIET}))
-      look_ask(l, LOOK_DO_DISCARD_ALL, 0);
-    if (spfx_ui_button(l->ui, "Keep all", NULL)) look_ask(l, LOOK_DO_KEEP_ALL, 0);
-    spfx_ui_end(l->ui);
-  }
-  if (!folded || l->strip_open)
-    for (size_t i = 0; i < count; i++) look_change(l, rest[i], true);
+// What a panel leaves behind while the scene takes its place.
+static void leaving(look *l, const char *id, spfx_ui_anchor anchor, float width) {
+  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = id,
+                                     .style = l->classes[LOOK_SIDE],
+                                     .role = SPFX_UI_ROLE_HIDDEN,
+                                     .anchor = (uint8_t)anchor,
+                                     .width = SPFX_UI_PT(width),
+                                     .height = SPFX_UI_GROW});
+}
+
+// On the edge of a pinned panel. A splitter finds out from the row it stands in which way it goes.
+static void divider(look *l, int side) {
+  look_sides *s = &l->sides;
+  float now = side ? s->right : s->left, other = side ? s->left : s->right;
+  float least = side ? CARD_LEAST : OUTLINE_LEAST;
+  float most = fminf(side ? CARD_MOST : OUTLINE_MOST, s->wide - other - SCENE_LEAST);
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = side ? "card's edge" : "outline's edge",
+                                      .layout = SPFX_UI_ROW,
+                                      .anchor = side ? SPFX_UI_TOP_RIGHT : SPFX_UI_TOP_LEFT,
+                                      .offset = {side ? -now : now, 0},
+                                      .height = SPFX_UI_GROW});
+  look_divider(l, side ? "Width of the card" : "Width of the outline", side ? SPFX_UI_END : SPFX_UI_START,
+               &l->side[LOOK_CANVAS][side], now, least, most);
   spfx_ui_end(l->ui);
 }
 
 // ---- The outline ----
 
-static size_t open_rows(const look *l, const look_node *n) {
+// How many rows show below a node, or `most` if there are more, so that a large scene isn't counted.
+static size_t open_rows(const look *l, const look_node *n, size_t most) {
   size_t rows = 0;
-  for (uint32_t i = 0; i < n->count; i++) {
-    const look_node *child = &l->nodes[n->first + i];
-    if (!child->visible) continue;
+  for (uint32_t i = 0; i < n->shown && rows < most; i++) {
+    const look_node *child = look_child(l, n, i);
     rows++;
-    if (child->count && spfx_ui_tree_is_open(l->tree, child->id)) rows += open_rows(l, child);
+    if (child->shown && spfx_ui_tree_is_open(l->tree, child->id)) rows += open_rows(l, child, most - rows);
   }
   return rows;
 }
 
+static void outline_rows(look *l, spfx_ui_size high) {
+  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "tools",
+                                      .layout = SPFX_UI_ROW,
+                                      .align = SPFX_UI_CENTER,
+                                      .gap = LOOK_TOKEN(SPACE_XS),
+                                      .width = SPFX_UI_GROW,
+                                      .height = SPFX_UI_PT(CANVAS_HEAD_H)});
+  look_filter(l);
+  if (!l->sides.sheet) canvas_pin(l, LOOK_DO_PIN_OUTLINE, l->sides.left > 0);
+  spfx_ui_end(l->ui);
+  look_outline(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = high});
+}
+
 static void outline(look *l) {
-  if (!l->outline_open) return;
+  const look_sides *s = &l->sides;
+  bool pinned = s->left > 0, floats = !pinned && l->outline_open;
+  float shown = spfx_ui_animate(l->ui, l->scene_box, SHOW_OUTLINE, floats ? 1.0f : 0.0f, SPFX_UI_D_FADE);
+  if (pinned) {
+    spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "outline",
+                                        .label = "Outline",
+                                        .style = l->classes[LOOK_SIDE],
+                                        .role = SPFX_UI_ROLE_GROUP,
+                                        .width = SPFX_UI_PT(s->left),
+                                        .height = SPFX_UI_GROW,
+                                        .pad_x = LOOK_TOKEN(SPACE_S),
+                                        .pad_y = LOOK_TOKEN(SPACE_S),
+                                        .gap = LOOK_TOKEN(SPACE_XS)});
+    outline_rows(l, SPFX_UI_GROW);
+    spfx_ui_end(l->ui);
+    divider(l, 0);
+    return;
+  }
+  if (s->left_now > 0) leaving(l, "outline was here", SPFX_UI_TOP_LEFT, s->left_now);
+  if (!floats && shown <= 0) return;
   float row = spfx_ui_points(l->ui, SPFX_UI_N_ROW_H);
-  float most = l->scene.h - 2 * MARGIN - row - 24, wanted = row * (float)open_rows(l, l->nodes) + 8;
-  if (wanted < row * 3) wanted = row * 3;
-  spfx_ui_box box = floating(l, "outline", "Outline", OUTLINE_W);
-  box.offset = (spfx_vec2){MARGIN, MARGIN};
+  // What is around its rows: its margins, the first row and the gap below that. It ends well above the pill.
+  float foot = s->sheet ? l->low + CANVAS_GAP : CANVAS_MARGIN + CANVAS_PILL_H + 24;
+  float most = fmaxf(s->high - CANVAS_MARGIN - foot - CANVAS_HEAD_H - 20, row * 3);
+  float high = row * (float)open_rows(l, l->nodes, (size_t)(most / row) + 1) + 8;
+  high = canvas_clamp(high, row * 3, most);
+  spfx_ui_box box = canvas_float(l, "outline", "Outline", CANVAS_OUTLINE_W);
+  // It comes from the edge it belongs to, and only fades when it leaves.
+  float still_to_go = floats && !l->prefs.reduced_motion ? CANVAS_AWAY * (1 - shown) : 0;
+  box.offset = (spfx_vec2){CANVAS_MARGIN - still_to_go, CANVAS_MARGIN};
+  box.fade = 1 - shown;
   box.pad_x = box.pad_y = LOOK_TOKEN(SPACE_S);
   box.gap = LOOK_TOKEN(SPACE_XS);
   spfx_ui_begin(l->ui, &box);
-  look_filter(l);
-  look_outline(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_PT(wanted < most ? wanted : most)});
+  outline_rows(l, SPFX_UI_PT(high));
   spfx_ui_end(l->ui);
+  if (floats) look_cover(l);
 }
 
-// ---- The card ----
-
-static float clamped(float v, float lo, float hi) {
-  return v > hi && hi >= lo ? hi : v < lo ? lo : v;
-}
-
-// How much a card at this place would hide, in things: a small one that vanishes weighs as much as a large
-// one. The last jumps count too, and what the card is about most of all.
-static float hidden_by(look *l, spfx_rect card, const ses_thing_shape *things, size_t count) {
-  float k = look_scene_pixels(l).w / l->scene.w, hidden = 0;
-  for (size_t i = 0; i < count; i++) {
-    spfx_rect r = things[i].bounds;
-    if (r.w >= l->scene.w * 0.7f || r.w * r.h <= 0) continue; // A backdrop is behind everything.
-    float w = fminf(r.x + r.w, card.x + card.w) - fmaxf(r.x, card.x);
-    float h = fminf(r.y + r.h, card.y + card.h) - fmaxf(r.y, card.y);
-    if (w <= 0 || h <= 0) continue;
-    hidden += w * h / (r.w * r.h) * (look_node_id(things[i].item) == look_node_id(l->chosen) ? 20 : 1);
-  }
-  for (int run = 0; run < 2; run++) {
-    size_t length = ses_view_trail(l->ses, run, NULL, 0);
-    spfx_vec2 *points = look_keep(l, (length + 1) * sizeof(*points));
-    size_t got = ses_view_trail(l->ses, run, points, length);
-    for (size_t i = 0; i < length && i < got; i++) {
-      float x = points[i].x / k - card.x, y = points[i].y / k - card.y;
-      if (x > 0 && y > 0 && x < card.w && y < card.h) hidden += 4 / (float)length;
-    }
-  }
-  return hidden;
-}
-
-static bool touches(spfx_rect a, spfx_rect b, float room) {
-  return a.x < b.x + b.w + room && b.x < a.x + a.w + room && a.y < b.y + b.h + room && b.y < a.y + a.h + room;
-}
-
-// How high a card at this place may be above what it is about. 0: nothing is below it, or too little is left.
-static float room_above(spfx_vec2 at, spfx_rect thing, float high) {
-  bool below = at.x < thing.x + thing.w + CLEAR && thing.x < at.x + CARD_W + CLEAR;
-  float room = thing.y - CLEAR - at.y;
-  return below && room >= fminf(LEAST, high) ? room : 0;
-}
-
-// Where the card opens: beside the thing or in a corner, whichever hides least. A place that touches the
-// thing itself is taken only if every place does, and above the thing the card ends early and scrolls. It is
-// asked once. After that the card stays, whatever runs, grows or moves, because a hand goes back to where a
-// thing was.
-static void place_card(look *l, uint64_t now, spfx_vec2 size) {
-  look_card *card = &l->card;
-  if (card->placed && l->card_for == now) return;
-  l->card_for = now;
-  card->placed = true;
-  card->most = 0;
-  if (card->moved) return;
-  float left = l->outline_open ? MARGIN + OUTLINE_W + MARGIN : MARGIN, right = l->scene.w - CARD_W - MARGIN;
-  float high = size.y + spfx_ui_points(l->ui, SPFX_UI_N_ROW_H); // A tried value takes a line.
-  float lowest = fmaxf(MARGIN, l->scene.h - high - 2 * MARGIN - PILL_H);
-  spfx_vec2 places[6] = {{right, MARGIN}, {left, MARGIN}, {right, lowest}, {left, lowest}};
-  int count = 4;
-  spfx_rect thing;
-  bool seen = l->play == SES_EDITING && look_chosen_rect(l, &thing);
-  if (seen) {
-    float level = clamped(thing.y, MARGIN, lowest);
-    places[count++] = (spfx_vec2){thing.x + thing.w + MARGIN, level};
-    places[count++] = (spfx_vec2){thing.x - MARGIN - CARD_W, level};
-  }
-  size_t known;
-  const ses_thing_shape *things = look_things(l, &known);
-  float best = INFINITY;
-  for (int i = 0; i < count; i++) {
-    if (places[i].x < left || places[i].x > right) continue;
-    float most = seen ? room_above(places[i], thing, high) : 0, room = most > 0 ? fminf(most, high) : high;
-    spfx_rect there = {places[i].x, places[i].y, CARD_W, room};
-    float cost = hidden_by(l, there, things, known) + 2 * (high - room) / high;
-    if (seen && touches(there, thing, CLEAR)) cost += 1000;
-    if (i == 2 || i == 3) cost += 0.3f; // The eye looks for it at the top.
-    // In the middle it would cut the picture in two, and lie where the game goes on.
-    cost += 4 * fminf(places[i].x - MARGIN, right - places[i].x) / l->scene.w;
-    // Between places that hide as much, the nearest one.
-    if (seen) cost += 0.5f * fabsf(places[i].x + CARD_W / 2 - thing.x - thing.w / 2) / l->scene.w;
-    if (cost >= best) continue;
-    best = cost;
-    card->at = places[i];
-    card->most = most;
-  }
-}
-
-static void card_head(look *l) {
-  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "head",
-                                      .label = l->title,
-                                      .layout = SPFX_UI_ROW,
-                                      .align = SPFX_UI_CENTER,
-                                      .gap = LOOK_TOKEN(SPACE_S),
-                                      .width = SPFX_UI_GROW,
-                                      .height = SPFX_UI_PT(32),
-                                      .pad_x = LOOK_TOKEN(SPACE_XS),
-                                      .flags = SPFX_UI_CLICKABLE,
-                                      .cursor = SPFX_UI_CURSOR_MOVE});
-  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "kind",
-                                     .icon = look_title_icon(l),
-                                     .style = SPFX_UI_STYLE_MUTED,
-                                     .role = SPFX_UI_ROLE_HIDDEN});
-  spfx_ui_label(l->ui, l->title,
-                &(spfx_ui_box){.id = "name", .style = l->classes[LOOK_STRONG], .width = SPFX_UI_GROW});
-  spfx_ui_end(l->ui);
-  spfx_ui_signal s = spfx_ui_get_signal(l->ui, spfx_ui_last_id(l->ui));
-  if (s.pressed) l->card.grabbed = l->card.at;
-  if (s.dragging) {
-    l->card.moved = true;
-    l->card.most = 0;
-    l->card.at = (spfx_vec2){clamped(l->card.grabbed.x + s.drag.x, 0, l->scene.w - CARD_W),
-                             clamped(l->card.grabbed.y + s.drag.y, 0, l->scene.h - 48)};
-  }
-  if (s.double_clicked) l->card.moved = l->card.placed = false;
-}
-
-static void card(look *l) {
-  if (!l->chosen_count) l->card_for = 0;
-  if (!l->chosen_count || l->scene.w <= 0) return;
-  uint64_t now = look_node_id(l->chosen) + l->chosen_count;
-  spfx_vec2 size = l->card_size;
-  bool known = l->card_for == now && l->card.placed;
-  if (known || size.y > 0) place_card(l, now, size);
-  bool carrying =
-      l->scene_held && l->grab != SES_GRAB_NONE && l->grab != SES_GRAB_PAN && l->play == SES_EDITING;
-
-  spfx_ui_box box = floating(l, "card", l->title, CARD_W);
-  box.key = now;
-  box.offset = l->card.at;
-  box.pad_x = box.pad_y = LOOK_TOKEN(SPACE_S);
-  // Until its height is known it can't be placed, and while the thing is carried it would be in the way.
-  bool cut_next = !known && l->card.most > 0; // It gets its height with the next frame.
-  box.fade = carrying || size.y <= 0 || cut_next ? 1 : 0;
-  spfx_ui_begin(l->ui, &box);
-  card_head(l);
-  for (size_t i = 0; i < l->problem_count; i++) {
-    const ses_problem *p = &l->problems[i];
-    if (p->severity == SPFX_NOTE || !p->item.id.value || p->item.id.value != l->chosen.id.value) continue;
-    spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "trouble",
-                                        .key = p->key,
-                                        .style = l->classes[LOOK_TROUBLE],
-                                        .width = SPFX_UI_GROW,
-                                        .pad_x = LOOK_TOKEN(SPACE_S),
-                                        .pad_y = LOOK_TOKEN(SPACE_S)});
-    look_problem(l, i, false);
-    spfx_ui_end(l->ui);
-    look_gap(l, 8);
-  }
-  float rest = fmaxf(l->card.rest, 80);
-  spfx_ui_size high = {.kind = SPFX_UI_SIZE_FIT, .max = fmaxf(l->scene.h - 3 * MARGIN - PILL_H - rest, 48)};
-  // Not in the first frame, which finds out how high it would like to be.
-  if (known && l->card.most > 0) high.max = fminf(high.max, fmaxf(l->card.most - rest, 48));
-  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "body", .layout = SPFX_UI_STACK, .width = SPFX_UI_GROW});
-  spfx_ui_begin(l->ui, &(spfx_ui_box){.id = "values",
-                                      .flags = SPFX_UI_SCROLL_Y,
-                                      .width = SPFX_UI_GROW,
-                                      .height = high,
-                                      .gap = LOOK_TOKEN(SPACE_S)});
-  look_form(l, !l->all_open);
-  spfx_ui_leaf(l->ui, &(spfx_ui_box){.id = "end", .width = SPFX_UI_GROW, .role = SPFX_UI_ROLE_HIDDEN});
-  spfx_rect end = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui));
-  spfx_ui_end(l->ui);
-  spfx_rect values = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui));
-  if (end.y > values.y + values.h + 1) look_goes_on(l);
-  spfx_ui_end(l->ui);
-  // Under the values and not among them, so that it is in view however low the card is.
-  if (spfx_ui_button(l->ui, l->all_open ? "Only what matters" : look_text(l, "All %zu values", l->prop_count),
-                     &(spfx_ui_box){.id = "all", .style = SPFX_UI_STYLE_QUIET, .pad_x = SPFX_UI_PT(14)}))
-    l->all_open = !l->all_open;
-  spfx_ui_end(l->ui);
-
-  spfx_rect r = spfx_ui_rect_of(l->ui, spfx_ui_last_id(l->ui));
-  bool grew = fabsf(r.h - l->card_size.y) > 0.5f;
-  l->card_size = (spfx_vec2){r.w, r.h};
-  if (r.h > 0) l->card.rest = r.h - values.h;
-  if (r.h <= 0 || cut_next)
-    spfx_ui_invalidate(l->ui, l->screen); // Just opened: it shows once it is measured.
-  if (!grew) return;
-  // Once more with the height it turned out to have, still inside the window.
-  if (!known) l->card.placed = false;
-  if (!l->card.moved && r.h > 0)
-    l->card.at.y = clamped(l->card.at.y, MARGIN, l->scene.h - r.h - 2 * MARGIN - PILL_H);
-  spfx_ui_invalidate(l->ui, l->screen);
-}
+// ---- All of it ----
 
 void look_canvas(look *l) {
-  look_scene(l, &(spfx_ui_box){.width = SPFX_UI_GROW, .height = SPFX_UI_GROW});
-  if (l->play == SES_EDITING && spfx_ui_shortcut(l->ui, 0, 'o')) l->outline_open = !l->outline_open;
-  card(l);
-  outline(l);
-  changes(l);
-  pill(l);
+  const look_sides *s = &l->sides;
+  divide(l);
+  look_scene(l, &(spfx_ui_box){.width = SPFX_UI_PT(s->wide - s->left_now - s->right_now),
+                               .height = SPFX_UI_GROW,
+                               .offset = {s->left_now, 0}});
+  canvas_signs(l);
+  outline(l); // Before the card, so that Tab gets there first.
+  canvas_card(l);
+  if (s->right > 0)
+    divider(l, 1);
+  else if (s->right_now > 0)
+    leaving(l, "card was here", SPFX_UI_TOP_RIGHT, s->right_now);
+  canvas_pill(l);
+  canvas_changes(l);
+  canvas_trouble(l);
+  if (l->sheet_shows) look_uncover_chosen(l);
+  l->sheet_shows = false;
+  if (canvas_scene_fits(l)) look_show_above_bar(l);
 }

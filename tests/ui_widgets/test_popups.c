@@ -103,8 +103,10 @@ TEST(a_popup_opened_by_keys_lies_below_and_gives_the_focus_back) {
   CHECK(act(&f, "Open", SPFX_UI_ACT_FOCUS, NULL));
   key(&f, SPFX_UI_KEY_ENTER);
   spfx_rect b = ui_rect_at(&f, "Open"), in = ui_rect_at(&f, "Inside");
-  CHECK(in.y >= b.y + b.h);
   CHECK_NEAR(in.x, b.x + 8, 1); // The popup keeps off the edge, and its content off the popup's.
+  // Below its box with a space between, and then its content's own margin.
+  float space = spfx_ui_points(f.ui, SPFX_UI_N_SPACE_S);
+  CHECK_NEAR(in.y, b.y + b.h + space + spfx_ui_points(f.ui, SPFX_UI_N_SPACE_XS), 0.6);
   escape(&f);
   LACKS(&f, "Inside");
   SEES(&f, "button \"Open\" focused");

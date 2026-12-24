@@ -36,7 +36,10 @@ static ses_lens lens_for(ses_session *ses, bool layer) {
 static bool in_layer(ses_session *ses, spfx_entity entity) {
   ses_lens lens = ses_lens_now(ses);
   ses_body body;
-  return ses_body_of(ses, ses_world(ses), entity, &lens, &body) && body.layer;
+  spfx_world *world = ses_world(ses);
+  if (!world || !spfx_alive(world, entity)) return false;
+  ses_body_as_on(ses, world, entity, &lens, &body);
+  return body.layer;
 }
 
 // ---- Handles ----
@@ -45,15 +48,12 @@ void ses_view_show_axes(ses_session *ses, bool on) {
   ses->view.axes = on;
 }
 
-// The one of the selected things that the handles stand at: the last that has a place. Surroundings have
-// none unless something is in them.
+// The one of the selected things that the handles stand at: the last that has a place.
 static ses_item handled(const ses_session *ses) {
   size_t count;
   ses_item *items = ses_chosen(ses, &count);
   while (count--)
-    if (ses_kind_of(ses, items[count].entity) != SES_KIND_ENVIRONMENT ||
-        spfx_first_child(ses->edit, items[count].entity).id)
-      return items[count];
+    if (!ses_nowhere(ses, items[count])) return items[count];
   return (ses_item){0};
 }
 
@@ -115,9 +115,11 @@ static bool in_sight(const ses_session *ses, const ses_lens *lens, spfx_vec3 to,
 
 // ---- Dragging ----
 
-static void collect_dragged(ses_session *ses, const ses_item *items, size_t count) {
+// Moves those that can be moved to the front of `items`, and returns how many they are.
+static size_t collect_dragged(ses_session *ses, ses_item *items, size_t count) {
   ses->held.things.count = 0;
   for (size_t i = 0; i < count; i++) {
+    if (ses_nowhere(ses, items[i])) continue;
     spfx_entity parent = spfx_parent(ses->edit, items[i].entity);
     ses_dragged thing = {.object = items[i].id,
                          .local = spfx_transform_get(ses->edit, items[i].entity)->position,
@@ -129,8 +131,10 @@ static void collect_dragged(ses_session *ses, const ses_item *items, size_t coun
       if (!spfx_mat4_inverse(&m, &thing.to_local)) continue;
       thing.size = ses_longest_side(&m);
     }
+    items[ses->held.things.count] = items[i];
     SES_PUSH(ses->allocator, &ses->held.things, thing);
   }
+  return ses->held.things.count;
 }
 
 // Moves everything collected by a vector in the world.
@@ -154,9 +158,8 @@ static bool begin_drag(ses_session *ses) {
   ses_held *held = &ses->held;
   size_t count;
   ses_item *items = ses_chosen_tops(ses, &count);
-  collect_dragged(ses, items, count);
-  if (!held->things.count ||
-      !spfx_doc_begin(ses->store, ses_text(ses->frame, "Move %s", ses_call_all(ses, items, count))))
+  count = collect_dragged(ses, items, count);
+  if (!count || !spfx_doc_begin(ses->store, ses_text(ses->frame, "Move %s", ses_call_all(ses, items, count))))
     return false;
   held->hold = SES_HOLD_MOVE;
   if (!is_axis(held->grab)) held->grab = SES_GRAB_ITEM_MOVE;
@@ -301,13 +304,18 @@ static void box_below(ses_session *ses, spfx_entity entity, const ses_lens *lens
   }
 }
 
-static void select_box(ses_session *ses) {
-  if (ses->held.add || ses->held.toggle)
+// It is one choice, and only once it is let go. One that is to add something and catches nothing is none.
+static void select_box(ses_session *ses, bool ended) {
+  const uint32_t times = ses->selected_times;
+  const bool adds = ses->held.add || ses->held.toggle;
+  if (adds)
     restore_selection(ses);
   else
     ses->selection.count = 0;
   ses_lens lens = ses_lens_now(ses);
   box_below(ses, spfx_first_child(ses->edit, (spfx_entity){0}), &lens, box_now(&ses->held));
+  const bool any = ses->selected_times != times;
+  ses->selected_times = times + (ended && (any || !adds) ? 1 : 0);
 }
 
 bool ses_view_box(const ses_session *ses, spfx_rect *out) {
@@ -333,6 +341,9 @@ static void look(ses_session *ses, ses_grab grab) {
   ses->held.hold = SES_HOLD_LOOK;
   ses->held.grab = grab;
   ses->held.far = true; // It is no click that could turn into something else.
+  // The right button may only ask for a menu, so nothing happens before it moves.
+  ses->held.still = ses->held.button == SPFX_BUTTON_RIGHT;
+  if (ses->held.still) return;
   ses_camera_stop(ses);
   if (grab == SES_GRAB_ORBIT) ses_camera_orbit_begin(ses);
 }
@@ -405,7 +416,9 @@ void ses_view_press(ses_session *ses, const ses_pointer *p) {
   held->add = p->shift;
   held->toggle = p->command && !p->shift;
   held->item = (ses_item){0};
-  if (ses->view.looked) ses->view.shown = true; // The person has begun to work.
+  held->still = false;
+  // The person has begun to work, which the right button alone doesn't say.
+  if (ses->view.looked && p->button != SPFX_BUTTON_RIGHT) ses->view.shown = true;
   bool left = p->button == SPFX_BUTTON_LEFT, solid = ses->view.mode == SES_VIEW_3D;
   spfx_vec3 point;
   ses_item item;
@@ -474,6 +487,12 @@ ses_grab ses_view_move(ses_session *ses, const ses_pointer *p) {
   }
   switch (held->hold) {
   case SES_HOLD_LOOK:
+    if (held->still) {
+      if (by.x == 0 && by.y == 0) break;
+      held->still = false;
+      ses_camera_stop(ses);
+      if (held->grab == SES_GRAB_ORBIT) ses_camera_orbit_begin(ses);
+    }
     if (held->grab == SES_GRAB_ORBIT)
       ses_camera_orbit(ses, by);
     else
@@ -481,11 +500,15 @@ ses_grab ses_view_move(ses_session *ses, const ses_pointer *p) {
     break;
   case SES_HOLD_MOVE: drag(ses, p); break;
   case SES_HOLD_BOX:
-    if (ses->view.feel.box_live) select_box(ses);
+    if (ses->view.feel.box_live) select_box(ses, false);
     break;
   default: break;
   }
   return held->grab;
+}
+
+void ses_finish_box(ses_session *ses) {
+  if (ses->edit && ses->held.far) select_box(ses, true);
 }
 
 void ses_view_release(ses_session *ses, const ses_pointer *p) {
@@ -498,7 +521,7 @@ void ses_view_release(ses_session *ses, const ses_pointer *p) {
   if (hold == SES_HOLD_MOVE) {
     ses_finish_drag(ses);
   } else if (held->far) {
-    if (hold == SES_HOLD_BOX) select_box(ses);
+    if (hold == SES_HOLD_BOX) ses_finish_box(ses);
   } else if (held->on_click || (held->empty && held->item.id.value)) {
     ses_select_item(ses, held->item,
                     held->toggle ? SES_SELECT_TOGGLE
@@ -507,6 +530,10 @@ void ses_view_release(ses_session *ses, const ses_pointer *p) {
   } else if (held->empty && !held->add && !held->toggle) {
     ses_select_none(ses);
   }
+}
+
+void ses_view_let_go(ses_session *ses) {
+  ses_settle(ses);
 }
 
 bool ses_view_cancel(ses_session *ses) {
@@ -530,8 +557,8 @@ void ses_view_nudge(ses_session *ses, int x, int y, bool ten) {
   if (!ses_can_edit(ses) || !ses->edit || (!x && !y)) return;
   size_t count;
   ses_item *items = ses_chosen_tops(ses, &count);
-  collect_dragged(ses, items, count);
-  if (!ses->held.things.count) return;
+  count = collect_dragged(ses, items, count);
+  if (!count) return;
   ses_lens lens = ses_lens_edit(ses);
   float step = (ses->view.snap > 0 ? ses->view.snap : 1 / ses->pixels_per_unit) * (ten ? 10.0f : 1.0f);
   spfx_vec3 right = {1, 0, 0}, up = {0, 1, 0};

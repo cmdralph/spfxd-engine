@@ -1,4 +1,5 @@
-# Every folder here is one test program over the files inside it, and one CTest entry of the same name.
+# Every folder here is one test program over the files inside it, and one CTest entry of the same name, or several in
+# parts.
 add_library(test_main OBJECT test_main.c image_compare.c)
 target_include_directories(test_main PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(test_main PRIVATE spfx_flags dep::sdl)
@@ -9,6 +10,29 @@ target_include_directories(test_private INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/tools")
 target_link_libraries(test_private INTERFACE spfx_flags spfx_tools spfx
   dep::sdl dep::luau_tools dep::freetype dep::harfbuzz dep::tomlc17)
+
+# These programs take longer than one test may where the processor draws, as on GitHub's machines, and with the
+# sanitizers. So they run in parts: "canvas_editor", "canvas_editor_2" and so on. ./dev knows that "^canvas_editor$"
+# means all of them.
+set(parts_app 2)
+set(parts_actions_editor 2)
+set(parts_bench_editor 4)
+set(parts_canvas_editor 4)
+set(parts_changing_editor 7)
+set(parts_document 4)
+set(parts_editor 3)
+set(parts_limits_editor 5)
+set(parts_menus_editor 2)
+set(parts_pages_editor 14)
+set(parts_project 4)
+set(parts_rows_editor 2)
+set(parts_scene_editor 2)
+set(parts_scenes_editor 2)
+set(parts_session 2)
+set(parts_slice 2)
+set(parts_tried_editor 3)
+set(parts_ui_gallery 2)
+set(parts_view_editor 84)
 
 file(GLOB folders LIST_DIRECTORIES true CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*")
 foreach(folder IN LISTS folders)
@@ -43,8 +67,19 @@ foreach(folder IN LISTS folders)
   if(shaders)
     spfx_shaders(test_${name} test_shaders ${shaders})
   endif()
-  add_test(NAME ${name} COMMAND test_${name} WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
-  set_tests_properties(${name} PROPERTIES TIMEOUT 60 ENVIRONMENT "SPFX_TEST_OUTPUT=${CMAKE_BINARY_DIR}/test-output")
+  set(parts 1)
+  if(parts_${name})
+    set(parts ${parts_${name}})
+  endif()
+  foreach(part RANGE 1 ${parts})
+    set(test ${name})
+    if(part GREATER 1)
+      set(test ${name}_${part})
+    endif()
+    add_test(NAME ${test} COMMAND test_${name} --part=${part}/${parts} WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(${test} PROPERTIES TIMEOUT 60
+      ENVIRONMENT "SPFX_TEST_OUTPUT=${CMAKE_BINARY_DIR}/test-output")
+  endforeach()
 endforeach()
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/test-output")
 

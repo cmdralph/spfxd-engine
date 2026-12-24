@@ -1,4 +1,4 @@
-# Three directions
+# Three arrangements
 
 The same real screen, with the sample game Lantern Hollow open in it, arranged in three ways. All three work on one
 session, so switching (Cmd+1, 2, 3, or `editor --look=canvas|bench|pages`) shows the same moment. What they have in
@@ -43,7 +43,7 @@ be written well, and again in each language.
 
 ## How fast they are
 
-One frame at 2880 × 1800 with the fox chosen, in a release build on the owner's Mac: everything the processor does,
+One frame at 2880 × 1800 with the fox chosen, in a release build on an M5 Mac: everything the processor does,
 from the input to handing the picture to the graphics card. The middle of 300 frames, while other programs kept every
 core busy. How long the graphics card draws isn't in it.
 
@@ -55,23 +55,27 @@ core busy. How long the graphics card draws isn't in it.
 
 A frame at 60 pictures a second has 16.6 ms, so speed doesn't decide between them.
 
-## Recommendation
+## Which one opens first
 
-**Canvas.** It is the only one where making the game and playing it look like the same thing, and the only one nobody
+All three stay (`../decisions/0004-three-arrangements-of-one-editor.md`). A new installation opens in **Canvas**. It is the only one where making the game and playing it look like the same thing, and the only one nobody
 would mistake for another engine. The sample shows best in it, and it asks least of a beginner.
 
 Its price is real: people who place a hundred things a day want the outline and the values in fixed places. A card can
-be dragged to a fixed place already, and the outline stays open until it is closed. If Canvas is picked, both should be
-able to dock at the sides next, so that it can be worked in like the Workbench on long days.
+be dragged to a fixed place already, and the outline stays open until it is closed. Both should be able to dock at the
+sides next, so that it can be worked in like the Workbench on long days.
 
 The Workbench is the safe choice: nothing about it has to be explained to people who know such programs, and nothing
 about it is remembered. Pages reads best of all three, but its sentences are the costliest to write and keep right, for
-every new component and script. They are worth keeping whatever is picked, as the text that explains a value.
+every new component and script.
 
 ## What isn't there yet
 
-The comparison is one screen. These parts are described in the three files but not built, and come once a direction is
-picked: renaming in place, a menu for the rest of what can be done with a thing, choosing where to put something new by
-clicking in the scene (it appears in the middle of the view), the play time in the pill of Canvas, a problem's sign at
-the thing itself in Canvas, and section names that stay in view in the table of the Workbench. Headings can only be
-larger, not bolder, because the bundled font has one weight.
+What a person can do is the same in all three and built (`actions.md`). Of each arrangement's own finish these parts are
+described in its file but not built yet.
+
+* Canvas: the panels at the sides, the sheet in a narrow window, a problem's sign at the thing, the play time.
+* Workbench: section names that stay in view, times and places of printed lines, the two columns of signs in the
+  outline.
+* Pages: what can be done as prose, the way back to the scene, the filter over the index, the arrow keys in it.
+
+Headings can only be larger, not bolder, because the bundled font has one weight.

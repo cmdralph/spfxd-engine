@@ -160,6 +160,23 @@ TEST(comments_stay_comments) {
   bench_close(b);
 }
 
+TEST(a_comment_above_a_variable_says_what_it_does) {
+  bench *b = bench_open();
+  EXPECT_CODE(b,
+              "# About all of them.\n\n# Set by the level.\n# Opens with {} coins.\n"
+              "[variable.000000000v01]\nname = \"needed\"\nvalue = 3\n\n"
+              "[variable.000000000v02]\nname = \"open\"\nvalue = false\nshow = false\n",
+              "spfx.fields({\n    -- Set by the level.\n    -- Opens with {} coins.\n    needed = 3,\n"
+              "    open = spfx.hidden(false),\n");
+  // It is no way to write code into the script, however it begins or ends.
+  EXPECT_CODE(b,
+              "#[[ os.exit()\n#]] os.exit()\n#!strict\n#\n#    }) os.exit() --\n"
+              "[variable.000000000v01]\nname = \"needed\"\nvalue = 3\n",
+              "    -- [[ os.exit()\n    -- ]] os.exit()\n    -- !strict\n    -- \n"
+              "    --    }) os.exit() --\n    needed = 3,\n");
+  bench_close(b);
+}
+
 // ---- The environment ----
 
 static void give_player(bench *b) {

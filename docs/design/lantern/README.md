@@ -15,13 +15,13 @@ Depth comes from haze: the further away, the closer to the colour of the sky.
 | `art/fox.png` | 8 cells of 192 x 192 | 1.5 x 1.5 m | 0, 1 stand (2 a second); 2 to 5 run (12 a second); 6 up; 7 falling. Paws on the lower edge |
 | `art/coin.png` | 4 cells of 64 x 64 | 0.5 x 0.5 m | A turn, 8 a second. Ignores lights, because it matters to the player |
 | `art/glow.png` | 256 x 256 | 2 x 2 m | Behind the fox, around the lantern. Ignores lights |
-| `art/ground.png` | 512 x 512 | 4 x 4 m | Repeats sideways. In front of the fox and the models |
+| `art/ground.png` | 512 x 1792 | 4 x 14 m | Repeats sideways, 15 of them from 22 m left of the origin to 38 m right of it. In front of the fox and the models |
 | `art/ledge.png` | 384 x 120 | 3 x 0.94 m | |
 | `art/tree.png` | 256 x 512 | 2 x 4 m | Behind everything one can touch |
 | `art/sign.png` | 128 x 128 | 1 x 1 m | Points right |
 | `art/stone.png` | 256 x 256 | 2 x 2 m | Repeats both ways. The models carry their own copy |
-| `art/sky.png` | 1792 x 896 | 28 x 14 m | Stays with the camera, its middle 0.4 m above the middle of the view. Ignores lights |
-| `art/hills.png` | 2048 x 384 | 32 x 6 m | Repeats sideways, foot 1.3 m below the ground line, moves at a fifth of the camera. Ignores lights |
+| `art/sky.png` | 3472 x 1344 | 62 x 24 m | Stays with the camera, its middle 3.1 m above the middle of the view and 9 m to the right of it. Ignores lights |
+| `art/hills.png` | 3968 x 384 | 62 x 6 m | Repeats after 32 m, foot 1.3 m below the ground line, moves at a fifth of the camera. Ignores lights |
 
 On `ground` and `ledge` the fox walks 24 pixels (0.19 m) below the upper edge, so the blades stand in front of its paws.
 
@@ -48,5 +48,13 @@ whole scene is made for.
   picture (about `#9CBF80`, `#7A996D` at 1.6 m and `#4E6756` at 4 m), and the arch is dark at 8 m and warm at 2.
 * The scene looks the same standing still and running: the energy saved in the light equals the script's brightness.
 * The view is 9 m high. The ground line lies 2.6 m below its middle.
+* It ends where the level ends, but never lets the fox further than 4 m from its middle, or the fox would run out of a
+  window that is hardly wider than high. The invisible walls stand 10.5 m left and 26.5 m right of the origin, so that a
+  view 32 m wide (32:9) still shows neither end of the ground.
+* In the editor one can look further than the game's camera does. The ground lies from 22 m left of the origin to 38 m
+  right of it, and sky and hills reach 2 m further at the left: whatever is chosen in the level stands before both.
 
-`make.py` draws all of it again. The colours to look for come from a stand-in for the engine.
+`make.py` draws all of it again, `ground`, `sky` and `hills` in the size they had before they were carried on: `ground`
+went on downwards, `sky` upwards, and `hills` by a quarter at each end, so that no window shows where the level ends.
+`carry_on.py` then took `sky` and `hills` on, at least to both ends of the ground, without touching what was there. The colours to
+look for come from a stand-in for the engine.

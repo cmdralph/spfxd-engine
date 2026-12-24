@@ -78,7 +78,10 @@ SPFX_API void spfx_tune_update(spfx_inspector *inspector, spfx_world *world);
 
 typedef struct spfx_tuned {
   spfx_id entity;          // The entity's lasting ID. Zero if it was made while playing.
+  spfx_entity made;        // That one then, in the world it was made in. Two of them may have the same name.
   const char *entity_name; // "Fox"
+  const char
+      *type_name; // Of its component, the same in every world. One script may have another key in each thing.
   spfx_property property;
   const char *before, *now; // As document text.
   const char *cannot_keep;  // Why it can't be kept, in a sentence. NULL if it can.
@@ -94,6 +97,8 @@ SPFX_API size_t spfx_tune_list(const spfx_inspector *inspector, spfx_tuned *out,
 // documents still have to be saved. False, with the changes still listed, if a write failed or none of what
 // was asked for can be kept.
 SPFX_API bool spfx_tune_keep(spfx_inspector *inspector, size_t index);
+// The same for `count` changes at once, in one step.
+SPFX_API bool spfx_tune_keep_several(spfx_inspector *inspector, const size_t *indexes, size_t count);
 // Puts the value from before the change back into the running world (NULL: none is running) and forgets it.
 SPFX_API void spfx_tune_discard(spfx_inspector *inspector, spfx_world *world, size_t index);
 

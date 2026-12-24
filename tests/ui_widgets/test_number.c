@@ -7,18 +7,20 @@ typedef struct panel {
   double value, amount, level;
   spfx_ui_number_desc desc;
   story number, slider;
-  bool hidden, disabled;
+  bool hidden, disabled, mixed;
   int locks, unlocks;
 } panel;
 
 static void build(spfx_ui *ui, void *user) {
   panel *a = user;
   spfx_ui_box off = {.flags = a->disabled ? SPFX_UI_DISABLED : 0u};
+  uint32_t mixed = a->mixed ? SPFX_UI_MIXED : 0u;
+  a->desc.box.flags = mixed;
   spfx_ui_begin(ui, &off);
   note(&a->number, spfx_ui_number(ui, "Speed", &a->value, &a->desc));
   if (!a->hidden)
-    note(&a->slider,
-         spfx_ui_slider(ui, "Volume", &a->level, 0, 10, &(spfx_ui_box){.width = SPFX_UI_PT(216)}));
+    note(&a->slider, spfx_ui_slider(ui, "Volume", &a->level, 0, 10,
+                                    &(spfx_ui_box){.width = SPFX_UI_PT(216), .flags = mixed}));
   spfx_ui_button(ui, "Other", NULL);
   spfx_ui_end(ui);
 }
@@ -200,6 +202,55 @@ TEST(typing_over_a_focused_number_replaces_it) {
   ui_fixture_close(&f);
 }
 
+// The value it is given is one of several, so for the others it is a new one.
+TEST(what_is_shown_as_different_can_be_set_to_the_value_it_is_given) {
+  panel a = {.value = 5, .level = 5, .mixed = true, .desc = {.min = 0, .max = 6, .step = 1}};
+  ui_fixture f;
+  open_panel(&f, &a);
+  CHECK(act(&f, "Speed", SPFX_UI_ACT_FOCUS, NULL));
+  write_text(&f, "5");
+  press(&f, SPFX_UI_KEY_ENTER, 0);
+  settle(&f);
+  CHECK_STR(a.number.text, "BC K");
+  CHECK_NEAR(a.value, 5, 0);
+  write_text(&f, "5");
+  press(&f, SPFX_UI_KEY_ESCAPE, 0); // Given up, so everything goes back.
+  settle(&f);
+  CHECK_STR(a.number.text, "BC K BC CX");
+  press(&f, SPFX_UI_KEY_ENTER, 0); // Nothing was typed.
+  press(&f, SPFX_UI_KEY_ENTER, 0);
+  CHECK_STR(a.number.text, "BC K BC CX");
+  CHECK(act(&f, "Volume", SPFX_UI_ACT_SET_VALUE, "5"));
+  CHECK_STR(a.slider.text, "BCK");
+  a.mixed = false;
+  spfx_ui_invalidate(f.ui, f.surface);
+  settle(&f);
+  CHECK(act(&f, "Volume", SPFX_UI_ACT_SET_VALUE, "5"));
+  CHECK(act(&f, "Speed", SPFX_UI_ACT_SET_VALUE, "5"));
+  CHECK_STR(a.slider.text, "BCK");
+  CHECK_STR(a.number.text, "BC K BC CX");
+  ui_fixture_close(&f);
+}
+
+// A digit goes to all of them while it is typed, so erasing it has to take it back from all of them.
+TEST(what_is_typed_over_different_values_and_erased_changes_none) {
+  static const uint32_t ends[] = {SPFX_UI_KEY_ENTER, SPFX_UI_KEY_TAB};
+  for (size_t i = 0; i < sizeof(ends) / sizeof(ends[0]); i++) {
+    panel a = {.value = 4, .level = 5, .mixed = true, .desc = {.min = 0, .max = 6, .step = 1}};
+    ui_fixture f;
+    open_panel(&f, &a);
+    CHECK(act(&f, "Speed", SPFX_UI_ACT_FOCUS, NULL));
+    write_text(&f, "5");
+    CHECK_NEAR(a.value, 5, 0); // Or this shows nothing.
+    press(&f, SPFX_UI_KEY_BACKSPACE, 0);
+    press(&f, ends[i], 0);
+    settle(&f);
+    CHECK_NEAR(a.value, 4, 0);
+    CHECK(strchr(a.number.text, 'X') != NULL && strchr(a.number.text, 'K') == NULL);
+    ui_fixture_close(&f);
+  }
+}
+
 TEST(a_number_in_a_sentence_is_as_wide_as_its_text) {
   panel a = {.value = 1, .desc = {.box = {.width = {.min = 20}}}};
   ui_fixture f;
@@ -354,6 +405,43 @@ TEST(a_narrow_number_gives_up_its_unit_and_then_its_prefix_before_a_digit) {
   ui_fixture_close(&f);
 }
 
+typedef struct units {
+  double value;
+} units;
+
+static void units_build(spfx_ui *ui, void *user) {
+  units *a = user;
+  spfx_ui_begin(ui, NULL);
+  static const char *const all[] = {"%", "°", "m", "°C"};
+  for (int i = 0; i < 4; i++)
+    spfx_ui_number(ui, all[i], &a->value,
+                   &(spfx_ui_number_desc){.box = {.width = SPFX_UI_PT(200)}, .unit = all[i]});
+  spfx_ui_end(ui);
+}
+
+TEST(a_percent_sign_and_a_degree_stand_close_to_the_number) {
+  units a = {.value = 70};
+  ui_fixture f;
+  ui_fixture_open(&f, 400, 200, units_build, &a);
+  settle(&f);
+  ui_surface *s = ui_inner(&f);
+  static const struct {
+    const char *unit, *said;
+    float gap;
+  } wanted[] = {{"%", "value=\"70%\"", 1},
+                {"°", "value=\"70°\"", 1},
+                {"m", "value=\"70 m\"", 4},
+                {"°C", "value=\"70 °C\"", 4}};
+  for (int i = 0; i < 4; i++) {
+    const ui_node *n = ui_node_by_id(s, ui_id_at(&f, wanted[i].unit).id);
+    float before = 0, after = 0;
+    ui_number_sides(f.ui, s, n, &before, &after);
+    CHECK_NEAR(after - ui_text_span(f.ui, s, n, wanted[i].unit), wanted[i].gap, 0.001);
+    SEES(&f, wanted[i].said);
+  }
+  ui_fixture_close(&f);
+}
+
 TEST(taking_hold_of_the_handle_changes_nothing_until_it_moves) {
   panel a = {.level = 5};
   ui_fixture f;
@@ -442,4 +530,37 @@ TEST(escape_lets_go_of_a_handle_that_was_only_held) {
   CHECK_NEAR(a.level, 5, 0);
   CHECK_STR(a.slider.text, "");
   ui_fixture_close(&f);
+}
+
+// The line for where a number is in its range, as it was drawn: low, in the accent colour, at the lower edge.
+static bool line_drawn(ui_fixture *f, const char *path) {
+  const ui_draw_list *list = ui_surface_list(f->ui, f->surface);
+  spfx_color accent = ui_color(f->ui, SPFX_UI_C_ACCENT);
+  spfx_rect r = spfx_ui_rect_of(f->ui, ui_id_at(f, path));
+  for (uint32_t i = 0; i < list->quad_count; i++) {
+    const ui_quad *q = &list->quads[i];
+    if (q->rect[0] == r.x && q->rect[3] == r.y + r.h && q->rect[3] - q->rect[1] < 4 &&
+        fabs(q->color[0] - (double)accent.r * 255) < 1.5 && fabs(q->color[2] - (double)accent.b * 255) < 1.5)
+      return true;
+  }
+  return false;
+}
+
+TEST(a_narrow_number_shows_its_range_only_while_it_is_dragged) {
+  static const float widths[] = {160, 40};
+  for (int narrow = 0; narrow < 2; narrow++) {
+    panel a = {.value = 5, .desc = {.min = 0, .max = 10, .box = {.width = SPFX_UI_PT(widths[narrow])}}};
+    ui_fixture f;
+    open_panel(&f, &a);
+    CHECK(!line_drawn(&f, "Speed"));
+    spfx_vec2 p = middle_of(&f, "Speed");
+    pointer(&f, SPFX_UI_EVENT_POINTER_MOVE, p.x, p.y);
+    settle(&f);
+    CHECK(line_drawn(&f, "Speed") == !narrow);
+    drag_to(&f, p, 10);
+    settle(&f);
+    CHECK(line_drawn(&f, "Speed"));
+    pointer(&f, SPFX_UI_EVENT_POINTER_UP, p.x + 10, p.y);
+    ui_fixture_close(&f);
+  }
 }

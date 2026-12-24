@@ -290,6 +290,8 @@ typedef struct world {
   bool selected[256];
   uint64_t version, activated;
   int64_t many; // Extra children of the root.
+  bool no_find;
+  int letters; // How often the shortcut on a plain letter fired.
   spfx_ui_tree *tree;
 } world;
 
@@ -342,7 +344,9 @@ static void tree_build(spfx_ui *ui, void *user) {
                               .parent = parent_of,
                               .name = name_of,
                               .selected = is_selected,
-                              .select = select_nodes};
+                              .select = select_nodes,
+                              .no_find = w->no_find};
+  w->letters += spfx_ui_shortcut(ui, 0, 'c');
   spfx_ui_tree_begin(ui, "Scene", w->tree, &model, NULL);
   spfx_ui_tree_row row;
   while (spfx_ui_tree_next(ui, &row)) spfx_ui_label(ui, name_of(w, row.node), NULL);
@@ -437,6 +441,8 @@ TEST(enter_and_a_double_click_activate) {
   press(&f, SPFX_UI_KEY_ENTER, 0);
   settle(&f);
   CHECK_INT(w.activated, 2);
+  click_with(&f, "Cherry", 0, 1);
+  CHECK_INT(w.activated, 2);
   click_with(&f, "Cherry", 0, 2);
   CHECK_INT(w.activated, 3);
   close_world(&f, &w);
@@ -458,6 +464,54 @@ TEST(typing_finds_a_row_by_name) {
   write_text(&f, "zz");
   settle(&f);
   CHECK(w.selected[2]);
+  close_world(&f, &w);
+}
+
+// A row has the focus and 'c' is pressed, which also types it.
+static void press_c(ui_fixture *f) {
+  press(f, 'c', 0);
+  write_text(f, "c");
+  settle(f);
+}
+
+TEST(a_tree_that_finds_by_typing_keeps_plain_letters_from_shortcuts) {
+  world w = {0};
+  ui_fixture f;
+  open_world(&f, &w);
+  click(&f, "Alpha");
+  press_c(&f);
+  CHECK(w.selected[3]);
+  CHECK_INT(w.letters, 0);
+  close_world(&f, &w);
+}
+
+TEST(a_tree_that_does_not_find_leaves_letters_to_shortcuts_and_keeps_its_keys) {
+  world w = {.no_find = true};
+  ui_fixture f;
+  open_world(&f, &w);
+  CHECK(act(&f, "Scene", SPFX_UI_ACT_FOCUS, NULL)); // The tree itself, before any row has the focus.
+  press_c(&f);
+  CHECK_INT(w.letters, 1);
+  CHECK(!w.selected[3]);
+  w.letters = 0;
+  click(&f, "Alpha");
+  press_c(&f);
+  CHECK_INT(w.letters, 1);
+  CHECK(w.selected[1] && !w.selected[3]);
+  press(&f, SPFX_UI_KEY_DOWN, 0);
+  settle(&f);
+  CHECK(w.selected[2]);
+  press(&f, SPFX_UI_KEY_END, 0);
+  settle(&f);
+  CHECK(w.selected[3]);
+  press(&f, SPFX_UI_KEY_HOME, 0);
+  settle(&f);
+  CHECK(w.selected[1]);
+  press(&f, SPFX_UI_KEY_ENTER, 0);
+  settle(&f);
+  CHECK_INT(w.activated, 1);
+  press_c(&f); // Still a shortcut after the keys moved about.
+  CHECK_INT(w.letters, 2);
   close_world(&f, &w);
 }
 

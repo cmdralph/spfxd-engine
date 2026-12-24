@@ -143,19 +143,23 @@ static void picker(look *l, const look_prop *p, spfx_color now) {
   }
   if (moved) {
     spfx_color c = to_color(at, now.a);
-    ses_property_set(l->ses, &p->p, &c, done ? SES_EDIT_DONE : SES_EDIT_LIVE);
+    ses_property_set_parts(l->ses, &p->p, &c, 7, done ? SES_EDIT_DONE : SES_EDIT_LIVE); // Not how opaque.
   }
   double alpha = (double)now.a * 100;
-  uint32_t phases = spfx_ui_number(
-      l->ui, "Opaque", &alpha,
-      &(spfx_ui_number_desc){
-          .box = {.width = SPFX_UI_PT(PICKER_W)}, .max = 100, .step = 1, .prefix = "Opaque", .unit = "%"});
+  uint32_t phases =
+      spfx_ui_number(l->ui, "Opaque", &alpha,
+                     &(spfx_ui_number_desc){.box = {.width = SPFX_UI_PT(PICKER_W),
+                                                    .flags = p->mixed_parts & 8 ? SPFX_UI_MIXED : 0},
+                                            .max = 100,
+                                            .step = 1,
+                                            .prefix = "Opaque",
+                                            .unit = "%"});
   if (phases & (SPFX_UI_EDIT_CHANGED | SPFX_UI_EDIT_COMMITTED | SPFX_UI_EDIT_CANCELLED)) {
     now.a = (float)alpha / 100;
-    ses_property_set(l->ses, &p->p, &now,
-                     phases & SPFX_UI_EDIT_CANCELLED   ? SES_EDIT_CANCEL
-                     : phases & SPFX_UI_EDIT_COMMITTED ? SES_EDIT_DONE
-                                                       : SES_EDIT_LIVE);
+    ses_property_set_parts(l->ses, &p->p, &now, 8,
+                           phases & SPFX_UI_EDIT_CANCELLED   ? SES_EDIT_CANCEL
+                           : phases & SPFX_UI_EDIT_COMMITTED ? SES_EDIT_DONE
+                                                             : SES_EDIT_LIVE);
   }
 }
 
@@ -196,16 +200,24 @@ void look_color(look *l, const look_prop *p, look_shape shape) {
                                                : 0;
   uint32_t phases = spfx_ui_field(
       l->ui, "number", text, sizeof(text),
-      &(spfx_ui_field_desc){.box = {.label = p->p.label,
-                                    .style = style,
-                                    .width = shape == LOOK_IN_SENTENCE ? SPFX_UI_PT(96) : SPFX_UI_GROW,
-                                    .flags = SPFX_UI_TABULAR | (p->mixed ? SPFX_UI_MIXED : 0)},
-                            .select_all_on_focus = true});
-  if (phases & SPFX_UI_EDIT_COMMITTED) {
+      &(spfx_ui_field_desc){
+          .box = {.label = p->p.label,
+                  .style = style,
+                  .width = shape == LOOK_IN_SENTENCE ? SPFX_UI_PT(96) : SPFX_UI_GROW,
+                  .height = shape == LOOK_IN_SENTENCE ? SPFX_UI_PT(LOOK_SAYS_H) : (spfx_ui_size){0},
+                  .flags = SPFX_UI_TABULAR | (p->mixed ? SPFX_UI_MIXED : 0)},
+          .select_all_on_focus = true});
+  if (phases) {
+    // It counts while it is typed, because a click in the scene takes the field away before it can say that
+    // it is done. What isn't a colour yet, or no longer, changes nothing.
     char quoted[24];
-    spfx_color to;
+    spfx_color to = now;
     snprintf(quoted, sizeof(quoted), "\"%s%s\"", text[0] == '#' ? "" : "#", text);
-    if (spfx_property_parse(&p->p, quoted, &to)) ses_property_set(l->ses, &p->p, &to, SES_EDIT_DONE);
+    if (!spfx_property_parse(&p->p, quoted, &to)) {
+      look_untell(l, p);
+      phases &= ~(uint32_t)SPFX_UI_EDIT_CHANGED;
+    }
+    look_tell(l, p, phases, &to, SES_WHOLE);
   }
   if (spfx_ui_popup_begin(l->ui, "color",
                           &(spfx_ui_box){.gap = LOOK_TOKEN(SPACE_S),

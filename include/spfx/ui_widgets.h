@@ -48,7 +48,11 @@ enum {
   SPFX_UI_EDIT_BEGAN = 1u << 0,
   SPFX_UI_EDIT_CHANGED = 1u << 1, // The value was written.
   SPFX_UI_EDIT_COMMITTED = 1u << 2,
-  SPFX_UI_EDIT_CANCELLED = 1u << 3 // Escape: the value is what it was at BEGAN.
+  SPFX_UI_EDIT_CANCELLED = 1u << 3, // Escape: the value is what it was at BEGAN.
+  // Enter (or a pad's accept) was pressed in a spfx_ui_field: with COMMITTED if there was an edit, alone if
+  // nothing had been changed. An edit that ends any other way doesn't have it. Numbers and sliders never
+  // return it.
+  SPFX_UI_EDIT_ENTERED = 1u << 4
 };
 
 typedef struct spfx_ui_field_desc {
@@ -61,6 +65,12 @@ typedef struct spfx_ui_field_desc {
 // field's own text wins over outside writes and is put in the buffer on every call until the edit ends;
 // before that it follows the buffer. Text that does not fit is cut between graphemes. A NULL `desc` means
 // all defaults.
+//
+// A field built inside a row of a list or tree has the keys while it has the focus: arrows, letters, Home,
+// End, Page Up and Down, Delete, Enter and Escape don't reach the row. Enter and Escape give the focus back
+// to the row. If the row is scrolled wholly out of view the field loses the focus to the row and the edit is
+// finished, not lost: this call returns SPFX_UI_EDIT_COMMITTED, without ENTERED, and the buffer holds what
+// was typed; if nothing had been typed it returns 0. A number in such a row behaves the same way.
 SPFX_API uint32_t spfx_ui_field(spfx_ui *ui, const char *name, char *buffer, size_t capacity,
                                 const spfx_ui_field_desc *desc);
 
@@ -90,7 +100,12 @@ typedef struct spfx_ui_list_desc {
   spfx_ui_size row_height;                  // Zero means the ROW_H token.
   uint64_t (*key)(void *user, int64_t row); // Stable row identity; NULL uses the row number.
   void *user;
-  bool stick_to_end; // Logs: follows new rows while scrolled to the end.
+  bool stick_to_end;  // Logs: follows new rows while scrolled to the end.
+  uint16_t row_style; // Of every row; 0: its usual one. For rows that hold several things side by side, which
+                      // light up one by one and not as a whole.
+  // A box with a `key` inside a row is known by it in whatever row it stands, so that the focus, a press and
+  // what it remembers go with it there. For a grid of things that move up when one before them goes.
+  bool keyed_cells;
 } spfx_ui_list_desc;
 
 // Starts a scrolling list of `count` rows of one height.
@@ -114,7 +129,8 @@ typedef enum spfx_ui_select_mode {
 } spfx_ui_select_mode;
 
 // The caller's hierarchy. Node 0 is the invisible root; the others are stable non-zero ids. The tree never
-// edits it. A callback may be asked about a node that has just gone, and returns zero.
+// edits it itself: it asks for a move, and the program does it. A callback may be asked about a node that has
+// just gone, and returns zero. All up to `select` are needed.
 typedef struct spfx_ui_tree_model {
   void *user;
   uint64_t version; // Change it when children or their order change; 0: read again every build.
@@ -124,6 +140,22 @@ typedef struct spfx_ui_tree_model {
   const char *(*name)(void *user, uint64_t node); // For type-to-find and screen readers.
   bool (*selected)(void *user, uint64_t node);
   void (*select)(void *user, const uint64_t *nodes, int64_t count, spfx_ui_select_mode mode);
+  // Rows can be dragged to another place when both of these are set. A press on a row that isn't selected
+  // still selects it at once, and with Shift a range. A press on a selected row, a press with Cmd (Ctrl) and
+  // a finger's press change the selection when let go without a drag. Dragging a selected row takes the
+  // whole selection in the order of the tree; another row goes alone. Dragging itself never changes the
+  // selection, and giving a drag up leaves it as the press did. A node inside another node that goes along is
+  // not listed: it travels with it.
+
+  // Whether these nodes may go below `parent` (0: the root), right after its child `after` (0: first). Asked
+  // every frame while the drag is over a place, so keep it cheap. A place inside one of the nodes is refused
+  // without asking.
+  bool (*can_move)(void *user, const uint64_t *nodes, int64_t count, uint64_t parent, uint64_t after);
+  // Moves them there, keeping their order. Called at most once per drop, by spfx_ui_tree_end, when all rows
+  // are built; change `version` if it is not 0. `after` is never one of `nodes`. A drop where the nodes
+  // already are is passed on like any other.
+  void (*move)(void *user, const uint64_t *nodes, int64_t count, uint64_t parent, uint64_t after);
+  bool no_find; // Typed letters don't look for a row, so they stay shortcuts.
 } spfx_ui_tree_model;
 
 typedef struct spfx_ui_tree_row {
@@ -148,7 +180,8 @@ SPFX_API bool spfx_ui_tree_is_open(const spfx_ui_tree *tree, uint64_t node);
 // At the next build, opens the node's ancestors and scrolls to it.
 SPFX_API void spfx_ui_tree_reveal(spfx_ui_tree *tree, uint64_t node);
 
-// Starts a tree with arrow keys, type-to-find, range and multiple selection.
+// Starts a tree with arrow keys, type-to-find, range and multiple selection, and dragging if the model
+// allows it.
 SPFX_API void spfx_ui_tree_begin(spfx_ui *ui, const char *name, spfx_ui_tree *tree,
                                  const spfx_ui_tree_model *model, const spfx_ui_box *box);
 // Yields the next visible row, with its box open and its indent and chevron already in it, closing the one
@@ -164,7 +197,8 @@ SPFX_API spfx_ui_tree_result spfx_ui_tree_end(spfx_ui *ui);
 // Escape, pad cancel or a press outside. To cover the whole surface, as a pause screen may, use an ordinary
 // box.
 
-// Opens the popup `name` beside the last box, or at the pointer when a pointer opened it.
+// Opens the popup `name` below the last box, SPFX_UI_N_SPACE_S apart from it (above it when there is no
+// room), or at the pointer when a pointer opened it.
 SPFX_API void spfx_ui_popup_open(spfx_ui *ui, const char *name);
 // True while it is open: build its content, then call spfx_ui_popup_end.
 SPFX_API bool spfx_ui_popup_begin(spfx_ui *ui, const char *name, const spfx_ui_box *box);
@@ -182,10 +216,16 @@ typedef struct spfx_ui_menu_item {
   bool disabled, checked;
   const struct spfx_ui_menu_item *items; // Submenu.
   int count;
+  // The item's tooltip, also when it is disabled: that is where a menu says why something can't be done now.
+  // Arrows reach a disabled item that has one, without being able to choose it. It is also the item's
+  // description for screen readers. NULL: none.
+  const char *tip;
 } spfx_ui_menu_item;
 
-// Gives the box `target` a context menu (secondary click, Menu key, pad menu button). Returns the chosen
-// command once, else 0.
+// Gives the box `target` a context menu. A secondary click opens it at the pointer; the Menu key and the
+// pad's menu button open it below the box that has the focus, and spfx_ui_perform with SPFX_UI_ACT_MENU
+// below `target`, or below the part of them that is in view. A menu that hangs from a box keeps
+// SPFX_UI_N_SPACE_S from it, above it as well. Returns the chosen command once, else 0.
 SPFX_API uint32_t spfx_ui_context_menu(spfx_ui *ui, spfx_ui_id target, const spfx_ui_menu_item *items,
                                        int count);
 // A menu bar across the current box. Returns the chosen command once, else 0.

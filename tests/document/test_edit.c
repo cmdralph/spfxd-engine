@@ -13,6 +13,34 @@ static spfx_id open_scene(fixture *f, const char *text) {
   return fixture_load(f, "a.scene.toml", text);
 }
 
+TEST(the_comment_above_an_object_is_read_without_its_marks) {
+  fixture f;
+  spfx_id doc =
+      open_scene(&f, HEAD "\n# About everything.\n\n  #Two trees,\t\r\n#\n#  a bird\xC3\xA9 \n"
+                          "[entity." A "] # Not this.\nname = \"A\"\n" E(B) "# Nor this.\nname = \"B\"\n");
+  spfx_at first = AT(doc, A), second = AT(doc, B);
+  static const char wanted[] = "Two trees,\n\n a bird\xC3\xA9";
+  const size_t length = sizeof(wanted) - 1;
+  char out[64];
+  CHECK_INT(spfx_doc_comment(f.store, first, out, sizeof(out)), length);
+  CHECK_STR(out, wanted);
+  // Whatever room there is, it ends in a zero byte and never inside a letter.
+  for (size_t size = 1; size <= length + 1; size++) {
+    memset(out, 'x', sizeof(out));
+    CHECK_INT(spfx_doc_comment(f.store, first, out, size), length);
+    size_t cut = size - 1 - (size == length);
+    CHECK_INT(strlen(out), cut);
+    CHECK(!memcmp(out, wanted, cut));
+    CHECK(out[size] == 'x');
+  }
+  CHECK_INT(spfx_doc_comment(f.store, first, NULL, 0), length);
+  CHECK_INT(spfx_doc_comment(f.store, second, out, sizeof(out)), 0);
+  CHECK_STR(out, "");
+  CHECK_INT(spfx_doc_comment(f.store, AT(doc, C), out, sizeof(out)), 0);
+  CHECK_INT(spfx_doc_comment(f.store, (spfx_at){doc}, out, sizeof(out)), 0);
+  fixture_stop(&f);
+}
+
 TEST(edit_set_replaces_only_the_value) {
   fixture f;
   spfx_id doc = open_scene(&f, HEAD E(A) "# Far.\nlight.range   =  6.0   # metres\nother = 1\n");
@@ -559,5 +587,28 @@ TEST(edit_listeners_hear_every_edit_and_make_none) {
   CHECK(spfx_doc_undo(f.store, doc));
   CHECK_INT(h.edits, 12);
   CHECK_TEXT(&f, doc, HEAD E(A));
+  fixture_stop(&f);
+}
+
+TEST(edit_a_copied_value_keeps_its_fault) {
+  fixture f;
+  spfx_id doc = open_scene(&f, HEAD E(A) "light.range = -3.0\n" E(B) "light.range = 7.0\n");
+  int reports = f.reports;
+  CHECK(!spfx_doc_set(f.store, AT(doc, B), "light.range", "-3.0"));
+  CHECK(f.reports > reports);
+  CHECK(spfx_doc_copy_value(f.store, AT(doc, B), "light.range",
+                            spfx_doc_get(f.store, AT(doc, A), "light.range")));
+  CHECK_TEXT(&f, doc, HEAD E(A) "light.range = -3.0\n" E(B) "light.range = -3.0\n");
+  float range = 0;
+  CHECK(!spfx_doc_get_float(f.store, AT(doc, B), "light.range", &range)); // Like the original, it isn't used.
+  CHECK(spfx_doc_undo(f.store, doc));
+  CHECK_TEXT(&f, doc, HEAD E(A) "light.range = -3.0\n" E(B) "light.range = 7.0\n");
+  CHECK(spfx_doc_redo(f.store, doc));
+  CHECK_TEXT(&f, doc, HEAD E(A) "light.range = -3.0\n" E(B) "light.range = -3.0\n");
+  // Good values are written as always, and what is no value at all is still refused.
+  CHECK(spfx_doc_copy_value(f.store, AT(doc, B), "light.range", "7"));
+  CHECK_TEXT(&f, doc, HEAD E(A) "light.range = -3.0\n" E(B) "light.range = 7.0\n");
+  CHECK(!spfx_doc_copy_value(f.store, AT(doc, B), "light.range", "7 metres"));
+  CHECK(!spfx_doc_copy_value(f.store, AT(doc, B), "parent", "\"" A "\""));
   fixture_stop(&f);
 }

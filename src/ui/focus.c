@@ -8,7 +8,9 @@ static bool is_scope(const ui_node *n) {
   return (n->decl.box.flags & SPFX_UI_FOCUS_SCOPE) || is_popup(n);
 }
 static bool can_focus(const ui_node *n) {
-  return (n->decl.box.flags & SPFX_UI_FOCUSABLE) && !(n->decl.box.flags & SPFX_UI_DISABLED) && !ui_inert(n);
+  if (!(n->decl.box.flags & SPFX_UI_FOCUSABLE)) return false;
+  if (n->decl.reachable) return !n->invisible;
+  return !(n->decl.box.flags & SPFX_UI_DISABLED) && !ui_inert(n);
 }
 
 void ui_focus_set(ui_surface *surface, uint64_t id) {
@@ -131,11 +133,14 @@ void ui_focus_click(ui_surface *surface, ui_node *hit) {
 // ---- After a build ----
 
 static ui_node *first_in(const ui_surface *s, const ui_node *scope) {
+  ui_node *unchoosable = NULL; // Taken only if nothing can be chosen.
   for (uint32_t i = scope->order + 1; i < scope->end; i++) {
     ui_node *n = ui_at(s, s->order.items[i]);
-    if (can_focus(n) && !n->decl.no_tab) return n;
+    if (!can_focus(n) || n->decl.no_tab) continue;
+    if (!n->decl.reachable) return n;
+    if (!unchoosable) unchoosable = n;
   }
-  return NULL;
+  return unchoosable;
 }
 
 // Where the focus goes when its box is gone: into the nearest scope around it that is still there. Only for
@@ -186,6 +191,16 @@ void ui_focus_settle(ui_surface *surface, uint64_t pass) {
 
 // ---- Popups ----
 
+bool ui_focus_within(const ui_surface *surface, const ui_node *node) {
+  const ui_node *at = ui_node_by_id(surface, surface->focus);
+  // Popups lie in a layer of their own, so from each the way goes on where it was opened.
+  for (int i = surface->popup_count; at && i-- > 0 && !ui_within(at, node);) {
+    const ui_node *popup = ui_node_by_id(surface, surface->popups[i].id);
+    if (popup && ui_within(at, popup)) at = ui_node_by_id(surface, surface->popups[i].from);
+  }
+  return at && ui_within(at, node);
+}
+
 int ui_popup_index(const ui_surface *surface, uint64_t id) {
   for (int i = 0; id && i < surface->popup_count; i++)
     if (surface->popups[i].id == id) return i;
@@ -214,7 +229,11 @@ void ui_popup_push(spfx_ui *ui, ui_surface *surface, uint64_t id, bool modal) {
     return;
   }
   surface->popups[surface->popup_count++] =
-      (ui_popup){.id = id, .focus_before = surface->focus, .opened = ui->pass, .modal = modal};
+      (ui_popup){.id = id,
+                 .focus_before = surface->focus,
+                 .from = ui->building == surface ? ui_at(surface, ui->stack[ui->depth])->id : 0,
+                 .opened = ui->pass,
+                 .modal = modal};
   surface->dirty = true;
 }
 

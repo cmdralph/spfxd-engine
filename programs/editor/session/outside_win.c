@@ -1,9 +1,29 @@
-// Starting other programs on Windows.
+// Starting other programs, and the time of day, on Windows.
 #include "internal.h"
 
 #include <windows.h>
 
 #define MOST_LETTERS 32768
+
+int ses_minute_now(void) {
+  SYSTEMTIME local;
+  GetLocalTime(&local);
+  return local.wHour * 60 + local.wMinute;
+}
+
+// The C library's getenv gives text in the code page of the system, which can't hold every path, and doesn't
+// see what was set after the program started.
+const char *ses_wanted_editor(ses_session *ses) {
+  DWORD length = GetEnvironmentVariableW(L"SPFX_EDITOR", NULL, 0);
+  if (!length || length >= MOST_LETTERS) return NULL;
+  wchar_t *wide = ses_arena_alloc(ses->frame, length * sizeof(wchar_t));
+  DWORD got = GetEnvironmentVariableW(L"SPFX_EDITOR", wide, length);
+  if (!got || got >= length) return NULL;
+  int size = WideCharToMultiByte(CP_UTF8, 0, wide, -1, NULL, 0, NULL, NULL);
+  if (size <= 0) return NULL;
+  char *text = ses_arena_alloc(ses->frame, (size_t)size);
+  return WideCharToMultiByte(CP_UTF8, 0, wide, -1, text, size, NULL, NULL) == size ? text : NULL;
+}
 
 // Adds an argument the way CommandLineToArgvW and the C library take it apart again.
 static size_t add_word(wchar_t *line, size_t at, const wchar_t *word) {

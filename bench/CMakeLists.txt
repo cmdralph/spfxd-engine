@@ -12,3 +12,8 @@ endforeach()
 if(TARGET bench_empty_game AND TARGET program_player)
   add_dependencies(bench_empty_game program_player)
 endif()
+
+# The editor is a program, so what this one measures of it is compiled into it.
+spfx_sources(session "${PROJECT_SOURCE_DIR}/programs/editor/session")
+target_sources(bench_crowd PRIVATE ${session})
+target_include_directories(bench_crowd PRIVATE "${PROJECT_SOURCE_DIR}/programs/editor/session")

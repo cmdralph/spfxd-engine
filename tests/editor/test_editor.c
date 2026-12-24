@@ -56,3 +56,33 @@ TEST(the_story_on_the_workbench) {
 TEST(the_story_on_pages) {
   story(LOOK_PAGES);
 }
+
+TEST(what_was_arranged_is_there_again) {
+  look_kept kept = {
+      .side = {[LOOK_BENCH] = {250, 400}}, .strip = 222, .card_moved = true, .card_at = {30, 0}};
+  look *l = look_create(&(look_desc){.kept = &kept, .way = LOOK_BENCH});
+  look_kept now;
+  look_get_kept(l, &now);
+  CHECK(now.way == LOOK_BENCH && now.card_moved);
+  CHECK_NEAR(now.side[LOOK_BENCH][0], 250, 0);
+  CHECK_NEAR(now.side[LOOK_BENCH][1], 400, 0);
+  CHECK_NEAR(now.strip, 222, 0);
+  CHECK_NEAR(now.card_at.x, 30, 0);
+  look_destroy(l);
+}
+
+TEST(what_makes_no_sense_is_as_it_comes) {
+  look *fresh = look_create(&(look_desc){0});
+  look_kept usual, now;
+  look_get_kept(fresh, &usual);
+  look_kept bad = {
+      .side = {[LOOK_BENCH] = {NAN, -5}}, .strip = INFINITY, .card_moved = true, .card_at = {NAN, 4}};
+  look *l = look_create(&(look_desc){.kept = &bad});
+  look_get_kept(l, &now);
+  CHECK_NEAR(now.side[LOOK_BENCH][0], usual.side[LOOK_BENCH][0], 0);
+  CHECK_NEAR(now.side[LOOK_BENCH][1], usual.side[LOOK_BENCH][1], 0);
+  CHECK_NEAR(now.strip, usual.strip, 0);
+  CHECK(!now.card_moved);
+  look_destroy(l);
+  look_destroy(fresh);
+}

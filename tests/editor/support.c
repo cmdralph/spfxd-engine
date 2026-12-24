@@ -4,6 +4,7 @@
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #define SAMPLE "examples/lantern"
 
@@ -39,6 +40,23 @@ static SDL_EnumerationResult copy_entry(void *user, const char *folder, const ch
   return good ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
 }
 
+static SDL_EnumerationResult remove_entry(void *user, const char *folder, const char *name);
+
+static void remove_folder(const char *path) {
+  char inside[1400];
+  snprintf(inside, sizeof(inside), "%s/", path);
+  SDL_EnumerateDirectory(inside, remove_entry, NULL);
+  SDL_RemovePath(path);
+}
+
+static SDL_EnumerationResult remove_entry(void *user, const char *folder, const char *name) {
+  (void)user;
+  char path[1400];
+  snprintf(path, sizeof(path), "%s%s", folder, name);
+  if (!SDL_RemovePath(path)) remove_folder(path); // Only an empty folder goes by itself.
+  return SDL_ENUM_CONTINUE;
+}
+
 static const char *output(void) {
   const char *out = SDL_getenv("SPFX_TEST_OUTPUT");
   return out ? out : "build/test-output";
@@ -62,13 +80,25 @@ static void frame(spfx_app *app, void *user, float dt) {
   look_frame(((desk *)user)->look, dt);
 }
 
+// Whether there is a graphics card makes no difference to these tests. The note that says so has its own.
+static void diag(void *user, const spfx_diag *said) {
+  spfx_diag_sink sink = ses_diag(((desk *)user)->ses);
+  if (!said->code || strcmp(said->code, "gfx.software-driver") != 0) sink.fn(sink.user, said);
+}
+
+static void shut(desk *d) {
+  spfx_app_destroy(d->app);
+  look_destroy(d->look);
+  ses_close(d->ses);
+}
+
 static bool open_there(desk *d, look_way way, look_shade shade) {
   d->ses = ses_open(&(ses_desc){.project = d->root, .user_dir = d->user});
   if (!d->ses) {
     test_fail(__FILE__, __LINE__, "the project in %s does not open", d->root);
     return false;
   }
-  d->look = look_create(&(look_desc){.session = d->ses, .way = way, .shade = shade});
+  d->look = look_create(&(look_desc){.session = d->ses, .way = way, .shade = shade, .kept = &d->kept});
   d->app = spfx_app_create(&(spfx_app_desc){.title = "Editor",
                                             .width = d->width,
                                             .height = d->height,
@@ -80,25 +110,33 @@ static bool open_there(desk *d, look_way way, look_shade shade) {
                                             .frame = frame,
                                             .manual_views = true,
                                             .hidden = true,
-                                            .scale = (float)d->scale,
+                                            .scale = d->scale,
                                             .graphics = d->graphics,
-                                            .diag = ses_diag(d->ses)});
+                                            .diag = {diag, d}});
   if (!d->app) {
     test_fail(__FILE__, __LINE__, "the app does not start");
-    desk_close(d);
+    shut(d);
     return false;
   }
-  desk_settle(d);
+  if (!d->early) desk_settle(d);
   return true;
 }
 
+static char cooked[sizeof(((desk *)0)->user)]; // What was made of pictures and models serves every test.
+
+static void remove_cooked(void) {
+  remove_folder(cooked);
+}
+
 static bool copy_and_open(desk *d, const char *name, look_way way, look_shade shade) {
-  static int runs;                     // A test that is run twice at the same time gets two folders.
-  static char cooked[sizeof(d->user)]; // What was made of the pictures and models serves every test.
+  static int runs; // A test that is run twice at the same time gets two folders.
   snprintf(d->base, sizeof(d->base), "%s/editor/%s-%llu-%d", output(), name,
            (unsigned long long)SDL_GetPerformanceCounter(), runs++);
   snprintf(d->root, sizeof(d->root), "%s/lantern", d->base);
-  if (!cooked[0]) snprintf(cooked, sizeof(cooked), "%s-cooked", d->base);
+  if (!cooked[0]) {
+    snprintf(cooked, sizeof(cooked), "%s-cooked", d->base);
+    atexit(remove_cooked);
+  }
   if (d->uncooked)
     snprintf(d->user, sizeof(d->user), "%s/user", d->base);
   else
@@ -117,7 +155,7 @@ bool desk_open(desk *d, const char *name, look_way way, look_shade shade, int sc
 
 bool desk_open_on(desk *d, const char *name, look_way way, look_shade shade, int scale,
                   spfx_graphics graphics) {
-  *d = (desk){.width = 1440, .height = 900, .scale = scale, .graphics = graphics};
+  *d = (desk){.width = 1440, .height = 900, .scale = (float)scale, .graphics = graphics};
   return copy_and_open(d, name, way, shade);
 }
 
@@ -126,31 +164,56 @@ bool desk_open_uncooked(desk *d, const char *name, look_way way) {
   return copy_and_open(d, name, way, LOOK_DARK);
 }
 
+bool desk_open_early(desk *d, const char *name, look_way way) {
+  *d = (desk){.width = 1440, .height = 900, .scale = 1, .early = true};
+  return copy_and_open(d, name, way, LOOK_DARK);
+}
+
 bool desk_open_sized(desk *d, const char *name, look_way way, int width, int height) {
-  *d = (desk){.width = width, .height = height, .scale = 1};
+  return desk_open_scaled(d, name, way, width, height, 1);
+}
+
+bool desk_open_scaled(desk *d, const char *name, look_way way, int width, int height, float scale) {
+  *d = (desk){.width = width, .height = height, .scale = scale};
   return copy_and_open(d, name, way, LOOK_LIGHT);
 }
 
-bool desk_open_again(desk *d) {
+bool desk_open_beside(desk *d, ses_session **other) {
   look_way way = look_get_way(d->look);
   look_shade shade = d->look->shade;
-  desk_close(d);
+  look_get_kept(d->look, &d->kept);
+  shut(d);
   d->app = NULL;
   d->look = NULL;
   d->ses = NULL;
   d->pointer = (spfx_vec2){0};
+  if (other) *other = ses_open(&(ses_desc){.project = d->root, .user_dir = d->user});
   return open_there(d, way, shade);
 }
 
+bool desk_open_again(desk *d) {
+  return desk_open_beside(d, NULL);
+}
+
+static SDL_EnumerationResult forget_project(void *user, const char *folder, const char *name) {
+  if (!strcmp(name, "cache") || !strcmp(name, "index")) return SDL_ENUM_CONTINUE; // The next test's as well.
+  return remove_entry(user, folder, name);
+}
+
 void desk_close(desk *d) {
-  spfx_app_destroy(d->app);
-  look_destroy(d->look);
-  ses_close(d->ses);
+  shut(d);
+  remove_folder(d->base); // Of 20 MB each. The pictures lie beside it and stay.
+  // Otherwise the next test would hear of unsaved changes in a folder that is gone.
+  char user[720];
+  snprintf(user, sizeof(user), "%s/", d->user);
+  SDL_EnumerateDirectory(user, forget_project, NULL);
 }
 
 // Computers without a graphics card take 30 ms to draw the window once, and a test needs hundreds of updates.
+// So once the first pictures have been asked for, the window is drawn only once a second.
 static void update(desk *d, double seconds) {
-  d->app->unwatched = d->updates++ % 10 != 0;
+  d->app->unwatched = d->updates % (d->updates < 40 ? 10 : 60) != 0;
+  d->updates++;
   spfx_app_update(d->app, seconds);
 }
 
@@ -179,6 +242,18 @@ void desk_settle(desk *d) {
   }
 }
 
+// A hidden window has no handle that the system could resize, so the app is told its new size the way it is
+// told at the start.
+void desk_resize(desk *d, int width, int height) {
+  CHECK_INT(d->scale, 1); // Points are pixels.
+  spfx_window_info *info = &d->app->window.info;
+  info->width = info->pixel_width = d->width = width;
+  info->height = info->pixel_height = d->height = height;
+  app_ui_resize(d->app);
+  d->app->stale = true;
+  desk_frames(d, 12);
+}
+
 // ---- Hands ----
 
 static void send(desk *d, app_event e) {
@@ -196,25 +271,73 @@ void desk_move(desk *d, float x, float y) {
                                 .delta = {d->pointer.x - before.x, d->pointer.y - before.y}}});
 }
 
-static void button(desk *d, bool down) {
+static void button(desk *d, spfx_button which, bool down) {
   send(d, (app_event){.event = {.kind = down ? SPFX_EVENT_BUTTON_DOWN : SPFX_EVENT_BUTTON_UP,
-                                .button = SPFX_BUTTON_LEFT,
+                                .button = which,
                                 .position = d->pointer},
                       .clicks = 1});
 }
 
 void desk_down(desk *d) {
-  button(d, true);
+  button(d, SPFX_BUTTON_LEFT, true);
 }
 
 void desk_up(desk *d) {
-  button(d, false);
+  button(d, SPFX_BUTTON_LEFT, false);
+}
+
+void desk_right_click(desk *d, float x, float y) {
+  desk_move(d, x, y);
+  desk_right_click_here(d);
+}
+
+void desk_right_click_here(desk *d) {
+  button(d, SPFX_BUTTON_RIGHT, true);
+  button(d, SPFX_BUTTON_RIGHT, false);
+  desk_frames(d, 3);
+}
+
+void desk_right_drag(desk *d, float x0, float y0, float x1, float y1) {
+  desk_move(d, x0, y0);
+  button(d, SPFX_BUTTON_RIGHT, true);
+  for (int i = 1; i <= 4; i++) desk_move(d, x0 + (x1 - x0) * (float)i / 4, y0 + (y1 - y0) * (float)i / 4);
+  button(d, SPFX_BUTTON_RIGHT, false);
+  desk_frames(d, 3);
 }
 
 void desk_click(desk *d, float x, float y) {
   desk_move(d, x, y);
   desk_down(d);
   desk_up(d);
+  desk_frames(d, 2);
+}
+
+void desk_click_again(desk *d, float x, float y, int clicks) {
+  desk_move(d, x, y);
+  for (int down = 1; down >= 0; down--)
+    send(d, (app_event){.event = {.kind = down ? SPFX_EVENT_BUTTON_DOWN : SPFX_EVENT_BUTTON_UP,
+                                  .button = SPFX_BUTTON_LEFT,
+                                  .position = d->pointer},
+                        .clicks = (uint8_t)clicks});
+  desk_frames(d, 2);
+}
+
+void desk_double_click(desk *d, float x, float y) {
+  desk_double_click_slowly(d, x, y, 0, 0);
+}
+
+void desk_double_click_slowly(desk *d, float x, float y, int between, int held) {
+  desk_move(d, x, y);
+  for (int i = 1; i <= 2; i++) {
+    for (int down = 1; down >= 0; down--) {
+      send(d, (app_event){.event = {.kind = down ? SPFX_EVENT_BUTTON_DOWN : SPFX_EVENT_BUTTON_UP,
+                                    .button = SPFX_BUTTON_LEFT,
+                                    .position = d->pointer},
+                          .clicks = (uint8_t)i});
+      if (i == 2 && down) desk_frames(d, held);
+    }
+    if (i == 1) desk_frames(d, between);
+  }
   desk_frames(d, 2);
 }
 
@@ -462,9 +585,22 @@ static void collect(void *user, const char *text, size_t length) {
 bool desk_shows(desk *d, const char *text) {
   search s = {0};
   spfx_ui_dump(d->look->ui, d->look->screen, collect, &s);
-  char quoted[256];
-  snprintf(quoted, sizeof(quoted), "\"%s\"", text);
-  bool found = s.text && strstr(s.text, quoted);
+  // As the dump writes it, with a backslash before a quotation mark and for a new line.
+  char quoted[600];
+  size_t length = 0;
+  quoted[length++] = '"';
+  for (const char *c = text; *c && length + 4 < sizeof(quoted); c++) {
+    if (*c == '"' || *c == '\\' || *c == '\n') quoted[length++] = '\\';
+    quoted[length++] = *c == '\n' ? 'n' : *c;
+  }
+  snprintf(quoted + length, sizeof(quoted) - length, "\"");
+  bool found = false;
+  for (char *line = s.text, *next; line && *line && !found; line = next) {
+    next = line + strcspn(line, "\n");
+    if (*next) *next++ = 0;
+    // What is only for show, or only there to be measured, isn't said to anybody.
+    found = strncmp(line + strspn(line, " "), "hidden", 6) != 0 && strstr(line, quoted);
+  }
   free(s.text);
   return found;
 }
@@ -483,8 +619,46 @@ const char *desk_jump(look_way way) {
   return paths[way];
 }
 
-static const char *chosen(desk *d) {
-  static char name[64];
+void desk_do(desk *d, look_do what) {
+  const look_key *keys = look_action_of(what)->keys;
+  look_key key = key_of(keys[0].key) ? keys[0] : keys[1]; // Not every keyboard has a key for +.
+  CHECK(key.key); // Else nothing would happen, and the test would test nothing.
+  desk_key(d, key.mods, key.key);
+  desk_frames(d, 4);
+}
+
+size_t desk_things(desk *d) {
+  return d->look->node_count - 1;
+}
+
+static const look_node *node_named(desk *d, const char *name) {
+  return look_node_of(d->look, look_node_id(desk_item(d, name)));
+}
+
+const char *desk_parent(desk *d, const char *name) {
+  const look_node *n = node_named(d, name);
+  return n && n->parent ? d->look->nodes[n->parent].row.name : "";
+}
+
+int desk_place_in_order(desk *d, const char *name) {
+  const look_node *n = node_named(d, name);
+  return n ? (int)(n - d->look->nodes) - (int)d->look->nodes[n->parent].first : -1;
+}
+
+ses_row desk_row(desk *d, const char *name) {
+  const look_node *n = node_named(d, name);
+  return n ? n->row : (ses_row){0};
+}
+
+void desk_check_says(desk *d, const char *text) {
+  CHECK(desk_has(d, "scene/notice"));
+  CHECK_STR(d->look->notice.text, text);
+  desk_frames(d, 260); // It stays for four seconds.
+  CHECK(!desk_has(d, "scene/notice"));
+}
+
+const char *desk_chosen(desk *d) {
+  static char name[600];
   ses_item item;
   ses_row row;
   if (ses_selection(d->ses, &item, 1) != 1 || !ses_row_of(d->ses, item, &row)) return "";
@@ -495,7 +669,7 @@ static const char *chosen(desk *d) {
 void desk_choose_fox(desk *d) {
   spfx_vec2 fox = desk_place(d, -6, 0.8f);
   desk_click(d, fox.x, fox.y);
-  CHECK_STR(chosen(d), "Fox");
+  CHECK_STR(desk_chosen(d), "Fox");
   desk_frames(d, 20);
 }
 

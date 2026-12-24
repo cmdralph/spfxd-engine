@@ -134,13 +134,22 @@ static int find_item(const spfx_ui_menu_item *items, int count, int from, const 
 
 // Gives the focus to the item of `menu` with this key, or to its first one for key 0.
 static void focus_item(ui_surface *s, const ui_node *menu, uint64_t key) {
+  uint64_t unchoosable = 0; // Taken only if nothing can be chosen.
   for (uint32_t i = menu ? menu->first_child : 0; i; i = ui_at(s, i)->next) {
     const ui_node *n = ui_at(s, i);
-    if (n->decl.widget != UI_W_MENU_ITEM || (n->decl.box.flags & SPFX_UI_DISABLED)) continue;
-    if (key && n->decl.box.key != key) continue;
-    ui_focus_set(s, n->id);
-    return;
+    if (n->decl.widget != UI_W_MENU_ITEM || (key && n->decl.box.key != key)) continue;
+    if (!(n->decl.box.flags & SPFX_UI_DISABLED)) {
+      ui_focus_set(s, n->id);
+      return;
+    }
+    if (n->decl.reachable && !unchoosable) unchoosable = n->id;
   }
+  if (unchoosable) ui_focus_set(s, unchoosable);
+}
+
+// A disabled item that says why is still walked to, to read it.
+static bool says_why(const spfx_ui_menu_item *item) {
+  return item->disabled && item->tip && item->tip[0];
 }
 
 static void separator_paint(spfx_ui_draw *draw, const ui_node *n) {
@@ -189,7 +198,7 @@ static void item_parts(spfx_ui *ui, ui_node *n, const spfx_ui_menu_item *item, b
   if (checks)
     ui_part(ui, (spfx_ui_box){.width = SPFX_UI_TOKEN(MARK),
                               .icon = item->checked ? SPFX_UI_ICON_CHECK : SPFX_UI_ICON_NONE});
-  ui_part(ui, (spfx_ui_box){.text = item->label});
+  ui_part_text(ui, n, (spfx_ui_box){.text = item->label});
   char chord[64];
   size_t length = item->key ? spfx_ui_chord_text(ui, item->mods, item->key, chord, sizeof(chord)) : 0;
   if (length || has_items(item))
@@ -198,7 +207,7 @@ static void item_parts(spfx_ui *ui, ui_node *n, const spfx_ui_menu_item *item, b
                                         .min = spfx_ui_points(ui, SPFX_UI_N_SPACE_XL)}});
   if (length) {
     n->decl.value = bas_arena_strdup(ui->arena, bas_str(chord));
-    ui_part(ui, (spfx_ui_box){.text = chord, .style = SPFX_UI_STYLE_MUTED});
+    ui_part_text(ui, n, (spfx_ui_box){.text = chord, .style = SPFX_UI_STYLE_MUTED});
   }
   if (has_items(item))
     ui_part(ui, (spfx_ui_box){.icon = SPFX_UI_ICON_CHEVRON_RIGHT, .style = SPFX_UI_STYLE_MUTED});
@@ -220,6 +229,7 @@ static uint32_t menu_item(menu_call *c, ui_menu *state, const spfx_ui_menu_item 
       .pad_x = UI_TOKEN_SIZE(UI_S),
       .flags = SPFX_UI_CLICKABLE | SPFX_UI_FOCUSABLE | (item->disabled ? SPFX_UI_DISABLED : 0u),
       .style = SPFX_UI_STYLE_MENU_ITEM,
+      .tip = item->tip,
   };
   ui_node *n = ui_open(ui, &box, UI_W_MENU_ITEM, item->label);
   if (!n->id) {
@@ -227,13 +237,14 @@ static uint32_t menu_item(menu_call *c, ui_menu *state, const spfx_ui_menu_item 
     return 0;
   }
   bool sub = has_items(item), disabled = ui_declared_disabled(ui);
+  n->decl.reachable = says_why(item);
   uint64_t below = ui_popup_id(ui, "sub");
   n->decl.keys = UI_KEYS_ACTIVATE | UI_KEYS_X | UI_KEYS_FIND;
   spfx_ui_signal signal = ui_signal_of(s, n);
   if (signal.hovered && s->pointer_led) item_hover(c, state, n, below, sub, level);
 
   int move = 0; // +1 goes into the submenu or on, -1 out of this menu.
-  const ui_event *ev = disabled ? NULL : ui_event_of(ui, n);
+  const ui_event *ev = disabled && !n->decl.reachable ? NULL : ui_event_of(ui, n);
   if (ev && !ev->action) {
     const spfx_ui_event *e = &ev->e;
     bool key = e->type == SPFX_UI_EVENT_KEY_DOWN, pad = e->type == SPFX_UI_EVENT_NAV;
@@ -252,11 +263,11 @@ static uint32_t menu_item(menu_call *c, ui_menu *state, const spfx_ui_menu_item 
     else
       c->step = -1;
   }
-  if (move > 0 && !sub) c->step = 1;
+  if (move > 0 && (!sub || disabled)) c->step = 1;
 
   uint32_t chosen = 0;
   bool activated = signal.activated && !disabled;
-  if (sub && (move > 0 || activated)) {
+  if (sub && !disabled && (move > 0 || activated)) {
     if (ui_popup_index(s, below) < 0) {
       ui_popup_pop_to(s, level + 1);
       ui_focus_set(s, n->id);
@@ -330,11 +341,16 @@ uint32_t spfx_ui_context_menu(spfx_ui *ui, spfx_ui_id target, const spfx_ui_menu
   snprintf(name, sizeof(name), "menu %016llx", (unsigned long long)target.id);
   uint64_t id = ui_popup_id(ui, name);
   bool disabled = n->decl.box.flags & SPFX_UI_DISABLED;
-  if (!disabled && ui_signal_of(s, n).context) {
-    if (!s->focus_visible && s->pointer_inside)
+  spfx_ui_signal signal = ui_signal_of(s, n);
+  if (!disabled && signal.context) {
+    if (signal.at_pointer) {
       ui_popup_show(ui, id, UI_PLACE_POINT, 0, (spfx_rect){s->pointer.x, s->pointer.y, 0, 0});
-    else
-      ui_popup_show(ui, id, UI_PLACE_BELOW, target.id, n->rect);
+    } else {
+      // The keys and the pad ask about the box they are on, which may lie inside the one with the menu.
+      const ui_node *focus = s->context_by_key ? ui_node_by_id(s, s->focus) : NULL;
+      const ui_node *from = focus && ui_within(focus, n) ? focus : n;
+      ui_popup_show(ui, id, UI_PLACE_APART, from->id, from->rect);
+    }
   }
   menu_call c = {.ui = ui, .base = ui_popup_index(s, id)};
   return c.base < 0 ? 0 : menu(&c, name, "Menu", items, count);
@@ -345,6 +361,7 @@ uint32_t spfx_ui_context_menu(spfx_ui *ui, spfx_ui_id target, const spfx_ui_menu
 typedef struct ui_menu_bar {
   uint64_t open; // The popup of the menu that was open last.
   int next;      // Item + 1 to open in the next build.
+  int walking;   // Item + 1 of a disabled title that the keys stand on while they go along the menus.
 } ui_menu_bar;
 
 static void bar_drop(spfx_ui *ui, void *state) {
@@ -375,9 +392,39 @@ static uint32_t shortcuts(spfx_ui *ui, const spfx_ui_menu_item *items, int count
 static int neighbour(const spfx_ui_menu_item *menus, int count, int from, int step) {
   for (int k = 1; k <= count; k++) {
     int i = ((from + step * k) % count + count) % count;
-    if (menus[i].label && !menus[i].disabled && has_items(&menus[i])) return i;
+    if (menus[i].label && (!menus[i].disabled || says_why(&menus[i])) && has_items(&menus[i])) return i;
   }
   return from;
+}
+
+// Keys that went along the menus to a title that can't be opened stand on it, and go on from there as they
+// would from its menu.
+static void walk_on(spfx_ui *ui, ui_menu_bar *state, const spfx_ui_menu_item *menus, int count, int i,
+                    ui_node *n, int next) {
+  ui_surface *s = ui->building;
+  if (next == i + 1) {
+    int other = ui_popup_index(s, state->open);
+    if (other >= 0) ui_popup_pop_to(s, other);
+    ui_focus_set(s, n->id);
+    s->focus_visible = true; // Nothing but the focus shows where the keys are now.
+    state->walking = i + 1;
+  }
+  if (state->walking != i + 1) return;
+  if (s->focus != n->id) {
+    state->walking = 0;
+    return;
+  }
+  n->decl.keys |= UI_KEYS_X;
+  const ui_event *ev = ui_event_of(ui, n);
+  if (!ev || ev->action) return;
+  bool key = ev->e.type == SPFX_UI_EVENT_KEY_DOWN, pad = ev->e.type == SPFX_UI_EVENT_NAV;
+  int step = (key && ev->e.key == SPFX_UI_KEY_RIGHT) || (pad && ev->e.nav == SPFX_UI_NAV_RIGHT) ? 1
+             : (key && ev->e.key == SPFX_UI_KEY_LEFT) || (pad && ev->e.nav == SPFX_UI_NAV_LEFT) ? -1
+                                                                                                : 0;
+  if (!step) return;
+  state->next = neighbour(menus, count, i, step) + 1;
+  state->walking = 0;
+  s->dirty = true;
 }
 
 // One title of the bar, with its menu when that is open. `any` says that some menu of the bar was.
@@ -393,6 +440,7 @@ static uint32_t bar_item(spfx_ui *ui, ui_menu_bar *state, const spfx_ui_menu_ite
       .flags = SPFX_UI_CLICKABLE | SPFX_UI_FOCUSABLE | (item->disabled ? SPFX_UI_DISABLED : 0u),
       .style = SPFX_UI_STYLE_MENU_ITEM,
       .text_align = SPFX_UI_CENTER,
+      .tip = item->tip,
   };
   ui_node *n = ui_open(ui, &box, UI_W_MENU_ITEM, item->label);
   if (!n->id) {
@@ -402,6 +450,8 @@ static uint32_t bar_item(spfx_ui *ui, ui_menu_bar *state, const spfx_ui_menu_ite
   bool disabled = ui_declared_disabled(ui);
   uint64_t popup = ui_popup_id(ui, "menu");
   n->decl.keys = UI_KEYS_ACTIVATE | UI_KEYS_Y;
+  n->decl.reachable = says_why(item);
+  if (n->decl.reachable) walk_on(ui, state, menus, count, i, n, next);
   spfx_ui_signal signal = ui_signal_of(s, n);
   const ui_event *ev = disabled ? NULL : ui_event_of(ui, n);
   uint32_t chosen = 0;

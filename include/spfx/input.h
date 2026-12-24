@@ -199,7 +199,7 @@ typedef enum spfx_event_kind {
   SPFX_EVENT_PAD_UP,
   SPFX_EVENT_WINDOW_RESIZED,
   SPFX_EVENT_FOCUS_GAINED,
-  SPFX_EVENT_FOCUS_LOST,
+  SPFX_EVENT_FOCUS_LOST,     // comes before what was held is let go, so that a drag can be given up
   SPFX_EVENT_FILE_DROPPED,   // text is the file's path
   SPFX_EVENT_CLOSE_REQUESTED // The app quits unless the callback calls spfx_event_keep_open.
 } spfx_event_kind;

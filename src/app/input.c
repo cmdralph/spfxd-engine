@@ -182,8 +182,8 @@ void app_input_take(spfx_app *app, const app_event *e) {
     break;
   case SPFX_EVENT_FOCUS_LOST:
     tell_ui(app, e);
+    app_input_tell(app, event); // First, so that it can be told from letting go: a drag is given up.
     app_input_release_all(app);
-    app_input_tell(app, event);
     break;
   case SPFX_EVENT_CLOSE_REQUESTED: take_close(app, event); break;
   case SPFX_EVENT_WINDOW_RESIZED:

@@ -150,6 +150,7 @@ static ins_change *add_change(spfx_inspector *inspector, const spfx_world *world
   ins_change *change = BAS_NEW(inspector->allocator, ins_change);
   bas_arena_init(&change->memory, inspector->allocator, 1024);
   change->stable = spfx_stable_id(world, entity);
+  change->placed = ins_document_object(inspector, change->stable, &(spfx_at){0});
   change->entity = entity;
   change->entity_name = bas_arena_strdup(&change->memory, bas_str(spfx_entity_name(world, entity)));
   change->type_name = bas_arena_strdup(&change->memory, bas_str(type_name));
@@ -361,7 +362,9 @@ size_t spfx_tune_list(const spfx_inspector *inspector, spfx_tuned *out, size_t m
     const ins_change *change = inspector->changes.items[i];
     out[i] = (spfx_tuned){
         .entity = change->stable,
+        .made = change->stable.value ? (spfx_entity){0} : change->entity,
         .entity_name = change->entity_name,
+        .type_name = change->type_name,
         .property = change->property,
         .before = change->before,
         .now = change->now,

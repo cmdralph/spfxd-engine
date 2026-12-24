@@ -91,6 +91,12 @@ Each entry was tested or read in the pinned source on the date shown. Anything n
 * Clang's address sanitizer works with the static runtime and libraries that aren't sanitized, if the C++ code is
   compiled with `_DISABLE_STL_ANNOTATION` and the folder of `clang_rt.asan_dynamic-x86_64.dll` is on the path.
 
+## Watching folders on macOS (23 December 2026)
+
+* FSEvents hands over its paths and flags in memory that the kernel maps for them, not from malloc (`malloc_size` is 0,
+  and each batch of paths begins 0x14 bytes into a page). The thread sanitizer keeps what it knew about the address, so on rare occasions
+  it reports a race with whoever had it before. `watch_mac.c` copies both out without it.
+
 ## Everything else (22 December 2026)
 
 * HarfBuzz doesn't handle text direction or line breaking. SDL has no menu bar API. `stb_image` isn't safe for

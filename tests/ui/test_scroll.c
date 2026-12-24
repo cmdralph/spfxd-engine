@@ -248,6 +248,34 @@ TEST(a_glide_ends_by_itself) {
   ui_fixture_close(&s.f);
 }
 
+TEST(a_finger_beside_a_list_that_glided_leaves_it_alone) {
+  screen s;
+  open_nested(&s);
+  finger(&s, SPFX_UI_EVENT_POINTER_DOWN, 10, 80);
+  for (int i = 1; i <= 4; i++) {
+    finger(&s, SPFX_UI_EVENT_POINTER_MOVE, 10, 80 - 9 * (float)i);
+    ui_step(&s.f);
+  }
+  finger(&s, SPFX_UI_EVENT_POINTER_UP, 10, 44);
+  for (int i = 0; i < 300; i++) ui_step(&s.f);
+  double before = scrolled(&s, "outer");
+  CHECK(before > 40);
+  // Nothing of the interface is there: it is the game's.
+  CHECK(
+      !spfx_ui_feed(s.f.ui, s.f.surface,
+                    &(spfx_ui_event){.type = SPFX_UI_EVENT_POINTER_DOWN, .x = 110, .y = 130, .touch = true}));
+  ui_step(&s.f);
+  for (int i = 1; i <= 6; i++) {
+    finger(&s, SPFX_UI_EVENT_POINTER_MOVE, 110, 130 + 10 * (float)i);
+    ui_step(&s.f);
+  }
+  CHECK_NEAR(scrolled(&s, "outer"), before, 0.001);
+  finger(&s, SPFX_UI_EVENT_POINTER_UP, 110, 190);
+  ui_step(&s.f);
+  CHECK_NEAR(scrolled(&s, "outer"), before, 0.001);
+  ui_fixture_close(&s.f);
+}
+
 TEST(a_finger_on_a_slider_moves_the_slider) {
   screen s;
   open_nested(&s);

@@ -210,8 +210,9 @@ static bool report_value(spfx_store *store, spfx_at at, const char *key, const c
   return false;
 }
 
+// `copied`: a value that breaks its field's rule is kept, as reading keeps it.
 static bool set_checked(spfx_store *store, spfx_at at, doc_object *object, const char *asked,
-                        const char *value) {
+                        const char *value, bool copied) {
   doc_tree *tree = tree_at(store, at);
   doc_text key = {store->allocator}, text = {store->allocator};
   char why[DOC_WHY_SIZE] = "";
@@ -239,13 +240,17 @@ static bool set_checked(spfx_store *store, spfx_at at, doc_object *object, const
     goto out;
   }
   size_t column = key.len + 3;
-  if (value && !doc_value_canonical(known ? &rule : NULL, bas_str(value), column, tree->eol, &text, why)) {
+  bool broken =
+      value && !doc_value_canonical(known ? &rule : NULL, bas_str(value), column, tree->eol, &text, why);
+  char worse[DOC_WHY_SIZE];
+  if (broken &&
+      !(copied && known && doc_value_canonical(NULL, bas_str(value), column, tree->eol, &text, worse))) {
     report_value(store, at, key.ptr, why);
     goto out;
   }
   // Below a prefab the default of a field is whatever the prefab says, so here every value is written.
   bool overrides = doc_entry_find(object, "prefab") >= 0 || strncmp(key.ptr, "inside.", 7) == 0;
-  bool is_default = value && known && rule.default_value && !overrides &&
+  bool is_default = value && known && !broken && rule.default_value && !overrides &&
                     doc_same_value(&rule, text.ptr, rule.default_value);
   done = set_field(store, at, key.ptr, value ? text.ptr : NULL, is_default);
   bool row = strcmp(object->kind.ptr, "row") == 0;
@@ -264,7 +269,12 @@ out:
 
 bool spfx_doc_set(spfx_store *store, spfx_at at, const char *key, const char *value) {
   doc_object *object = enter(store, at, value ? "Set" : "Reset", key);
-  return object && leave(store, set_checked(store, at, object, key, value));
+  return object && leave(store, set_checked(store, at, object, key, value, false));
+}
+
+bool spfx_doc_copy_value(spfx_store *store, spfx_at at, const char *key, const char *value) {
+  doc_object *object = enter(store, at, value ? "Set" : "Reset", key);
+  return object && leave(store, set_checked(store, at, object, key, value, true));
 }
 
 static bool set_text(spfx_store *store, spfx_at at, const char *key, doc_text *value) {

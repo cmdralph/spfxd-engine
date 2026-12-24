@@ -168,11 +168,22 @@ static char *find_user_dir(spfx_project *project, const char *given) {
   return NULL;
 }
 
-// Reads the ID in project.toml. False, with a diagnostic, if the folder is no project.
+bool prj_project_id(const prj_identity *found, spfx_id *out) {
+  if (!found->type || strcmp(found->type, "project") != 0) return false;
+  *out = found->id.value ? found->id : spfx_id_derive_name((spfx_id){0}, PRJ_FILE);
+  return true;
+}
+
+// Notes which folder this is and reads the ID in project.toml. False, with a diagnostic, if the folder is no
+// project.
 static bool read_project_id(spfx_project *project) {
   tls_os_data text;
-  tls_os_status status = project->os.read_file(project->os.user, project->root, PRJ_FILE, PRJ_MAX_TEXT,
-                                               project->allocator, &text);
+  tls_os_info info;
+  tls_os_status status = project->os.info(project->os.user, project->root, "", &info);
+  project->device = info.device, project->number = info.file;
+  if (status == TLS_OS_OK)
+    status = project->os.read_file(project->os.user, project->root, PRJ_FILE, PRJ_MAX_TEXT,
+                                   project->allocator, &text);
   if (status != TLS_OS_OK) {
     bas_report(project->diag,
                (spfx_diag){.severity = SPFX_ERROR,
@@ -184,7 +195,7 @@ static bool read_project_id(spfx_project *project) {
   }
   prj_identity found = prj_identify(project, PRJ_FILE, text.bytes, text.size);
   tls_os_data_free(project->allocator, &text);
-  if (!found.type || strcmp(found.type, "project") != 0) {
+  if (!prj_project_id(&found, &project->id)) {
     bas_report(project->diag,
                (spfx_diag){.severity = SPFX_ERROR,
                            .code = "project.not-a-project",
@@ -194,7 +205,6 @@ static bool read_project_id(spfx_project *project) {
                "project.toml in \"%s\" doesn't describe a project.", project->root);
     return false;
   }
-  project->id = found.id.value ? found.id : spfx_id_derive_name((spfx_id){0}, PRJ_FILE);
   return true;
 }
 
@@ -247,6 +257,11 @@ spfx_project *prj_open_on(const spfx_project_desc *desc, const tls_os *os) {
     project->events_first = project->events.count = 0; // Whoever opens a project expects its files.
     ok = prj_load(project, project->id);
   }
+  if (ok && desc->keep_unsaved) {
+    project->keeping = true;
+    prj_draft_restore(project);
+    project->events_first = project->events.count = 0; // Part of opening, and said as diagnostics.
+  }
   if (ok) return project;
   spfx_project_close(project);
   return NULL;
@@ -260,6 +275,7 @@ spfx_project *prj_open(const spfx_project_desc *desc) {
 void spfx_project_close(spfx_project *project) {
   if (!project) return;
   spfx_allocator a = project->allocator;
+  prj_draft_keep(project, PRJ_KEEP_AT_CLOSE);
   if (project->scanned) prj_index_write(project);
   if (project->cook) cok_stop(project->cook);
   plt_jobs_destroy(project->jobs);

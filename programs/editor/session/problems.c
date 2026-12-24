@@ -37,12 +37,12 @@ static void drop(ses_session *ses, size_t i) {
   memmove(&ses->problems.items[i], &ses->problems.items[i + 1],
           (ses->problems.count - i - 1) * sizeof(ses_known));
   ses->problems.count--;
-  ses->outline++;
+  ses_changed(ses, false, true);
 }
 
 static void replace(ses_session *ses, char **at, const char *text) {
   if (*at && text && !strcmp(*at, text)) return;
-  char *copy = ses_copy(ses->allocator, text);
+  char *copy = ses_dup(ses->allocator, text);
   ses_copy_free(ses->allocator, *at);
   *at = copy;
 }
@@ -86,6 +86,7 @@ static const char *field_of(ses_session *ses, const spfx_diag *d) {
     return quoted(ses, text, "know: \"");
   if (is(d->code, "import.scene-name")) return "name";
   if (is(d->code, "import.scene-tag")) return "tags";
+  if (is(d->code, "import.scene-active")) return "active";
   if (is(d->code, "import.scene-script")) return quoted(ses, text, "has \""); // The slot, if it names one.
   return NULL;
 }
@@ -94,6 +95,7 @@ static const char *field_of(ses_session *ses, const spfx_diag *d) {
 static uint64_t key_of(const ses_known *p) {
   uint64_t key = mix(0xcbf29ce484222325u, &p->origin, sizeof(p->origin));
   key = mix(key, &p->severity, sizeof(p->severity));
+  key = mix(key, &p->earlier, sizeof(p->earlier));
   key = mix(key, &p->file, sizeof(p->file));
   key = mix(key, &p->object, sizeof(p->object));
   key = mix_text(mix_text(key, p->code), p->path);
@@ -143,7 +145,9 @@ static bool said_by_field(ses_session *ses, const char *code, spfx_id file, spfx
 // A bad value is noticed twice: when the document is read, which knows the line, and when it is made into a
 // scene.
 static bool said_with_line(const ses_session *ses, const spfx_diag *d, const char *field) {
-  if (!field || (!is(d->code, "import.scene-value") && !is(d->code, "import.scene-tag"))) return false;
+  if (!field || (!is(d->code, "import.scene-value") && !is(d->code, "import.scene-tag") &&
+                 !is(d->code, "import.scene-active")))
+    return false;
   for (size_t i = 0; i < ses->problems.count; i++) {
     const ses_known *p = &ses->problems.items[i];
     if (p->file.value == d->asset.value && p->object.value == d->object.value &&
@@ -182,8 +186,10 @@ void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *d) {
   while (i < ses->problems.count && ses->problems.items[i].key != key) i++;
   int more = origin == SES_FROM_GAME && !printed ? repeats_of(d) : 0;
   if (more > 0) { // About something the person may have cleared away since.
-    if (i < ses->problems.count)
+    if (i < ses->problems.count) {
       ses->problems.items[i].count += more < INT32_MAX - ses->problems.items[i].count ? more : 0;
+      ses_changed(ses, false, false);
+    }
     return;
   }
   if (i == ses->problems.count) {
@@ -195,12 +201,13 @@ void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *d) {
     }
     SES_PUSH(ses->allocator, &ses->problems,
              (ses_known){.key = key, .origin = origin, .severity = d->severity});
-    ses->outline++;
   }
+  ses_changed(ses, false, true);
   ses_known *p = &ses->problems.items[i];
   // The project says the same thing again each time it looks. Only in a game does it happen again.
   p->count = origin == SES_FROM_GAME ? p->count + (p->count < INT32_MAX) : 1;
-  p->time = origin == SES_FROM_GAME && ses->app ? spfx_time(ses->app) - ses->game.started : 0;
+  // While a game is starting, `started` is still that of the last one.
+  p->time = origin == SES_FROM_GAME && ses_running(ses) ? spfx_time(ses->app) - ses->game.started : 0;
   if (!(p->time > 0)) p->time = 0;
   p->seen = ses->events;
   p->line = d->line;
@@ -215,8 +222,10 @@ void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *d) {
   if (origin != SES_FROM_GAME) return;
   if (p->scene.value != ses->scene.value) p->item = (ses_item){0};
   p->scene = ses->scene;
-  if (d->entity.id && ses_running(ses))
-    p->item = ses_item_of(ses, d->entity);
+  // Its first ticks may run before the session has noticed that it started.
+  const spfx_world *game = ses_game_world(ses);
+  if (d->entity.id && game)
+    p->item = ses_item_in(ses, game, d->entity);
   else if (d->object.value && d->asset.value == ses->scene.value)
     p->item = (ses_item){.id = d->object};
 }
@@ -225,6 +234,19 @@ void ses_problem_add(ses_session *ses, ses_origin origin, const spfx_diag *d) {
 static ses_item thing_of(const ses_session *ses, const ses_known *p) {
   if (p->origin == SES_FROM_GAME) return p->scene.value == ses->scene.value ? p->item : (ses_item){0};
   return (ses_item){.id = p->file.value == ses->scene.value ? p->object : (spfx_id){0}};
+}
+
+uint64_t ses_problems_mark(const ses_session *ses) {
+  uint64_t mark = 0;
+  for (size_t i = 0; i < ses->problems.count; i++) {
+    const ses_known *p = &ses->problems.items[i];
+    if (p->severity == SPFX_NOTE) continue;
+    ses_item item = thing_of(ses, p);
+    uint64_t thing = item.id.value ? item.id.value : item.entity.id;
+    // Added up, so that the order they are listed in makes no difference.
+    if (thing) mark += (thing ^ (thing >> 29)) * 0xbf58476d1ce4e5b9u | 1;
+  }
+  return mark;
 }
 
 void ses_say(ses_session *ses, spfx_severity severity, const char *code, const char *hint, const char *format,
@@ -236,6 +258,16 @@ void ses_say(ses_session *ses, spfx_severity severity, const char *code, const c
   va_end(args);
   ses_problem_add(ses, SES_FROM_PROJECT,
                   &(spfx_diag){.severity = severity, .code = code, .message = message, .hint = hint});
+}
+
+// The graphics and the text say once what this computer can't do, and that stays as true in the next play.
+static bool about_computer(const ses_known *p) {
+  return p->severity == SPFX_NOTE && p->code &&
+         (!strcmp(p->code, "gfx.software-driver") || !strcmp(p->code, "text.no-system-fonts"));
+}
+
+static bool is_printed(const ses_known *p) {
+  return p->severity == SPFX_NOTE && p->code && !strcmp(p->code, "script.print");
 }
 
 // An error is followed by one note, with its code, for each place it was called from. Nobody printed those.
@@ -258,9 +290,36 @@ spfx_diag_sink ses_diag(ses_session *ses) {
   return (spfx_diag_sink){game_diag, ses};
 }
 
-void ses_problems_clear(ses_session *ses, ses_origin origin) {
-  for (size_t i = ses->problems.count; i-- > 0;)
-    if (ses->problems.items[i].origin == origin) drop(ses, i);
+void ses_problems_new_play(ses_session *ses) {
+  for (size_t i = ses->problems.count; i-- > 0;) {
+    ses_known *p = &ses->problems.items[i];
+    if (p->origin != SES_FROM_GAME || about_computer(p)) continue;
+    if (!is_printed(p) || p->earlier) {
+      drop(ses, i);
+      continue;
+    }
+    p->earlier = true;
+    p->key = key_of(p); // The new play may print the same, which is another line.
+  }
+}
+
+static bool clears(const ses_known *p) {
+  return p->severity == SPFX_NOTE && !about_computer(p);
+}
+
+bool ses_can_clear_notes(const ses_session *ses) {
+  for (size_t i = 0; i < ses->problems.count; i++)
+    if (clears(&ses->problems.items[i])) return true;
+  return false;
+}
+
+bool ses_clear_notes(ses_session *ses) {
+  size_t before = ses->problems.count;
+  for (size_t i = before; i-- > 0;)
+    if (clears(&ses->problems.items[i])) drop(ses, i);
+  if (ses->problems.count == before) return false;
+  ses_changed(ses, false, true);
+  return true;
 }
 
 static bool starts(const char *text, const char *with) {
@@ -348,10 +407,34 @@ void ses_problems_forget_cooked(ses_session *ses, spfx_id file) {
   }
 }
 
-void ses_problems_forget_code(ses_session *ses, const char *code) {
+bool ses_problems_forget_code(ses_session *ses, const char *code) {
+  bool found = false;
   for (size_t i = ses->problems.count; i-- > 0;) {
     const ses_known *p = &ses->problems.items[i];
-    if (p->origin == SES_FROM_PROJECT && p->code && !strcmp(p->code, code)) drop(ses, i);
+    if (p->origin != SES_FROM_PROJECT || !is(p->code, code)) continue;
+    drop(ses, i);
+    found = true;
+  }
+  return found;
+}
+
+void ses_problems_forget_save(ses_session *ses) {
+  for (size_t i = ses->problems.count; i-- > 0;) {
+    const ses_known *p = &ses->problems.items[i];
+    // What a save that was cut off has lost stays lost.
+    if (p->origin == SES_FROM_PROJECT && p->severity == SPFX_ERROR && starts(p->code, "save.") &&
+        !is(p->code, "save.lost"))
+      drop(ses, i);
+  }
+}
+
+void ses_problems_forget_dropped(ses_session *ses, spfx_id file) {
+  for (size_t i = ses->problems.count; i-- > 0;) {
+    const ses_known *p = &ses->problems.items[i];
+    if (p->origin == SES_FROM_PROJECT && p->file.value == file.value &&
+        (is(p->code, "document.conflict") || is(p->code, "project.kept-changes") ||
+         is(p->code, "project.kept-changes-back")))
+      drop(ses, i);
   }
 }
 
@@ -412,7 +495,7 @@ void ses_problems_locate(ses_session *ses) {
 // Those of a scene that was still being opened didn't have their fields yet.
 void ses_problems_place(ses_session *ses) {
   ses_problems_locate(ses);
-  ses->outline++;
+  ses_changed(ses, false, true);
 }
 
 void ses_problems_refresh(ses_session *ses) {
@@ -515,9 +598,9 @@ static void find_field(ses_session *ses, ses_known *p, spfx_at at) {
     best = field->name;
   }
   if (!best) return;
-  p->fix = ses_copy(ses->allocator, ses_text(ses->frame, "Rename to %s", best));
-  p->fix_key = ses_copy(ses->allocator, key);
-  p->fix_name = ses_copy(ses->allocator, ses_text(ses->frame, "%s.%s", component, best));
+  p->fix = ses_dup(ses->allocator, ses_text(ses->frame, "Rename to %s", best));
+  p->fix_key = ses_dup(ses->allocator, key);
+  p->fix_name = ses_dup(ses->allocator, ses_text(ses->frame, "%s.%s", component, best));
 }
 
 // Only what the problem's own field can be repaired with.
@@ -537,15 +620,21 @@ static void find_fix(ses_session *ses, ses_known *p) {
     return;
   const char *path = strchr(text, ' ');
   if (!path || !closest_file(ses, path + 1, &info)) return;
-  p->fix = ses_copy(ses->allocator, ses_text(ses->frame, "Use %s", file_name(info.path)));
-  p->fix_key = ses_copy(ses->allocator, p->field);
+  p->fix = ses_dup(ses->allocator, ses_text(ses->frame, "Use %s", file_name(info.path)));
+  p->fix_key = ses_dup(ses->allocator, p->field);
   p->fix_asset = info.id;
+}
+
+// Undo is for the open scene, so only what can be taken back there is repaired.
+static bool repairable(const ses_session *ses, const ses_known *p) {
+  return p->file.value == ses->scene.value;
 }
 
 bool ses_fix_problem(ses_session *ses, size_t index) {
   if (index >= ses->problems.count || !ses_can_edit(ses)) return false;
   if (index >= ses->problems.count) return false; // Finishing a change may have solved some.
   ses_known *p = &ses->problems.items[index];
+  if (!repairable(ses, p)) return false;
   if (!p->fix_known) find_fix(ses, p);
   spfx_asset_info info;
   if (!p->fix) return false;
@@ -560,8 +649,9 @@ bool ses_fix_problem(ses_session *ses, size_t index) {
   if (name && !value) return false;
   if (value) value = ses_text(ses->frame, "%s", value);
   if (!spfx_doc_begin(ses->store, ses_text(ses->frame, "%s", p->fix))) return false;
-  bool good = name ? spfx_doc_set(ses->store, at, name, value) && spfx_doc_set(ses->store, at, key, NULL)
-                   : spfx_doc_set_ref(ses->store, at, key, &ref, info.path);
+  bool good =
+      name ? spfx_doc_copy_value(ses->store, at, name, value) && spfx_doc_set(ses->store, at, key, NULL)
+           : spfx_doc_set_ref(ses->store, at, key, &ref, info.path);
   if (!good) {
     spfx_doc_cancel(ses->store);
     return false;
@@ -588,25 +678,41 @@ static const char *where_of(ses_session *ses, const ses_known *p) {
                  : ses_text(ses->frame, "%s", file_name(path));
 }
 
+typedef enum way { NOWHERE = 0, TO_THING, TO_FILE, TO_SCENE } way;
+
+static way way_to(const ses_session *ses, const ses_known *p) {
+  spfx_asset_info info;
+  bool file = p->file.value && spfx_project_asset(ses->project, p->file, &info) && !info.missing;
+  if (file && (!strcmp(info.type, "script") || !strcmp(info.type, "sheet"))) return TO_FILE;
+  if (ses_entity(ses, thing_of(ses, p)).id) return TO_THING;
+  bool scene = file && !strcmp(info.type, "scene") && p->file.value != ses->scene.value;
+  return scene && !ses_playing(ses) ? TO_SCENE : NOWHERE;
+}
+
 size_t ses_problems(const ses_session *shared, ses_problem *out, size_t max) {
   ses_session *ses = (ses_session *)shared; // Looks for a fix the first time a problem is shown.
   for (size_t i = 0; i < ses->problems.count && i < max; i++) {
     ses_known *p = &ses->problems.items[i];
-    if (!p->fix_known) find_fix(ses, p);
+    bool fixes = repairable(ses, p);
+    if (fixes && !p->fix_known) find_fix(ses, p);
     ses_item item = thing_of(ses, p);
     item.entity = ses_entity(ses, item);
     ses_wording said = ses_problem_wording(ses, p);
-    out[i] = (ses_problem){.key = p->key,
-                           .severity = p->severity,
-                           .time = p->time,
-                           .what = ses_text(ses->frame, "%s", said.what),
-                           .where = where_of(ses, p),
-                           .hint = said.hint ? ses_text(ses->frame, "%s", said.hint) : NULL,
-                           .fix = p->fix && !ses_playing(ses) ? ses_text(ses->frame, "%s", p->fix) : NULL,
-                           .count = p->count,
-                           .item = item.entity.id ? item : (ses_item){0},
-                           .file = p->file,
-                           .line = p->line};
+    out[i] =
+        (ses_problem){.key = p->key,
+                      .severity = p->severity,
+                      .printed = is_printed(p),
+                      .earlier = p->earlier,
+                      .time = p->time,
+                      .what = ses_text(ses->frame, "%s", said.what),
+                      .where = where_of(ses, p),
+                      .hint = said.hint ? ses_text(ses->frame, "%s", said.hint) : NULL,
+                      .fix = p->fix && fixes && !ses_playing(ses) ? ses_text(ses->frame, "%s", p->fix) : NULL,
+                      .goes = way_to(ses, p) != NOWHERE,
+                      .count = p->count,
+                      .item = item.entity.id ? item : (ses_item){0},
+                      .file = p->file,
+                      .line = p->line};
   }
   return ses->problems.count;
 }
@@ -614,12 +720,14 @@ size_t ses_problems(const ses_session *shared, ses_problem *out, size_t max) {
 bool ses_go_to_problem(ses_session *ses, size_t index) {
   if (index >= ses->problems.count) return false;
   ses_known p = ses->problems.items[index]; // Selecting may finish a change, and that may solve problems.
+  way to = way_to(ses, &p);
+  if (to == NOWHERE || (to == TO_SCENE && !ses_open_scene(ses, p.file))) return false;
+  ses_item item = to == TO_SCENE ? (ses_item){.id = p.object} : thing_of(ses, &p);
+  bool there = ses_entity(ses, item).id != 0;
+  if (there) ses_select_item(ses, item, SES_SELECT_ONLY);
+  if (there && to == TO_SCENE) ses->view.seeking = true;
   spfx_asset_info info;
-  ses_item item = thing_of(ses, &p);
-  bool went = ses_entity(ses, item).id != 0;
-  if (went) ses_select_item(ses, item, SES_SELECT_ONLY);
-  if (!p.file.value || !spfx_project_asset(ses->project, p.file, &info) || info.missing) return went;
-  if (!strcmp(info.type, "sheet")) return true;
-  if (!strcmp(info.type, "script")) return ses_open_outside(ses, p.file, p.line) || went;
-  return went;
+  if (to != TO_FILE || !spfx_project_asset(ses->project, p.file, &info) || strcmp(info.type, "script"))
+    return true;
+  return ses_open_outside(ses, p.file, p.line) || there;
 }

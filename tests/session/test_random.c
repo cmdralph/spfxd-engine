@@ -40,7 +40,7 @@ static ses_pointer some_pointer(uint64_t *seed) {
 
 static void change_property(rig *r, uint64_t *seed) {
   static const char *const keys[] = {"transform.position", "transform.rotation", "transform.scale",
-                                     "sprite.offset",      "light.color"};
+                                     "sprite.offset", "light.color"};
   spfx_property p;
   if (!property_of(r, keys[next(seed, 5)], &p)) return;
   float v[4];
@@ -51,7 +51,8 @@ static void change_property(rig *r, uint64_t *seed) {
   else if (how == 1)
     ses_property_set(r->ses, &p, NULL, SES_EDIT_CANCEL);
   else
-    ses_property_set(r->ses, &p, v, how < 5 ? SES_EDIT_LIVE : SES_EDIT_DONE);
+    ses_property_set_parts(r->ses, &p, v, next(seed, 2) ? SES_WHOLE : next(seed, 16),
+                           how < 5 ? SES_EDIT_LIVE : SES_EDIT_DONE);
 }
 
 static void do_something(rig *r, uint64_t *seed, ses_pointer *held) {
@@ -70,7 +71,9 @@ static void do_something(rig *r, uint64_t *seed, ses_pointer *held) {
     break;
   case 1: ses_rename(ses, one, names[next(seed, 4)]); break;
   case 2:
-  case 3: ses_move_item(ses, one, two, next(seed, 2) ? (ses_item){0} : (ses_item){.id = SPFX_DOC_FIRST}); break;
+  case 3:
+    ses_move_item(ses, one, two, next(seed, 2) ? (ses_item){0} : (ses_item){.id = SPFX_DOC_FIRST});
+    break;
   case 4: ses_move_item(ses, one, (ses_item){0}, two); break;
   case 5:
     if (next(seed, 3) == 0) ses_delete_selection(ses);

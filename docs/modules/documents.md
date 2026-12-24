@@ -89,6 +89,10 @@ script.player.jump_height = 2.25
 3. Anything with identity (a sheet row, an animation, an input action) is an object. An array holds only
    plain values and is set as a whole. There are no `[[arrays of tables]]`.
 4. Reserved keys: `name`, `parent`, `prefab`, `inside`, `removed`, and `spfx`, `id` in the head.
+   A scene's entity may also say `active = false`: it and everything below it is switched off, so it is not
+   drawn and its scripts do not run. The key is a bool, true when left out, and written only when false. Below
+   a switched-off entity a child keeps its own value. Anything that is not a bool is reported and counts as
+   true.
 5. The comment after a header is the object's name (for a sheet row, its `on` or `op`) and belongs to the
    engine: it makes a diff or a conflict readable. People's comments go on their own lines.
 6. Data too big for one value (tile maps) is split into child objects, because one array holds at most
@@ -351,9 +355,160 @@ an ordinary, undoable step.
 
 ## 10. Journal and recovery
 
-In the user folder, never in the project (a downloaded project must not be able to plant one), named by
-project ID and a hash of the root path. A journal whose root folder no longer exists is offered to a project
-with the same ID, naming the old path. One process holds it under an OS file lock. A second process runs
+**Built so far:** closing. With `keep_unsaved`, `spfx_project_close` writes each unsaved document, with the text its
+edits were made to, into one list in the user folder (`tools/project/draft*.c`). The next open puts them back, still
+unsaved and merged with what changed on disk meanwhile as in section 9, but without undo history. A program that is
+killed still loses what wasn't saved. The journal below closes that gap in Phase 5 and then replaces the list.
+
+**No list is passed over or removed unless** a list of this folder names it as dealt with, it belongs to another
+folder that is there, or it is dealt with now: its edits put back, or copied to `.spfx/backup` with a message, and what
+it has to say said.
+
+**One window has the claim.** It holds a file lock in the user folder, named after the project ID and the numbers of
+the project's folder and of its disk. So it stays the same when the folder is renamed, and copies at the tops of two
+disks, which usually have one folder number, don't block each other. The system drops it if the program dies. Only this
+window reads and writes the folder's lists. Two windows can each have a claim if the ID or the disk's number changes
+while the project is open, and on two computers that share the user folder, because each gives a network disk its own
+number. By the rule above nothing is lost then: of two lists with one turn the newer one counts, and the other is copied
+with a message.
+
+* The claim is tried at the open, about once a second while the project is open, and at the close. It counts only if
+  every list that may be this folder's could be read, and the folder it was written for looked at.
+* With it the window takes over what is kept. If a document was edited here meanwhile, saved or not, the kept item is
+  the older version and is copied to `.spfx/backup`, unless it was made from just the text that was saved here and the
+  file had not said the same before. Otherwise it is put back.
+* A window without the claim says so once and doesn't show the other's unsaved edits. It is a warning, so that every
+  arrangement of the editor shows it, and the editor takes it back when the window gets the claim
+  (`spfx_project_keeps_unsaved`). What is unsaved there goes to `.spfx/backup` if it can't have the claim at its close
+  either, or, if it can't be copied, into a list *apart*, which the next claim reads after the main one.
+* A window whose folder has left its place can copy nothing into it, so all it has goes into a list apart, and nothing
+  is said, because nothing is lost. It gets no claim before the folder is back, because nothing could be put back, except
+  at its close, when all goes into a list anyway. If another disk is at that place it gets none then either, because it
+  can't tell whose the lists are that were written there since.
+
+**Each list says everything.** It is a new file with a turn one higher in its name than any list with this folder
+number, whoever's that is, and with a number of its own. It names every list that was dealt with, and only then this
+folder's older ones are removed. So one that can't be removed does no harm. When nothing is unsaved, all of the
+folder's go; if any list must still be named, one without edits does it, and if that can't be written, a message names
+the file. Names of lists that are gone are dropped at the next claim. Before a save the present state is written, so
+that a crash can't bring back older edits. If the save is refused for some files, it is written again before the new
+versions that wait beside them go, also if there was no list, since a crash right then would lose them. What a crash
+leaves of a file being written goes after a day.
+
+Nothing in the list goes missing without a word:
+
+| What is in the way | What happens |
+|---|---|
+| the file is gone | the document is there with its edits, which are merged if the file comes back |
+| a picture whose settings were edited is gone, another document has the file's place, or the file can't be read right now | the edits wait in the list, which is said once, and come back as soon as the file does. If the document was edited here first, they are the older version |
+| the file is damaged, or a new document's place is taken | a copy goes to `.spfx/backup`, with a message; if that can't be written, the edits stay in the list and every open tries again |
+| an older version can't be copied | it stays in the list, marked so that it is never put into a document |
+| a kept edit and a saved file changed the same thing | the edit is shown, which every open says until it is saved, and the save copies the file's version |
+| a list is damaged | it is copied to `.spfx/backup`, or else stays |
+| the project's folder was renamed or its disk is gone while the project is open | the list is written all the same, but nothing into the folder or another one in its place |
+| the user folder can't be written | copies go to `.spfx/backup` |
+
+What is said while closing comes too late to be read, so the list holds it as well and the next claim says it. If it
+comes from another folder's list, it names that folder, because copies it speaks of are there. If the user folder can't
+be written, or the claim can't be had for another reason than a second window, an empty file in the
+project, `.spfx/unkept-<folder number>`, makes the next open say in fixed words that something could not be kept. It holds no text, because whoever made the project could have written it,
+and the number keeps one from a download quiet.
+
+**Whose list it is.** It is named `<project ID>-<folder number>-<turn>-<own number>.draft`. One apart has the turn 0
+and ends in `.apart`. All with this project's ID or this folder's number are looked at in one round. The top folders of
+two disks usually have the same folder number, so the path that stands in the list decides (`draft_find.c`):
+
+| Folder number and ID | What is at that path | The list |
+|---|---|---|
+| both this folder's | this folder; or nothing, on this disk | is this folder's, which may have been renamed |
+| both this folder's | a folder with another number on this disk, whose `project.toml` has this project's ID | is borrowed: that folder may be the project, replaced by a copy, and this one another copy that got the free number. It stays this folder's if the path is the one where this window opened the project: then the folder was replaced under it |
+| both this folder's | any other folder with another number on this disk | is this folder's, which was renamed before that one took its place |
+| both this folder's | nothing, and the disk above isn't this one; or a folder with another number on another disk | is borrowed: the disk may have another name now, or be away |
+| both this folder's | on another disk, a folder with the same number | goes by the `project.toml` there, see below |
+| only the number is this folder's | this folder | is this folder's, whose ID has changed |
+| only the ID is this project's | this folder | is borrowed: this folder took the place of that one |
+| only one of both | nothing | is borrowed |
+| only one of both | another folder | goes by the `project.toml` there |
+| any | something that can't be looked at right now | can't be told |
+
+| The `project.toml` in that other folder | The list |
+|---|---|
+| has the ID in the list's name | is that folder's, and left to it without a word |
+| isn't there, or has another ID | is borrowed: the project was moved out of it, or another disk is there now |
+| is damaged or can't be read | is that folder's if the folder has the number in the list's name. Otherwise it can't be told |
+
+If only the number fits, one of the list's documents must be here too. Otherwise the list is another project's: it
+never counts and is never removed, but its turn and what it names still do. If it was written for the folder that is
+open, a message says that edits of another project lie there. If a list can't be told and both fit, there is no claim
+yet. If only one fits, a message names the file, and it stays.
+
+Of this folder's own lists that nothing names, the one with the highest turn is put back, of two with one turn the newer
+one, and what lies apart after it. Borrowed edits are put back, with a message that names their folder, if this folder
+has none of its own that come first. Of several folders it is the one that has the newest list with edits. All others are
+the older versions, which are copied with a message. A borrowed list is never changed or removed, because its folder may
+come back; this folder then keeps a list that names it, even one without edits.
+
+| This folder's own lists that nothing names | Borrowed edits |
+|---|---|
+| a main one with edits | are only copied |
+| a main one without edits or a damaged one | are put back |
+| only one apart, newer than they are | are only copied |
+| only one apart, older than they are | are put back, and after them what lies apart |
+
+What is said of a borrowed list, or of the folder that had dealt with one, is said once an item of the list was put back
+or copied. If the file says the same already, there is nothing to say.
+
+**What a name means** depends on whose list it stands in:
+
+| The name stands in | This folder's own list | Any other list |
+|---|---|---|
+| one written for this folder | is dealt with | is dealt with |
+| one of another folder that was at this path before | is only copied, with a message | is dealt with |
+| one of the same folder as the named list | (the first row) | is dealt with |
+| one of any other folder that is away | is put back, with a message that names that folder | is only copied, with a message |
+| one of a folder that is there | is put back as if nothing named it | as if nothing named it |
+
+In the fourth row there is one more case: if that folder's edits are put back here, this folder's own list that they
+were made on top of is only copied, with a message.
+
+The second row is for a folder that replaced another one and got back the number of the first, as is usual on Linux. The
+fourth is for a project that was on a stick for a while, or on a disk that had another name. The stick may as well have
+held a copy, so nothing is passed over without a word: edits of other folders with which it had dealt are copied. This
+folder's own come back even if they were saved over or taken back there, and the message says that they had been dealt
+with.
+
+When a list of this folder goes, the next one takes over all the names in it, also of lists that aren't looked at under
+the project's present ID. So they still count if the project gets its earlier ID again.
+
+Limits:
+
+* On a file system that numbers its folders anew at each mount, one small list stays for each mount. If the disk gets
+  another number each time, so does an empty lock file for each crash under another number.
+* A renamed folder whose old place a copy of the project took borrows its own edits, so a message names the old folder,
+  and that list stays.
+* Borrowed edits that wait for their file come back without the message that names their folder.
+* If the project's folder is replaced for good under two open windows and the first one closes, the second still says that
+  another window looks after its unsaved changes. They are kept all the same, and come back at the next open.
+* A list with only one of ID and number that can't be read or judged is named in a message at every open and left alone.
+* A list with this folder's number, but another ID and none of this project's documents, is taken for another
+  project's, because the top folders of all disks have the same number. If it holds edits and was written at this path,
+  every open says so until the file is deleted. Otherwise it is passed over without a word.
+* Two copies of a project on two disks that are mounted at one path in turn, with the same folder number, can't be told
+  apart. Each takes the other's lists for its own.
+* If a save is refused in a window without the claim, or the list can't be written then, what is unsaved in it is nowhere
+  else until it closes, so a crash right then loses it.
+* A folder that gets another number and another ID at once is not known again.
+* All projects without an ID have the same one here. So such a project borrows only lists with its folder's number and
+  those that were written at this same path, and names the others in a message. Another project without an ID that takes
+  its place therefore gets the first one's edits, with a message.
+* If a folder at the same path gets back the number of one that was there earlier, edits of that one which were dealt
+  with in between are copied and named in a message once more, also if they had been taken back.
+* A list names at most 1,024 others. More are dealt with again.
+* If neither the user folder nor the project's folder can be written, unsaved edits are lost at the close, which says so.
+
+**The journal (planned)** lies in the user folder, never in the project (a downloaded project must not be able to
+plant one), named by project ID and a hash of the root path. A journal whose root folder no longer exists is offered to
+a project with the same ID, naming the old path. One process holds it under an OS file lock. A second process runs
 without it: `spfx` commands still edit (their saves are outside changes to the first) and a second editor
 window stays read-only.
 
@@ -442,7 +597,8 @@ overrides when the entity came from a prefab.
   listed as inexact. Computed paths cannot be found, and the docs say so.
 * **Copy** is `spfx = "clip 1"` text, so it pastes into a chat, a bug report or
   another project. Paste gives new IDs, remaps references among the copies, matches unknown assets by hint
-  and reports the rest.
+  and reports the rest. A value the engine can't use is copied as it stands (`spfx_doc_copy_value`), so that
+  a copy never loses what its original still has.
 * **Check** reports damaged files, missing references, repeated IDs, orphaned overrides and cycles, each
   with the file, object, line and a fix, and warns about settings of the project and its input actions that nothing reads. Export
   refuses while it finds errors. A named command doesn't repeat what was said since the one before it, such as while the project was opened. What a
@@ -502,7 +658,7 @@ a zip that records the mark comes with the phase that exports for all systems.
 | journal cannot be written | the step is rolled back with a message; the user may continue without one |
 | program writes a file between the last hash check and the rename | overwritten: the one known gap |
 | file seen half written | does not parse or lacks its head: last good version stays, read again |
-| Windows refuses a rename while a file is open | retried, then reported; the document stays unsaved |
+| Windows refuses a rename while a file is open | retried, then reported; the document stays unsaved. In a save of several files a program without `keep_unsaved` leaves the new version beside the file, and the next open or save puts it in place. With it no version of an unsaved edit waits, because the edit is kept anyway and may be taken back; a file that only gets its ID written still leaves its version there |
 | cloud-synced or network folder | handled as outside changes; atomic rename not guaranteed there |
 | beginner copies a block in a text editor | the copy gets an ID, with a notice |
 | beginner renames art in Finder | paired by hash; references unchanged |
@@ -577,4 +733,4 @@ The sheet file layout is fixed here (`row`, `if`, `do`, `variable` blocks, order
 * inotify and ReadDirectoryChangesW details; non-NFC file names moving between macOS and Linux.
 * Git's handling of common lines in conflicts; the Godot and Unity comparison.
 * The schema, world, script and graphics interfaces are assumed, not yet written.
-* The project format and the merge driver (it changes git's configuration) need the owner's approval.
+* The project format and the merge driver (it changes git's configuration) need approval.

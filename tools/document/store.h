@@ -159,6 +159,8 @@ doc_file *doc_file_find(const spfx_store *store, spfx_id doc);
 // The file, if it may be edited now. NULL, with a diagnostic, if not.
 doc_file *doc_file_editable(spfx_store *store, spfx_id doc);
 void doc_file_set_saved(spfx_store *store, doc_file *file, const void *text, size_t size);
+// Makes it like a new document: unsaved, whatever its text is, even none.
+void doc_file_set_never_saved(spfx_store *store, doc_file *file);
 // The revision of an open document; zero if it isn't open. The same number means the same document with the
 // same text and saved text.
 uint64_t doc_store_revision(const spfx_store *store, spfx_id doc);

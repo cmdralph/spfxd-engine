@@ -15,9 +15,12 @@ typedef struct desk {
   spfx_app *app;
   spfx_vec2 pointer;
   uint8_t mods;
-  int scale, width, height;
-  int updates; // Since it was opened. Only every tenth is drawn, and what a test looks at.
+  float scale;
+  int width, height;
+  int updates; // Since it was opened. Only a few are drawn, and what a test looks at.
   bool uncooked;
+  bool early;
+  look_kept kept; // What the editor remembers from the last time.
   spfx_graphics graphics;
 } desk;
 
@@ -28,12 +31,21 @@ bool desk_open_on(desk *d, const char *name, look_way way, look_shade shade, int
                   spfx_graphics graphics);
 // As on a computer that has never opened this project: nothing is cooked yet. Dark.
 bool desk_open_uncooked(desk *d, const char *name, look_way way);
+// While its pictures and models are still being read. Dark.
+bool desk_open_early(desk *d, const char *name, look_way way);
 // In a window of another size, light.
 bool desk_open_sized(desk *d, const char *name, look_way way, int width, int height);
-// Closes everything and opens the same folder once more, as on the next day.
+// The same on a screen with `scale` pixels to a point, such as 1.25.
+bool desk_open_scaled(desk *d, const char *name, look_way way, int width, int height, float scale);
+// Closes everything and opens the same folder once more, as on the next day. Another width and height may be
+// set before.
 bool desk_open_again(desk *d);
-void desk_close(desk *d);
+// The same, but the project is opened in another window first, which the test closes with ses_close.
+bool desk_open_beside(desk *d, ses_session **other);
+void desk_close(desk *d); // And removes the folder.
 void desk_frames(desk *d, int count);
+// As a person resizes the window, whose points must be pixels.
+void desk_resize(desk *d, int width, int height);
 void desk_until(desk *d, ses_play state); // Fails the test if that takes more than 20 seconds.
 void desk_settle(desk *d);                // Until pictures and models are there and nothing moves.
 
@@ -41,7 +53,16 @@ void desk_move(desk *d, float x, float y);
 void desk_down(desk *d);
 void desk_up(desk *d);
 void desk_click(desk *d, float x, float y);
+// One more click of a quick series. The platform counts on within half a second and 32 points, so it says 2
+// or more, also where the pointer has gone to another row.
+void desk_click_again(desk *d, float x, float y, int clicks);
+void desk_double_click(desk *d, float x, float y);
+// As a slow hand does it: so many frames between the clicks, and so many while the second one is held.
+void desk_double_click_slowly(desk *d, float x, float y, int between, int held);
 void desk_drag(desk *d, float x0, float y0, float x1, float y1); // In several moves.
+void desk_right_click(desk *d, float x, float y);
+void desk_right_click_here(desk *d); // Where the pointer rests, without having moved.
+void desk_right_drag(desk *d, float x0, float y0, float x1, float y1);
 void desk_wheel(desk *d, float x, float y);
 void desk_key(desk *d, uint8_t mods, uint32_t key); // SPFX_UI_KEY_*, or a character.
 void desk_hold(desk *d, spfx_key key, bool down);   // For the game.
@@ -71,6 +92,17 @@ void desk_select(desk *d, const char *name);
 // Whether any box has this text or value.
 bool desk_shows(desk *d, const char *text);
 void desk_dump(desk *d); // Every box, to stderr.
+// Presses the first key of an action, as a person who knows it by heart.
+void desk_do(desk *d, look_do what);
+// The name of what is chosen. "" unless it is one thing.
+const char *desk_chosen(desk *d);
+size_t desk_things(desk *d); // How many the scene has.
+// The name of what the thing with this name lies in. "" for the scene itself.
+const char *desk_parent(desk *d, const char *name);
+int desk_place_in_order(desk *d, const char *name); // Among its neighbours, from 0.
+ses_row desk_row(desk *d, const char *name);
+// Fails the test unless this sentence is in the notice line, and then waits until that has gone.
+void desk_check_says(desk *d, const char *text);
 
 // What the stories have in common. The sample's scene must be open.
 #define JUMP "script.fox.jump_height"

@@ -29,5 +29,5 @@ void look_theme_pages(spfx_ui_theme *theme) {
   n[SPFX_UI_N_BAR_H] = 48;
   n[SPFX_UI_N_MARK] = 18;
   n[SPFX_UI_N_LABEL_W] = 140;
-  theme->line_spacing = 1.5f;
+  theme->line_spacing = LOOK_PAGE_LINE;
 }

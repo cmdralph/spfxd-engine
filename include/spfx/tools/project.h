@@ -20,18 +20,34 @@ typedef struct spfx_project_desc {
   spfx_allocator allocator;      // zero: the C heap
   spfx_diag_sink diag;           // zero: stderr
   const spfx_doc_schema *schema; // NULL: the engine's own schema
-  const char *user_dir;          // cache and save manifests; NULL: the per-user app folder
+  const char *user_dir;          // cache, save manifests and unsaved edits; NULL: the per-user app folder
   int workers;                   // import threads; -1: chosen for this machine; 0: inside update
   bool read_only;                // writes nothing into the project
   bool watch;                    // follow changes made by other programs
+  // Closing keeps unsaved edits in the user folder, and opening puts them back, still unsaved. For a program
+  // that a person edits with; a tool that reads or builds leaves it off and sees what is saved.
+  bool keep_unsaved;
 } spfx_project_desc;
 
 // Creates an empty project: project.toml, folders, .gitignore and .gitattributes. Fails if root holds one.
 SPFX_API bool spfx_project_create(const char *root, const char *name, spfx_diag_sink diag);
-// Scans and opens. NULL if root has no readable project.toml. Opening writes nothing into the project.
+// Scans and opens. NULL if root has no readable project.toml. Opening finishes a save that was cut off, which
+// replaces files of the project. With keep_unsaved it also writes copies of edits that can't be put back.
+// Only with read_only nothing in the project is written.
 SPFX_API spfx_project *spfx_project_open(const spfx_project_desc *desc);
-// Stops work and frees everything. Unsaved edits are lost. NULL is ignored.
+// Stops work and frees everything. Unsaved edits are lost, unless the project was opened with keep_unsaved:
+// then the next such open has them, also if the folder was moved meanwhile. Of several windows of one project
+// only one keeps them; what is unsaved in another goes to .spfx/backup, unless that one was closed before.
+// The same happens to what can't be written or later not be put back, or it stays in the user folder. The
+// diagnostics say so, and the next open repeats what they said while closing. NULL is ignored.
 SPFX_API void spfx_project_close(spfx_project *project);
+// Whether this is the window that keeps the unsaved edits of its project. False without keep_unsaved and
+// while another one does, which a warning says. It may become true at any update.
+SPFX_API bool spfx_project_keeps_unsaved(const spfx_project *project);
+// Names the document being worked on. It is kept with the unsaved edits, so that a program can return to it.
+SPFX_API void spfx_project_set_focus(spfx_project *project, spfx_id doc);
+// The one named, or else the one kept with the edits that opening put back. Zero if there is none.
+SPFX_API spfx_id spfx_project_focus(const spfx_project *project);
 // Takes in outside changes and finished imports. Call once per frame.
 SPFX_API void spfx_project_update(spfx_project *project);
 // The store holding every loaded document and the one history.
@@ -104,6 +120,12 @@ SPFX_API spfx_id spfx_project_find(spfx_project *project, const char *path);
 // Saves every unsaved document: after a crash all of them are new or none is. A file another program changed
 // is taken in first. False, with documents still unsaved, if anything could not be written.
 SPFX_API bool spfx_project_save(spfx_project *project);
+// Whether a document has unsaved edits and a file to go back to.
+SPFX_API bool spfx_project_can_revert(const spfx_project *project, spfx_id doc);
+// Makes a document what its file says now, as one step of this name that can be undone; it then counts as
+// saved. Changes another program made are taken in first. False, with the edits as they were and the reason
+// reported, if the file can't be read; also false if there is nothing to revert or a step is open.
+SPFX_API bool spfx_project_revert(spfx_project *project, spfx_id doc, const char *label);
 // Reports damaged files, missing references and repeated IDs. Returns the number of errors. Export runs it
 // first. What was reported since the last command began is counted but not reported again.
 SPFX_API size_t spfx_project_check(spfx_project *project);
@@ -164,6 +186,18 @@ typedef struct spfx_cook_target {
 // Cooks everything reachable from the start scene and always-export assets into one pack. The same inputs
 // give the same bytes. Writes nothing if check or a cook fails.
 SPFX_API bool spfx_project_pack(spfx_project *project, const spfx_cook_target *target, const char *out_path);
+
+// ---- What a program remembers ----
+
+// One small text file for each program in the person's own folder, outside every project. `program` is its
+// name: fewer than 64 letters, digits, '-' and '_'; anything else is refused.
+
+// Copies the text, cut to capacity - 1 bytes and ending in a NUL, and returns its whole length. 0 if nothing
+// was kept yet, which is no error, and 0, reported, if it can't be read or is larger than 64 KB.
+SPFX_API size_t spfx_settings_read(const char *program, char *out, size_t capacity, spfx_diag_sink diag);
+// Replaces the text as a whole, so that a crash leaves the old one or the new one. False, reported, if the
+// text is larger than 64 KB or can't be written; the old one then stays.
+SPFX_API bool spfx_settings_write(const char *program, const char *text, spfx_diag_sink diag);
 
 // ---- Live worlds ----
 

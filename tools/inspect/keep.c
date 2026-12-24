@@ -112,7 +112,8 @@ static const char *prepare(spfx_inspector *inspector, const ins_change *change, 
     return "The project was opened read-only, so nothing can be written.";
   if (change->gone) return "The game no longer has this field.";
   if (!change->stable.value || !ins_document_object(inspector, change->stable, &out->at))
-    return "It was made while the game was running, so there is nowhere to keep it.";
+    return change->placed ? "It is no longer in its scene, so there is nowhere to keep it."
+                          : "It was made while the game was running, so there is nowhere to keep it.";
   spfx_id script = ins_script_of(change->type_name);
   if (script.value) {
     char slot[128];
@@ -152,27 +153,30 @@ static void set_value(spfx_inspector *inspector, const ins_change *change, const
   spfx_doc_set_ref(store, value->at, value->key, &ref, name);
 }
 
-bool spfx_tune_keep(spfx_inspector *inspector, size_t index) {
-  return ins_keep(inspector, index, false);
+static bool asked_for(const size_t *indexes, size_t count, int change) {
+  for (size_t i = 0; indexes && i < count; i++)
+    if (indexes[i] == (size_t)change) return true;
+  return !indexes;
 }
 
-bool ins_keep(spfx_inspector *inspector, size_t index, bool save) {
+// `indexes` NULL: all of them.
+static bool keep(spfx_inspector *inspector, const size_t *indexes, size_t count, bool save) {
   if (!inspector) return false;
-  int count = inspector->changes.count;
-  if (index != SPFX_TUNED_ALL && index >= (size_t)count) return false;
-  int first = index == SPFX_TUNED_ALL ? 0 : (int)index;
-  int end = index == SPFX_TUNED_ALL ? count : first + 1;
 
   // Everything is found out before the step opens, because finding out loads scenes.
   BAS_ARRAY(written_value) values = {0};
   const char *why = NULL;
-  for (int i = first; i < end; i++) {
+  int refused = -1;
+  for (int i = 0; i < inspector->changes.count; i++) {
+    if (!asked_for(indexes, count, i)) continue;
     written_value value = {.change = i, .text = {.allocator = inspector->allocator}};
-    why = prepare(inspector, inspector->changes.items[i], &value);
-    if (why)
+    const char *reason = prepare(inspector, inspector->changes.items[i], &value);
+    if (reason) {
       doc_text_free(&value.text);
-    else
+      if (refused < 0) refused = i, why = reason;
+    } else {
       BAS_PUSH(inspector->allocator, &values, value);
+    }
   }
 
   bool ok = true;
@@ -198,11 +202,12 @@ bool ins_keep(spfx_inspector *inspector, size_t index, bool save) {
         ok = false;
       }
     }
-  } else if (end > first) {
-    bas_report(inspector->diag, (spfx_diag){.severity = SPFX_ERROR, .code = "tune.keep"},
-               "%s of %s can't be kept. %s", inspector->changes.items[first]->property.label,
-               inspector->changes.items[first]->entity_name, why);
-    ok = false;
+  } else {
+    if (refused >= 0)
+      bas_report(inspector->diag, (spfx_diag){.severity = SPFX_ERROR, .code = "tune.keep"},
+                 "%s of %s can't be kept. %s", inspector->changes.items[refused]->property.label,
+                 inspector->changes.items[refused]->entity_name, why);
+    ok = !indexes && refused < 0; // Nothing to keep is no failure if nothing particular was asked for.
   }
   for (int i = values.count - 1; i >= 0; i--) {
     if (ok) ins_change_remove(inspector, (size_t)values.items[i].change);
@@ -211,4 +216,16 @@ bool ins_keep(spfx_inspector *inspector, size_t index, bool save) {
   BAS_ARRAY_FREE(inspector->allocator, &values);
   ins_tune_listen(inspector, true);
   return ok;
+}
+
+bool spfx_tune_keep(spfx_inspector *inspector, size_t index) {
+  return ins_keep(inspector, index, false);
+}
+
+bool spfx_tune_keep_several(spfx_inspector *inspector, const size_t *indexes, size_t count) {
+  return indexes && keep(inspector, indexes, count, false);
+}
+
+bool ins_keep(spfx_inspector *inspector, size_t index, bool save) {
+  return keep(inspector, index == SPFX_TUNED_ALL ? NULL : &index, 1, save);
 }

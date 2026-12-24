@@ -6,6 +6,7 @@
 #define SEED_KIND  0xc949c7dec4a0a1b3ull // used as a name.
 #define SEED_POPUP 0xb492b66fbe98f273ull
 #define SEED_ROOT  0x9ddfea08eb382d69ull
+#define SEED_CELL  0x8f14e45fceea167aull // A cell's key is none of the row numbers.
 
 // ---- Nodes ----
 
@@ -112,6 +113,18 @@ static ui_node *claim_node(spfx_ui *ui, ui_surface *s, uint64_t parent_id, uint6
     }
   }
   return n ? n : node_new(ui, s, id);
+}
+
+// The list around the open row if its cells are known by their keys alone, or NULL. A row itself, whose
+// parent is the list, is not one of them, and neither is what a list, a tree or a menu within a cell holds.
+static const ui_node *cells_of(const spfx_ui *ui, const ui_surface *s) {
+  for (int d = ui->depth; d > 0; d--) {
+    const ui_node *n = ui_at(s, ui->stack[d]);
+    uint8_t widget = n->decl.widget;
+    if (widget == UI_W_LIST) return d < ui->depth && n->decl.keyed_cells ? n : NULL;
+    if (widget == UI_W_TREE || widget == UI_W_POPUP || widget == UI_W_MENU) break;
+  }
+  return NULL;
 }
 
 // ---- Declaring ----
@@ -236,7 +249,9 @@ ui_node *ui_open(spfx_ui *ui, const spfx_ui_box *box, ui_widget widget, const ch
     n = claim_node(ui, s, above->id, hash);
     above = overlay(ui, s);
   } else {
-    n = claim_node(ui, s, above->id, name_hash(box, widget, name));
+    const ui_node *cells = box->key ? cells_of(ui, s) : NULL;
+    n = cells ? claim_node(ui, s, cells->id, bas_hash(&box->key, sizeof(box->key), SEED_CELL))
+              : claim_node(ui, s, above->id, name_hash(box, widget, name));
   }
   if (n->born == ui->pass && floats) n->shown_t = 0;
   if (n->born == ui->pass && (box->flags & (SPFX_UI_SCROLL_X | SPFX_UI_SCROLL_Y))) recall_scroll(s, n);
@@ -312,6 +327,8 @@ void ui_build_begin(spfx_ui *ui, ui_surface *surface) {
   surface->box_count = 0;
   surface->overlay = 0;
   surface->shortcuts.count = 0;
+  surface->carrying = 0;
+  surface->drag_cursor = 0;
   ui_node *root = claim_node(ui, surface, 0, bas_hash(&surface->handle.id, sizeof(uint64_t), SEED_ROOT));
   declare(ui, root, &(spfx_ui_box){.layout = SPFX_UI_STACK, .role = SPFX_UI_ROLE_GROUP}, UI_W_BOX, NULL);
   root->parent = 0;

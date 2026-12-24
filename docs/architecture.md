@@ -45,7 +45,7 @@ fields that differ from their defaults. There are four primitive edits: **set** 
 object, **remove** an object, **move** an object. Each has an exact inverse. Everything else (paste, rename,
 convert to prefab) is a named transaction of primitives.
 
-Undo, the crash journal, the command line, live editing and editor tests all consume that one stream. A
+Undo, the crash journal (Phase 5), the command line, live editing and editor tests all consume that one stream. A
 feature that changes a project any other way is a bug.
 
 ## One schema

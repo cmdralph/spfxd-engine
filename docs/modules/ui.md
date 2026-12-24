@@ -107,6 +107,10 @@ neighbours never leave seams.
 * **Safe area**: a `SAFE_AREA` box pads by the part of the surface's insets that it actually overlaps.
 * **Scrolling**: offsets are doubles, clamped after layout. Wheel, trackpad, scrollbar drag, keyboard, focus
   movement and touch drag (8 pt slop, then momentum) all scroll. Scrollbars overlay the content.
+* **Sticky headings**: a box with `SPFX_UI_STICKY` stays at the top of the nearest box around it that scrolls
+  down, for as long as its parent is in view, and is pushed out by the parent's end; a child of the scrolling
+  box itself stays for good. It is drawn and hit after everything else in that box, so give it a filled style.
+  `spfx_ui_rect_of` says where it is seen, and moving the focus below it scrolls the focused box clear of it.
 
 ### Virtual lists and trees
 
@@ -122,8 +126,40 @@ the model's `child_count` and `child` are called once per visible node per rebui
 the tree asks `selected` and reports `select(nodes, mode)`. Range selection passes the whole range. `reveal`
 follows `parent`, opens, and scrolls. Typing finds by name prefix among visible rows and resets after 1 s.
 Never change the model inside the row loop; the tree does not tolerate a hierarchy that moves under it.
+With the model's `no_find`, typing looks for no row and a plain letter stays a shortcut; the other keys stay
+the tree's.
 
-Variable row heights, rename-in-place helpers and row drag and drop are Phase 2.
+**Dragging rows** is on when the model has `can_move` and `move`; without them a press selects and nothing
+drags. The tree never changes the hierarchy: it asks whether a place will do and, at most once per drop,
+tells the program to move the nodes there, from `spfx_ui_tree_end`, after the last row is built.
+
+* A press on a row that isn't selected selects it at once, so that choosing answers in the next frame, and
+  Shift selects its range at once. A press that may begin a drag of the whole selection (on a selected row),
+  that Cmd or Ctrl would add or take away, or that a finger may scroll with, waits until the row is let go
+  without a drag.
+* A drag starts after the usual distance. A selected row takes the whole selection, in the order of the tree
+  and with what is inside closed nodes; a node inside another one that goes is not listed. Any other row goes
+  alone. Dragging itself never changes the selection, and Escape gives up the move and nothing else.
+* The upper quarter of a row means before it, the middle into it and the lower quarter after it; after an open
+  row means its first child. Where several levels end together, the pointer's horizontal place chooses one.
+  `after` is the visible sibling above, never one of the dragged nodes; "into" passes the last child.
+* The place is an accent line at its indent, or an accent edge around the row for "into". A label with the name,
+  or "3 things", follows the pointer. Where `can_move` says no, or the place is inside a dragged node, nothing
+  is drawn and the cursor says "not here".
+* A closed row opens after 0.6 s under the pointer and closes again unless the drop goes into it. Within a
+  row's height of the top or bottom edge the tree scrolls, faster the nearer.
+* Escape, pad cancel, losing the window's focus or a dragged node that disappears end it without a move. The
+  pressed row stays built while it is scrolled away, and a frame still builds only the rows in view. The whole
+  hierarchy is walked once when a selection starts to move, and again only if a dragged node changes parent.
+  With `version` 0 the dragged nodes are looked up in their parents every frame.
+
+**Fields in rows.** A field or number built inside a row has the keys while it has the focus: arrows, letters,
+Home, End, Page Up and Down, Delete, Enter and Escape never reach the list or tree, and Escape doesn't close
+what is around it. Enter and Escape give the focus back to the row. When the row is scrolled wholly out of view
+the focus goes to the row, so a field with an edit commits it (`COMMITTED`, without `ENTERED`). Pressing a
+field or a button in a tree's row neither selects the row nor opens it.
+
+Variable row heights and rename-in-place helpers are Phase 2.
 
 ### Docking (Phase 2)
 
@@ -142,11 +178,18 @@ and answers at once, from the last layout, whether the UI takes it; a game drops
   popup takes everything outside itself. Tooltips look at the front-most box under the pointer either way.
 * A press captures the pointer to its box until release; activation needs the release inside. Releases are
   always delivered to whoever got the press. Window focus loss releases everything without activating.
-* Drag starts after 4 pt (mouse) or 8 pt (finger). Double click comes from the platform's click count.
+* On macOS a primary press with Ctrl held, and without Cmd, is a secondary press for the UI, as everywhere on
+  that system; its release stays one if Ctrl is let go in between. A press the UI does not take is still a
+  primary press for the game behind it, which gets the events unchanged.
+* Drag starts after 4 pt (mouse) or 8 pt (finger). Double click comes from the platform's click count, which goes on
+  within half a second and 32 pt, whatever lies there. So a mouse press counts as a first click again if it lands on
+  another box than the press before it and more than 4 pt away. The press after one that only closed a popup counts as
+  a first one, too, wherever it lands.
 * Scroll goes to the innermost box under the pointer that can move that way. An open menu swallows scroll
   outside itself. Context requests rise to the nearest box with a context menu.
 * **Keys** go to the focused field, then to the focused control (Enter, Space, arrows), then to shortcuts from
-  the innermost focus scope outwards, then to navigation.
+  the innermost focus scope outwards, then to navigation. While a popup is open, plain keys (also with Shift) stay
+  in it: shortcuts of what lies behind it fire only with Ctrl, Cmd or Alt, or as function keys.
 * Events taken: pointer events over a box that takes the pointer, or while captured; keys and nav only while the
   surface has a focused box that uses them; matched shortcuts. A game keeps its movement keys unless a menu or
   field has focus. Tab with nothing focused is taken only by `on_demand` surfaces.
@@ -256,6 +299,8 @@ Fields hold UTF-8. Every caret position is a grapheme boundary; offsets are byte
   on every call. A temporary filled from the model each build therefore works.
 * A field commits on Enter, Tab or focus moving away, and cancels on Escape. A click elsewhere commits in its
   own pass before the click is delivered, so undo steps never interleave.
+* `spfx_ui_field` adds `ENTERED` when Enter or a pad's accept was pressed, changed or not, so a program can tell
+  "take this" from an edit that merely ended. A value set by a tool is not an Enter. Numbers never return it.
 * An edit whose box disappears ends silently; the program sees `spfx_ui_is_editing` turn false.
 
 ### Input methods
@@ -277,6 +322,8 @@ touched and nothing reports `CHANGED` until commit.
 Drag to change (pointer held, Shift for fine steps), or click and type. Typed text may be a sum: `+ - * / ( )`
 with a `.` decimal point (a single comma between digits is read as one). At most 256 bytes and 32 levels; a
 result that is not finite, or text that does not parse, leaves the value as it was. The parser has a fuzz target.
+A line at the lower edge shows where the value is in its range, under the pointer or with the focus from 80
+points of width on, and in narrower boxes only during a drag.
 
 ### Code editor (Phase 2)
 
@@ -293,6 +340,15 @@ visibly, so source cannot lie about its order. Gutter marks show errors and brea
 * **Menus** are data. Arrows, type-ahead and submenus work by key, pad and pointer; a submenu opens after
   250 ms. Shortcuts shown in the menu bar are live. The bar is drawn in the window on every system in Phase 1;
   the macOS native menu bar is Phase 2 (SDL has no menu API).
+* A context menu opens at the pointer only for a secondary click (`spfx_ui_signal.at_pointer`). For the Menu key
+  and the pad it hangs below the focused box, and for `SPFX_UI_ACT_MENU` (a "..." button, a screen reader) below
+  the box it was asked of; a box larger than the view counts as the part that shows.
+* Menus and popups that hang from a box in these ways, or through `spfx_ui_popup_open` without a pointer, keep
+  `SPFX_UI_N_SPACE_S` from it, above it as well as below. The lists of selects, submenus and the menu bar's
+  menus touch what they hang from, and what opens at the pointer starts at the pointer.
+* An item's `tip` shows beside the menu, also when the item is disabled, so a menu can say why something can't be
+  done now. Arrows reach such an item without being able to choose it; a disabled item without a tip is passed
+  by. A disabled menu-bar title with a tip is walked over in the same way. Type-ahead skips disabled items.
 * **Tooltips** come from `tip`, after `TIP_DELAY` of hover or on keyboard focus, on disabled boxes too. They
   never take focus.
 * **Drag and drop** (Phase 2): a copied payload of type, id and text. Files from the system arrive as a payload

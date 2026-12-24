@@ -240,6 +240,108 @@ TEST(a_double_click_comes_with_the_second_activation) {
   ui_fixture_close(&s.f);
 }
 
+// The platform counts presses within half a second and 32 points, whatever lies there.
+static void counted(screen *s, float x, float y, uint8_t clicks, bool touch) {
+  spfx_ui_event e = {.type = DOWN, .x = x, .y = y, .clicks = clicks, .touch = touch};
+  spfx_ui_feed(s->f.ui, s->f.surface, &e);
+  e.type = UP;
+  spfx_ui_feed(s->f.ui, s->f.surface, &e);
+  ui_step(&s->f);
+}
+
+#define TWO_ROWS(s)                                                                                          \
+  SHOW(s, {.box = {.id = "a", AT(0, 0, 100, 20), .flags = SPFX_UI_CLICKABLE}},                               \
+       {.box = {.id = "b", AT(0, 20, 100, 20), .flags = SPFX_UI_CLICKABLE}});                                \
+  thing *a = &s.things[0], *b = &s.things[1]
+
+TEST(a_quick_press_on_the_next_row_is_its_first_click) {
+  TWO_ROWS(s);
+  counted(&s, 10, 10, 1, false);
+  counted(&s, 10, 30, 2, false);
+  CHECK_INT(b->activated, 1);
+  CHECK_INT(b->doubled, 0);
+  counted(&s, 10, 30, 3, false); // The platform counts on. For the row it is the second one.
+  CHECK_INT(b->activated, 2);
+  CHECK_INT(b->doubled, 1);
+  counted(&s, 10, 10, 4, false);
+  counted(&s, 10, 10, 1, false); // Much later, so it counts from the start.
+  CHECK_INT(a->doubled, 0);
+  counted(&s, 10, 10, 2, false);
+  CHECK_INT(a->doubled, 1);
+  ui_fixture_close(&s.f);
+}
+
+TEST(a_shaky_hand_can_double_click) {
+  TWO_ROWS(s);
+  counted(&s, 10, 10, 1, false);
+  counted(&s, 38, 4, 2, false); // Far from the first one, but on the same row.
+  CHECK_INT(a->doubled, 1);
+  counted(&s, 10, 18, 1, false);
+  counted(&s, 10, 21, 2, false); // On the next one, but hardly moved.
+  CHECK_INT(b->doubled, 1);
+  ui_fixture_close(&s.f);
+}
+
+// A list may scroll by itself after the first click. Whoever holds still has double clicked all the same.
+TEST(a_double_click_needs_no_row_that_holds_still) {
+  TWO_ROWS(s);
+  counted(&s, 10, 30, 1, false);
+  a->box.offset.y = 20;
+  b->box.offset.y = 40;
+  ui_step(&s.f);
+  counted(&s, 10, 30, 2, false);
+  CHECK_INT(a->doubled, 1);
+  ui_fixture_close(&s.f);
+}
+
+TEST(a_finger_double_taps_as_the_platform_counts) {
+  TWO_ROWS(s);
+  counted(&s, 10, 10, 1, true);
+  counted(&s, 10, 30, 2, true);
+  CHECK_INT(b->doubled, 1);
+  CHECK_INT(a->doubled, 0);
+  ui_fixture_close(&s.f);
+}
+
+// A press and, after Ctrl may have been let go, its release. Both must be taken or not together.
+static bool primary(screen *s, float x, float y, uint8_t mods, bool taken) {
+  spfx_ui_event e = {.type = DOWN, .x = x, .y = y, .mods = mods};
+  bool down = spfx_ui_feed(s->f.ui, s->f.surface, &e) == taken;
+  ui_step(&s->f);
+  feed(s, MOVE, x + 1, y);
+  e = (spfx_ui_event){.type = UP, .x = x + 1, .y = y};
+  bool up = spfx_ui_feed(s->f.ui, s->f.surface, &e) == taken;
+  ui_step(&s->f);
+  return down && up;
+}
+
+TEST(ctrl_and_the_primary_button_are_a_secondary_press_on_macos_only) {
+#ifdef __APPLE__
+  const int secondary = 1;
+#else
+  const int secondary = 0;
+#endif
+  SHOW(s, {.box = {.id = "row", AT(0, 0, 100, 50)}, .holds = 1, .menu = true},
+       {.box = {.id = "button", AT(0, 0, 50, 50), .flags = SPFX_UI_CLICKABLE}});
+  CHECK(primary(&s, 10, 10, SPFX_UI_MOD_CTRL, true));
+  CHECK_INT(s.things[0].context, secondary);
+  CHECK_INT(s.things[1].pressed, 1 - secondary);
+  CHECK_INT(s.things[1].activated, 1 - secondary);
+  CHECK(!s.things[1].held);
+  CHECK(primary(&s, 10, 10, 0, true)); // The next press is an ordinary one again.
+  CHECK_INT(s.things[1].activated, 2 - secondary);
+  CHECK(primary(&s, 10, 10, SPFX_UI_MOD_CTRL | SPFX_UI_MOD_SUPER, true)); // With Cmd it stays primary.
+  CHECK_INT(s.things[1].activated, 3 - secondary);
+  CHECK_INT(s.things[0].context, secondary);
+  // Where only a secondary press is taken, this one is too.
+  CHECK(primary(&s, 80, 10, SPFX_UI_MOD_CTRL, secondary != 0));
+  CHECK_INT(s.things[0].context, 2 * secondary);
+  // Outside everything it stays the game's, from press to release.
+  CHECK(primary(&s, 190, 90, SPFX_UI_MOD_CTRL, false));
+  CHECK_INT(s.things[0].context, 2 * secondary);
+  ui_fixture_close(&s.f);
+}
+
 TEST(a_secondary_click_goes_to_the_box_with_the_menu) {
   SHOW(s, {.box = {.id = "row", AT(0, 0, 100, 50)}, .holds = 1, .menu = true},
        {.box = {.id = "button", AT(0, 0, 50, 50), .flags = SPFX_UI_CLICKABLE}});
@@ -404,6 +506,39 @@ TEST(a_press_beside_a_popup_only_closes_it) {
   ui_click(&s.f, 10, 10);
   ui_step(&s.f);
   CHECK_INT(a->activated, 1);
+  ui_fixture_close(&s.f);
+}
+
+// The press that closes a popup clicks nothing, so the one after it is no second click of anything.
+TEST(a_press_that_closes_a_popup_is_no_first_click) {
+  SHOW(s, {.box = {.id = "a", AT(0, 0, 50, 20), .flags = SPFX_UI_CLICKABLE}},
+       {.box = {.id = "b", AT(0, 20, 50, 20), .flags = SPFX_UI_CLICKABLE}},
+       {.box = {.id = "item", AT(0, 0, 50, 20), .flags = SPFX_UI_CLICKABLE}});
+  counted(&s, 10, 10, 1, false);
+  s.popup = 2;
+  s.open_popup = true;
+  ui_step(&s.f);
+  CHECK_INT(ui_inner(&s.f)->popup_count, 1);
+  counted(&s, 10, 30, 1, false);
+  CHECK_INT(ui_inner(&s.f)->popup_count, 0);
+  CHECK_INT(s.things[1].activated, 0);
+  counted(&s, 10, 30, 2, false);
+  CHECK_INT(s.things[1].activated, 1);
+  CHECK_INT(s.things[1].doubled, 0);
+  // Also where the same box was clicked before the popup opened, and with a finger.
+  for (int touch = 0; touch < 2; touch++) {
+    counted(&s, 10, 30, 1, touch);
+    s.things[1].activated = s.things[1].doubled = 0;
+    s.open_popup = true;
+    ui_step(&s.f);
+    CHECK_INT(ui_inner(&s.f)->popup_count, 1);
+    counted(&s, 10, 30, 1, touch);
+    counted(&s, 10, 30, 2, touch);
+    CHECK_INT(s.things[1].activated, 1);
+    CHECK_INT(s.things[1].doubled, 0);
+    counted(&s, 10, 30, 3, touch); // This is the second one on it.
+    CHECK_INT(s.things[1].doubled, 1);
+  }
   ui_fixture_close(&s.f);
 }
 

@@ -300,15 +300,21 @@ static int undo_all(fixture *f) {
   return steps;
 }
 
-TEST(history_is_capped_and_long_values_keep_only_their_changed_middle) {
+enum { LONG = 500 * 1000 };
+
+static char *long_value(void) {
+  char *value = malloc(LONG + 3);
+  memset(value, 'a', LONG + 2);
+  value[0] = value[LONG + 1] = '"', value[LONG + 2] = 0;
+  return value;
+}
+
+TEST(history_keeps_only_the_changed_middle_of_long_values) {
   fixture f;
   fixture_start(&f);
   spfx_id doc = fixture_load(&f, "a.scene.toml", SCENE);
   spfx_at player = AT(doc, PLAYER);
-  enum { LONG = 500 * 1000 };
-  char *value = malloc(LONG + 3);
-  memset(value, 'a', LONG + 2);
-  value[0] = value[LONG + 1] = '"', value[LONG + 2] = 0;
+  char *value = long_value();
   CHECK(spfx_doc_set(f.store, player, "note", value));
   // One letter at a time: 20 MB if every step kept the whole text twice.
   for (int i = 0; i < 20; i++) {
@@ -323,7 +329,18 @@ TEST(history_is_capped_and_long_values_keep_only_their_changed_middle) {
   CHECK_INT(redone, 21);
   CHECK_TEXT(&f, doc, last);
   spfx_store_free(f.store, last);
-  // Values with nothing in common can't be shortened, so the oldest steps go.
+  CHECK_INT(f.reports, 0);
+  free(value);
+  fixture_stop(&f);
+}
+
+// Values with nothing in common can't be shortened, so the oldest steps go.
+TEST(history_is_capped) {
+  fixture f;
+  fixture_start(&f);
+  spfx_id doc = fixture_load(&f, "a.scene.toml", SCENE);
+  spfx_at player = AT(doc, PLAYER);
+  char *value = long_value();
   for (int i = 0; i < 75; i++) {
     memset(value + 1, i % 2 ? 'x' : 'y', LONG);
     CHECK(spfx_doc_set(f.store, player, "note", value));

@@ -63,6 +63,35 @@ TEST(one_change_can_be_kept_alone) {
   fixture_close(f);
 }
 
+TEST(several_changes_are_kept_as_one_step) {
+  fixture *f = fixture_open_project(false);
+  spfx_entity passing = fixture_spawn(f, (spfx_id){0}); // Made by the game, so it has no place in the scene.
+  tune(f, f->fox, "feel.speed", &(float){7});
+  tune(f, f->fox, "feel.lives", &(uint32_t){5});
+  tune(f, passing, "feel.speed", &(float){9});
+  tune(f, f->fox, "sprite.layer", &(int32_t){3});
+  CHECK(spfx_tune_keep_several(f->inspector, (const size_t[]){3, 0, 2, 0}, 4)); // In any order, or twice.
+  spfx_tuned left[3] = {0};
+  CHECK_INT(fixture_changes(f, left, 3), 2);
+  CHECK_STR(left[0].property.key, "feel.lives");
+  CHECK_STR(left[1].property.key, "feel.speed");
+  CHECK(left[1].cannot_keep != NULL);
+  CHECK_STR(written(f, "feel.speed"), "7.0");
+  CHECK_STR(written(f, "sprite.layer"), "3");
+  CHECK_STR(spfx_doc_undo_label(store(f), (spfx_id){0}), "Keep 2 changes");
+  CHECK(spfx_doc_undo(store(f), (spfx_id){0}));
+  CHECK_STR(written(f, "feel.speed"), "4.0");
+  CHECK_STR(written(f, "sprite.layer"), "");
+
+  CHECK(!spfx_tune_keep_several(f->inspector, (const size_t[]){1}, 1)); // Nothing of it has a place.
+  CHECK(!spfx_tune_keep_several(f->inspector, (const size_t[]){9}, 1));
+  CHECK(!spfx_tune_keep_several(f->inspector, (const size_t[]){0}, 0));
+  CHECK(!spfx_tune_keep_several(f->inspector, NULL, 3)); // Not all of them by accident.
+  CHECK(!spfx_tune_keep_several(NULL, (const size_t[]){0}, 1));
+  CHECK_INT(fixture_changes(f, NULL, 0), 2);
+  fixture_close(f);
+}
+
 TEST(what_is_pointed_at_is_written_by_its_lasting_name) {
   fixture *f = fixture_open_project(false);
   tune(f, f->fox, "feel.friend", &f->pond);
@@ -109,6 +138,21 @@ TEST(what_was_made_while_playing_has_nowhere_to_be_kept) {
   tune(f, f->pond, "script.walker.jump_height", &(double){4});
   CHECK_STR(why_not(f), "The game gave it this script while running, so there is nowhere to keep it.");
   CHECK(!spfx_doc_undo_label(store(f), (spfx_id){0}));
+  fixture_close(f);
+}
+
+TEST(what_was_deleted_since_says_so) {
+  fixture *f = fixture_open_project(false);
+  spfx_at fox = fixture_object(f, f->fox);
+  tune(f, f->fox, "feel.speed", &(float){9});
+  CHECK_STR(why_not(f), "");
+  CHECK(spfx_doc_remove(store(f), fox));
+  CHECK_STR(why_not(f), "It is no longer in its scene, so there is nowhere to keep it.");
+  CHECK(!spfx_tune_keep(f->inspector, 0));
+  CHECK(spfx_doc_undo(store(f), (spfx_id){0}));
+  CHECK_STR(why_not(f), ""); // It is back, and so is the place to keep it.
+  CHECK(spfx_tune_keep(f->inspector, 0));
+  CHECK_STR(written(f, "feel.speed"), "9.0");
   fixture_close(f);
 }
 

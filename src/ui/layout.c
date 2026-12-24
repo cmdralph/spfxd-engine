@@ -329,12 +329,20 @@ static double to_pixel(double points, double scale) { // Halves go up, also belo
   return floor(points * scale + 0.5) / scale;
 }
 
-static void place_popup(const ui_surface *s, ui_node *n) {
+static void place_popup(const spfx_ui *ui, const ui_surface *s, ui_node *n) {
   const ui_node *layer = ui_at(s, n->parent), *owner = ui_node_by_id(s, n->decl.beside);
   spfx_rect a = owner ? owner->rect : n->decl.anchor;
+  if (owner) { // Beside what shows of a box that is larger than the view, or partly scrolled out of it.
+    float x0 = BAS_MAX(a.x, owner->clip.x), y0 = BAS_MAX(a.y, owner->clip.y);
+    float x1 = BAS_MIN(a.x + a.w, owner->clip.x + owner->clip.w);
+    float y1 = BAS_MIN(a.y + a.h, owner->clip.y + owner->clip.h);
+    a = (spfx_rect){x0, y0, BAS_MAX(x1 - x0, 0.0f), BAS_MAX(y1 - y0, 0.0f)};
+  }
   double near_edge[2] = {(double)a.x, (double)a.y};
   double far_edge[2] = {(double)a.x + (double)a.w, (double)a.y + (double)a.h};
   int place = n->decl.place;
+  double gap = place == UI_PLACE_APART ? (double)spfx_ui_points(ui, SPFX_UI_N_SPACE_S) : 0;
+  if (place == UI_PLACE_APART) place = UI_PLACE_BELOW;
   for (int axis = 0; axis < 2; axis++) {
     double from = layer->pad[axis][0], to = layer->size[axis] - layer->pad[axis][1], size = n->size[axis];
     bool leaves = place == UI_PLACE_POINT || place == (axis == UI_Y ? UI_PLACE_BELOW : UI_PLACE_BESIDE);
@@ -342,7 +350,8 @@ static void place_popup(const ui_surface *s, ui_node *n) {
     if (place == UI_PLACE_CENTER) {
       at = from + (to - from - size) / 2;
     } else if (leaves) {
-      double before = near_edge[axis] - size, after = place == UI_PLACE_POINT ? at : far_edge[axis];
+      double before = near_edge[axis] - size - gap,
+             after = place == UI_PLACE_POINT ? at : far_edge[axis] + gap;
       at = after + size > to && before >= from ? before : after;
     }
     at += (double)(axis == UI_X ? n->decl.box.offset.x : n->decl.box.offset.y);
@@ -424,9 +433,9 @@ static void inherit(const spfx_ui *ui, ui_surface *s, ui_node *n) {
   n->invisible = parent->invisible || n->decl.box.fade >= 1;
   n->passthrough = parent->passthrough || (flags & SPFX_UI_PASSTHROUGH);
   if (n->decl.grab > 0) s->grabs = true;
-  n->takes =
-      !n->invisible && !(flags & SPFX_UI_PASSTHROUGH) && widget != UI_W_TOOLTIP &&
-      ((flags & SPFX_UI_CLICKABLE) || popup || (!n->passthrough && ((flags & sliding) || paints(ui, n))));
+  n->takes = !n->invisible && !(flags & SPFX_UI_PASSTHROUGH) && widget != UI_W_TOOLTIP &&
+             ((flags & SPFX_UI_CLICKABLE) || popup ||
+              (!n->passthrough && ((flags & sliding) || n->sticks || paints(ui, n))));
   if (!n->parent)
     n->clip = (spfx_rect){0, 0, s->size.x, s->size.y};
   else if (parent->decl.box.flags & (SPFX_UI_CLIP | sliding))
@@ -440,7 +449,8 @@ static void place(spfx_ui *ui, ui_surface *s) {
   s->grabs = false;
   for (int i = 0; i < s->order.count; i++) {
     ui_node *n = ui_at(s, s->order.items[i]);
-    if (s->overlay && n->parent == s->overlay) place_popup(s, n);
+    if (s->overlay && n->parent == s->overlay) place_popup(ui, s, n);
+    ui_stick(s, n); // Before its rectangle, and before what it holds is placed inside it.
     double edge[2][2];
     for (int axis = 0; axis < 2; axis++) {
       edge[axis][0] = to_pixel(n->pos[axis], scale);
@@ -523,6 +533,7 @@ void ui_layout(spfx_ui *ui, ui_surface *surface) {
     surface->reveal = 0;
     if (n && ui_scroll_to(surface, n)) place(ui, surface);
   }
+  ui_paint_order(ui, surface);
   for (int i = 0; i < surface->order.count; i++) {
     ui_node *n = ui_at(surface, surface->order.items[i]);
     if (n->decl.placed) n->decl.placed(ui, surface, n);

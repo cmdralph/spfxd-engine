@@ -23,6 +23,12 @@ spfx_world *ses_world(const ses_session *ses) {
   return ses_running(ses) ? spfx_app_world(ses->app) : ses->edit;
 }
 
+const spfx_world *ses_game_world(const ses_session *ses) {
+  bool placed = ses->game.state == SES_STARTING && !ses->game.wanted &&
+                spfx_current_scene(ses->app).value == ses->scene.value;
+  return placed || ses_running(ses) ? spfx_app_world(ses->app) : NULL;
+}
+
 bool ses_can_edit(ses_session *ses) {
   if (ses_playing(ses)) return false;
   ses_settle(ses);
@@ -160,11 +166,13 @@ bool ses_play_start(ses_session *ses) {
     return false;
   }
   spfx_project_update(ses->project); // So that the newest edits are what is cooked.
-  ses_problems_clear(ses, SES_FROM_GAME);
+  ses_problems_new_play(ses);
+  ses->game.minute = ses_minute_now();
   ses_trails_free(ses, &ses->game.runs[1]);
   ses->game.runs[1] = ses->game.runs[0];
   ses->game.runs[0] = (ses_trails){0};
   ses->game.state = SES_STARTING;
+  ses_changed(ses, true, true);
   spfx_set_paused(ses->app, false);
   // If the last game is still there, its scene has the same name as the new one, so it has to go first.
   ses->game.wanted = spfx_current_scene(ses->app).value != 0;
@@ -185,31 +193,19 @@ void ses_play_stop(ses_session *ses) {
   spfx_set_paused(ses->app, false);
   spfx_load_scene(ses->app, "");
   ses_selection_update(ses);
-  ses->outline++;
+  ses_changed(ses, true, true);
 }
 
 void ses_play_pause(ses_session *ses, bool paused) {
   if (ses->game.state != SES_PLAYING && ses->game.state != SES_PAUSED) return;
   spfx_set_paused(ses->app, paused);
   ses->game.state = paused ? SES_PAUSED : SES_PLAYING;
+  ses_changed(ses, false, false);
 }
 
 void ses_play_step(ses_session *ses) {
   if (ses->game.state == SES_PLAYING) ses_play_pause(ses, true);
   if (ses->game.state == SES_PAUSED) spfx_step(ses->app);
-}
-
-// A number that changes when what the outline shows of the running game does.
-static uint64_t look_of(const spfx_world *world, spfx_entity entity, uint64_t sum) {
-  for (; entity.id; entity = spfx_next_sibling(world, entity)) {
-    const uint64_t prime = 0x100000001b3u;
-    sum = (sum ^ entity.id) * prime;
-    sum = (sum ^ spfx_active(world, entity)) * prime;
-    for (const char *c = spfx_entity_name(world, entity); *c; c++) sum = (sum ^ (unsigned char)*c) * prime;
-    sum = look_of(world, spfx_first_child(world, entity), sum);
-    sum = (sum ^ 1) * prime;
-  }
-  return sum;
 }
 
 void ses_play_update(ses_session *ses) {
@@ -221,7 +217,7 @@ void ses_play_update(ses_session *ses) {
     } else if (now.value == ses->scene.value) {
       game->state = SES_PLAYING;
       game->started = game->sampled = spfx_time(ses->app);
-      ses->outline++;
+      ses_changed(ses, true, true);
       bool looked = false;
       follow(ses, spfx_first_child(spfx_app_world(ses->app), (spfx_entity){0}), &looked);
     } else {
@@ -243,8 +239,18 @@ void ses_play_update(ses_session *ses) {
     game->sampled = now;
     bool looked = false;
     follow(ses, first, &looked);
+    ses_changed(ses, false, false); // A tick may change any value.
   }
-  uint64_t look = look_of(world, first, 0xcbf29ce484222325u);
-  if (look != game->look) ses->outline++;
-  game->look = look;
+  // A script may rename or switch anything, also in a frame without a tick, so the rows are looked at.
+  uint64_t rows = ses->outline;
+  ses->tree_stale = true;
+  if (ses_outline_version(ses) != rows) ses_changed(ses, false, false);
+}
+
+double ses_play_time(const ses_session *ses) {
+  return ses_running(ses) ? spfx_time(ses->app) - ses->game.started : 0;
+}
+
+int ses_played_at(const ses_session *ses) {
+  return ses->game.minute;
 }

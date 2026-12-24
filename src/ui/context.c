@@ -51,6 +51,8 @@ static void surface_free(spfx_ui *ui, uint32_t index) {
   bas_arena_free(&s->event_text);
   BAS_ARRAY_FREE(ui->allocator, &s->free_nodes);
   BAS_ARRAY_FREE(ui->allocator, &s->order);
+  BAS_ARRAY_FREE(ui->allocator, &s->painted);
+  BAS_ARRAY_FREE(ui->allocator, &s->waiting);
   BAS_ARRAY_FREE(ui->allocator, &s->events);
   BAS_ARRAY_FREE(ui->allocator, &s->shortcuts);
   BAS_ARRAY_FREE(ui->allocator, &s->quads);

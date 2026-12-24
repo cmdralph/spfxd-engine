@@ -14,18 +14,18 @@ script.camera.rightmost = 22.0
 [entity.2q4w6e8r0t1y] # Sky
 name = "Sky"
 parent = "1a2s3d4f5g6h"
-transform.position = [0.0, 5.7, -20.0]
+transform.position = [9.0, 5.7, -20.0]
 sprite.image = "@6s4y9w2x7a5h art/sky.png"
 sprite.layer = -30
-sprite.size = [32.0, 24.0]
+sprite.size = [62.0, 24.0]
 sprite.unlit = true
 
 [entity.3z5x7c9v1b2n] # Hills
 name = "Hills"
-transform.position = [0.0, 1.7, -15.0]
+transform.position = [7.0, 1.7, -15.0]
 sprite.image = "@7h5s0x3y8b6j art/hills.png"
 sprite.layer = -20
-sprite.size = [32.0, 6.0]
+sprite.size = [62.0, 6.0]
 sprite.unlit = true
 script.parallax.source = "@0d2f4h6j8k1m scripts/parallax.luau"
 
@@ -129,6 +129,27 @@ transform.position = [22.0, -6.3125, 0.0]
 sprite.image = "@4g2d7s0v5y3f art/ground.png"
 sprite.layer = 20
 
+[entity.1gp5r7t9w3x2] # Grass 13
+name = "Grass 13"
+parent = "8d0f2g4h6j7k"
+transform.position = [-26.0, -6.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
+[entity.1gq5r7t9w3x3] # Grass 14
+name = "Grass 14"
+parent = "8d0f2g4h6j7k"
+transform.position = [-30.0, -6.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
+[entity.1gr5r7t9w3x4] # Grass 15
+name = "Grass 15"
+parent = "8d0f2g4h6j7k"
+transform.position = [26.0, -6.3125, 0.0]
+sprite.image = "@4g2d7s0v5y3f art/ground.png"
+sprite.layer = 20
+
 [entity.9z1x3c5v7b8n] # Low ledge
 name = "Low ledge"
 parent = "7r9e1w3q5a6s"
@@ -164,7 +185,7 @@ script.solid.height = 10.0
 [entity.3t5g7b9y1h2n] # East edge
 name = "East edge"
 parent = "7r9e1w3q5a6s"
-transform.position = [30.5, 4.0, 0.0]
+transform.position = [26.5, 4.0, 0.0]
 tags = ["solid"]
 script.solid.source = "@7s4d9g2h7m5v scripts/solid.luau"
 script.solid.height = 10.0

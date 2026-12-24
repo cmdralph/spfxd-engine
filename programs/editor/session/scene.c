@@ -37,13 +37,16 @@ void ses_scene_close(ses_session *ses) {
   ses->selection.count = 0;
   ses->hovered = (ses_item){0};
   ses->outline++;
+  ses_changed(ses, true, true);
 }
 
 bool ses_open_scene(ses_session *ses, spfx_id scene) {
   if (!ses_can_edit(ses)) return false;
   if (scene.value == ses->scene.value && ses->edit) return true;
   spfx_asset_info info;
-  if (!spfx_project_asset(ses->project, scene, &info) || info.missing || strcmp(info.type, "scene")) {
+  // With unsaved changes a scene outlives its file.
+  if (!spfx_project_asset(ses->project, scene, &info) ||
+      (info.missing && spfx_store_state(ses->store, scene) != SPFX_DOC_OK) || strcmp(info.type, "scene")) {
     ses_say(ses, SPFX_ERROR, "editor.no-scene", "Choose another scene among the project's files.",
             "There is no scene to open here.");
     return false;
@@ -60,7 +63,7 @@ bool ses_open_scene(ses_session *ses, spfx_id scene) {
   ses->edit = world;
   ses->scripts_unasked = ses->parts_unchecked = true;
   ses->scene = scene;
-  ses->scene_name = ses_copy(ses->allocator, ses_file_stem(ses, info.path));
+  ses->scene_name = ses_dup(ses->allocator, ses_file_stem(ses, info.path));
   ses_trails_free(ses, &ses->game.runs[0]);
   ses_trails_free(ses, &ses->game.runs[1]);
   ses_problems_place(ses);
@@ -82,13 +85,23 @@ spfx_at ses_at(const ses_session *ses, spfx_id object) {
   return (spfx_at){ses->scene, object};
 }
 
-spfx_id ses_stable(const ses_session *ses, spfx_id object) {
-  return object.value ? spfx_id_derive(ses->scene, object) : object;
-}
-
 static int by_stable(const void *a, const void *b) {
   uint64_t x = ((const ses_named *)a)->stable, y = ((const ses_named *)b)->stable;
   return x < y ? -1 : x > y;
+}
+
+static int by_object(const void *a, const void *b) {
+  uint64_t x = ((const ses_named *)a)->object, y = ((const ses_named *)b)->object;
+  return x < y ? -1 : x > y;
+}
+
+spfx_id ses_stable(const ses_session *ses, spfx_id object) {
+  if (!object.value) return object;
+  ses_named key = {.object = object.value};
+  const ses_named *found = ses->names_known && ses->objects.count
+                               ? bsearch(&key, ses->objects.items, ses->objects.count, sizeof(key), by_object)
+                               : NULL;
+  return found ? (spfx_id){found->stable} : spfx_id_derive(ses->scene, object);
 }
 
 static void add_names(ses_session *ses, spfx_id parent) {
@@ -107,7 +120,13 @@ static spfx_id object_of(ses_session *ses, spfx_id stable) {
   if (!ses->names_known) {
     ses->names.count = 0;
     add_names(ses, (spfx_id){0});
-    if (ses->names.count) qsort(ses->names.items, ses->names.count, sizeof(ses_named), by_stable);
+    ses->objects.count = 0;
+    for (size_t i = 0; i < ses->names.count; i++)
+      SES_PUSH(ses->allocator, &ses->objects, ses->names.items[i]);
+    if (ses->names.count) {
+      qsort(ses->names.items, ses->names.count, sizeof(ses_named), by_stable);
+      qsort(ses->objects.items, ses->objects.count, sizeof(ses_named), by_object);
+    }
     ses->names_known = true;
   }
   ses_named key = {.stable = stable.value};
@@ -125,7 +144,10 @@ spfx_entity ses_entity(const ses_session *ses, ses_item item) {
 }
 
 ses_item ses_item_of(ses_session *ses, spfx_entity entity) {
-  const spfx_world *world = ses_world(ses);
+  return ses_item_in(ses, ses_world(ses), entity);
+}
+
+ses_item ses_item_in(ses_session *ses, const spfx_world *world, spfx_entity entity) {
   if (!world || !entity.id || !spfx_alive(world, entity)) return (ses_item){0};
   return (ses_item){object_of(ses, spfx_stable_id(world, entity)), entity};
 }
@@ -170,6 +192,16 @@ static bool scripted(const spfx_world *world, spfx_entity entity) {
   return false;
 }
 
+bool ses_off_itself(ses_session *ses, spfx_world *world, spfx_entity entity) {
+  if (spfx_active(world, entity)) return false;
+  spfx_entity above = spfx_parent(world, entity);
+  // A running world only says that it is off; below something that is on, that is its own doing.
+  if (world != ses->edit && (!above.id || spfx_active(world, above))) return true;
+  bool on = true;
+  spfx_id object = ses_item_of(ses, entity).id;
+  return object.value && spfx_doc_get_bool(ses->store, ses_at(ses, object), "active", &on) && !on;
+}
+
 // What the scene's file names. A script that can't be read at all is no part of the thing in the world.
 static void ask_named(ses_session *ses, spfx_id parent) {
   spfx_at at = ses_at(ses, parent);
@@ -196,13 +228,14 @@ void ses_scripts_ask(ses_session *ses) {
 }
 
 static ses_row row_of(ses_session *ses, spfx_entity entity) {
-  const spfx_world *world = ses_world(ses);
+  spfx_world *world = ses_world(ses);
   ses_item item = ses_item_of(ses, entity);
   return (ses_row){.item = item,
                    .name = ses_text(ses->frame, "%s", spfx_entity_name(world, entity)),
                    .kind = ses_kind_of(ses, entity),
                    .has_children = spfx_first_child(world, entity).id != 0,
                    .active = spfx_active(world, entity),
+                   .off = ses_off_itself(ses, world, entity),
                    .scripted = scripted(world, entity),
                    .problems = ses_problems_of(ses, item)};
 }
@@ -228,7 +261,49 @@ bool ses_row_of(ses_session *ses, ses_item item, ses_row *out) {
   return true;
 }
 
-uint64_t ses_outline_version(const ses_session *ses) {
+// ---- Versions ----
+
+void ses_changed(ses_session *ses, bool rows, bool problems) {
+  ses->version++;
+  ses->tree_stale |= rows;
+  ses->problems_stale |= problems;
+}
+
+uint64_t ses_version(const ses_session *ses) {
+  return ses->version;
+}
+
+// A number that changes when what the rows say of these and everything below them does.
+static uint64_t mark_of(ses_session *ses, spfx_world *world, spfx_entity entity, uint64_t sum) {
+  const uint64_t prime = 0x100000001b3u;
+  for (; entity.id; entity = spfx_next_sibling(world, entity)) {
+    if (world == ses->edit && entity.id == ses->view.camera.id) continue;
+    sum = (sum ^ entity.id) * prime;
+    sum = (sum ^ ((uint64_t)ses_off_itself(ses, world, entity) << 8 | (uint64_t)kind_in(world, entity) << 2 |
+                  (uint64_t)scripted(world, entity) << 1 | (uint64_t)spfx_active(world, entity))) *
+          prime;
+    for (const char *c = spfx_entity_name(world, entity); *c; c++) sum = (sum ^ (unsigned char)*c) * prime;
+    sum = mark_of(ses, world, spfx_first_child(world, entity), (sum ^ 2) * prime);
+    sum = (sum ^ 3) * prime; // Its children end here.
+  }
+  return sum;
+}
+
+uint64_t ses_outline_version(const ses_session *shared) {
+  ses_session *ses = (ses_session *)shared; // Looks only when something may have changed.
+  if (ses->tree_stale) {
+    ses->tree_stale = false;
+    spfx_world *world = ses_world(ses);
+    uint64_t mark = world ? mark_of(ses, world, spfx_first_child(world, (spfx_entity){0}), 1) : 0;
+    ses->outline += mark != ses->tree_mark;
+    ses->tree_mark = mark;
+  }
+  if (ses->problems_stale) {
+    ses->problems_stale = false;
+    uint64_t mark = ses_problems_mark(ses);
+    ses->outline += mark != ses->problem_mark;
+    ses->problem_mark = mark;
+  }
   return ses->outline;
 }
 
@@ -280,12 +355,27 @@ const char *ses_free_name(ses_session *ses, spfx_id parent, const char *wanted) 
 
 // ---- Selection ----
 
+// Its entity from the last time is the same one if it still lives in this world and has this ID there.
+static spfx_entity find_chosen(const ses_session *ses, size_t i) {
+  ses_item item = ses->selection.items[i];
+  const spfx_world *world = ses_world(ses);
+  if (!world || !item.id.value) return ses_entity(ses, item);
+  ses_found *f = &ses->found->all.items[i];
+  if (f->scene != ses->scene.value || f->object != item.id.value)
+    *f = (ses_found){ses->scene.value, item.id.value, ses_stable(ses, item.id).value, {0}};
+  if (!f->entity.id || !spfx_alive(world, f->entity) || spfx_stable_id(world, f->entity).value != f->stable)
+    f->entity = spfx_find_stable(world, (spfx_id){f->stable});
+  return f->entity;
+}
+
 ses_item *ses_chosen(const ses_session *ses, size_t *count) {
   ses_item *items = ses_arena_alloc(ses->frame, ses->selection.count * sizeof(*items));
   *count = 0;
+  while (ses->found->all.count < ses->selection.count)
+    SES_PUSH(ses->allocator, &ses->found->all, (ses_found){0});
   for (size_t i = 0; i < ses->selection.count; i++) {
     ses_item item = ses->selection.items[i];
-    item.entity = ses_entity(ses, item);
+    item.entity = find_chosen(ses, i);
     if (item.entity.id) items[(*count)++] = item;
   }
   return items;
@@ -301,21 +391,28 @@ static int by_order(const void *a, const void *b) {
   return x < y ? -1 : x > y;
 }
 
-ses_item *ses_chosen_tops(const ses_session *ses, size_t *count) {
+ses_item *ses_tops(const ses_session *ses, const ses_item *items, size_t count, size_t *out) {
   spfx_world *world = ses_world(ses);
-  size_t all;
-  ses_item *items = ses_chosen(ses, &all);
-  placed *tops = ses_arena_alloc(ses->frame, all * sizeof(*tops));
-  *count = 0;
-  for (size_t i = 0; i < all; i++) {
+  placed *tops = ses_arena_alloc(ses->frame, count * sizeof(*tops));
+  size_t kept = 0;
+  for (size_t i = 0; i < count; i++) {
     bool below = false;
     for (spfx_entity e = spfx_parent(world, items[i].entity); e.id && !below; e = spfx_parent(world, e))
-      below = ses_selected(ses, ses_item_of((ses_session *)ses, e));
-    if (!below) tops[(*count)++] = (placed){spfx_tree_order(world, items[i].entity), items[i]};
+      for (size_t k = 0; k < count && !below; k++) below = items[k].entity.id == e.id;
+    if (!below) tops[kept++] = (placed){spfx_tree_order(world, items[i].entity), items[i]};
   }
-  if (*count) qsort(tops, *count, sizeof(*tops), by_order);
-  for (size_t i = 0; i < *count; i++) items[i] = tops[i].item;
-  return items;
+  if (kept) qsort(tops, kept, sizeof(*tops), by_order);
+  ses_item *result = ses_arena_alloc(ses->frame, kept * sizeof(*result));
+  *out = 0;
+  for (size_t i = 0; i < kept; i++)
+    if (!i || tops[i].item.entity.id != tops[i - 1].item.entity.id) result[(*out)++] = tops[i].item;
+  return result;
+}
+
+ses_item *ses_chosen_tops(const ses_session *ses, size_t *count) {
+  size_t all;
+  const ses_item *items = ses_chosen(ses, &all);
+  return ses_tops(ses, items, all, count);
 }
 
 size_t ses_selection(const ses_session *ses, ses_item *out, size_t max) {
@@ -346,6 +443,7 @@ void ses_select_item(ses_session *ses, ses_item item, ses_select how) {
   item = ses_item_of(ses, ses_entity(ses, item));
   if (ses->live.on) ses_settle(ses); // A value being typed belongs to what was selected until now.
   if (how == SES_SELECT_ONLY) ses->selection.count = 0;
+  ses->selected_times++;
   if (!item.entity.id) return;
   size_t i = find_selected(ses, item);
   if (i < ses->selection.count) {
@@ -359,6 +457,11 @@ void ses_select_item(ses_session *ses, ses_item item, ses_select how) {
 void ses_select_none(ses_session *ses) {
   if (ses->live.on) ses_settle(ses);
   ses->selection.count = 0;
+  ses->selected_times++;
+}
+
+uint32_t ses_selected_times(const ses_session *ses) {
+  return ses->selected_times;
 }
 
 void ses_selection_update(ses_session *ses) {

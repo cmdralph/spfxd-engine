@@ -5,7 +5,8 @@
 static const spfx_field_meta gen_fields_environment[] = {
   {.doc = "Light that reaches meshes and 3D sprites from everywhere.", .says = "Light from everywhere is {}",
    .sheet = "{entity} ambient light"},
-  {.doc = "Light on lit sprites in 2D layers. White shows them as drawn; darken it to let lights show.",
+  {.label = "Ambient 2D",
+   .doc = "Light on lit sprites in 2D layers. White shows them as drawn; darken it to let lights show.",
    .says = "Light on the 2D layers is {}", .sheet = "{entity} ambient light in 2D"},
 };
 

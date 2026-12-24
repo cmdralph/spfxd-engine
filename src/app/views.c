@@ -1,6 +1,7 @@
 // Views of worlds: drawing them, and going between their pixels and places in the world.
 #include "app/app.h"
 
+#include <spfx/camera.h>
 #include <spfx/math.h>
 
 typedef struct place { // A view with every default filled in.
@@ -86,12 +87,17 @@ static bool needs_main_view(spfx_app *app, spfx_entity camera) {
   if (camera.id) return true;
   if (!app->scenes.said_camera && spfx_first_child(app->world, (spfx_entity){0}).id) {
     app->scenes.said_camera = true;
+    uint32_t off = spfx_count(app->world, SPFX_TYPE_CAMERA); // None is on, or one would be the camera.
     bas_report(app->diag,
                (spfx_diag){.severity = SPFX_WARNING,
                            .code = "app.no-camera",
-                           .hint = "Add an entity with a camera, or switch one on.",
+                           .hint = off ? "Switch one on, and everything it lies in."
+                                       : "Add an entity with a camera.",
                            .asset = app->scenes.current},
-               "Nothing can be seen, because the scene has no camera.");
+               "Nothing can be seen, because %s.",
+               off > 1 ? "all cameras of the scene are switched off"
+               : off   ? "the scene's camera is switched off"
+                       : "the scene has no camera");
   }
   return false;
 }

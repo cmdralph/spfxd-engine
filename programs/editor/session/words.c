@@ -140,7 +140,7 @@ bool ses_open_outside(ses_session *ses, spfx_id file, int line) {
     return false;
   const char *path = ses_text(ses->frame, "%s/%s", ses->root, info.path);
   const char *number = ses_text(ses->frame, "%d", line > 0 ? line : 1);
-  const char *wanted = getenv("SPFX_EDITOR");
+  const char *wanted = ses_wanted_editor(ses);
   bool good;
   if (wanted && wanted[strspn(wanted, " ")]) {
     const char *words[MOST_WORDS + 2] = {0};

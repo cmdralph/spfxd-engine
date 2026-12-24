@@ -105,6 +105,33 @@ ui_node *ui_rows_holding(const ui_surface *surface, const ui_node *container, ui
   return NULL;
 }
 
+bool ui_rows_await(const ui_surface *surface, const ui_node *container) {
+  for (int i = 0; i < surface->popup_count; i++)
+    if (ui_rows_holding(surface, container, surface->popups[i].focus_before)) return true;
+  return false;
+}
+
+uint64_t ui_row_around(const spfx_ui *ui) {
+  for (int d = ui->depth - 1; d > 0; d--) {
+    const ui_node *n = ui_at(ui->building, ui->stack[d]);
+    if (n->decl.widget == UI_W_ROW || n->decl.widget == UI_W_TREE_ROW) return n->id;
+    if (n->decl.widget == UI_W_POPUP || n->decl.widget == UI_W_MENU) break;
+  }
+  return 0;
+}
+
+void ui_rows_leave(ui_surface *s, const ui_node *container, const ui_node *row, int64_t at, double height) {
+  if (s->focus == row->id || s->reveal == s->focus) return; // A box about to be shown is not gone.
+  const ui_node *focus = ui_node_by_id(s, s->focus);
+  if (!focus || !(focus->decl.keys & UI_KEYS_TEXT)) return;
+  spfx_rect r = container->rect, c = container->clip;
+  double top = (double)r.y + container->pad[UI_Y][0] + (double)at * height - container->scroll[UI_Y];
+  float from = BAS_MAX(r.y, c.y), to = BAS_MIN(r.y + r.h, c.y + c.h);
+  if (!(r.h > 0) || (top + height > (double)from && top < (double)to)) return;
+  s->focus = row->id; // Without scrolling back. The field sees it in this build and ends its edit.
+  s->dirty = true;
+}
+
 int64_t ui_rows_step(const ui_rows *rows, const ui_node *container, const spfx_ui_event *event, int64_t row) {
   bool key = event->type == SPFX_UI_EVENT_KEY_DOWN, pad = event->type == SPFX_UI_EVENT_NAV;
   int64_t page = BAS_MAX((int64_t)((container->size[UI_Y] - pads_of(container)) / rows->height), 1), to;
@@ -132,6 +159,7 @@ typedef struct ui_list {
   ui_rows rows;
   uint64_t (*key)(void *user, int64_t row);
   void *user;
+  uint16_t row_style;
   int64_t cursor; // The row that has, or last had, the focus.
   uint64_t cursor_key;
   bool has_cursor;
@@ -240,11 +268,13 @@ void spfx_ui_list_begin(spfx_ui *ui, const char *name, const spfx_ui_list_desc *
   ui_node *n = ui_open(ui, &box, UI_W_LIST, name);
   if (!n->id) return;
   ui_surface *s = ui->building;
+  n->decl.keyed_cells = desc->keyed_cells;
   ui_list *l = ui_widget_state(ui, n, sizeof(*l), list_drop);
   double height = ui_row_height(ui, s, desc->row_height);
   int64_t count = BAS_MAX(desc->count, 0);
   l->key = desc->key;
   l->user = desc->user;
+  l->row_style = desc->row_style;
 
   ui_node *held = ui_rows_holding(s, n, s->focus), *edited = ui_rows_holding(s, n, s->editing);
   if (held) {
@@ -280,6 +310,7 @@ void spfx_ui_list_begin(spfx_ui *ui, const char *name, const spfx_ui_list_desc *
     ui_rows_show(n, height, l->reveal - 1);
     l->reveal = 0;
   }
+  if (held && !l->successor) ui_rows_leave(s, n, held, l->cursor, height);
   int64_t edited_row = edited ? row_at(l, edited) : -1;
   ui_rows_plan(&l->rows, n, count, height);
   ui_anchor_take(&l->anchor, n, count, height);
@@ -296,7 +327,7 @@ void spfx_ui_list_begin(spfx_ui *ui, const char *name, const spfx_ui_list_desc *
     ui_rows_keep(&l->rows, l->heir);
     if (s->focus_visible) ui_rows_show(n, height, l->heir);
   }
-  if (l->has_cursor && held) ui_rows_keep(&l->rows, l->cursor);
+  if (l->has_cursor && (held || ui_rows_await(s, n))) ui_rows_keep(&l->rows, l->cursor);
   ui_rows_keep(&l->rows, l->target - 1);
   ui_rows_keep(&l->rows, l->successor - 1);
   ui_rows_keep(&l->rows, edited_row);
@@ -327,7 +358,10 @@ bool spfx_ui_list_next(spfx_ui *ui, int64_t *row) {
   ui_list *l = n->widget;
   int64_t at;
   if (!ui_rows_next(&l->rows, &at)) return false;
-  spfx_ui_box box = {.key = row_key(l, at), .pad_x = UI_TOKEN_SIZE(UI_S), .gap = UI_TOKEN_SIZE(UI_XS)};
+  spfx_ui_box box = {.key = row_key(l, at),
+                     .style = l->row_style,
+                     .pad_x = UI_TOKEN_SIZE(UI_S),
+                     .gap = UI_TOKEN_SIZE(UI_XS)};
   ui_node *r = ui_rows_open(ui, &l->rows, at, box, UI_W_ROW, NULL);
   if (!r->id) {
     ui_close(ui);
