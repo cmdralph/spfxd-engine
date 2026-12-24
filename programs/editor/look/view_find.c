@@ -32,27 +32,30 @@ static float shared(float a, float a_size, float b, float b_size) {
   return fmaxf(fminf(a + a_size, b + b_size) - fmaxf(a, b), 0);
 }
 
-look_sight look_sight_of(const look *l, const ses_item *about, const look_view *view) {
-  ses_measure m = {0};
-  if (!measure(l, about, view, &m)) return (look_sight){.behind = m.behind};
-  const spfx_rect r = m.bounds, free = view->free, s = view->scene_at;
+static look_sight sight_from(const ses_measure *m, const look_view *view) {
+  const spfx_rect r = m->bounds, free = view->free, s = view->scene_at;
   float w = fmaxf(r.w, 1), h = fmaxf(r.h, 1), most = free.w * free.h;
   float seen = shared(r.x, w, free.x, free.w) * shared(r.y, h, free.y, free.h);
-  bool line = m.area < 1;                             // As a picture seen from its edge.
-  float inside = line ? seen : fminf(m.inside, seen); // Its parts may lie over each other.
+  bool line = m->area < 1;                             // As a picture seen from its edge.
+  float inside = line ? seen : fminf(m->inside, seen); // Its parts may lie over each other.
   float share = inside > 0 ? seen / (fminf(w, free.w) * fminf(h, free.h)) : 0; // Not of what is between them.
   bool fits = w <= free.w && h <= free.h;
   bool whole = share >= 0.5f && inside >= seen / 2; // Like a long wall, and not like scattered coins.
   return (look_sight){.somewhere = true,
                       .part = share,
-                      .seen = inside >= (line ? w * h : m.area) / 2 || inside >= most / 8 || whole,
-                      .some = inside > 0 && (inside >= m.area / 50 || inside >= most / 1000),
+                      .seen = inside >= (line ? w * h : m->area) / 2 || inside >= most / 8 || whole,
+                      .some = inside > 0 && (inside >= m->area / 50 || inside >= most / 1000),
                       .near = shared(r.x, w, s.x, s.w) * shared(r.y, h, s.y, s.h) > 0,
                       .fits = fits,
-                      .large = !fits && (w > 2 * free.w || h > 2 * free.h || (!line && m.area < w * h / 8)),
+                      .large = !fits && (w > 2 * free.w || h > 2 * free.h || (!line && m->area < w * h / 8)),
                       .middle =
                           shared(r.x + w / 2, 1, free.x, free.w) * shared(r.y + h / 2, 1, free.y, free.h) > 0,
-                      .behind = m.behind};
+                      .behind = m->behind};
+}
+
+look_sight look_sight_of(const look *l, const ses_item *about, const look_view *view) {
+  ses_measure m = {0};
+  return measure(l, about, view, &m) ? sight_from(&m, view) : (look_sight){.behind = m.behind};
 }
 
 static bool is_further(const look_view *view, const ses_pose *than) {
@@ -160,27 +163,33 @@ void look_need_last(const look *l, look_need *n, const look_view *start) {
 }
 
 static bool shows_last(const look *l, const look_need *n, const look_view *view) {
-  return n->least <= 0 || (look_sight_of(l, n->last, view).seen && longer_side(l, n->last, view) >= n->least);
+  if (n->least <= 0 && !n->keeps_last) return true;
+  return look_sight_of(l, n->last, view).seen && longer_side(l, n->last, view) >= n->least;
+}
+
+static bool has_no_room(const look *l, const look_need *n, const ses_measure *m, spfx_rect free) {
+  if (n->before && m->behind) return true;
+  const float cut = unseen_cut(l, m->bounds);
+  return (n->wide && m->bounds.w > free.w + cut) || (n->high && m->bounds.h > free.h + cut);
 }
 
 // Whether it has no room for what has to be in view of it.
 static bool is_too_large(const look *l, const look_need *n, const look_view *view) {
   ses_measure m = {0};
-  const bool any = measure(l, n->about, view, &m);
-  if (n->before && m.behind) return true;
-  const float cut = any ? unseen_cut(l, m.bounds) : 0;
-  return any &&
-         ((n->wide && m.bounds.w > view->free.w + cut) || (n->high && m.bounds.h > view->free.h + cut));
+  return measure(l, n->about, view, &m) ? has_no_room(l, n, &m, view->free) : n->before && m.behind;
 }
 
+// It measures everything chosen once, because there may be thousands and a search asks this very often.
 bool look_holds(const look *l, const look_need *n, const look_view *view) {
-  const look_sight is = look_sight_of(l, n->about, view);
-  if ((n->seen && !is.seen) || is_too_large(l, n, view)) return false;
+  ses_measure m = {0};
+  const bool any = measure(l, n->about, view, &m);
+  const look_sight is = any ? sight_from(&m, view) : (look_sight){.behind = m.behind};
+  if (n->seen && !is.seen) return false;
+  if (any ? has_no_room(l, n, &m, view->free) : n->before && m.behind) return false;
   if (!shows_last(l, n, view)) return false;
   if (!is.fits && (!n->fits || n->part < ALL)) return true;
   if (n->part < ALL) return is.part >= n->part - 0.01f;
-  ses_measure m;
-  return measure(l, n->about, view, &m) && looks_whole(l, &m, view->free);
+  return any && looks_whole(l, &m, view->free);
 }
 
 // ---- Where a change ends ----
@@ -283,6 +292,12 @@ float look_worth(const look *l, const look_need *n, const look_view *view) {
   return n->before && m.behind ? part / 2 : part;
 }
 
+// So much that no other place at the same distance makes room for it.
+static bool is_far_too_large(const look *l, const look_need *n, const look_view *view) {
+  const spfx_rect r = look_where(l, n->about, view);
+  return (n->wide && r.w > 1.3f * view->free.w) || (n->high && r.h > 1.3f * view->free.h);
+}
+
 // From so far away, in the middle, or the shortest way from there: pictures and models lie apart on the
 // screen, and one of them may reach over an edge. It may have to go further away than it was asked to. True
 // if that holds and is nearer than `best`.
@@ -290,16 +305,31 @@ static bool holds_from(const look *l, const look_need *n, const look_view *view,
                        ses_pose *best) {
   look_view to = *view;
   to.pose = ses_view_framed(l->ses, n->about, from, view->free, false);
+  if (is_far_too_large(l, n, &to)) return false;
   for (int i = 0; i < 3 && to.pose.distance < best->distance; i++) {
-    if (look_holds(l, n, &to)) return *best = to.pose, true;
+    if (look_holds(l, n, &to) && (!n->last || look_sight_of(l, n->last, &to).seen))
+      return *best = to.pose, true;
+    if (i == 2) break;
+    const spfx_vec3 was = to.pose.focus;
     to.pose = moved_in(l, n->about, &to, 1);
+    const spfx_vec3 is = to.pose.focus;
+    if (is.x == was.x && is.y == was.y && is.z == was.z) break; // It is there already, and that doesn't do.
   }
   return false;
 }
 
+// How far away the one chosen last may be before it is too small, wherever it is. At the side of a view it
+// looks a little larger than in the middle.
+static float speck_from(const look *l, const look_need *n, const look_view *view) {
+  if (n->least <= 0) return INFINITY;
+  look_view alone = *view;
+  alone.pose = ses_view_framed(l->ses, n->last, view->pose, view->free, false);
+  return alone.pose.distance * fmaxf(longer_side(l, n->last, &alone) * 1.25f / n->least, 1);
+}
+
 // From the old distance, or from the least one beyond it that does, with some room around it. Pictures and
 // models may fit from here, not from further away, and then again, so no distance is left out.
-static bool nearer_from(const look *l, const look_need *n, const look_view *start, ses_pose from,
+static bool nearer_from(const look *l, const look_need *n, const look_view *start, ses_pose from, float most,
                         ses_pose *best) {
   const spfx_rect free = start->free;
   const float around = SUBJECT_ROOM / 2 * look_pixels_per_point(l);
@@ -308,7 +338,7 @@ static bool nearer_from(const look *l, const look_need *n, const look_view *star
   roomy.free = (spfx_rect){free.x + x, free.y + y, free.w - 2 * x, free.h - 2 * y};
   from.distance = start->pose.distance;
   bool any = holds_from(l, n, start, from, best);
-  while ((from.distance *= 1.06f) < best->distance) any |= holds_from(l, n, &roomy, from, best);
+  while ((from.distance *= 1.06f) < fminf(best->distance, most)) any |= holds_from(l, n, &roomy, from, best);
   return any;
 }
 
@@ -322,9 +352,10 @@ static bool least_step_back(const look *l, const look_need *n, const look_view *
   ses_pose best = framed.pose;
   bool any = far >= old && look_holds(l, n, &framed);
   if (!any) best.distance = fminf(8 * fmaxf(far, old), ses_view_feel(l->ses)->distance_max);
-  any |= nearer_from(l, n, start, start->pose, &best);
-  any |= nearer_from(l, n, start, framed.pose, &best);
-  if (any) nearer_from(l, n, start, best, &best);
+  const float most = speck_from(l, n, start);
+  any |= nearer_from(l, n, start, start->pose, most, &best);
+  any |= nearer_from(l, n, start, framed.pose, most, &best);
+  if (any) nearer_from(l, n, start, best, most, &best);
   *out = best;
   return any;
 }
@@ -348,7 +379,10 @@ ses_pose look_nearest(const look *l, const look_need *n, const look_view *start)
   const look_view there = look_posed(l, start, look_brought(l, n->about, start));
   const bool straight = !is_further(&there, &start->pose) && look_holds(l, n, &there);
   ses_pose back;
-  if (n->least > 0 && start->mode == SES_VIEW_3D && least_step_back(l, n, start, &back)) return back;
+  if (n->least > 0 && start->mode == SES_VIEW_3D) {
+    if (least_step_back(l, n, start, &back)) return back;
+    if (n->wide && n->high) return start->pose; // Nor does any other way lead to all of them.
+  }
   look_view best = *start;
   float most = -1;
   to = *start;
@@ -360,7 +394,7 @@ ses_pose look_nearest(const look *l, const look_need *n, const look_view *start)
   for (int i = 0; i < 10; i++) { // With depth one step isn't exact, and in another place it may look larger.
     // With depth, no other way than further back. What was cut off before isn't worth that for a last corner.
     const bool far = start->mode == SES_VIEW_3D && (n->part >= ALL || most < 0.5f);
-    if (i == 8 && far && least_step_back(l, n, start, &back)) return back;
+    if (i == 8 && far && n->least <= 0 && least_step_back(l, n, start, &back)) return back;
     if (i == 8) to = there;
     if (i == 9) to.pose = ses_view_framed(l->ses, n->about, start->pose, start->free, true);
     if (i == 9 && !is_no_larger(l, n, &to, &there)) break;

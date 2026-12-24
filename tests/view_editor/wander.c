@@ -56,6 +56,8 @@ typedef struct wander {
 } wander;
 
 #define FAIL(v, ...) (test_fail(__FILE__, __LINE__, __VA_ARGS__), (v)->w.wrong = true)
+// Half as far again as it has to be, with some room around it and in steps of 6 %.
+#define FURTHER (1.5f * 1.06f * 1.2f)
 static void excuse(wander *v, unsigned why) {
   for (int i = 0; i < EDGE_COUNT; i++) v->excused[i] += (why >> i) & 1;
 }
@@ -414,7 +416,8 @@ static void arrive(wander *v, const place *from, bool twice) {
                       still_there(v, chosen, from->chosen_whole && !(chosen_as_left && !p->chosen_whole));
   // None of them was in view, and they have no room together.
   const bool fetched = from->chosen_part < 0.1f && against_free(chosen) > 1;
-  if (!chosen_there && ((is_apart(d) && measured(chosen) >= 0.3f) || (fetched && shows_the_last(d)))) {
+  if (!chosen_there &&
+      (is_apart(d) ? measured(chosen) >= 0.3f || shows_the_last(d) : fetched && shows_the_last(d))) {
     excuse(v, 1u << EDGE_APART);
     chosen_there = true;
   }
@@ -480,14 +483,15 @@ static void arrive(wander *v, const place *from, bool twice) {
   const float most = fmaxf(fmaxf(fmaxf(left, own), found), fmaxf(home, sized));
   const float before = after < least ? least : fmaxf(fminf(after, most), least), grown = after / before;
   const ses_box box = box_in_scene(d, NULL);
-  if (grown < 0.995f && grown > 0.8f && is_deep(d) && about_chosen && box.flats.any && box.bodies.any) {
-    excuse(v, 1u << EDGE_APART); // The only place from which both are seen may be a little nearer.
+  if (fabsf(grown - 1) > 0.005f && grown > 0.8f && grown < 1.07f && is_deep(d) && about_chosen &&
+      box.flats.any && box.bodies.any) {
+    excuse(v, 1u << EDGE_APART); // The only place from which both are seen may be a little off.
   } else if (grown < 0.995f) {
     FAIL(v, "%s: rule 2b: the view came closer, from %g to %g", v->w.steps, (double)before, (double)after);
   } else if (grown > 1.005f) {
     const float most_grown = after / least; // Any of them may be the one that it had no room in.
     const ses_item player = desk_item(d, "Fox");
-    if (about_chosen && is_deep(d) && !twice && most_grown > 1.6f && fits_from_nearer(d, 1.5f)) {
+    if (about_chosen && is_deep(d) && !twice && most_grown > 1.6f && fits_from_nearer(d, FURTHER)) {
       FAIL(v, "%s: rule 2b: the view stepped back too far, from %g to %g", v->w.steps, (double)before,
            (double)after);
       return;

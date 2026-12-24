@@ -80,13 +80,14 @@ Common rules are in `../design.md`. This file says only what is different here.
   * What was in view as a whole and would be too high for the scene gets smaller, with its middle where it was. With
     depth, several chosen things that no longer fit get smaller together, from no further away than F would show them.
     Where nothing shows all of it, the view that loses least is taken, but none from closer. Of several things without
-    room together at least the one chosen last is there. With depth nothing steps back more than half as far again as
+    room together at least the one chosen last is there, also beside larger ones. With depth nothing steps back more than half as far again as
     it has to only to keep its middle where it was, and not at all for a last corner of what was cut off before.
   * Where none of several chosen things was in view, all of them come as a whole, unless they are too far apart for any
     view, or the one chosen last would be a speck in it: under 40 points large, and less than half as large as without
     the others. Then the view shows at least that one. With depth they come from the old distance, or from the least
     step back that has room for all of them, and never from closer than somebody was. What has no size, as a model
     scaled to nothing, is never the one that this is about while there is something else.
+    The search ends where the last one gets too small, so thousands of chosen things don't hold up the change.
   * The same stretch is that of the view that somebody last chose to see. Where one arrangement had to step back, the next
     doesn't have to.
   * What was chosen or moved since somebody last moved the view, and is out of view or only a trace at the edge, comes

@@ -299,7 +299,8 @@ static void show_place(look *l, const look_view *left, bool other) {
   if (as_before) n.seen = look_sight_of(l, about(&f), &own).seen;
   if (under) n.part = 1, n.fits = n.seen = true;
   ses_item last;
-  if (f.who == CHOSEN && !as_before && l->chosen_count > 1 && find_last(l, &start, &last)) n.last = &last;
+  if (f.who == CHOSEN && !as_before && l->chosen_count > 1 && find_last(l, &start, &last))
+    n.last = &last, n.keeps_last = look_sight_of(l, &last, left).seen;
   if (n.last && !look_sight_of(l, NULL, left).some) { // None of them was in view.
     look_need_last(l, &n, &start);
     look_need all = n;

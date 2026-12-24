@@ -124,6 +124,7 @@ typedef struct ses_view {
   float snap, last_snap; // The last one that wasn't 0.
   bool axes;
   spfx_vec3 pivot; // What orbiting turns around.
+  uint64_t measured;
 } ses_view;
 
 ses_lens ses_lens_now(ses_session *ses);  // What the viewport shows the world through at the moment.

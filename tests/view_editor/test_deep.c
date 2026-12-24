@@ -3,12 +3,33 @@
 #include "view_editor/switch.h"
 #include "view_editor/things.h"
 
+#include <SDL3/SDL_iostream.h>
+#include <stdlib.h>
+
+#define SIDE 14 // Of a square of things, with one kind beside the other.
+#define MANY (SIDE * SIDE)
+#define COIN                                                                                                 \
+  "sprite.image = \"@2c0n5p8s3w1d art/coin.png\"\nsprite.layer = 11\nsprite.region = [0.0, 0.0, 64.0, 64.0]"
+#define WELL "mesh.mesh = \"@4w8s6d9e4h2r:mesh/well models/well.glb\""
+
 typedef struct deep_case {
   look_way from, to;
   int w, h;
   float focus[3], yaw, pitch, distance;
   const char *both[2]; // In the order in which they are chosen.
 } deep_case;
+
+typedef struct from_where {
+  float focus[3], yaw, pitch, distance;
+} from_where;
+
+static void look_from(desk *d, const from_where *at) {
+  ses_pose pose = ses_view_pose(d->ses);
+  pose.focus = (spfx_vec3){at->focus[0], at->focus[1], at->focus[2]};
+  pose.yaw = at->yaw, pose.pitch = at->pitch, pose.distance = at->distance;
+  ses_view_set_pose(d->ses, pose);
+  desk_frames(d, 3);
+}
 
 // The least distance, from the old one on, from which both are whole in the middle of the view, wherever the
 // camera comes from. 0: none.
@@ -128,6 +149,143 @@ TEST(something_scaled_to_nothing_makes_no_speck_of_the_others) {
     CHECK(on_screen(&d, "Fox").h >= 40);
     desk_close(&d);
   }
+}
+
+// The same where the other one is so near that it has no room.
+TEST(something_scaled_to_nothing_moves_no_view_of_something_large) {
+  desk d;
+  if (!desk_open_sized(&d, "no-speck-near", LOOK_BENCH, 800, 700)) return;
+  press(&d, LOOK_DO_MODE);
+  CHECK(spfx_doc_set(d.ses->store, ses_at(d.ses, desk_item(&d, "Well").id), "transform.scale",
+                     "[0.0, 0.0, 0.0]"));
+  look_from(&d, &(from_where){{-1.62f, 0.99f, 2.62f}, -31.4f, -14.8f, 3.36f});
+  choose_both(&d, (const char *const[]){"Bent tree", "Well"}, 2);
+  switch_to(&d, LOOK_CANVAS);
+  CHECK_NEAR(ses_view_pose(d.ses).distance, 3.36f, 0.05f);
+  CHECK(on_screen(&d, "Bent tree").h >= 40);
+  desk_close(&d);
+}
+
+// The larger ones are more than half of what there is to see of them, but the last one was in view, too.
+TEST(the_one_chosen_last_stays_in_view_beside_larger_ones) {
+  static const struct {
+    look_way from, to;
+    int w, h;
+    from_where at;
+    float zoom; // Flat, from in front of the same place. 0: with depth.
+    bool chosen_first;
+    const char *things[3]; // The last one may be missing.
+  } cases[] = {
+      {LOOK_PAGES,
+       LOOK_CANVAS,
+       800,
+       700,
+       {{3.64f, 1.85f, 0.45f}, -42.3f, -29.1f, 11.38f},
+       0,
+       false,
+       {"Well", "Gate", "Path coin"}},
+      {LOOK_PAGES,
+       LOOK_BENCH,
+       800,
+       700,
+       {{-7.36f, -1.49f, -2.81f}, 21.2f, -19.1f, 25.28f},
+       0,
+       true,
+       {"Well", "Arch", "Path coin"}},
+      {LOOK_BENCH,
+       LOOK_CANVAS,
+       1440,
+       900,
+       {{1.01f, 5.52f, 0.77f}, -32.4f, -23.4f, 9.64f},
+       0,
+       false,
+       {"Well", "Gate", "Path coin"}},
+      {LOOK_CANVAS,
+       LOOK_BENCH,
+       800,
+       700,
+       {{10.55f, 4.67f, 2.85f}, 30.9f, -11.2f, 21.74f},
+       0,
+       false,
+       {"Arch", "Fox", "Well"}},
+      {LOOK_PAGES,
+       LOOK_BENCH,
+       800,
+       700,
+       {{-0.38f, 2.55f, 0.58f}, 32.9f, -21, 22.94f},
+       0,
+       false,
+       {"Arch", "Fox"}},
+      {LOOK_BENCH,
+       LOOK_PAGES,
+       1000,
+       700,
+       {{4.58f, 5.24f, 0}, 0, 0, 10},
+       0.574f,
+       false,
+       {"Arch", "High coin"}},
+  };
+  for (size_t i = 0; i < LOOK_COUNT(cases); i++) {
+    desk d;
+    if (!desk_open_sized(&d, "last-stays", cases[i].from, cases[i].w, cases[i].h)) return;
+    const int count = cases[i].things[2] ? 3 : 2;
+    if (!(cases[i].zoom > 0)) press(&d, LOOK_DO_MODE);
+    if (cases[i].chosen_first) choose_both(&d, cases[i].things, count);
+    look_from(&d, &cases[i].at);
+    if (cases[i].zoom > 0) {
+      ses_pose pose = ses_view_pose(d.ses);
+      pose.center = (spfx_vec2){cases[i].at.focus[0], cases[i].at.focus[1]};
+      pose.zoom = cases[i].zoom;
+      ses_view_set_pose(d.ses, pose);
+      desk_frames(&d, 3);
+    }
+    if (!cases[i].chosen_first) choose_both(&d, cases[i].things, count);
+    switch_to(&d, cases[i].to);
+    if (!check_whole(&d, cases[i].things[count - 1], "chosen last"))
+      test_fail(__FILE__, __LINE__, "case %d", (int)i);
+    desk_close(&d);
+  }
+}
+
+// Of so many things no view shows the last one large enough. The search for one ends where that is certain.
+TEST(a_view_of_many_things_is_found_without_measuring_them_too_often) {
+  desk d;
+  if (!desk_open_sized(&d, "many", LOOK_PAGES, 1440, 900)) return;
+  char path[900];
+  snprintf(path, sizeof(path), "%s/scenes/dusk.scene.toml", d.root);
+  size_t size = 0, at;
+  char *old = SDL_LoadFile(path, &size);
+  const size_t room = size + MANY * 256;
+  char *text = malloc(room);
+  if (!old || !text) abort();
+  at = (size_t)snprintf(text, room, "%s", old);
+  for (int i = 0; i < MANY; i++)
+    at += (size_t)snprintf(text + at, room - at,
+                           "\n[entity.1000000%05d]\nname = \"Many %d\"\n"
+                           "transform.position = [%d, 0, %d]\n%s\n",
+                           i + 1, i, i % SIDE * 2, i / SIDE * 2, i & 1 ? COIN : WELL);
+  CHECK(SDL_SaveFile(path, text, at));
+  SDL_free(old);
+  free(text);
+  if (!desk_open_again(&d)) return;
+  press(&d, LOOK_DO_MODE);
+  look_from(&d, &(from_where){{-SIDE * 5, 0, SIDE * 5}, 30, -25, SIDE * 1.2f});
+  ses_select_none(d.ses);
+  for (int i = 0; i < MANY; i++) {
+    char id[16];
+    snprintf(id, sizeof(id), "1000000%05d", i + 1);
+    const spfx_id is = spfx_id_parse(id);
+    ses_select_item(d.ses, (ses_item){.id = is, .entity = spfx_find_stable(d.ses->edit, is)},
+                    SES_SELECT_TOGGLE);
+  }
+  desk_frames(&d, 5);
+  CHECK_INT(ses_selection(d.ses, NULL, 0), MANY);
+  CHECK(!(see(&d, NULL).inside > 0));
+  const uint64_t before = ses_view_measured(d.ses);
+  switch_to(&d, LOOK_BENCH);
+  const uint64_t times = (ses_view_measured(d.ses) - before) / MANY;
+  if (times > 200) test_fail(__FILE__, __LINE__, "each of them was measured %d times", (int)times);
+  desk_close(&d);
 }
 
 // With the usual room around both of them, the one chosen last would be a speck.

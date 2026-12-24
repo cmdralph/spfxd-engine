@@ -41,6 +41,7 @@ typedef struct look_need {
   // from it.
   const ses_item *last;
   float least; // Its longer side, in pixels, if none was in view: no speck beside something huge. Or zero.
+  bool keeps_last; // It was in view, so it stays there.
   bool seen;
   float part;      // At least so much of it is in view (sight.part), if it `fits`.
   bool wide, high; // It isn't cut off at the sides, or not at the top and bottom.

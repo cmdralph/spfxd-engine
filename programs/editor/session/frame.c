@@ -92,6 +92,7 @@ bool ses_view_measure(ses_session *ses, const ses_item *item, const ses_pose *po
   size_t count = 1;
   const ses_item *items = item ? item : ses_chosen(ses, &count);
   *out = (ses_measure){0};
+  ses->view.measured += count;
   bool any = false;
   for (size_t i = 0; i < count; i++) {
     ses_measure one;
@@ -106,6 +107,10 @@ bool ses_view_measure(ses_session *ses, const ses_item *item, const ses_pose *po
     any = true;
   }
   return any;
+}
+
+uint64_t ses_view_measured(const ses_session *ses) {
+  return ses->view.measured;
 }
 
 // ---- Moving things on the screen ----

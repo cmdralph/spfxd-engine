@@ -386,6 +386,8 @@ typedef struct ses_measure { // In window pixels, also of what lies outside the 
 // only what is everywhere or behind the camera.
 bool ses_view_measure(ses_session *ses, const ses_item *item, const ses_pose *pose, spfx_rect view,
                       spfx_rect part, ses_measure *out);
+// How many things that has measured so far: what a search for a view costs.
+uint64_t ses_view_measured(const ses_session *ses);
 // Where a thing, or the selection, is in the scene, wherever the camera is: what is to be seen of it, or a
 // light or camera by its middle. Zeroed if there is no such thing.
 typedef struct ses_place {

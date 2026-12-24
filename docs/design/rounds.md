@@ -265,3 +265,7 @@ Mockups don't count.
 | 2026-12-24 | The same, and the one chosen last is scaled to nothing | The other one was a speck of 24 points | What has no size doesn't count as the one chosen last |
 | 2026-12-24 | Two things that just fit into a narrow Workbench | Only one of them came, for the sake of the room around it | Both come, without that room |
 | 2026-12-24 | With depth, two things partly in view, then a smaller arrangement | They were up to three times further away than they had to be | The least step back that shows them counts, not the place of their middle |
+| 2026-12-24 | With depth, two large things and a coin, all in view and chosen, then another arrangement | The coin, chosen last, was out of view | The one chosen last stays in view beside larger ones |
+| 2026-12-24 | With depth, a thousand chosen things out of view, then another arrangement | It stood still for over a second | The search ends where no view can show the last one: 0.05 seconds |
+| 2026-12-24 | In a window of 1280 by 720, a coin at the upper right is chosen in a paused game | The card covered it, also after the stop | The card opens beside it, and looks again once the game has stopped |
+| 2026-12-24 | F or another arrangement while a rectangle is drawn | It went on over another part of the scene and took what nobody had drawn around | It ends first, as with D |
