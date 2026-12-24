@@ -2,21 +2,13 @@
 // sides or the depth change. The view follows one thing. Where a change ends is worked out once, from the
 // view that somebody left: first what has to hold of the new view, then the first of several views of which
 // it does. A panel that slides only takes it there.
+#include "look/view.h"
+
 #include "look/parts.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
-
-// Where something is in a view, also in one from before. `about` is a thing, or NULL for all that is chosen.
-static bool measure(const look *l, const ses_item *about, const look_view *view, ses_measure *out) {
-  return ses_view_measure(l->ses, about, &view->pose, view->scene_at, view->free, out);
-}
-
-// Zero: nowhere.
-static spfx_rect where(const look *l, const ses_item *about, const look_view *view) {
-  ses_measure m;
-  return measure(l, about, view, &m) ? m.bounds : (spfx_rect){0};
-}
 
 static uint8_t place_of(const look *l) {
   if (l->way != LOOK_CANVAS) return (uint8_t)(l->way + LOOK_PLACES - LOOK_WAYS);
@@ -39,16 +31,6 @@ static look_view view_now(const look *l) {
   now.thing = ses_place_of(l->ses, NULL);
   now.player = ses_place_of(l->ses, &player);
   return now;
-}
-
-// A view that might come, which the camera has to reach.
-static look_view posed(const look *l, const look_view *view, ses_pose pose) {
-  const ses_feel *feel = ses_view_feel(l->ses);
-  look_view out = *view;
-  pose.zoom = fminf(fmaxf(pose.zoom, feel->zoom_min), feel->zoom_max);
-  pose.distance = fminf(fmaxf(pose.distance, feel->distance_min), feel->distance_max);
-  out.pose = pose;
-  return out;
 }
 
 static bool same_scene(const look_view *a, const look_view *b) {
@@ -78,133 +60,24 @@ static void follow_screen(look *l) {
   }
 }
 
-// ---- What is in view ----
-
-// How much of two stretches is the same.
-static float shared(float a, float a_size, float b, float b_size) {
-  return fmaxf(fminf(a + a_size, b + b_size) - fmaxf(a, b), 0);
-}
-
-typedef struct sight { // Zeroed: it is nowhere.
-  bool somewhere;
-  float part; // Of what the free part of the view could show of it at once, 0 to 1.
-  bool seen;  // Half of it, or half of what fits of something long, or so much as fills an eighth of the free
-              // part.
-  bool some;  // More than a trace of it: a fiftieth of it, or so much as fills a thousandth of the free part.
-  bool near;  // Some of it is in the scene, perhaps under something.
-  bool fits;  // Into the free part.
-  bool large; // More than twice as wide or high as that, like the ground, or in parts with much between them.
-  bool middle; // Its middle is in the free part.
-  bool behind; // Some of it is behind the camera.
-} sight;
-
-// A sky or the ground never fits, and moving to its middle would only lose what somebody was looking at.
-static sight sight_of(const look *l, const ses_item *about, const look_view *view) {
-  ses_measure m = {0};
-  if (!measure(l, about, view, &m)) return (sight){.behind = m.behind};
-  const spfx_rect r = m.bounds, free = view->free, s = view->scene_at;
-  float w = fmaxf(r.w, 1), h = fmaxf(r.h, 1), most = free.w * free.h;
-  float seen = shared(r.x, w, free.x, free.w) * shared(r.y, h, free.y, free.h);
-  bool line = m.area < 1;                             // As a picture seen from its edge.
-  float inside = line ? seen : fminf(m.inside, seen); // Its parts may lie over each other.
-  float share = inside > 0 ? seen / (fminf(w, free.w) * fminf(h, free.h)) : 0; // Not of what is between them.
-  bool fits = w <= free.w && h <= free.h;
-  bool whole = share >= 0.5f && inside >= seen / 2; // Like a long wall, and not like scattered coins.
-  return (sight){.somewhere = true,
-                 .part = share,
-                 .seen = inside >= (line ? w * h : m.area) / 2 || inside >= most / 8 || whole,
-                 .some = inside > 0 && (inside >= m.area / 50 || inside >= most / 1000),
-                 .near = shared(r.x, w, s.x, s.w) * shared(r.y, h, s.y, s.h) > 0,
-                 .fits = fits,
-                 .large = !fits && (w > 2 * free.w || h > 2 * free.h || (!line && m.area < w * h / 8)),
-                 .middle =
-                     shared(r.x + w / 2, 1, free.x, free.w) * shared(r.y + h / 2, 1, free.y, free.h) > 0,
-                 .behind = m.behind};
-}
-
 bool look_sees_chosen(look *l) {
   const look_view now = view_now(l);
-  ses_measure m;
-  if (!measure(l, NULL, &now, &m)) return look_nowhere(l); // The light of those shows where the view is now.
-  sight is = sight_of(l, NULL, &now);
+  look_sight is = look_sight_of(l, NULL, &now);
+  if (!is.somewhere) return look_nowhere(l);      // The light of those shows where the view is now.
   return is.seen && !(l->sheet_shows && is.fits); // From under the sheet it comes out altogether.
-}
-
-static bool is_further(const look_view *view, const ses_pose *than) {
-  return view->mode == SES_VIEW_3D ? view->pose.distance > than->distance : view->pose.zoom < than->zoom;
-}
-
-// Brings something into the free part without another zoom. It steps back only if it wouldn't be in view
-// then.
-static ses_pose brought(const look *l, const ses_item *about, const look_view *from) {
-  const look_view near = posed(l, from, ses_view_framed(l->ses, about, from->pose, from->free, false));
-  if (sight_of(l, about, &near).seen) return near.pose;
-  const look_view far = posed(l, from, ses_view_framed(l->ses, about, from->pose, from->free, true));
-  if (!is_further(&far, &near.pose)) return near.pose;
-  // What reached behind the camera can't be placed well from there. In front of it, the old distance may do.
-  ses_pose nearer = far.pose;
-  nearer.zoom = from->pose.zoom;
-  nearer.distance = from->pose.distance;
-  const look_view again = posed(l, from, ses_view_framed(l->ses, about, nearer, from->free, false));
-  return sight_of(l, about, &again).seen ? again.pose : far.pose;
-}
-
-// How far something from `low` to `high` has to move so that it lies between 0 and `room`, with some room
-// around it if there is any. If it is longer than that, so that it fills as much of it as is asked for.
-static float way_into(float low, float high, float room, float around, float fill) {
-  float spare = room - (high - low), least = room * fill;
-  if (spare < 0) return low > room - least ? room - least - low : high < least ? least - high : 0;
-  around = fminf(around, spare / 2);
-  return low < around ? around - low : high > room - around ? room - around - high : 0;
-}
-
-#define SUBJECT_ROOM 48.0f // Points around the thing in question: enough to see what it stands on.
-
-// By the shortest way into the free part. What is too large for that, as the soil, fills so much of it. More
-// than 1: its upper or lower edge goes on past the other side.
-static ses_pose moved_in(const look *l, const ses_item *thing, const look_view *view, float fill) {
-  const spfx_rect free = view->free, r = where(l, thing, view);
-  const float around = SUBJECT_ROOM * look_pixels_per_point(l);
-  spfx_vec2 by = {way_into(r.x - free.x, r.x + r.w - free.x, free.w, around, fminf(fill, 1)),
-                  way_into(r.y - free.y, r.y + r.h - free.y, free.h, around, fill)};
-  return by.x != 0 || by.y != 0 ? ses_view_shifted(l->ses, thing, view->pose, by) : view->pose;
-}
-
-// The same for something too large, but no further than until it counts as in view: so that what stands on
-// the soil is still there. On a slope or turned to the side only a corner of it may be where its upper edge
-// is, and the rest lies further down.
-static look_view moved_a_little(const look *l, const ses_item *thing, const look_view *view) {
-  const float most = fminf(where(l, thing, view).h / view->free.h, 40);
-  float fill = 0.55f, less = 0;
-  look_view to = posed(l, view, moved_in(l, thing, view, fill));
-  while (!sight_of(l, thing, &to).seen && fill < most) {
-    less = fill;
-    fill *= 1.15f;
-    to = posed(l, view, moved_in(l, thing, view, fill));
-  }
-  if (less == 0 || !sight_of(l, thing, &to).seen) return to;
-  for (int i = 0; i < 4; i++) {
-    const float half = (less + fill) / 2;
-    const look_view closer = posed(l, view, moved_in(l, thing, view, half));
-    if (sight_of(l, thing, &closer).seen)
-      fill = half, to = closer;
-    else
-      less = half;
-  }
-  return to;
 }
 
 // Straight into view. Of something as large as the soil no more comes in than counts as in view, if the
 // player would go for the rest and stays for that: what stands on it is still there then.
 void look_bring_chosen(look *l, float seconds) {
   const look_view now = view_now(l);
-  const sight is = sight_of(l, NULL, &now);
+  const look_sight is = look_sight_of(l, NULL, &now);
   const ses_item player = ses_player(l->ses);
-  look_view to = posed(l, &now, brought(l, NULL, &now));
+  look_view to = look_posed(l, &now, look_brought(l, NULL, &now));
   if (is.near && !is.fits &&
-      (is.large || (sight_of(l, &player, &now).near && !sight_of(l, &player, &to).seen))) {
-    const look_view up = moved_a_little(l, NULL, &now);
-    if (sight_of(l, NULL, &up).seen && (is.large || sight_of(l, &player, &up).seen)) to = up;
+      (is.large || (look_sight_of(l, &player, &now).near && !look_sight_of(l, &player, &to).seen))) {
+    const look_view up = look_moved_a_little(l, NULL, &now);
+    if (look_sight_of(l, NULL, &up).seen && (is.large || look_sight_of(l, &player, &up).seen)) to = up;
   }
   ses_view_go(l->ses, to.pose, seconds);
 }
@@ -307,23 +180,36 @@ static const ses_item *about(const followed *f) {
 // edge, somebody has seen where it is, and the view doesn't leave the player for it.
 static followed followed_in(const look *l, const look_view *left, bool other) {
   followed f = {.player = ses_player(l->ses)};
-  sight chosen = sight_of(l, NULL, left);
+  look_sight chosen = look_sight_of(l, NULL, left);
   bool since = (chosen.somewhere || chosen.behind) && (l->since || is_new_in(l, &l->home));
   bool found = since && other && !chosen.some;
   // Beside the camera anything looks large, so it's judged in front of it, and in the box that the view had.
   if (found && left->mode == SES_VIEW_3D) {
     ses_view_set_rect(l->ses, left->scene_at);
-    const look_view there = posed(l, left, brought(l, NULL, left));
+    const look_view there = look_posed(l, left, look_brought(l, NULL, left));
     ses_view_set_rect(l->ses, look_scene_pixels(l));
-    chosen.large = sight_of(l, NULL, &there).large;
+    chosen.large = look_sight_of(l, NULL, &there).large;
   }
   if ((chosen.seen || found) && !chosen.large)
     f.who = CHOSEN;
-  else if (sight_of(l, &f.player, left).seen)
+  else if (look_sight_of(l, &f.player, left).seen)
     f.who = PLAYER;
   else if (chosen.seen || found || (since && chosen.some))
     f.who = CHOSEN;
   return f;
+}
+
+// The one chosen last that is anywhere: surroundings have no place.
+static bool find_last(const look *l, const look_view *view, ses_item *out) {
+  bool found = false;
+  ses_item *items = look_grow(NULL, l->chosen_count, sizeof(*items));
+  size_t i = ses_selection(l->ses, items, l->chosen_count);
+  for (i = i < l->chosen_count ? i : l->chosen_count; i-- > 0 && !found;) {
+    const look_sight is = look_sight_of(l, &items[i], view);
+    if (is.somewhere || is.behind) *out = items[i], found = true;
+  }
+  free(items);
+  return found;
 }
 
 // Whether what is followed is still where it was in a view from before, and nobody has pointed at it since.
@@ -332,179 +218,6 @@ static bool is_as_in(const look *l, const look_view *view, const followed *f) {
   if (f->who == CHOSEN) return view->choice == l->choice && !is_new_in(l, view);
   const ses_place now = ses_place_of(l->ses, &f->player);
   return ses_same_place(&view->player, &now);
-}
-
-// ---- What has to hold ----
-
-typedef struct need {
-  const ses_item *about; // NULL: what is chosen.
-  bool seen;
-  float part;      // At least so much of it is in view (sight.part), if it `fits`.
-  bool wide, high; // It isn't cut off at the sides, or not at the top and bottom.
-  bool fits;
-  bool before; // It was in view as a whole, so none of it may be behind the camera.
-} need;
-
-#define ALL 0.998f // Of it, by sight.part, that is whole but for rounding.
-
-// Nobody sees that so many pixels of it are missing at a side, and it would jump for them.
-static float unseen_cut(const look *l, spfx_rect r) {
-  return 2 * look_pixels_per_point(l) + fmaxf(r.w, r.h) / 100;
-}
-
-static bool looks_whole(const look *l, const ses_measure *m, spfx_rect free) {
-  const spfx_rect r = m->bounds;
-  const float cut = fmaxf(fmaxf(free.x - r.x, r.x + r.w - free.x - free.w),
-                          fmaxf(free.y - r.y, r.y + r.h - free.y - free.h));
-  return !m->behind && cut <= unseen_cut(l, r) && m->inside >= m->area * 0.98f;
-}
-
-// As much of it as there was in a view from before. A flat scene shows the same stretch from left to right in
-// every arrangement, so there it gets no narrower. With another depth, what was cut off anyway may be so a
-// little more: it looks different then, and staying in its place matters more.
-static need need_as_in(const look *l, const followed *f, const look_view *view, bool turns) {
-  need n = {.about = about(f), .seen = !turns};
-  ses_measure m;
-  if (!measure(l, n.about, view, &m)) return n;
-  const sight was = sight_of(l, n.about, view);
-  n.seen |= was.seen; // Another depth fetches nothing that was hardly in view.
-  const spfx_rect r = m.bounds, s = view->scene_at;
-  const float cut = unseen_cut(l, r);
-  const bool all = looks_whole(l, &m, view->free);
-  n.part = all ? 1 : turns && was.part < ALL ? 0 : was.part;
-  n.fits = was.fits || all;
-  n.before = all;
-  n.wide = (turns || view->mode == SES_VIEW_3D) && n.fits && r.x >= s.x - cut && r.x + r.w <= s.x + s.w + cut;
-  n.high = n.fits && r.y >= s.y - cut && r.y + r.h <= s.y + s.h + cut;
-  return n;
-}
-
-// Whether it has no room for what has to be in view of it.
-static bool is_too_large(const look *l, const need *n, const look_view *view) {
-  ses_measure m = {0};
-  const bool any = measure(l, n->about, view, &m);
-  if (n->before && m.behind) return true;
-  const float cut = any ? unseen_cut(l, m.bounds) : 0;
-  return any &&
-         ((n->wide && m.bounds.w > view->free.w + cut) || (n->high && m.bounds.h > view->free.h + cut));
-}
-
-static bool holds(const look *l, const need *n, const look_view *view) {
-  const sight is = sight_of(l, n->about, view);
-  if ((n->seen && !is.seen) || is_too_large(l, n, view)) return false;
-  if (!is.fits && (!n->fits || n->part < ALL)) return true;
-  if (n->part < ALL) return is.part >= n->part - 0.01f;
-  ses_measure m;
-  return measure(l, n->about, view, &m) && looks_whole(l, &m, view->free);
-}
-
-// ---- Where a change ends ----
-
-static spfx_vec2 middle_of(spfx_rect r) {
-  return (spfx_vec2){r.x + r.w / 2, r.y + r.h / 2};
-}
-
-// From another distance, with the middle of something at the same place on the screen.
-static look_view from_afar(const look *l, const ses_item *about, const look_view *view, spfx_vec2 at,
-                           float times) {
-  ses_pose pose = view->pose;
-  pose.zoom /= times;
-  pose.distance *= times;
-  look_view to = posed(l, view, pose);
-  for (int i = 0; i < 3; i++) {
-    const spfx_vec2 is = middle_of(where(l, about, &to));
-    to.pose = ses_view_shifted(l->ses, about, to.pose, (spfx_vec2){at.x - is.x, at.y - is.y});
-  }
-  return to;
-}
-
-// The nearest place, up to so many times as far away, from where it has room in the free part of `view`. Size
-// goes with distance only where the camera isn't close, so it is searched for.
-static bool has_room_from(const look *l, const need *n, const look_view *view, spfx_vec2 at, float far,
-                          ses_pose *out) {
-  look_view to = from_afar(l, n->about, view, at, far);
-  if (is_too_large(l, n, &to)) return false;
-  *out = to.pose;
-  float near = 1;
-  for (int i = 0; i < 10 && far > near * 1.01f; i++) {
-    const float between = sqrtf(near * far);
-    to = from_afar(l, n->about, view, at, between);
-    if (is_too_large(l, n, &to))
-      near = between;
-    else
-      far = between, *out = to.pose;
-  }
-  return true;
-}
-
-// Further away, so that it has room again, with its middle where it was, and with some room around it if it
-// can have that. F's place shows anything that has room at all.
-static ses_pose made_smaller(const look *l, const need *n, const look_view *view) {
-  const spfx_rect free = view->free, r = where(l, n->about, view);
-  const float around = 2 * SUBJECT_ROOM * look_pixels_per_point(l);
-  const look_view most = posed(l, view, ses_view_framed(l->ses, n->about, view->pose, free, true));
-  if (view->mode == SES_VIEW_2D && !is_further(&most, &view->pose)) return view->pose;
-  look_view roomy = *view;
-  roomy.free.w = fmaxf(free.w - around, free.w / 2);
-  roomy.free.h = fmaxf(free.h - around, free.h / 2);
-  if (view->mode == SES_VIEW_2D) {
-    const float w = n->wide ? r.w / roomy.free.w : 1, h = n->high ? r.h / roomy.free.h : 1;
-    return from_afar(l, n->about, view, middle_of(r), fmaxf(fmaxf(w, h), 1)).pose;
-  }
-  // What reaches behind the camera has no middle on the screen, and what stands beside it may have it far
-  // outside of the view. Both come into the middle of the free part.
-  const sight was = sight_of(l, n->about, view);
-  const spfx_vec2 at = was.middle && !was.behind ? middle_of(r) : middle_of(free);
-  // The distance is measured to the middle of the view, which may lie far behind the thing.
-  const spfx_rect f = where(l, n->about, &most);
-  const float far =
-      fmaxf(most.pose.distance / view->pose.distance, fmaxf(r.w / fmaxf(f.w, 1), r.h / fmaxf(f.h, 1)));
-  ses_pose found;
-  if (has_room_from(l, n, &roomy, at, far, &found)) return found;
-  return is_too_large(l, n, &most) ? view->pose : most.pose;
-}
-
-// How much of what has to be seen is, to choose between views of which none shows all of it.
-static float worth(const look *l, const need *n, const look_view *view) {
-  ses_measure m = {0};
-  if (!measure(l, n->about, view, &m)) return 0;
-  const float part = m.inside / fmaxf(m.area, 1);
-  return n->before && m.behind ? part / 2 : part;
-}
-
-// Whether it looks no larger than in another view. With depth the distance alone doesn't say so.
-static bool is_no_larger(const look *l, const need *n, const look_view *view, const look_view *than) {
-  if (view->mode == SES_VIEW_2D) return !is_further(than, &view->pose);
-  if (sight_of(l, n->about, than).behind) return true;
-  const spfx_rect is = where(l, n->about, view), was = where(l, n->about, than);
-  return is.w <= was.w * 1.01f && is.h <= was.h * 1.01f;
-}
-
-// From a view of which something may not hold to the nearest one of which it does: that one itself, or moved
-// the shortest way, or straight to the thing, or further away. If it holds of none, to the best of them.
-static ses_pose nearest(const look *l, const need *n, const look_view *start) {
-  if (holds(l, n, start)) return start->pose;
-  look_view to = moved_a_little(l, n->about, start);
-  if (!sight_of(l, n->about, start).fits && holds(l, n, &to)) return to.pose;
-  const look_view there = posed(l, start, brought(l, n->about, start));
-  look_view best = *start;
-  float most = -1;
-  to = *start;
-  if (is_too_large(l, n, &to)) {
-    if (!is_further(&there, &start->pose) && holds(l, n, &there)) return there.pose;
-    to.pose = made_smaller(l, n, &to);
-  }
-  if (!sight_of(l, n->about, &to).near) to.pose = brought(l, n->about, &to);
-  for (int i = 0; i < 10; i++) { // With depth one step isn't exact, and in another place it may look larger.
-    if (i == 8) to = there;
-    if (i == 9) to.pose = ses_view_framed(l->ses, n->about, start->pose, start->free, true);
-    if (i == 9 && !is_no_larger(l, n, &to, &there)) break;
-    if (holds(l, n, &to)) return to.pose;
-    const float is = worth(l, n, &to);
-    if (is > most + 0.01f) best = to, most = is; // The one that is less of a change, if they are as good.
-    if (i < 7) to.pose = is_too_large(l, n, &to) ? made_smaller(l, n, &to) : moved_in(l, n->about, &to, 1);
-  }
-  return best.pose;
 }
 
 // The same stretch of the scene as in a view from before, in a scene of another width.
@@ -527,23 +240,26 @@ static void show_place(look *l, const look_view *left, bool other) {
   }
   followed f = followed_in(l, left, other);
   bool as_before = wide && is_as_in(l, &own, &f);
-  const look_view start = posed(l, &now, as_before ? own.pose : stretch_of(l, &l->home));
+  const look_view start = look_posed(l, &now, as_before ? own.pose : stretch_of(l, &l->home));
   ses_view_set_pose(l->ses, start.pose);
   // Exactly the old one, unless a sheet lies over a part of it by now. A panel at the side, which is still on
   // its way out here, doesn't count.
   if (as_before && fabsf(own.free.h - now.free.h) < 0.01f) return;
-  const sight chosen = sight_of(l, NULL, &start);
+  const look_sight chosen = look_sight_of(l, NULL, &start);
   bool sheet = other && l->way == LOOK_CANVAS && l->sides.sheet;
   bool under = sheet && f.who != PLAYER && chosen.near && chosen.fits;
   if (under) f.who = CHOSEN; // What is chosen stands above the sheet.
   if (f.who == NOBODY) return;
-  bool at_home = sight_of(l, about(&f), &l->home).seen;
-  need n = need_as_in(l, &f, as_before ? &own : left, false);
-  if (as_before) n.seen = sight_of(l, about(&f), &own).seen;
+  bool at_home = look_sight_of(l, about(&f), &l->home).seen;
+  look_need n = look_need_as_in(l, about(&f), as_before ? &own : left, false);
+  if (as_before) n.seen = look_sight_of(l, about(&f), &own).seen;
   if (under) n.part = 1, n.fits = n.seen = true;
+  ses_item last;
+  const bool new = f.who == CHOSEN && !as_before && !look_sight_of(l, NULL, left).some;
+  if (new && l->chosen_count > 1 && find_last(l, &start, &last)) n.also = &last;
   // What was moved since may be in the view that this one had, too.
-  const look_view again = posed(l, &now, own.pose);
-  const ses_pose to = wide && !under && holds(l, &n, &again) ? own.pose : nearest(l, &n, &start);
+  const look_view again = look_posed(l, &now, own.pose);
+  const ses_pose to = wide && !under && look_holds(l, &n, &again) ? own.pose : look_nearest(l, &n, &start);
   ses_view_set_pose(l->ses, to);
   if (f.who != CHOSEN || at_home || same_pose(&to, &start.pose)) return;
   // It is the view from now on: else a panel at the side would bring back the one without it.
@@ -742,31 +458,31 @@ void look_turn(look *l) {
   const ses_view_mode mode = before.mode == SES_VIEW_2D ? SES_VIEW_3D : SES_VIEW_2D;
   bool back = still && old.width > 0 && old.mode == mode && old.scene.value == before.scene.value;
   const followed f = followed_in(l, &before, false);
-  need n = need_as_in(l, &f, &before, true);
-  const sight had = sight_of(l, n.about, &before);
+  look_need n = look_need_as_in(l, about(&f), &before, true);
+  const look_sight had = look_sight_of(l, n.about, &before);
   if (f.who == NOBODY || (had.large && !had.middle))
     ses_view_set_mode(l->ses, mode);
   else
     ses_view_turn(l->ses, mode, n.about);
   look_view after = view_now(l);
   if (back) {
-    const look_view again = posed(l, &after, stretch_of(l, &old));
+    const look_view again = look_posed(l, &after, stretch_of(l, &old));
     // Under a sheet that came since, the thing isn't where somebody saw it. Then it stays where it is now.
     const float covers = after.scene_at.h - after.free.h, covered = old.scene_at.h - old.free.h;
     const bool sheet = l->way == LOOK_CANVAS && l->sides.sheet && look_chosen_key(l);
     const bool under = sheet && f.who != NOBODY && covers > covered + 0.01f;
     const bool as_before = is_as_in(l, &old, &f) && !under;
-    back = as_before || holds(l, &n, &again);
+    back = as_before || look_holds(l, &n, &again);
     if (back) ses_view_set_pose(l->ses, again.pose);
     if (as_before) { // What was cut off there may be so again.
-      n = need_as_in(l, &f, &old, false);
-      n.seen = sight_of(l, n.about, &old).seen;
+      n = look_need_as_in(l, about(&f), &old, false);
+      n.seen = look_sight_of(l, n.about, &old).seen;
     }
     after = view_now(l);
   }
   // Nor may a sheet have come over it since.
   bool same = back && old.width == after.width && fabsf(old.free.h - after.free.h) < 0.01f;
-  if (!same && f.who != NOBODY) ses_view_set_pose(l->ses, nearest(l, &n, &after));
+  if (!same && f.who != NOBODY) ses_view_set_pose(l->ses, look_nearest(l, &n, &after));
   after = view_now(l);
   // The frame that comes shows it by the arrangement that is built by then, from the one of the last.
   before.way = after.way = l->shown.way;

@@ -391,8 +391,10 @@ void look_read(look *l) {
     free(items);
     ses_row_of(l->ses, l->chosen, &l->chosen_row);
   }
-  if (key != l->chosen_key) l->choice++, l->since = true;
+  const uint32_t times = ses_selected_times(l->ses);
+  if (times != l->chosen_times) l->choice++, l->since = true; // Not if a game took it away for a while.
   l->chosen_key = key;
+  l->chosen_times = times;
   const char *kind = look_kind_word(l, l->chosen_row.kind);
   l->title = !l->chosen_count                              ? ses_scene_name(l->ses)
              : l->chosen_count > 1                         ? look_text(l, "%zu things", l->chosen_count)

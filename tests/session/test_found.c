@@ -70,3 +70,19 @@ TEST(what_is_chosen_is_found_in_the_scene_that_is_open) {
   }
   rig_end(&r);
 }
+
+// Whoever chooses what is chosen already wants to see it, so that has to be told apart from doing nothing.
+TEST(every_choice_is_counted_also_of_the_same_thing) {
+  rig r;
+  rig_start(&r, "found-times");
+  select_only(&r, FOX);
+  const uint32_t first = ses_selected_times(r.ses);
+  rig_frames(&r, 2);
+  CHECK_INT(ses_selected_times(r.ses), first);
+  select_only(&r, FOX);
+  const uint32_t again = ses_selected_times(r.ses);
+  CHECK(again != first);
+  ses_select_none(r.ses);
+  CHECK(ses_selected_times(r.ses) != again);
+  rig_end(&r);
+}

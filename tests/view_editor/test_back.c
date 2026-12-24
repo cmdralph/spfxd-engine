@@ -324,22 +324,24 @@ static void leave_the_fox(desk *d) { // It is chosen, but a hand has moved the v
 
 // Whoever points at something wants to see it in the next arrangement, also if it is what was chosen there.
 TEST(what_is_chosen_again_elsewhere_is_shown_on_the_way_back) {
-  for (int i = 0; i < 4; i++) {
-    const bool again = i & 1;
+  for (int i = 0; i < 6; i++) {
+    const int times = i / 2; // How often something is chosen: the Fox at once, or something else before it.
     desk d;
-    if (!open_with(&d, "again", i & 2, "Signpost")) return;
+    if (!open_with(&d, "again", i & 1, "Signpost")) return;
     leave_the_fox(&d);
     const seen left = seen_now(&d);
     switch_to(&d, LOOK_BENCH);
     check_whole(&d, "Fox", "chosen since the view was moved");
-    if (again) {
+    if (times > 1) {
       desk_select(&d, "Signpost");
       desk_frames(&d, 4);
+    }
+    if (times) {
       desk_select(&d, "Fox");
       desk_frames(&d, 4);
     }
     switch_to(&d, LOOK_CANVAS);
-    if (again)
+    if (times)
       check_whole(&d, "Fox", "chosen again");
     else
       check_same_view(&d, &left, "nothing chosen since");
@@ -369,6 +371,44 @@ TEST(an_arrangement_shown_for_a_moment_changes_no_view) {
     desk_frames(&d, waits[i / 4]);
     switch_to(&d, by);
     check_same_view(&d, &own[by], "and back");
+    desk_close(&d);
+  }
+}
+
+static void go_far_away(desk *d) { // To where nothing is.
+  ses_pose pose = ses_view_pose(d->ses);
+  pose.center.x += 60, pose.center.y += 30;
+  pose.focus.x += 60, pose.focus.y += 30;
+  ses_view_set_pose(d->ses, pose);
+  desk_frames(d, 4);
+}
+
+// While a game runs, what is chosen may be gone from it. It is back once the game stops, and nobody has
+// chosen anything meanwhile.
+TEST(a_game_that_takes_away_what_is_chosen_changes_no_view) {
+  for (int i = 0; i < 2; i++) {
+    desk d;
+    if (!open_with(&d, "taken", i, "Path coin")) return;
+    go_far_away(&d);
+    CHECK(share_of(&d, "Path coin") < 0.01f);
+    desk_select(&d, "Signpost");
+    desk_select(&d, "Path coin"); // It comes into view there, and somebody moves the view away again.
+    switch_to(&d, LOOK_BENCH);
+    go_far_away(&d);
+    CHECK(share_of(&d, "Path coin") < 0.01f);
+    const seen left = seen_now(&d);
+    switch_to(&d, LOOK_CANVAS);
+    desk_play(&d);
+    ses_item coin = {0};
+    CHECK_INT(ses_selection(d.ses, &coin, 1), 1);
+    spfx_despawn(ses_world(d.ses), coin.entity);
+    desk_frames(&d, 5);
+    CHECK_INT(ses_selection(d.ses, NULL, 0), 0);
+    desk_stop(&d);
+    desk_frames(&d, 40);
+    CHECK_INT(ses_selection(d.ses, NULL, 0), 1);
+    switch_to(&d, LOOK_BENCH);
+    check_same_view(&d, &left, "after a game that took the coin");
     desk_close(&d);
   }
 }

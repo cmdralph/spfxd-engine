@@ -481,6 +481,7 @@ struct ses_session {
   SES_LIST(spfx_id) returned;
 
   SES_LIST(ses_item) selection;
+  uint32_t selected_times;
   ses_found_list *found; // Asked for many times in an update (ses_chosen).
   ses_item hovered;
 

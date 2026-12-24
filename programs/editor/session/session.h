@@ -134,6 +134,8 @@ size_t ses_selection(const ses_session *ses, ses_item *out, size_t max);
 bool ses_selected(const ses_session *ses, ses_item item);
 void ses_select_item(ses_session *ses, ses_item item, ses_select how);
 void ses_select_none(ses_session *ses);
+// Another number each time something is selected or nothing is, also if that was so before.
+uint32_t ses_selected_times(const ses_session *ses);
 // The thing under the pointer, in a list or in the viewport: both sides light it up.
 void ses_set_hovered(ses_session *ses, ses_item item);
 ses_item ses_hovered(const ses_session *ses);

@@ -403,3 +403,82 @@ TEST(of_what_has_no_room_as_much_as_possible_stays_in_view) {
     desk_close(&d);
   }
 }
+
+// F would show more of them here, but from closer, and nobody asked for that. Of the views from as far away
+// the last one that is tried shows only a third of them.
+TEST(what_has_no_room_loses_no_more_than_it_has_to) {
+  static const from_afar trees = {{"Old tree", "Gate"},
+                                  {{-2.4827f, 0.2131f, 0}, {-4.797f, -0.6815f, 0.0335f}},
+                                  LOOK_PAGES,
+                                  {-18.1658f, 2.8683f, -3.9585f},
+                                  46.9295f,
+                                  44.4707f,
+                                  -24.3364f};
+  desk d;
+  if (!open_from_afar(&d, &trees)) return;
+  switch_to(&d, LOOK_BENCH);
+  const sight is = see(&d, NULL);
+  CHECK(is.inside >= 0.4f * is.area);
+  CHECK(ses_view_pose(d.ses).distance >= trees.distance * 0.99f);
+  desk_close(&d);
+}
+
+// Going there in small steps may lead closer to the camera, where it looks too large on the way.
+TEST(what_has_room_from_the_same_distance_comes_no_further_away) {
+  for (int i = 0; i < 6; i++) {
+    desk d;
+    if (!desk_open_sized(&d, "straight", LOOK_PAGES, 1440, 600)) return;
+    desk_do(&d, LOOK_DO_MODE);
+    desk_frames(&d, 40);
+    choose_both(&d, (const char *const[]){"Gate", "Path coin"}, 2);
+    ses_pose pose = ses_view_pose(d.ses);
+    pose.focus = (spfx_vec3){2.9f + 0.2f * (float)i, -3.6f, -7.8f};
+    pose.distance = 16.7f;
+    ses_view_set_pose(d.ses, pose);
+    desk_frames(&d, 4);
+    const float from = ses_view_pose(d.ses).distance;
+    switch_to(&d, LOOK_BENCH);
+    const ses_pose is = ses_view_pose(d.ses);
+    const ses_pose there = ses_view_framed(d.ses, NULL, pose, look_free_pixels(d.look), false);
+    CHECK(whole(see(&d, NULL)));
+    if (whole(see_at(&d, NULL, &there)) && is.distance > from * 1.001f)
+      test_fail(__FILE__, __LINE__, "%d: from %.1f away instead of %.1f", i, (double)is.distance,
+                (double)from);
+    desk_close(&d);
+  }
+}
+
+// From far aside they look larger than they are in front of the camera, and lie apart.
+TEST(what_lies_far_aside_comes_into_view_from_no_closer) {
+  static const struct {
+    look_way from, to;
+    int w, h;
+    spfx_vec3 focus;
+    float distance;
+  } cases[] = {{LOOK_BENCH, LOOK_CANVAS, 800, 700, {-15.6f, -18.9f, -26.3f}, 51.1f},
+               {LOOK_CANVAS, LOOK_BENCH, 1440, 900, {-11.7f, -13.6f, 0}, 30.8f},
+               {LOOK_PAGES, LOOK_BENCH, 1440, 900, {-11.7f, -13.6f, 0}, 30.8f},
+               {LOOK_PAGES, LOOK_CANVAS, 800, 700, {-15.6f, -26, -26.3f}, 51.1f}};
+  for (size_t i = 0; i < LOOK_COUNT(cases); i++) {
+    desk d;
+    if (!desk_open_sized(&d, "aside", cases[i].from, cases[i].w, cases[i].h)) return;
+    desk_do(&d, LOOK_DO_MODE);
+    desk_frames(&d, 40);
+    choose_both(&d, (const char *const[]){"Well", "Gate"}, 2);
+    ses_pose pose = ses_view_pose(d.ses);
+    pose.focus = cases[i].focus;
+    pose.distance = cases[i].distance;
+    ses_view_set_pose(d.ses, pose);
+    desk_frames(&d, 4);
+    choose_both(&d, (const char *const[]){"Well", "Gate"}, 2);
+    const float in_view =
+        measured(see(&d, NULL)); // Of what is partly there, the view wouldn't leave the Fox.
+    if (in_view > 0.02f) test_fail(__FILE__, __LINE__, "%zu: %.2f in view before", i, (double)in_view);
+    switch_to(&d, cases[i].to);
+    const float is = ses_view_pose(d.ses).distance;
+    if (!whole(see(&d, NULL)) || is < cases[i].distance * 0.999f)
+      test_fail(__FILE__, __LINE__, "%zu: from %.1f away instead of %.1f, %.0f %% in view", i, (double)is,
+                (double)cases[i].distance, (double)(50 * measured(see(&d, NULL))));
+    desk_close(&d);
+  }
+}

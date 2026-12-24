@@ -232,3 +232,12 @@ Mockups don't count.
 | 2026-12-24 | Ground on a slope, or beside its end | Choosing it showed nothing but earth | It comes in until its surface is there, from the side no further than it has to |
 | 2026-12-24 | Something a little too high, chosen with the Fox at the edge | Half of it stayed out of view for a Fox that was lost anyway | It gives way only if the Fox stays |
 | 2026-12-24 | Canvas, the card above a wide thing | A tried value added a line, and the card lay over the thing | It ends early there and scrolls |
+| 2026-12-24 | The same thing chosen twice in a row | Clicked once more in the list, it was still out of view in the next arrangement | Every choice counts, also of what is chosen already |
+| 2026-12-24 | D from close by, at a thing that has no room with depth | It stepped back, and 19 points to the side | It is moved until its middle is where it was |
+| 2026-12-24 | D from depth, with coins in a row as wide as the scene | They went to the middle, because a hair was missing at both ends | They get a little smaller where they are |
+| 2026-12-24 | With depth, two things chosen, then the Workbench | The view stepped back by a third, though both had room from where it was | It goes straight to them before it steps back |
+| 2026-12-24 | Two things too far apart for any view | Another arrangement showed neither, and nothing but sky | It shows at least the one that was chosen last |
+| 2026-12-24 | Things far apart chosen, a few of them in view, then another arrangement | The view flew to the one chosen last, 250 m away | It goes there only if none of them was in view |
+| 2026-12-24 | The same with the night chosen last, or with the first one just beyond the edge | The one chosen last wasn't shown | Surroundings are passed over, and the one chosen last has to be in view |
+| 2026-12-24 | A coin chosen and out of view, a game in which the Fox takes it, then another arrangement | The view left there was lost, though nobody had chosen anything | Only a person's choice counts, not what a game takes away |
+| 2026-12-24 | With depth, two things chosen far aside, then another arrangement | They came into view up to a fifth closer than before | The old distance is tried from in front of them as well |

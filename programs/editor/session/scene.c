@@ -443,6 +443,7 @@ void ses_select_item(ses_session *ses, ses_item item, ses_select how) {
   item = ses_item_of(ses, ses_entity(ses, item));
   if (ses->live.on) ses_settle(ses); // A value being typed belongs to what was selected until now.
   if (how == SES_SELECT_ONLY) ses->selection.count = 0;
+  ses->selected_times++;
   if (!item.entity.id) return;
   size_t i = find_selected(ses, item);
   if (i < ses->selection.count) {
@@ -456,6 +457,11 @@ void ses_select_item(ses_session *ses, ses_item item, ses_select how) {
 void ses_select_none(ses_session *ses) {
   if (ses->live.on) ses_settle(ses);
   ses->selection.count = 0;
+  ses->selected_times++;
+}
+
+uint32_t ses_selected_times(const ses_session *ses) {
+  return ses->selected_times;
 }
 
 void ses_selection_update(ses_session *ses) {
