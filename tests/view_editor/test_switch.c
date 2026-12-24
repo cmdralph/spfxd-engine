@@ -130,6 +130,43 @@ TEST(the_card_lies_over_nothing_while_it_has_room_in_a_corner) {
   }
 }
 
+// Above it the card has room as it is, but not with the line that a tried value adds. The Arch leaves another
+// place free. Beside the ledge there is none, so there the card has to scroll then.
+TEST(a_line_more_never_brings_the_card_over_what_it_is_about) {
+  static const struct {
+    const char *name;
+    int h;
+    float zoom;
+    spfx_vec2 at;
+  } cases[] = {{"Arch", 888, 1.6f, {276, 216}},   {"Arch", 888, 1.6f, {276, 220}},
+               {"Arch", 888, 1.6f, {276, 224}},   {"Low ledge", 600, 3, {197, 266}},
+               {"Low ledge", 600, 3, {197, 276}}, {"Low ledge", 600, 3, {197, 286}}};
+  for (size_t i = 0; i < LOOK_COUNT(cases); i++) {
+    desk d;
+    if (!desk_open_sized(&d, "card-line", LOOK_CANVAS, 900, cases[i].h)) return;
+    desk_select(&d, "Signpost");
+    ses_pose pose = ses_view_pose(d.ses);
+    pose.zoom *= cases[i].zoom;
+    ses_view_set_pose(d.ses, pose);
+    const ses_item item = desk_item(&d, cases[i].name);
+    const spfx_rect was = on_screen(&d, cases[i].name);
+    const spfx_vec2 by = {cases[i].at.x - was.x, cases[i].at.y - was.y};
+    ses_view_set_pose(d.ses, ses_view_shifted(d.ses, &item, ses_view_pose(d.ses), by));
+    desk_select(&d, cases[i].name);
+    desk_frames(&d, 30);
+    const spfx_rect thing = on_screen(&d, cases[i].name);
+    spfx_rect card = card_at(&d);
+    CHECK_NEAR(thing.y, cases[i].at.y, 1);
+    CHECK(!lies_on(card, thing));
+    const float most = d.look->card.most, line = spfx_ui_points(d.look->ui, SPFX_UI_N_ROW_H);
+    card.h = most > 0 ? fminf(most, card.h + line) : card.h + line;
+    if (lies_on(card, thing))
+      test_fail(__FILE__, __LINE__, "%s at %.0f: with a line more the card reaches from %.0f to %.0f",
+                cases[i].name, (double)thing.y, (double)card.y, (double)(card.y + card.h));
+    desk_close(&d);
+  }
+}
+
 // Another thing was brought close, so the hand that put the card there has the last word.
 TEST(a_dragged_card_may_lie_over_what_nobody_brought_close) {
   desk d;

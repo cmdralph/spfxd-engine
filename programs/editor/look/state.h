@@ -298,7 +298,8 @@ typedef struct look_view { // What an arrangement shows of the scene. Zeroed: no
   look_way way;
   uint8_t place; // The arrangement with the panels it has at its sides, 0 to LOOK_PLACES - 1.
   spfx_id scene;
-  uint64_t chosen;  // look_chosen_key.
+  uint64_t chosen;  // look_chosen_key,
+  uint32_t choice;  // and look.choice.
   ses_place thing;  // Where all of that was, to tell whether it was moved since,
   ses_place player; // and the one who is played.
 } look_view;
@@ -377,6 +378,7 @@ struct look {
   size_t section_count, section_room;
   size_t chosen_count;
   uint64_t chosen_key; // look_chosen_key
+  uint32_t choice;     // Another one each time something else is chosen, also if it's what was chosen before.
   ses_item chosen;     // Whose properties are shown.
   ses_row chosen_row;
   const char *title; // "Fox", "3 things", or the scene's name.

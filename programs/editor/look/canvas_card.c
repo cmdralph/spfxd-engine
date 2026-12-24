@@ -51,7 +51,8 @@ static bool touches(spfx_rect a, spfx_rect b, float room) {
 }
 
 // How high a card at this place may become before it reaches what it is about: downwards from its upper edge,
-// or upwards where it stands on `foot`. 0: the thing isn't in its way, or too little would be left.
+// or upwards where it stands on `foot`. 0: the thing isn't in its way, or less would be left than the card is
+// `high` now and than it needs to scroll.
 static float room_to(spfx_vec2 at, spfx_rect thing, float high, float foot) {
   if (at.x >= thing.x + thing.w + CLEAR || thing.x >= at.x + CANVAS_CARD_W + CLEAR) return 0;
   float room = foot > 0 ? foot - thing.y - thing.h - CLEAR : thing.y - CLEAR - at.y;
@@ -121,7 +122,7 @@ static void place(look *l, uint64_t now, spfx_vec2 size) {
   for (int i = 0; i < count; i++) {
     if (places[i].x < left || places[i].x > right) continue;
     bool low = i == 2 || i == 3;
-    float most = seen ? room_to(places[i], thing, high, low ? foot : 0) : 0;
+    float most = seen ? room_to(places[i], thing, size.y, low ? foot : 0) : 0;
     float lower = most > 0 ? fminf(most, high) : high;
     if (low && most > 0) places[i].y = foot - lower;
     spfx_rect there = {places[i].x, places[i].y, CANVAS_CARD_W, lower};

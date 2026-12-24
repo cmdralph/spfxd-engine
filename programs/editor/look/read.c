@@ -391,7 +391,7 @@ void look_read(look *l) {
     free(items);
     ses_row_of(l->ses, l->chosen, &l->chosen_row);
   }
-  l->since |= key != l->chosen_key;
+  if (key != l->chosen_key) l->choice++, l->since = true;
   l->chosen_key = key;
   const char *kind = look_kind_word(l, l->chosen_row.kind);
   l->title = !l->chosen_count                              ? ses_scene_name(l->ses)

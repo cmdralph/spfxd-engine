@@ -1,5 +1,6 @@
 // What somebody does in between must not cost them the view that they come back to.
 #include "view_editor/switch.h"
+#include "view_editor/things.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -310,4 +311,64 @@ TEST(another_thing_in_a_small_scene_changes_no_view) {
   CHECK(d.look->scene.h < high);
   CHECK_NEAR(seen_now(&d).zoom, before.zoom, 1e-3);
   desk_close(&d);
+}
+
+// ---- Chosen again ----
+
+static void leave_the_fox(desk *d) { // It is chosen, but a hand has moved the view away.
+  for (int k = 0; k < 4; k++) desk_right_drag(d, 1300, 200, 300, 200);
+  desk_select(d, "Fox");
+  desk_frames(d, 30);
+  CHECK(share_of(d, "Fox") < 0.01f);
+}
+
+// Whoever points at something wants to see it in the next arrangement, also if it is what was chosen there.
+TEST(what_is_chosen_again_elsewhere_is_shown_on_the_way_back) {
+  for (int i = 0; i < 4; i++) {
+    const bool again = i & 1;
+    desk d;
+    if (!open_with(&d, "again", i & 2, "Signpost")) return;
+    leave_the_fox(&d);
+    const seen left = seen_now(&d);
+    switch_to(&d, LOOK_BENCH);
+    check_whole(&d, "Fox", "chosen since the view was moved");
+    if (again) {
+      desk_select(&d, "Signpost");
+      desk_frames(&d, 4);
+      desk_select(&d, "Fox");
+      desk_frames(&d, 4);
+    }
+    switch_to(&d, LOOK_CANVAS);
+    if (again)
+      check_whole(&d, "Fox", "chosen again");
+    else
+      check_same_view(&d, &left, "nothing chosen since");
+    desk_close(&d);
+  }
+}
+
+// Each has a view of its own here, and nothing new to show. However fast somebody goes through them, they
+// find it.
+TEST(an_arrangement_shown_for_a_moment_changes_no_view) {
+  for (int i = 0; i < 12; i++) {
+    static const int waits[] = {1, 2, 4};
+    const look_way from = i & 2 ? LOOK_BENCH : LOOK_PAGES, by = i & 2 ? LOOK_PAGES : LOOK_BENCH;
+    desk d;
+    if (!open_with(&d, "moment", i & 1, "Signpost")) return;
+    leave_the_fox(&d);
+    seen own[LOOK_WAYS];
+    own[LOOK_CANVAS] = seen_now(&d);
+    switch_to(&d, by);
+    own[by] = seen_now(&d);
+    switch_to(&d, from);
+    look_set_way(d.look, by);
+    desk_frames(&d, waits[i / 4]);
+    switch_to(&d, LOOK_CANVAS);
+    check_same_view(&d, &own[LOOK_CANVAS], "Canvas after a moment elsewhere");
+    look_set_way(d.look, from);
+    desk_frames(&d, waits[i / 4]);
+    switch_to(&d, by);
+    check_same_view(&d, &own[by], "and back");
+    desk_close(&d);
+  }
 }

@@ -33,7 +33,8 @@ static look_view view_now(const look *l) {
                    .way = l->way,
                    .place = place_of(l),
                    .scene = ses_scene(l->ses),
-                   .chosen = look_chosen_key(l)};
+                   .chosen = look_chosen_key(l),
+                   .choice = l->choice};
   const ses_item player = ses_player(l->ses);
   now.thing = ses_place_of(l->ses, NULL);
   now.player = ses_place_of(l->ses, &player);
@@ -159,31 +160,42 @@ static float way_into(float low, float high, float room, float around, float fil
 
 #define SUBJECT_ROOM 48.0f // Points around the thing in question: enough to see what it stands on.
 
-// By the shortest way into the free part. What is too high for that, as the soil, fills so much of the
-// height.
+// By the shortest way into the free part. What is too large for that, as the soil, fills so much of it. More
+// than 1: its upper or lower edge goes on past the other side.
 static ses_pose moved_in(const look *l, const ses_item *thing, const look_view *view, float fill) {
   const spfx_rect free = view->free, r = where(l, thing, view);
   const float around = SUBJECT_ROOM * look_pixels_per_point(l);
-  spfx_vec2 by = {way_into(r.x - free.x, r.x + r.w - free.x, free.w, around, 1),
+  spfx_vec2 by = {way_into(r.x - free.x, r.x + r.w - free.x, free.w, around, fminf(fill, 1)),
                   way_into(r.y - free.y, r.y + r.h - free.y, free.h, around, fill)};
   return by.x != 0 || by.y != 0 ? ses_view_shifted(l->ses, thing, view->pose, by) : view->pose;
 }
 
 // The same for something too large, but no further than until it counts as in view: so that what stands on
-// the soil is still there. Turned to the side only a corner of it may be where its upper edge is, and the
-// rest lies further down.
+// the soil is still there. On a slope or turned to the side only a corner of it may be where its upper edge
+// is, and the rest lies further down.
 static look_view moved_a_little(const look *l, const ses_item *thing, const look_view *view) {
-  look_view to = *view;
-  for (int i = 0; i < 25; i++) {
-    const float fill = i < 10 ? 0.55f + 0.05f * (float)i : 1 + 0.1f * (float)(i - 9);
+  const float most = fminf(where(l, thing, view).h / view->free.h, 40);
+  float fill = 0.55f, less = 0;
+  look_view to = posed(l, view, moved_in(l, thing, view, fill));
+  while (!sight_of(l, thing, &to).seen && fill < most) {
+    less = fill;
+    fill *= 1.15f;
     to = posed(l, view, moved_in(l, thing, view, fill));
-    if (sight_of(l, thing, &to).seen) break;
+  }
+  if (less == 0 || !sight_of(l, thing, &to).seen) return to;
+  for (int i = 0; i < 4; i++) {
+    const float half = (less + fill) / 2;
+    const look_view closer = posed(l, view, moved_in(l, thing, view, half));
+    if (sight_of(l, thing, &closer).seen)
+      fill = half, to = closer;
+    else
+      less = half;
   }
   return to;
 }
 
 // Straight into view. Of something as large as the soil no more comes in than counts as in view, if the
-// player would go for the rest: what stands on it is still there then.
+// player would go for the rest and stays for that: what stands on it is still there then.
 void look_bring_chosen(look *l, float seconds) {
   const look_view now = view_now(l);
   const sight is = sight_of(l, NULL, &now);
@@ -192,7 +204,7 @@ void look_bring_chosen(look *l, float seconds) {
   if (is.near && !is.fits &&
       (is.large || (sight_of(l, &player, &now).near && !sight_of(l, &player, &to).seen))) {
     const look_view up = moved_a_little(l, NULL, &now);
-    if (sight_of(l, NULL, &up).seen) to = up;
+    if (sight_of(l, NULL, &up).seen && (is.large || sight_of(l, &player, &up).seen)) to = up;
   }
   ses_view_go(l->ses, to.pose, seconds);
 }
@@ -314,10 +326,10 @@ static followed followed_in(const look *l, const look_view *left, bool other) {
   return f;
 }
 
-// Whether what is followed is still where it was in a view from before.
+// Whether what is followed is still where it was in a view from before, and nobody has pointed at it since.
 static bool is_as_in(const look *l, const look_view *view, const followed *f) {
   if (f->who == NOBODY) return true;
-  if (f->who == CHOSEN) return !is_new_in(l, view);
+  if (f->who == CHOSEN) return view->choice == l->choice && !is_new_in(l, view);
   const ses_place now = ses_place_of(l->ses, &f->player);
   return ses_same_place(&view->player, &now);
 }
@@ -653,6 +665,7 @@ static void fit_view(look *l, const ses_pose *asked) {
   } else if (!same_pose(asked, &left.pose)) {
     left.pose = *asked;
     left.chosen = look_chosen_key(l);
+    left.choice = l->choice;
     left.thing = now.thing;
     left.player = now.player;
     moved_to(l, &left, 0);

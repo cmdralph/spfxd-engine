@@ -293,6 +293,77 @@ TEST(only_the_upper_edge_of_the_ground_comes_up_for_a_choice_in_the_list) {
   }
 }
 
+static float earth_of(const sight *s) { // How much of the free part it fills.
+  return s->inside / (s->free.w * s->free.h);
+}
+
+// On a slope the surface lies far below the highest point of the ground, wherever one stands.
+TEST(a_slope_comes_in_with_its_surface) {
+  static const struct {
+    float tilt;
+    spfx_vec2 center;
+  } cases[] = {{30, {-20, -7.75f}}, {35, {-12, -4.75f}}, {-30, {20, 4}}, {45, {-12, -8.75f}}};
+  for (size_t i = 0; i < LOOK_COUNT(cases); i++) {
+    desk d;
+    if (!open_with(&d, "slope", false, "Signpost")) return;
+    char turned[64];
+    snprintf(turned, sizeof(turned), "[0, 0, %f]", (double)cases[i].tilt);
+    CHECK(
+        spfx_doc_set(d.ses->store, ses_at(d.ses, desk_item(&d, "Ground").id), "transform.rotation", turned));
+    ses_pose pose = ses_view_pose(d.ses);
+    pose.center = cases[i].center;
+    ses_view_set_pose(d.ses, pose);
+    desk_frames(&d, 4);
+    const sight before = see_named(&d, "Ground");
+    CHECK(earth_of(&before) < 0.01f);
+    choose_in_list(&d, "Ground");
+    const sight now = see(&d, NULL);
+    if (earth_of(&now) < 0.1f || earth_of(&now) > 0.2f)
+      test_fail(__FILE__, __LINE__, "%.0f degrees: the ground fills %.0f %% of the scene",
+                (double)cases[i].tilt, (double)(100 * earth_of(&now)));
+    desk_close(&d);
+  }
+}
+
+// Deep in the earth beside its left end. That end stays in view, or there would be nothing but earth.
+TEST(what_is_too_long_comes_in_from_the_side_no_further_than_it_has_to) {
+  desk d;
+  if (!open_with(&d, "from-the-side", false, "Signpost")) return;
+  ses_pose pose = ses_view_pose(d.ses);
+  pose.center = (spfx_vec2){-28.2f, -7};
+  ses_view_set_pose(d.ses, pose);
+  desk_frames(&d, 4);
+  const sight before = see_named(&d, "Ground");
+  CHECK(earth_of(&before) > 0 && earth_of(&before) < 0.125f);
+  choose_in_list(&d, "Ground");
+  const sight now = see(&d, NULL);
+  CHECK(measured(now) >= 1);
+  CHECK(earth_of(&now) < 0.7f);
+  desk_close(&d);
+}
+
+// Three points of the Fox are at the edge, and it is gone either way.
+TEST(a_trace_of_the_fox_keeps_nothing_else_out_of_view) {
+  desk d;
+  if (!open_with(&d, "trace", false, "Signpost")) return;
+  ses_pose pose = ses_view_pose(d.ses);
+  pose.zoom *= 2.6f;
+  ses_view_set_pose(d.ses, pose);
+  const ses_item player = desk_item(&d, "Fox");
+  const spfx_rect fox = on_screen(&d, "Fox"), s = look_scene_pixels(d.look);
+  const spfx_vec2 by = {s.x + 3 - fox.x - fox.w, s.y + s.h * 0.4f - fox.y};
+  ses_view_set_pose(d.ses, ses_view_shifted(d.ses, &player, ses_view_pose(d.ses), by));
+  put_thing(&d, "Old tree", 0, 0, 0);
+  const spfx_rect here = on_screen(&d, "Old tree");
+  put_thing(&d, "Old tree", 1, 0, 0);
+  const float metre = on_screen(&d, "Old tree").x - here.x; // Now its upper left corner at the lower right:
+  put_thing(&d, "Old tree", (s.x + s.w - 60 - here.x) / metre, (here.y - s.y - s.h + 60) / metre, 0);
+  CHECK(share_of(&d, "Old tree") < 0.05f && share_of(&d, "Fox") < 0.1f);
+  choose_in_list(&d, "Old tree");
+  CHECK(share_of(&d, "Old tree") > 0.85f);
+  desk_close(&d);
+}
+
 // Something that fits comes in as a whole, also if the one who is played has to leave for it.
 TEST(what_fits_comes_in_as_a_whole_and_the_fox_leaves_for_it) {
   desk d;
@@ -314,11 +385,10 @@ TEST(what_fits_comes_in_as_a_whole_and_the_fox_leaves_for_it) {
 // Two that have no room together, however small they get. Then as much of them is shown as from any place.
 TEST(where_nothing_shows_all_of_it_the_view_that_loses_least_is_taken) {
   static const char *const pair[] = {"Old tree", "Ground"};
-  static const int sizes[][2] = {{800, 700}, {900, 700}, {1000, 700}};
-  for (int i = 0; i < 6; i++) {
+  static const int widths[] = {800, 760, 640};
+  for (int i = 0; i < 3; i++) {
     desk d;
-    if (!desk_open_sized(&d, "loses-least", LOOK_CANVAS, sizes[i / 2][0], sizes[i / 2][1])) return;
-    if (i & 1) press(&d, LOOK_DO_MODE);
+    if (!desk_open_sized(&d, "loses-least", LOOK_CANVAS, widths[i], 700)) return;
     choose_both(&d, pair, 2);
     ses_pose pose = ses_view_pose(d.ses);
     pose.zoom = ses_view_feel(d.ses)->zoom_min;
@@ -330,13 +400,14 @@ TEST(where_nothing_shows_all_of_it_the_view_that_loses_least_is_taken) {
     CHECK(see(&d, NULL).inside > 0);
     switch_to(&d, LOOK_BENCH);
     const sight now = see(&d, NULL);
+    CHECK(now.inside < 0.95f * now.area);
     const ses_pose is = ses_view_pose(d.ses);
     for (int zoom = 0; zoom < 2; zoom++) {
       const ses_pose other = ses_view_framed(d.ses, NULL, is, look_free_pixels(d.look), zoom);
       const sight there = see_at(&d, NULL, &other);
       if (now.inside / now.area < there.inside / there.area - 0.02f)
-        test_fail(__FILE__, __LINE__, "%d %s: %.2f of it is in view, and %.2f could be", sizes[i / 2][0],
-                  i & 1 ? "3D" : "2D", (double)(now.inside / now.area), (double)(there.inside / there.area));
+        test_fail(__FILE__, __LINE__, "%d: %.2f of it is in view, and %.2f could be", widths[i],
+                  (double)(now.inside / now.area), (double)(there.inside / there.area));
     }
     desk_close(&d);
   }

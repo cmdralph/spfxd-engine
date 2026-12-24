@@ -228,3 +228,7 @@ Mockups don't count.
 | 2026-12-24 | Canvas, something out of view chosen, the window narrow and wide again, then another arrangement | It stayed out of view there | A sheet that comes and goes is no reason to forget it |
 | 2026-12-24 | Canvas, two things chosen, one of them in a corner | The card lay over the other one, because a line that it may need one day had no room in the free corner | Only what the card covers now counts as covered |
 | 2026-12-24 | Canvas, 5,000 things chosen at once | The picture stood still for 50 to 80 ms while the card looked for its place | It asks once where they are, and the picture is there after 35 to 45 ms |
+| 2026-12-24 | Going back to an arrangement | The Fox was chosen again elsewhere, and out of view on the way back | What is chosen again counts as chosen since |
+| 2026-12-24 | Ground on a slope, or beside its end | Choosing it showed nothing but earth | It comes in until its surface is there, from the side no further than it has to |
+| 2026-12-24 | Something a little too high, chosen with the Fox at the edge | Half of it stayed out of view for a Fox that was lost anyway | It gives way only if the Fox stays |
+| 2026-12-24 | Canvas, the card above a wide thing | A tried value added a line, and the card lay over the thing | It ends early there and scrolls |

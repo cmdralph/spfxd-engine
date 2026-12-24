@@ -70,6 +70,28 @@ TEST(a_sheet_that_comes_over_the_soil_leaves_the_player_in_view) {
   }
 }
 
+// The Well is a little too high for the room above the sheet, and the Fox can't be shown beside it from here.
+// Giving up a part of it would help nobody.
+TEST(what_is_a_little_too_large_comes_in_whole_if_the_fox_is_lost_anyway) {
+  desk d;
+  if (!desk_open_sized(&d, "sheet-high", LOOK_CANVAS, 800, 700)) return;
+  press(&d, LOOK_DO_MODE);
+  desk_select(&d, "Low ledge");
+  desk_settle(&d);
+  ses_pose pose = ses_view_pose(d.ses);
+  pose.focus = (spfx_vec3){-10.2315f, 2.3544f, 0};
+  pose.distance = 4.8745f;
+  pose.yaw = 28.09f;
+  pose.pitch = -14.96f;
+  ses_view_set_pose(d.ses, pose);
+  desk_frames(&d, 4);
+  CHECK(d.look->sides.sheet && free_share(&d, "Fox") < 0.01f);
+  choose_in_list(&d, "Well");
+  CHECK(free_share(&d, "Well") > 0.9f);
+  CHECK(free_share(&d, "Fox") > 0.3f);
+  desk_close(&d);
+}
+
 // Chosen while only the header was there, it comes out when the sheet opens. The view from before is too low
 // now.
 TEST(the_way_back_from_another_depth_stays_above_a_sheet_that_opened_since) {

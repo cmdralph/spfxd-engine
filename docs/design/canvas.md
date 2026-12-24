@@ -69,7 +69,7 @@ Common rules are in `../design.md`. This file says only what is different here.
   would be 40 points large, it shows the larger kind.
 * **Another arrangement** shows a thing that F brought close as its own F would, and anything else as the same stretch
   of the scene. Each keeps its view until somebody moves the view in one of them, so going back changes nothing, unless
-  what is chosen was chosen or moved since and that view shows less of it.
+  what is chosen was chosen or moved since and that view shows less of it. Chosen again counts too.
   * The view follows one thing: what is chosen and in view, or else the one who is played. "In view" is half of it, or
     as much of it as fills an eighth of the scene. The one who is played comes first beside something more than twice as
     large as the scene, like the ground, beside a group that lies far apart, and beside surroundings, which have no
@@ -78,7 +78,7 @@ Common rules are in `../design.md`. This file says only what is different here.
     points and a hundredth of its size that are missing at an edge nothing moves.
   * What was in view as a whole and would be too high for the scene gets smaller, with its middle where it was. With
     depth, several chosen things that no longer fit get smaller together, from no further away than F would show them.
-    Where nothing shows all of it, the view that loses least is taken.
+    Where nothing shows all of it, the view that loses least is taken, but none from closer.
   * The same stretch is that of the view that somebody last chose to see. Where one arrangement had to step back, the next
     doesn't have to.
   * What was chosen or moved since somebody last moved the view, and is out of view or only a trace at the edge, comes
