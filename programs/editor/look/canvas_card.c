@@ -96,6 +96,7 @@ static void place(look *l, uint64_t now, spfx_vec2 size) {
   card->placed = true;
   card->most = 0;
   if (card->moved) return;
+  if (l->play != SES_EDITING) card->looks_again = true; // The editor's view is another one.
   spfx_rect room = canvas_room(l);
   card->aside = canvas_left(l) > CANVAS_MARGIN;
   float left = fmaxf(canvas_left(l), CANVAS_MARGIN), right = room.w - CANVAS_CARD_W - CANVAS_MARGIN;
@@ -104,8 +105,8 @@ static void place(look *l, uint64_t now, spfx_vec2 size) {
   spfx_vec2 places[7] = {{right, CANVAS_MARGIN}, {left, CANVAS_MARGIN}, {right, lowest}, {left, lowest}};
   int count = 4;
   spfx_rect thing;
-  const about a = l->play == SES_EDITING ? about_chosen(l) : (about){0};
-  bool seen = chosen_rect(l, &a, &thing);
+  const about a = about_chosen(l);
+  bool seen = l->play == SES_EDITING && chosen_rect(l, &a, &thing); // In a game it moves, or the view does.
   if (seen) {
     float level = canvas_clamp(thing.y, CANVAS_MARGIN, lowest);
     places[count++] = (spfx_vec2){thing.x + thing.w + CANVAS_MARGIN, level};
@@ -522,7 +523,7 @@ static void floating(look *l, uint64_t now) {
   // Its place depends on where the thing is, so it comes once the view has arrived there. After another
   // arrangement the view changes its size first, which it only does while editing (fit_view).
   bool fits = !l->refit || l->play != SES_EDITING;
-  if (fits) make_way_once(l);
+  if (fits && l->play == SES_EDITING) make_way_once(l);
   if (fits && (known || size.y > 0) && !l->sides.sliding && (known || l->clock >= c->waits))
     place(l, l->chosen_by_hand, size);
   bool ready = known && size.y > 0;

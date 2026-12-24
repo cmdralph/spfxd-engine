@@ -46,7 +46,8 @@ Common rules are in `../design.md`. This file says only what is different here.
     from then on, until a double click on the header sends it back. In a smaller window it is shown as far in as it has
     to be, and back at its place once there is room again. Where the outline opens over it, the card steps aside until
     the outline closes. When play starts the outline closes as well, but nothing moves then: the card goes back once the
-    game has stopped, so it doesn't lie over the jump that was just tuned.
+    game has stopped, so it doesn't lie over the jump that was just tuned. For something chosen in a game the card looks
+    once more after the stop, and moves if it lies over it in the editor's own view.
   * Its ground takes the pointer: a click on it neither chooses nor lets go of anything in the scene.
   * Header, 32 high: kind icon, name (a click renames it), "Off" if it is, "…" for its menu. The rest of the header
     moves the card.

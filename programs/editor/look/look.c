@@ -78,6 +78,7 @@ void look_destroy(look *l) {
 
 void look_set_way(look *l, look_way way) {
   if ((unsigned)way >= LOOK_WAYS || way == l->way) return;
+  if (l->play == SES_EDITING) ses_view_let_go(l->ses); // It would go on over another part of the scene.
   l->way = way;
   look_rename_stop(l, false);
   l->placing = (look_placing){0};

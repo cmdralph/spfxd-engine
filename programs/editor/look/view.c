@@ -146,6 +146,8 @@ static void still_at(look *l, const look_view *view) {
 
 // A panel on its way goes on, and the view ends as if that had been at its place already.
 void look_come_close(look *l, float seconds) {
+  ses_view_let_go(l->ses);
+  look_note_choice(l);
   const spfx_rect here = l->scene;
   if (l->slide.on) put_box(l, l->slide.rest);
   ses_view_frame(l->ses, look_close_pixels(l), true, seconds);

@@ -394,7 +394,8 @@ void look_note_choice(look *l) {
   l->since = true;
   l->chosen_by_hand = look_chosen_now(l, NULL);
   if (!l->chosen_by_hand) l->card_for = 0;
-  if (l->sheet_for != l->chosen_by_hand) l->sheet_for = 0;
+  // While editing, a click on what is chosen already moves nothing under the hand.
+  if (l->sheet_for != l->chosen_by_hand || l->play != SES_EDITING) l->sheet_for = 0;
 }
 
 void look_read(look *l) {

@@ -56,27 +56,53 @@ TEST(a_game_that_takes_everything_chosen_moves_no_view_above_the_sheet) {
   }
 }
 
-// But somebody who chooses something else while it runs, or nothing, and then the same again, wants to see
-// it.
+// But somebody who chooses it again while it runs, after something else, nothing or itself, wants to see it.
 TEST(what_is_chosen_again_after_a_game_stands_above_the_sheet) {
-  for (int other = 0; other < 2; other++) {
+  static const char *const after[] = {"after nothing", "after the Fox", "after itself"};
+  for (int other = 0; other < 3; other++) {
     desk d;
     if (!desk_open_sized(&d, "sheet-again", LOOK_CANVAS, 800, 700)) return;
     desk_select(&d, "Path coin");
     desk_frames(&d, 40);
     go_far_away(&d);
     desk_play(&d);
-    if (other)
-      desk_select(&d, "Fox");
-    else
-      ses_select_none(d.ses);
+    if (other == 1) desk_select(&d, "Fox");
+    if (other == 0) ses_select_none(d.ses);
     spfx_ui_invalidate(d.look->ui, d.look->screen);
     desk_frames(&d, 5);
     desk_select(&d, "Path coin");
     desk_frames(&d, 5);
     desk_stop(&d);
     desk_frames(&d, 40);
-    check_whole(&d, "Path coin", other ? "chosen after the Fox" : "chosen after nothing");
+    check_whole(&d, "Path coin", after[other]);
+    desk_close(&d);
+  }
+}
+
+// The view of a game says nothing about where things are in the editor's, so the card looks again after it.
+TEST(the_card_of_what_was_chosen_in_a_game_leaves_it_free_afterwards) {
+  static const spfx_vec2 corners[] = {{0, 0}, {60, 60}, {1100, 60}, {1100, 480}}; // The first: as it is.
+  for (size_t i = 0; i < LOOK_COUNT(corners); i++) {
+    desk d;
+    if (!desk_open_sized(&d, "card-after", LOOK_CANVAS, 1280, 720)) return;
+    if (i > 0) {
+      const spfx_rect coin = on_screen(&d, "High coin");
+      const spfx_vec2 by = {corners[i].x - coin.x, corners[i].y - coin.y};
+      const ses_item item = desk_item(&d, "High coin");
+      ses_view_set_pose(d.ses, ses_view_shifted(d.ses, &item, ses_view_pose(d.ses), by));
+      desk_frames(&d, 5);
+      CHECK_NEAR(on_screen(&d, "High coin").x, corners[i].x, 1);
+    }
+    desk_play(&d);
+    desk_do(&d, LOOK_DO_PAUSE);
+    desk_select(&d, "High coin");
+    desk_frames(&d, 40);
+    CHECK(card_at(&d).w > 0);
+    CHECK(!touches_it(&d));
+    desk_stop(&d);
+    desk_frames(&d, 60);
+    CHECK(card_at(&d).w > 0);
+    CHECK(!touches_it(&d));
     desk_close(&d);
   }
 }
