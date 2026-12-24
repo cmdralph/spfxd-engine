@@ -1,0 +1,145 @@
+#include "view_editor/rules.h"
+
+#include <math.h>
+#include <string.h>
+
+sight see_at(desk *d, const ses_item *item, const ses_pose *pose) {
+  sight s = {.free = look_free_pixels(d->look)};
+  ses_measure m;
+  if (!ses_view_measure(d->ses, item, pose, look_scene_pixels(d->look), s.free, &m) || m.area <= 0) return s;
+  return (sight){true, m.bounds, s.free, m.area, m.inside};
+}
+
+sight see(desk *d, const ses_item *item) {
+  const ses_pose pose = ses_view_pose(d->ses);
+  return see_at(d, item, &pose);
+}
+
+sight see_named(desk *d, const char *name) {
+  const ses_item item = desk_item(d, name);
+  return see(d, &item);
+}
+
+float measured(sight s) {
+  if (!s.placed) return 0;
+  const spfx_rect b = s.bounds, free = s.free;
+  const float x = fmaxf(b.x, free.x), y = fmaxf(b.y, free.y);
+  const float w = fminf(b.x + b.w, free.x + free.w) - x, h = fminf(b.y + b.h, free.y + free.h) - y;
+  bool filled = w > 0 && h > 0 && s.inside >= w * h / 2; // Of something long, half of what fits into it.
+  const float along = filled ? 2 * w * h / (fminf(b.w, free.w) * fminf(b.h, free.h)) : 0;
+  return fmaxf(along, fmaxf(2 * s.inside / s.area, 8 * s.inside / (free.w * free.h)));
+}
+
+bool contained(sight s, float slack) {
+  return s.placed && s.bounds.x >= s.free.x - slack && s.bounds.y >= s.free.y - slack &&
+         s.bounds.x + s.bounds.w <= s.free.x + s.free.w + slack &&
+         s.bounds.y + s.bounds.h <= s.free.y + s.free.h + slack;
+}
+
+bool whole(sight s) {
+  return contained(s, 2 + 0.01f * fmaxf(s.bounds.w, s.bounds.h)) && s.inside >= 0.98f * s.area;
+}
+
+bool quite_whole(sight s) {
+  return contained(s, 0.5f) && whole(s);
+}
+
+float part_of_bounds(sight s) {
+  const float w = fminf(s.bounds.x + s.bounds.w, s.free.x + s.free.w) - fmaxf(s.bounds.x, s.free.x);
+  const float h = fminf(s.bounds.y + s.bounds.h, s.free.y + s.free.h) - fmaxf(s.bounds.y, s.free.y);
+  return w > 0 && h > 0 ? w * h / (fminf(s.bounds.w, s.free.w) * fminf(s.bounds.h, s.free.h)) : 0;
+}
+
+bool shows_as_much(sight s, sight before) {
+  return s.placed && before.placed && s.inside / s.area >= before.inside / before.area - 2e-3f &&
+         part_of_bounds(s) >= part_of_bounds(before) - 2e-3f;
+}
+
+float against_free(sight s) {
+  return fmaxf(s.bounds.w / s.free.w, s.bounds.h / s.free.h);
+}
+
+bool is_deep(desk *d) {
+  return ses_view_get_mode(d->ses) == SES_VIEW_3D;
+}
+
+ses_box box_in_scene(desk *d, const ses_item *item) {
+  const ses_lens lens = lens_to_be(d);
+  ses_item items[8];
+  const size_t count = item ? 1 : ses_selection(d->ses, items, LOOK_COUNT(items));
+  ses_box box = {0};
+  for (size_t i = 0; i < count && i < LOOK_COUNT(items); i++)
+    ses_bounds(d->ses, item ? item->entity : items[i].entity, &lens, &box);
+  return box;
+}
+
+bool same_box(const ses_box *a, const ses_box *b) {
+  return a->any == b->any && spfx_vec3_distance(a->min, b->min) + spfx_vec3_distance(a->max, b->max) < 1e-4f;
+}
+
+bool is_mixed(desk *d) {
+  if (!is_deep(d)) return false;
+  const ses_box box = box_in_scene(d, NULL);
+  return box.bodies.any && box.flats.any;
+}
+
+bool is_apart(desk *d) {
+  if (!is_mixed(d)) return false;
+  const ses_pose close =
+      ses_view_framed(d->ses, NULL, ses_view_pose(d->ses), look_free_pixels(d->look), true);
+  return !whole(see_at(d, NULL, &close));
+}
+
+float stretch(desk *d) {
+  const ses_pose pose = ses_view_pose(d->ses);
+  return is_deep(d) ? pose.distance : d->look->scene.w / pose.zoom;
+}
+
+float clamped(desk *d, float across) {
+  if (is_deep(d)) return across;
+  const ses_feel *feel = ses_view_feel(d->ses);
+  return fminf(fmaxf(across, d->look->scene.w / feel->zoom_max), d->look->scene.w / feel->zoom_min);
+}
+
+bool same_lens(const ses_lens *a, const ses_lens *b) {
+  return spfx_vec3_distance(a->position, b->position) <= a->height * 1e-4f &&
+         spfx_vec3_distance(a->forward, b->forward) <= 1e-4f &&
+         fabsf(b->height - a->height) <= a->height * 1e-4f;
+}
+
+bool needed_the_room(desk *d, const ses_item *item, float grown) {
+  const sight s = see(d, item);
+  if (is_apart(d)) return true;
+  if (is_deep(d) && s.placed) { // What of it is nearer to the camera grows by more, so only a try can tell.
+    ses_pose nearer = ses_view_pose(d->ses);
+    const float distance = nearer.distance /= grown;
+    nearer = ses_view_framed(d->ses, item, nearer, look_free_pixels(d->look), false);
+    if (nearer.distance > distance * 1.01f || !whole(see_at(d, item, &nearer))) return true;
+  }
+  return s.placed && against_free(s) <= 1.02f && against_free(s) * grown >= (is_deep(d) ? 0.75f : 0.85f);
+}
+
+anchor anchor_at(desk *d, spfx_vec3 point, bool layer) {
+  ses_lens lens = lens_to_be(d);
+  if (layer) lens = ses_lens_of_layers(&lens);
+  anchor a = {.layer = layer, .point = point};
+  a.ok = ses_lens_to_pixel(&lens, point, &a.at);
+  a.scale = ses_lens_scale(&lens, point);
+  return a;
+}
+
+spfx_vec2 centre_of(sight s) {
+  return (spfx_vec2){s.bounds.x + s.bounds.w / 2, s.bounds.y + s.bounds.h / 2};
+}
+
+anchor anchor_of(desk *d, const ses_item *item) {
+  const sight s = see(d, item);
+  const ses_box box = box_in_scene(d, item);
+  anchor a = {0};
+  if (s.placed && box.any && !(box.bodies.any && box.flats.any) && against_free(s) <= 1.02f) {
+    a = anchor_at(d, spfx_vec3_lerp(box.min, box.max, 0.5f), box.layers);
+    a.at = centre_of(s);
+  }
+  a.sight = s;
+  return a;
+}

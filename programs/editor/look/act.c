@@ -76,7 +76,7 @@ void look_show_above_bar(look *l) {
   const look_showed *s = &l->showed;
   const ses_pose now = ses_view_pose(l->ses);
   if (l->clock < s->until && l->low > s->low + 0.5f && !memcmp(&now, &s->pose, sizeof(now)))
-    look_show_chosen(l);
+    look_uncover_chosen(l);
 }
 
 // The way may lead into another scene, which opens only when a frame begins.

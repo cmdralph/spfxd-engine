@@ -273,3 +273,160 @@ TEST(pictures_in_layers_and_models_are_shown_together) {
   }
   rig_end(&r);
 }
+
+// How far the middle of the one thing is from the middle of the view, in pixels, and the pixels of a metre
+// where it stands.
+static float off_the_middle(rig *r, float *metre) {
+  ses_lens lens = ses_lens_edit(r->ses);
+  ses_box box = {0};
+  ses_bounds(r->ses, ses_entity(r->ses, item_of(FOX)), &lens, &box);
+  if (box.layers) lens = ses_lens_of_layers(&lens);
+  const spfx_vec3 at = spfx_vec3_lerp(box.min, box.max, 0.5f);
+  spfx_vec2 p = {0};
+  CHECK(ses_lens_to_pixel(&lens, at, &p));
+  *metre = ses_lens_scale(&lens, at);
+  const spfx_rect view = r->ses->view.rect;
+  return spfx_vec2_length(SPFX_VEC2(p.x - view.x - view.w / 2, p.y - view.y - view.h / 2));
+}
+
+// Brings the middle of the thing to the middle of the view, as panning does.
+static void pan_to_it(rig *r) {
+  const spfx_rect view = r->ses->view.rect;
+  const ses_item item = item_of(FOX);
+  ses_measure m = {0};
+  for (int i = 0; i < 4; i++) { // With depth one step doesn't get all the way.
+    const ses_pose pose = ses_view_pose(r->ses);
+    CHECK(ses_view_measure(r->ses, &item, &pose, view, view, &m));
+    const spfx_vec2 by = {view.x + view.w / 2 - m.bounds.x - m.bounds.w / 2,
+                          view.y + view.h / 2 - m.bounds.y - m.bounds.h / 2};
+    ses_view_set_pose(r->ses, ses_view_shifted(r->ses, &item, pose, by));
+  }
+}
+
+// A picture in a layer and a model, each at three depths. What is in the middle stays there at the same size,
+// within 3 %, on the way to depth and back. None of these distances is near the limits of the feel values.
+TEST(what_is_in_the_middle_keeps_its_place_and_size_at_any_depth_between_2d_and_3d) {
+  for (int model = 0; model < 2; model++)
+    for (int z = -8; z <= 8; z += 8) {
+      rig r;
+      char text[256];
+      snprintf(text, sizeof(text),
+               "\n[entity." FOX "]\nname = \"Thing\"\n%s\ntransform.position = [7.0, 3.0, %d.0]\n",
+               model ? "mesh.mesh = \"@" KNIGHT " models/knight.glb\""
+                     : "sprite.image = \"@" STONE " art/stone.png\"",
+               z);
+      rig_start_with(&r, "depths", text);
+      select_only(&r, FOX);
+      for (int i = 0; i < 6; i++) {
+        const bool to_depth = i < 3;
+        ses_view_set_mode(r.ses, to_depth ? SES_VIEW_2D : SES_VIEW_3D);
+        ses_pose pose = ses_view_pose(r.ses);
+        pose.zoom = 0.25f * (float)(1 << i % 3);
+        pose.yaw = 30;
+        pose.pitch = -25;
+        pose.distance = 20.0f * (float)(1 << i % 3);
+        ses_view_set_pose(r.ses, pose);
+        pan_to_it(&r);
+        float was, is;
+        CHECK(off_the_middle(&r, &was) < 2);
+        const spfx_rect view = r.ses->view.rect;
+        const spfx_vec2 middle = {view.x + view.w / 2, view.y + view.h / 2};
+        CHECK(ses_pick(r.ses, middle, NULL).id == ses_entity(r.ses, item_of(FOX)).id);
+        ses_view_set_mode(r.ses, to_depth ? SES_VIEW_3D : SES_VIEW_2D);
+        // The point of a model under the middle may lie half a metre before or behind the model's middle.
+        const float off = off_the_middle(&r, &is), room = model ? 0.5f * was + 2 : 2;
+        if (off > room || fabsf(is - was) > 0.03f * was)
+          test_fail(__FILE__, __LINE__, "%s at z %d, %s: %.0f pixels off, a metre was %.1f and is %.1f",
+                    model ? "model" : "picture", z, to_depth ? "to 3D" : "to 2D", (double)off, (double)was,
+                    (double)is);
+      }
+      rig_end(&r);
+    }
+}
+
+// A file in another order than the editor writes counts as changed from the start, but nobody has begun to
+// work in it.
+TEST(a_scene_that_lists_children_first_opens_with_all_of_it_in_view) {
+  const char *group = "\n[entity." TREES "]\nname = \"Group\"\ntransform.position = [20.0, 0.0, 0.0]\n";
+  const char *model = "\n[entity." OAK "]\nname = \"Model\"\nparent = \"" TREES "\"\n"
+                      "mesh.mesh = \"@" KNIGHT " models/knight.glb\"\ntransform.position = [5.0, 0.0, 0.0]\n";
+  ses_pose poses[2];
+  for (int first = 0; first < 2; first++) {
+    char text[1000];
+    snprintf(text, sizeof(text), "%s%s", first ? model : group, first ? group : model);
+    rig r;
+    rig_start_with(&r, "children-first", text);
+    rig_close(&r);
+    rig_open(&r);
+    CHECK(r.ses->waiting); // The model is still being read.
+    CHECK(ses_unsaved(r.ses) == (first != 0));
+    rig_ready(&r);
+    poses[first] = ses_view_pose(r.ses);
+    rig_end(&r);
+  }
+  CHECK_VEC3(poses[1].focus, poses[0].focus.x, poses[0].focus.y, poses[0].focus.z, 1e-3);
+  CHECK_NEAR(poses[1].distance, poses[0].distance, 1e-3);
+}
+
+static void put(rig *r, const char *object, const char *place) {
+  CHECK(spfx_doc_set(r->ses->store, ses_at(r->ses, id_of(object)), "transform.position", place));
+}
+
+TEST(whether_something_was_moved_is_asked_of_the_scene_and_not_of_the_view) {
+  rig r;
+  rig_start(&r, "moved");
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  const ses_item fox = item_of(FOX), nobody = {0};
+  ses_select_none(r.ses);
+  CHECK(ses_place_key(r.ses, NULL) == 0);
+  CHECK(ses_place_key(r.ses, &nobody) == 0);
+  select_only(&r, FOX);
+  const uint64_t at_first = ses_place_key(r.ses, NULL);
+  CHECK(at_first != 0 && at_first == ses_place_key(r.ses, &fox));
+  // From wherever it is seen, and also out of view.
+  look_from(&r, SPFX_VEC3(300, 4, 12), -25, 120);
+  CHECK(ses_place_key(r.ses, NULL) == at_first);
+  // A picture in a layer looks the same further back.
+  put(&r, FOX, "[0.0, 0.0, -0.001]");
+  CHECK(ses_place_key(r.ses, NULL) != at_first);
+  put(&r, FOX, "[0.0, 0.0, 0.0]");
+  CHECK(ses_place_key(r.ses, NULL) == at_first);
+
+  // Of a group any part counts, and in whatever order several were chosen.
+  select_only(&r, TREES);
+  const uint64_t trees = ses_place_key(r.ses, NULL);
+  put(&r, ELM, "[0.0, 0.25, 0.0]");
+  CHECK(ses_place_key(r.ses, NULL) != trees);
+  CHECK(ses_place_key(r.ses, &fox) == at_first);
+  select_only(&r, FOX);
+  select_also(&r, TREES);
+  const uint64_t both = ses_place_key(r.ses, NULL);
+  select_only(&r, TREES);
+  select_also(&r, FOX);
+  CHECK(ses_place_key(r.ses, NULL) == both);
+  rig_end(&r);
+}
+
+// The model stands behind the camera, so that nothing between the two is on the screen.
+TEST(a_picture_and_a_model_behind_the_camera_are_moved_by_as_much_as_was_asked) {
+  rig r;
+  rig_start_with(&r, "behind",
+                 "\n[entity." OAK "]\nname = \"Flat\"\n"
+                 "sprite.image = \"@" STONE " art/stone.png\"\ntransform.position = [0.0, 0.0, 0.0]\n"
+                 "\n[entity." ELM "]\nname = \"Model\"\n"
+                 "mesh.mesh = \"@" KNIGHT " models/knight.glb\"\ntransform.position = [0.0, 0.0, 40.0]\n");
+  ses_view_set_mode(r.ses, SES_VIEW_3D);
+  look_from(&r, SPFX_VEC3(0, 0, 12), 0, 0);
+  select_only(&r, OAK);
+  select_also(&r, ELM);
+  const spfx_rect view = r.ses->view.rect;
+  const ses_pose pose = ses_view_pose(r.ses),
+                 aside = ses_view_shifted(r.ses, NULL, pose, SPFX_VEC2(100, -50));
+  ses_measure was = {0}, is = {0};
+  CHECK(ses_view_measure(r.ses, NULL, &pose, view, view, &was));
+  CHECK(ses_view_measure(r.ses, NULL, &aside, view, view, &is));
+  CHECK_NEAR(is.bounds.x - was.bounds.x, 100, 1);
+  CHECK_NEAR(is.bounds.y - was.bounds.y, -50, 1);
+  CHECK_NEAR(is.bounds.w, was.bounds.w, 0.1);
+  rig_end(&r);
+}

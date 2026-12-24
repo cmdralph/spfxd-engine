@@ -299,7 +299,8 @@ typedef struct look_view { // What an arrangement shows of the scene. Zeroed: no
   uint8_t place; // The arrangement with the panels it has at its sides, 0 to LOOK_PLACES - 1.
   spfx_id scene;
   uint64_t chosen; // look_chosen_key,
-  spfx_rect thing; // and where all of that was in window pixels, to tell whether it has been moved since.
+  uint64_t thing;  // and the place that all of that had (ses_place_key), to tell whether it was moved since.
+  uint64_t player; // The same of the one who is played.
 } look_view;
 
 typedef struct look_showed { // What was chosen in a list has been brought into view:
@@ -334,10 +335,10 @@ struct look {
   float scale;                  // Of the screen, by which all of these measure.
   look_slide slide;
   look_showed showed;
-  look_view turned, unturned; // What the change between 2D and 3D has made of which view.
-  bool refit;                 // The arrangement changed, and the view has yet to follow.
-  look_way built_way;         // The arrangement of the last build, and so of `scene_box`.
-  uint8_t settling;           // Builds until another arrangement stands and the scene is shown in it.
+  look_view unturned; // The one before the last change between flat and depth, until it is moved.
+  bool refit;         // The arrangement changed, and the view has yet to follow.
+  look_way built_way; // The arrangement of the last build, and so of `scene_box`.
+  uint8_t settling;   // Builds until another arrangement stands and the scene is shown in it.
   bool stale_theme;
   uint64_t named; // The window's title, as a number.
   uint64_t news;  // What there was to tell when the last frame was made.

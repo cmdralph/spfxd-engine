@@ -66,15 +66,21 @@ Common rules are in `../design.md`. This file says only what is different here.
   the ground in a small window, it takes the side of the card too. With depth, pictures in layers and models lie apart on
   the screen, and F shows both; only from far aside or from behind, where there is no room for both, the larger kind.
 * **Another arrangement** shows a thing that F brought close as its own F would, and anything else as the same stretch
-  of the scene. Each keeps its view until somebody moves the view in one of them, so going back changes nothing.
-  * What is chosen and was in view stays in view, also where a narrower scene would cut it off. "In view" is half of
-    it, or as much of it as fills an eighth of the scene. With nothing chosen, that holds for the one who is played, and
-    also if what is chosen is more than twice as large as the scene, like the ground, or a group that lies far apart.
-    The view follows only one of the two.
-  * What was in view as a whole and would be too high for the scene gets smaller. With depth, several chosen things that
-    no longer fit get smaller together.
-  * What was chosen or moved since somebody last moved the view comes into view, also if a game was in between or a value
-    kept from it did the moving. It comes to the nearest place that is free, and is not brought close.
+  of the scene. Each keeps its view until somebody moves the view in one of them, so going back changes nothing, unless
+  what is chosen was chosen or moved since and that view shows less of it.
+  * The view follows one thing: what is chosen and in view, or else the one who is played. "In view" is half of it, or
+    as much of it as fills an eighth of the scene. The one who is played comes first beside something more than twice as
+    large as the scene, like the ground, beside a group that lies far apart, and beside surroundings, which have no
+    place. A click on the soil at the lower edge doesn't lead there either.
+  * What it follows stays in view, as much of it as before, also where a narrower scene would cut it off. For a point
+    or two that are missing at its edge nothing moves.
+  * What was in view as a whole and would be too high for the scene gets smaller, with its middle where it was. With
+    depth, several chosen things that no longer fit get smaller together.
+  * The same stretch is that of the view that somebody last chose to see. Where one arrangement had to step back, the next
+    doesn't have to.
+  * What was chosen or moved since somebody last moved the view, and is out of view altogether, comes into view, also if a
+    game was in between or a value kept from it did the moving. It comes to the nearest place that is free, and is not
+    brought close.
   * What counts is the view that somebody left while editing, or had just asked for: a movement that isn't over or a
     panel that still slides makes no difference.
   * A scene that has another width by now, as in a smaller window, gets its view anew, and one of another height only if
@@ -169,9 +175,10 @@ usual amber is the accent here. Comfortable density. Floating surfaces: `RADIUS_
   From 640 wide the sections stand in two columns. While a thing is dragged the sheet closes to its header and opens
   again.
   * What was just chosen may lie where the sheet opens. Then the view moves once, so that all of it stands above the
-    sheet and the pill. Only what is too large for that room may stay where it is. The same goes for what was carried
-    there, and for what was chosen while the sheet was closed or a game was there: it comes out when the sheet opens
-    or the game has stopped. Whoever moves the view has the last word: it stays where the hand left it.
+    sheet and the pill. What is too large for that room, as the soil, comes up to its middle and no further, so that what
+    stands on it is still in view. The same goes for what was carried there, and for what was chosen while the sheet was
+    closed or a game was there: it comes out when the sheet opens or the game has stopped. Whoever moves the view has the
+    last word: it stays where the hand left it.
   * While playing only the header is there until the sheet is asked for, because a game is played in the whole window.
 
 ## What it pays with

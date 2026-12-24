@@ -347,13 +347,15 @@ spfx_entity ses_pick(ses_session *ses, spfx_vec2 pixel, spfx_vec3 *point) {
   return s.best.entity;
 }
 
-bool ses_layer_at(ses_session *ses, spfx_vec2 pixel) {
+bool ses_front_at(ses_session *ses, spfx_vec2 pixel, spfx_vec3 *point, bool *layer) {
   if (!ses->edit) return false;
   ses_lens lens = ses_lens_edit(ses), layers = ses_lens_of_layers(&lens);
   search s = {.ses = ses, .world = ses->edit, .lens = &lens, .layers = &layers, .pixel = pixel};
   try_type(&s, SPFX_TYPE_SPRITE);
   try_type(&s, SPFX_TYPE_MESH);
-  return s.best.entity.id && !s.best.world;
+  *point = s.best.point;
+  *layer = !s.best.world;
+  return s.best.entity.id != 0;
 }
 
 // ---- Outlines ----
@@ -619,6 +621,39 @@ void ses_bounds(ses_session *ses, spfx_entity entity, const ses_lens *lens, ses_
   widen(&box->bodies, &own.bodies);
   widen(&box->flats, &own.flats);
   sum_up(box);
+}
+
+// ---- What was moved ----
+
+static uint64_t mixed_in(uint64_t hash, const void *bytes, size_t size) { // FNV-1a.
+  for (size_t i = 0; i < size; i++) hash = (hash ^ ((const uint8_t *)bytes)[i]) * 0x100000001b3u;
+  return hash;
+}
+
+static void add_places(ses_session *ses, spfx_entity entity, spfx_entity root, uint64_t *hash) {
+  // Seen from the front, so that a picture that turns to the camera is no other one from elsewhere.
+  static const ses_lens front = {.right = {1, 0, 0}, .up = {0, 1, 0}, .forward = {0, 0, -1}, .flat = true};
+  ses_body body;
+  if (body_under(ses, ses->edit, entity, root, &front, &body)) {
+    *hash = mixed_in(*hash, &body.centre, sizeof(body.centre));
+    *hash = mixed_in(*hash, body.half, (size_t)body.axes * sizeof(body.half[0]));
+  }
+  for (spfx_entity c = spfx_first_child(ses->edit, entity); c.id; c = spfx_next_sibling(ses->edit, c))
+    if (c.id != ses->view.camera.id) add_places(ses, c, root, hash);
+}
+
+uint64_t ses_place_key(ses_session *ses, const ses_item *item) {
+  size_t count = 1;
+  const ses_item *items = item ? item : ses_chosen(ses, &count);
+  uint64_t key = 0;
+  for (size_t i = 0; ses->edit && i < count; i++) {
+    const spfx_entity entity = spfx_find_stable(ses->edit, ses_stable(ses, items[i].id));
+    if (!entity.id || ses_nowhere(ses, items[i])) continue;
+    uint64_t hash = 0xcbf29ce484222325u;
+    add_places(ses, entity, entity, &hash);
+    key += hash; // In whatever order they were chosen.
+  }
+  return key;
 }
 
 static bool outline_of(ses_session *ses, ses_item item, bool selected, const ses_lens *lens,

@@ -14,7 +14,6 @@ static bool has_reference(const char *value) {
 }
 
 static void heard(void *user, const spfx_doc_edit *edit, spfx_doc_origin origin) {
-  (void)origin; // Undo and changes from outside arrive as the same edits.
   ses_session *ses = user;
   if (ses->app) spfx_app_redraw(ses->app);
   if (!edit) return;
@@ -25,6 +24,9 @@ static void heard(void *user, const spfx_doc_edit *edit, spfx_doc_origin origin)
   ses->unchecked |= edit->kind == SPFX_DOC_EDIT_INSERT || edit->kind == SPFX_DOC_EDIT_REMOVE ||
                     has_reference(edit->before) || has_reference(edit->after);
   if (edit->at.doc.value != ses->scene.value) return;
+  // Somebody has begun to work: framed anew, what is being moved would move the frame, and run from the hand.
+  // A scene that is only not as it was saved, or changes on disk, is still being opened.
+  if (origin != SPFX_DOC_ORIGIN_DISK && ses->view.looked) ses->view.shown = true;
   if (edit->kind == SPFX_DOC_EDIT_INSERT || edit->kind == SPFX_DOC_EDIT_REMOVE) ses->names_known = false;
   if (edit->kind == SPFX_DOC_EDIT_INSERT && ses->gathering)
     SES_PUSH(ses->allocator, &ses->returned, edit->at.object);

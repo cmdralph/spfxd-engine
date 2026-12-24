@@ -149,8 +149,10 @@ A choice between them is a choice of structure. If someone can turn one into ano
 * Another arrangement shows the same stretch of the scene, and a thing that F brought close as its own F would. Where
   the scene gets lower, the chosen thing, or else the one that is played, stays in view with the ground under it; if all
   of it was in view, all of it stays, smaller if need be. Going back changes nothing.
-* Between 2D and 3D, what is chosen and in view, or else the one that is played, stays at the same place on the screen.
-  Without either, what is in the middle of the view stays there. Back again without a movement in between is the old view
+* Between 2D and 3D, what is chosen and in view, or else the one that is played, stays at the same place on the screen
+  and keeps its size, wherever it stands and whatever is behind it. If it was in view as a whole, it is so afterwards;
+  if a part of it was cut off, it doesn't move for that.
+  Without either, what is in the middle of the view stays there. Back again before somebody moves the view is the old one
   exactly, or the same stretch of it if the scene has another width by then.
 * A thing whose file is gone keeps its place in the scene as a warning sign on a light disc, the other way round from the
   marks of cameras and lights.
@@ -217,10 +219,10 @@ Details that make them feel right:
 * **Outline**: names line up whether or not a row has children. Arrow keys select at once. A long name is cut at its end,
   with all of it in the tooltip.
 * **Choosing in a list shows the thing** in all three: while editing, if less than half of it can be seen, the view moves
-  to it in 200 ms, without zooming, into the part that nothing covers. It zooms out only where nothing of the thing would
-  be seen otherwise, as halfway between coins that lie far apart, or if the camera would stand in it. What fills an
-  eighth of that part, such as a sky, counts as seen, and so do surroundings with nothing in them, which are everywhere.
-  Adding to what is chosen moves nothing.
+  to it in 200 ms, without zooming, into the part that nothing covers. It never gets closer by that, and zooms out only where
+  less than half of the thing would be seen otherwise, as halfway between coins that lie far apart, or if the camera
+  would stand in it. What fills an eighth of that part, such as a sky, counts as seen, and so do surroundings with
+  nothing in them, which are everywhere. Adding to what is chosen moves nothing.
 * **A double click in a list brings the thing close**, as F does, in all three. It is about what the first click was on,
   even if the rows have moved under a resting pointer since. Whoever moves on to another row clicks there for the first
   time, however quickly. A click that only closed a menu, or that switched something on with its crossed eye, is no first

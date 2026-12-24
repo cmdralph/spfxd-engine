@@ -41,6 +41,7 @@ void canvas_signs(
 void canvas_card(look *l);
 // Whether the values of what is chosen are on the screen.
 bool canvas_card_shows(const look *l);
+bool canvas_scene_fits(const look *l); // Whether the scene has the size that this build gives it.
 void canvas_pill(look *l);
 void canvas_changes(look *l);
 void canvas_trouble(look *l);

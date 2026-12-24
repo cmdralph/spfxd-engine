@@ -135,6 +135,12 @@ void ses_camera_pan(ses_session *ses, spfx_vec2 pixels);
 void ses_camera_orbit_begin(ses_session *ses); // Chooses what to turn around.
 void ses_camera_orbit(ses_session *ses, spfx_vec2 pixels);
 void ses_feel_check(ses_feel *feel);
+ses_lens ses_lens_at(const ses_session *ses, const ses_pose *pose); // In the view, for the mode it has now,
+ses_lens ses_lens_in(const ses_session *ses, const ses_pose *pose, spfx_rect rect); // or in another place.
+float ses_pixels_per_unit(const ses_session *ses, float zoom);                      // Of a flat view.
+float ses_tan_half(const ses_session *ses); // Of the angle of a view with depth.
+spfx_rect ses_usable(spfx_rect rect);       // At least a pixel wide and high.
+#define SES_STEEPEST 89.0f                  // Degrees. Straight up or down has no "right way up".
 
 // ---- What things look like to the pointer (shape.c) ----
 
@@ -155,8 +161,9 @@ void ses_body_from(ses_session *ses, const spfx_sprite *sprite, spfx_id mesh, co
                    const ses_lens *lens, ses_body *out);
 // What is seen at a pixel, and which point of it is (may be NULL).
 spfx_entity ses_pick(ses_session *ses, spfx_vec2 pixel, spfx_vec3 *point);
-// Whether the front picture or model at a pixel of the edited scene is a picture in a 2D layer.
-bool ses_layer_at(ses_session *ses, spfx_vec2 pixel);
+// The front picture or model at a pixel of the edited scene: which point of it that is, and whether it is a
+// picture in a 2D layer. False: there is none.
+bool ses_front_at(ses_session *ses, spfx_vec2 pixel, spfx_vec3 *point, bool *layer);
 // Whether something without looks has a mark in the view, and where. It may be switched off.
 bool ses_marked(ses_session *ses, spfx_world *world, spfx_entity entity, ses_body *out);
 // Whether a light is seen by a picture or model in it, which its icon would hide.

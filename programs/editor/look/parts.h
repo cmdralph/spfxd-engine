@@ -84,8 +84,8 @@ void look_go(look *l);  // To the problem in look.going, when a frame begins.
 // Brings what is chosen into the part of the scene that no panel covers, if it isn't there. Not while
 // playing.
 void look_show_chosen(look *l);
-// The same in any case. Without another zoom, unless nothing of it would be seen then, as halfway between
-// coins that lie far apart, or the camera would stand in it.
+// The same in any case. It never gets closer by that, and steps back only if the thing wouldn't be in view
+// otherwise, as halfway between coins that lie far apart, or the camera would stand in it.
 void look_bring_chosen(look *l, float seconds);
 bool look_sees_chosen(look *l); // Whether that is so. True for what is everywhere, false for nothing chosen.
 void look_keys(look *l);
@@ -288,9 +288,10 @@ bool look_nowhere(const look *l);
 // The part of the scene the selected things cover, in points. False: nothing is selected or it isn't in view.
 bool look_chosen_rect(look *l, spfx_rect *out);
 void look_came_close(look *l); // F has just shown what is chosen.
-void look_show_above_sheet(look *l);
+// From under a sheet or a bar that came with it. That is no movement by somebody.
+void look_uncover_chosen(look *l);
 void look_show_above_bar(look *l);
-void look_turn(look *l); // Between 2D and 3D, with what the work is about in the same place.
+void look_turn(look *l); // Between flat and depth, with what the work is about in the same place.
 // The view has changed at once. A card that would lie over what it is about now gets another place.
 void look_card_check(look *l);
 // Fits the view to the hole that the last build left for the scene, and draws it there. True if it has moved.

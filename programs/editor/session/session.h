@@ -342,6 +342,7 @@ void ses_view_draw(ses_session *ses);
 // screen, y up on it, z towards the eye. False in 2D, while playing and without a scene.
 bool ses_view_compass(const ses_session *ses, spfx_vec3 out[3]);
 ses_view_mode ses_view_get_mode(const ses_session *ses);
+// Between flat and depth. What is in the middle of the view stays there, as large as it was.
 void ses_view_set_mode(ses_session *ses, ses_view_mode mode);
 // 1: one image pixel is one screen point.
 float ses_view_zoom(const ses_session *ses);
@@ -365,8 +366,9 @@ typedef struct ses_pose { // Where the editor's own camera is.
 // Of a movement that isn't over: where it ends. Nothing but the camera changes it, so two that are the same
 // to the last bit show that nobody has moved the view.
 ses_pose ses_view_pose(const ses_session *ses);
-void ses_view_set_pose(ses_session *ses, ses_pose pose); // At once. Not while playing.
-ses_pose ses_view_pose_now(const ses_session *ses);      // On the way there.
+void ses_view_set_pose(ses_session *ses, ses_pose pose);          // At once. Not while playing.
+void ses_view_go(ses_session *ses, ses_pose pose, float seconds); // The same, but it takes a while.
+ses_pose ses_view_pose_now(const ses_session *ses);               // On the way there.
 typedef struct ses_measure { // In window pixels, also of what lies outside the view.
   spfx_rect bounds;
   float area;   // Of what is seen of it, each picture and model by itself. That is far less than the bounds
@@ -379,9 +381,18 @@ typedef struct ses_measure { // In window pixels, also of what lies outside the 
 // only what is everywhere or behind the camera.
 bool ses_view_measure(ses_session *ses, const ses_item *item, const ses_pose *pose, spfx_rect view,
                       spfx_rect part, ses_measure *out);
+// A number for the place and size that a thing, or the selection, has in the scene, wherever the camera is:
+// it changes when any of it is moved, turned or gets another size. 0 if there is no such thing.
+uint64_t ses_place_key(ses_session *ses, const ses_item *item);
 // The pose that shows a thing, or the selection, this many pixels further right and down, neither turned nor
 // zoomed. The same pose if there is no such thing.
 ses_pose ses_view_shifted(ses_session *ses, const ses_item *item, ses_pose pose, spfx_vec2 pixels);
+// Where ses_view_frame would bring the camera from `pose`, for a thing or the selection. The same pose if
+// there is no such thing.
+ses_pose ses_view_framed(ses_session *ses, const ses_item *item, ses_pose pose, spfx_rect free, bool zoom);
+// Like ses_view_set_mode, but it is a thing, or the selection, that stays where it is and as large as it is:
+// a metre of it, where it stands, is as many pixels as before.
+void ses_view_turn(ses_session *ses, ses_view_mode mode, const ses_item *item);
 // Lines at every unit behind the scene, or on the ground in 3D, further apart when zoomed out.
 void ses_view_set_grid(ses_session *ses, bool on, spfx_color color);
 float ses_view_snap(const ses_session *ses); // World units; 0: off.

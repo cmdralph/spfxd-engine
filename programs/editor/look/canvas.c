@@ -54,6 +54,12 @@ static void divide(look *l) {
   s->tight = s->wide - s->left - s->right < PILL_ROOM;
 }
 
+bool canvas_scene_fits(const look *l) {
+  const look_sides *s = &l->sides;
+  return fabsf(l->scene.w - (s->wide - s->left_now - s->right_now)) < 0.5f &&
+         fabsf(l->scene.h - s->high) < 0.5f;
+}
+
 spfx_ui_box canvas_float(look *l, const char *id, const char *label, float width) {
   return (spfx_ui_box){.id = id,
                        .label = label,
@@ -199,7 +205,7 @@ void look_canvas(look *l) {
   canvas_pill(l);
   canvas_changes(l);
   canvas_trouble(l);
-  if (l->sheet_shows) look_show_above_sheet(l);
+  if (l->sheet_shows) look_uncover_chosen(l);
   l->sheet_shows = false;
-  look_show_above_bar(l);
+  if (canvas_scene_fits(l)) look_show_above_bar(l);
 }

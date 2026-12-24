@@ -1,4 +1,5 @@
-// The editor's own camera: panning, zooming, orbiting and bringing things into view.
+// The editor's own camera: where it stands, panning, zooming, orbiting and drawing (frame.c brings things
+// into view).
 #include "internal.h"
 
 #include <spfx/app.h>
@@ -7,7 +8,6 @@
 #include <spfx/sprite.h>
 
 #define FLAT_DISTANCE 500.0f // How far in front of everything the 2D camera stands.
-#define STEEPEST      89.0f  // Degrees. Straight up or down has no "right way up".
 #define START_YAW     30.0f
 #define START_PITCH   (-25.0f)
 
@@ -63,28 +63,28 @@ ses_feel *ses_view_feel(ses_session *ses) {
 
 // ---- The lens ----
 
-static float pixels_per_unit(const ses_session *ses, float zoom) {
+float ses_pixels_per_unit(const ses_session *ses, float zoom) {
   return ses->pixels_per_unit * zoom * ses->view.scale;
 }
 
-static float tan_half(const ses_session *ses) {
+float ses_tan_half(const ses_session *ses) {
   return tanf(ses->view.feel.field_of_view * SPFX_DEG_TO_RAD * 0.5f);
 }
 
-static spfx_rect usable(spfx_rect r) {
+spfx_rect ses_usable(spfx_rect r) {
   return r.w >= 1 && r.h >= 1 ? r : (spfx_rect){r.x, r.y, 1, 1};
 }
 
-static ses_lens lens_in(const ses_session *ses, const ses_pose *pose, spfx_rect rect) {
+ses_lens ses_lens_in(const ses_session *ses, const ses_pose *pose, spfx_rect rect) {
   const ses_view *v = &ses->view;
   ses_lens lens = {.right = {1, 0, 0},
                    .up = {0, 1, 0},
                    .forward = {0, 0, -1},
                    .field_of_view = v->feel.field_of_view,
-                   .rect = usable(rect)};
+                   .rect = ses_usable(rect)};
   if (v->mode == SES_VIEW_2D) {
     lens.flat = true;
-    lens.height = lens.rect.h / pixels_per_unit(ses, pose->zoom);
+    lens.height = lens.rect.h / ses_pixels_per_unit(ses, pose->zoom);
     lens.position = SPFX_VEC3(pose->center.x, pose->center.y, FLAT_DISTANCE);
     return lens;
   }
@@ -93,31 +93,31 @@ static ses_lens lens_in(const ses_session *ses, const ses_pose *pose, spfx_rect 
   lens.up = spfx_quat_rotate(turn, lens.up);
   lens.forward = spfx_quat_rotate(turn, lens.forward);
   lens.position = spfx_vec3_sub(pose->focus, spfx_vec3_scale(lens.forward, pose->distance));
-  lens.height = 2 * pose->distance * tan_half(ses); // 2D layers are as large as what lies at the focus.
+  lens.height = 2 * pose->distance * ses_tan_half(ses); // 2D layers are as large as what lies at the focus.
   return lens;
 }
 
-static ses_lens lens_of(const ses_session *ses, const ses_pose *pose) {
-  return lens_in(ses, pose, ses->view.rect);
+ses_lens ses_lens_at(const ses_session *ses, const ses_pose *pose) {
+  return ses_lens_in(ses, pose, ses->view.rect);
 }
 
 ses_lens ses_lens_edit(ses_session *ses) {
   ses_feel_check(&ses->view.feel);
-  return lens_of(ses, &ses->view.pose);
+  return ses_lens_at(ses, &ses->view.pose);
 }
 
 ses_lens ses_lens_now(ses_session *ses) {
   ses_lens lens;
   spfx_world *world = ses_world(ses);
   if (ses_running(ses) &&
-      ses_lens_of_camera(world, ses_game_camera(world, (spfx_entity){0}), usable(ses->view.rect), &lens))
+      ses_lens_of_camera(world, ses_game_camera(world, (spfx_entity){0}), ses_usable(ses->view.rect), &lens))
     return lens;
   return ses_lens_edit(ses);
 }
 
 bool ses_view_compass(const ses_session *ses, spfx_vec3 out[3]) {
   if (!out || !ses->edit || ses_playing(ses) || ses->view.mode != SES_VIEW_3D) return false;
-  ses_lens lens = lens_of(ses, &ses->view.pose);
+  ses_lens lens = ses_lens_at(ses, &ses->view.pose);
   const spfx_vec3 axes[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
   for (int i = 0; i < 3; i++)
     out[i] = SPFX_VEC3(spfx_vec3_dot(axes[i], lens.right), spfx_vec3_dot(axes[i], lens.up),
@@ -158,7 +158,7 @@ void ses_camera_orbit(ses_session *ses, spfx_vec2 pixels) {
   float x = spfx_vec3_dot(off, before.right), y = spfx_vec3_dot(off, before.up);
   float z = spfx_vec3_dot(off, before.forward);
   pose->yaw = fmodf(pose->yaw - pixels.x * turn, 360.0f);
-  pose->pitch = spfx_clamp(pose->pitch - pixels.y * turn, -STEEPEST, STEEPEST);
+  pose->pitch = spfx_clamp(pose->pitch - pixels.y * turn, -SES_STEEPEST, SES_STEEPEST);
   // What it turns around stays at the same pixel, also when that isn't the middle of the view.
   ses_lens after = ses_lens_edit(ses);
   off = spfx_vec3_add(spfx_vec3_scale(after.right, x),
@@ -178,9 +178,9 @@ static float allowed(const ses_session *ses, float factor) {
 static ses_pose zoomed(const ses_session *ses, float factor, spfx_vec2 pixel) {
   factor = allowed(ses, factor);
   ses_pose pose = ses->view.pose;
-  ses_lens lens = lens_of(ses, &pose);
+  ses_lens lens = ses_lens_at(ses, &pose);
   if (ses->view.mode == SES_VIEW_2D) {
-    float unit = 1.0f / pixels_per_unit(ses, pose.zoom);
+    float unit = 1.0f / ses_pixels_per_unit(ses, pose.zoom);
     spfx_vec2 off = {(pixel.x - lens.rect.x - lens.rect.w * 0.5f) * unit,
                      -(pixel.y - lens.rect.y - lens.rect.h * 0.5f) * unit};
     pose.center = spfx_vec2_add(pose.center, spfx_vec2_scale(off, 1 - 1 / factor));
@@ -241,305 +241,14 @@ void ses_camera_update(ses_session *ses, float dt) {
   }
 }
 
-// ---- Bringing things into view ----
+// ---- Where it stands ----
 
-bool ses_nowhere(const ses_session *ses, ses_item item) {
-  spfx_entity entity = ses_entity(ses, item);
-  return entity.id && ses_kind_of(ses, entity) == SES_KIND_ENVIRONMENT &&
-         !spfx_first_child(ses_world(ses), entity).id;
-}
-
-// The world box around those of the given things that have a place, or around everything there is to see.
-static ses_box box_of(ses_session *ses, const ses_item *items, size_t count) {
-  ses_lens lens = ses_lens_edit(ses);
-  ses_box box = {0};
-  if (!count) ses_bounds(ses, (spfx_entity){0}, &lens, &box);
-  for (size_t i = 0; i < count; i++) {
-    spfx_entity entity = spfx_find_stable(ses->edit, ses_stable(ses, items[i].id));
-    if (entity.id && !ses_nowhere(ses, items[i])) ses_bounds(ses, entity, &lens, &box);
-  }
-  return box;
-}
-
-void ses_camera_orbit_begin(ses_session *ses) {
-  size_t count;
-  ses_item *items = ses_chosen(ses, &count);
-  ses_box box = {0};
-  if (count) box = box_of(ses, items, count);
-  ses->view.pivot = box.any ? spfx_vec3_lerp(box.min, box.max, 0.5f) : ses->view.pose.focus;
-}
-
-static bool seen_at(const ses_lens *lens, const ses_extent *box, spfx_rect *out) {
-  float x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
-  for (int i = 0; i < 8; i++) {
-    spfx_vec2 p;
-    spfx_vec3 corner = {i & 1 ? box->max.x : box->min.x, i & 2 ? box->max.y : box->min.y,
-                        i & 4 ? box->max.z : box->min.z};
-    if (!ses_lens_to_pixel(lens, corner, &p)) return false;
-    x0 = spfx_min(x0, p.x);
-    y0 = spfx_min(y0, p.y);
-    x1 = spfx_max(x1, p.x);
-    y1 = spfx_max(y1, p.y);
-  }
-  *out = (spfx_rect){x0, y0, x1 - x0, y1 - y0};
-  return true;
-}
-
-static spfx_vec2 middle_of(spfx_rect r) {
-  return SPFX_VEC2(r.x + r.w * 0.5f, r.y + r.h * 0.5f);
-}
-
-// Where a box is on the screen, each kind through its own lens. False if some of it is behind the camera.
-static bool seen_together(const ses_lens *lens, const ses_box *box, spfx_rect *out) {
-  const ses_lens layers = lens->flat ? *lens : ses_lens_of_layers(lens);
-  spfx_rect a, b;
-  if (box->bodies.any && !seen_at(lens, &box->bodies, &a)) return false;
-  if (box->flats.any && !seen_at(&layers, &box->flats, &b)) return false;
-  if (!box->flats.any) b = a;
-  if (!box->bodies.any) a = b;
-  float x = spfx_min(a.x, b.x), y = spfx_min(a.y, b.y);
-  *out = (spfx_rect){x, y, spfx_max(a.x + a.w, b.x + b.w) - x, spfx_max(a.y + a.h, b.y + b.h) - y};
-  return box->any;
-}
-
-// What is at `at` is shown this many pixels further right and down.
-static void shift(ses_pose *pose, const ses_lens *lens, spfx_vec3 at, spfx_vec2 pixels) {
-  float unit = 1 / ses_lens_scale(lens, at);
-  pose->center = SPFX_VEC2(pose->center.x - pixels.x * unit, pose->center.y + pixels.y * unit);
-  pose->focus = spfx_vec3_add(pose->focus, spfx_vec3_add(spfx_vec3_scale(lens->right, -pixels.x * unit),
-                                                         spfx_vec3_scale(lens->up, pixels.y * unit)));
-}
-
-ses_pose ses_view_shifted(ses_session *ses, const ses_item *item, ses_pose pose, spfx_vec2 pixels) {
-  size_t count = 1;
-  const ses_item *items = item ? item : ses_chosen(ses, &count);
-  ses_box box = {0};
-  if (count && ses->edit) box = box_of(ses, items, count);
-  if (!box.any) return pose;
-  ses_lens lens = lens_of(ses, &pose);
-  if (box.layers) lens = ses_lens_of_layers(&lens);
-  shift(&pose, &lens, spfx_vec3_lerp(box.min, box.max, 0.5f), pixels);
-  return pose;
-}
-
-bool ses_view_measure(ses_session *ses, const ses_item *item, const ses_pose *pose, spfx_rect view,
-                      spfx_rect part, ses_measure *out) {
-  if (!ses->edit || ses_playing(ses)) return false;
-  ses_feel_check(&ses->view.feel);
-  ses_lens lens = lens_in(ses, pose, view);
-  size_t count = 1;
-  const ses_item *items = item ? item : ses_chosen(ses, &count);
-  *out = (ses_measure){0};
-  bool any = false;
-  for (size_t i = 0; i < count; i++) {
-    ses_measure one;
-    if (!ses_measure_one(ses, ses_entity(ses, items[i]), &lens, part, &one)) continue;
-    spfx_rect r = one.bounds, a = any ? out->bounds : r;
-    float x = spfx_min(a.x, r.x), y = spfx_min(a.y, r.y);
-    out->bounds = (spfx_rect){x, y, spfx_max(a.x + a.w, r.x + r.w) - x, spfx_max(a.y + a.h, r.y + r.h) - y};
-    out->area += one.area;
-    out->inside += one.inside;
-    any = true;
-  }
-  return any;
-}
-
-// How far a stretch has to move to lie within another. If it is too long, its middle goes to the other's
-// middle: that of the thing, which from near isn't halfway between its ends.
-static float shift_into(float at, float size, float middle, float free_at, float free_size) {
-  if (size > free_size) return free_at + free_size * 0.5f - middle;
-  if (at < free_at) return free_at - at;
-  return at + size > free_at + free_size ? free_at + free_size - (at + size) : 0;
-}
-
-// 2D layers in a 3D view look down -Z from wherever the camera is, so it goes above their middle.
-static void frame_layers(ses_session *ses, ses_pose *to, const ses_box *box, spfx_rect room, spfx_vec2 off,
-                         bool zoom) {
-  const ses_view *v = &ses->view;
-  ses_lens turned = lens_of(ses, to), lens = ses_lens_of_layers(&turned);
-  spfx_vec3 size = spfx_vec3_sub(box->max, box->min), middle = spfx_vec3_lerp(box->min, box->max, 0.5f);
-  if (zoom) {
-    float w = fabsf(lens.right.x) * size.x + fabsf(lens.right.y) * size.y;
-    float h = fabsf(lens.up.x) * size.x + fabsf(lens.up.y) * size.y;
-    float least = 1 / pixels_per_unit(ses, spfx_min(v->feel.frame_zoom, v->feel.zoom_max));
-    float unit = spfx_max(least, spfx_max(w / spfx_max(room.w, 1), h / spfx_max(room.h, 1)));
-    to->distance =
-        spfx_clamp(unit * lens.rect.h / (2 * tan_half(ses)), v->feel.distance_min, v->feel.distance_max);
-    turned = lens_of(ses, to);
-    lens = ses_lens_of_layers(&turned);
-  }
-  float unit = lens.height / lens.rect.h;
-  spfx_vec3 by = spfx_vec3_sub(middle, lens.position);
-  by = spfx_vec3_add(by, spfx_vec3_scale(lens.right, -off.x * unit));
-  by = spfx_vec3_add(by, spfx_vec3_scale(lens.up, off.y * unit));
-  to->focus.x += by.x;
-  to->focus.y += by.y;
-}
-
-// Or so near one of its sides that nothing else would be in view.
-static bool stands_in(spfx_vec3 eye, const ses_box *box) {
-  spfx_vec3 from = spfx_vec3_sub(eye, spfx_vec3_lerp(box->min, box->max, 0.5f));
-  spfx_vec3 size = spfx_vec3_sub(box->max, box->min);
-  const float more = 0.55f, near = 0.1f; // Of its size, and metres.
-  return fabsf(from.x) < size.x * more + near && fabsf(from.y) < size.y * more + near &&
-         fabsf(from.z) < size.z * more + near;
-}
-
-static ses_pose framed(ses_session *ses, spfx_rect free, bool zoom, const ses_box *box);
-
-// Brings both kinds to the middle of the room from this distance. False if they don't fit into it.
-static bool fit_from(const ses_session *ses, float distance, const ses_box *box, spfx_rect room,
-                     ses_pose *to) {
-  const spfx_vec2 middle = middle_of(room);
-  to->distance = distance;
-  to->focus = spfx_vec3_lerp(box->min, box->max, 0.5f);
-  spfx_rect seen;
-  // A step moves the two kinds by different ways, so it leaves a part of itself.
-  for (int i = 0; i < 16; i++) {
-    ses_lens lens = lens_of(ses, to);
-    if (!seen_together(&lens, box, &seen)) return false;
-    const spfx_vec2 at = middle_of(seen);
-    shift(to, &lens, to->focus, SPFX_VEC2(middle.x - at.x, middle.y - at.y));
-  }
-  return seen.w <= room.w && seen.h <= room.h;
-}
-
-// Models and 2D layers together. On the screen they lie apart by the same way from any distance, so the
-// nearest one from which both fit has to be found. Where that would make dots of them, only the larger kind
-// is shown.
-static ses_pose frame_mixed(ses_session *ses, spfx_rect free, const ses_box *box, spfx_rect room) {
-  const ses_feel *feel = &ses->view.feel;
-  const float most = 4; // Times the distance that would do for all of it in one place.
-  const ses_extent all = {true, box->min, box->max};
-  const float a = spfx_vec3_distance(box->bodies.min, box->bodies.max);
-  const float b = spfx_vec3_distance(box->flats.min, box->flats.max);
-  const ses_box together = {.any = true, .min = all.min, .max = all.max, .bodies = all};
-  const ses_box bodies = {.any = true, .min = box->bodies.min, .max = box->bodies.max, .bodies = box->bodies};
-  const ses_box flats = {
-      .any = true, .layers = true, .min = box->flats.min, .max = box->flats.max, .flats = box->flats};
-  const ses_pose larger = framed(ses, free, true, b > a ? &flats : &bodies);
-  ses_pose to = larger;
-  float near = spfx_max(larger.distance * 0.25f, feel->distance_min);
-  float far = spfx_min(framed(ses, free, true, &together).distance * most, feel->distance_max);
-  // Layers look the same from behind, so there they move against the models.
-  const ses_lens lens = lens_of(ses, &to), layers = ses_lens_of_layers(&lens);
-  bool alike = spfx_vec3_dot(lens.right, layers.right) > 0.3f;
-  if (!alike || !fit_from(ses, far, box, room, &to)) return larger;
-  for (int i = 0; i < 16; i++) {
-    float between = sqrtf(near * far);
-    if (fit_from(ses, between, box, room, &to))
-      far = between;
-    else
-      near = between;
-  }
-  fit_from(ses, far, box, room, &to);
-  return to;
-}
-
-static ses_pose framed(ses_session *ses, spfx_rect free, bool zoom, const ses_box *box) {
-  spfx_vec3 min = box->min, max = box->max;
-  const ses_view *v = &ses->view;
-  const bool mixed = v->mode == SES_VIEW_3D && box->bodies.any && box->flats.any;
-  ses_pose to = v->pose;
-  float margin = v->feel.frame_margin * v->scale;
-  margin = spfx_min(margin, spfx_min(free.w, free.h) * 0.25f);
-  spfx_rect room = {free.x + margin, free.y + margin, free.w - 2 * margin, free.h - 2 * margin};
-  spfx_vec3 middle = spfx_vec3_lerp(min, max, 0.5f);
-  spfx_vec2 off = {room.x + room.w * 0.5f - (v->rect.x + v->rect.w * 0.5f),
-                   room.y + room.h * 0.5f - (v->rect.y + v->rect.h * 0.5f)};
-  if (!zoom) {
-    ses_lens lens = ses_lens_edit(ses);
-    if (box->layers) lens = ses_lens_of_layers(&lens);
-    spfx_rect seen;
-    spfx_vec2 at;
-    bool visible = seen_together(&lens, box, &seen) && ses_lens_to_pixel(&lens, middle, &at);
-    if (mixed) at = middle_of(seen);
-    bool inside = visible && seen.x >= free.x && seen.y >= free.y && seen.x + seen.w <= free.x + free.w &&
-                  seen.y + seen.h <= free.y + free.h;
-    if (inside) return to;
-    if (visible) {
-      shift(&to, &lens, middle,
-            SPFX_VEC2(shift_into(seen.x, seen.w, at.x, room.x, room.w),
-                      shift_into(seen.y, seen.h, at.y, room.y, room.h)));
-      return to;
-    }
-  }
-  if (v->mode == SES_VIEW_2D) {
-    float w = max.x - min.x, h = max.y - min.y, most = spfx_min(v->feel.frame_zoom, v->feel.zoom_max);
-    if (zoom) {
-      float one = pixels_per_unit(ses, 1);
-      float fit = spfx_min(w > 0 ? room.w / (w * one) : most, h > 0 ? room.h / (h * one) : most);
-      to.zoom = spfx_clamp(fit, v->feel.zoom_min, spfx_max(most, v->feel.zoom_min));
-    }
-    float unit = 1 / pixels_per_unit(ses, to.zoom);
-    to.center = SPFX_VEC2(middle.x - off.x * unit, middle.y + off.y * unit);
-    return to;
-  }
-  if (mixed) return frame_mixed(ses, free, box, room);
-  if (box->layers) {
-    frame_layers(ses, &to, box, room, off, zoom);
-    return to;
-  }
-  if (zoom) {
-    float radius = spfx_max(spfx_vec3_distance(min, max) * 0.5f, 0.5f);
-    float part = spfx_max(spfx_min(room.w, room.h), 1) / usable(v->rect).h; // Of the height that is free.
-    to.distance =
-        spfx_clamp(radius / (sinf(atanf(tan_half(ses) * part))), v->feel.distance_min, v->feel.distance_max);
-  }
-  ses_lens lens = lens_of(ses, &to);
-  float unit = 2 * to.distance * tan_half(ses) / lens.rect.h;
-  to.focus = spfx_vec3_add(middle, spfx_vec3_add(spfx_vec3_scale(lens.right, -off.x * unit),
-                                                 spfx_vec3_scale(lens.up, off.y * unit)));
-  if (!zoom && stands_in(lens_of(ses, &to).position, box)) return framed(ses, free, true, box);
-  return to;
-}
-
-// What the camera shows of a window of the project's shape, as large as fits into a part of the view.
-static bool frame_camera(ses_session *ses, spfx_rect free, ses_pose *to) {
-  const ses_view *v = &ses->view;
-  ses_lens game;
-  if (!ses_lens_of_camera(ses->edit, ses_game_camera(ses->edit, v->camera), usable(free), &game))
-    return false;
-  // A view with depth is measured where the scene is: at the plane of 2D, or around the middle of everything.
-  float depth = 10;
-  ses_box box = box_of(ses, NULL, 0);
-  if (v->mode == SES_VIEW_2D && game.forward.z < -1e-3f && game.position.z > 0) {
-    depth = -game.position.z / game.forward.z;
-  } else if (box.any) {
-    spfx_vec3 away = spfx_vec3_sub(spfx_vec3_lerp(box.min, box.max, 0.5f), game.position);
-    float along = spfx_vec3_dot(away, game.forward);
-    if (along > v->feel.distance_min) depth = along;
-  }
-  spfx_vec3 focus = spfx_vec3_add(game.position, spfx_vec3_scale(game.forward, depth));
-  float height = game.flat ? game.height : 2 * depth * tanf(game.field_of_view * SPFX_DEG_TO_RAD * 0.5f);
-  float width = height * ses->window_shape;
-  float unit = spfx_max(width / free.w, height / free.h); // World units for each pixel.
-  spfx_vec2 off = {free.x + free.w * 0.5f - (v->rect.x + v->rect.w * 0.5f),
-                   free.y + free.h * 0.5f - (v->rect.y + v->rect.h * 0.5f)};
-  if (!(unit > 0) || !isfinite(unit) || !isfinite(spfx_vec3_length(focus))) return false;
-  if (v->mode == SES_VIEW_2D) {
-    to->zoom = spfx_clamp(1 / (unit * pixels_per_unit(ses, 1)), v->feel.zoom_min, v->feel.zoom_max);
-    unit = 1 / pixels_per_unit(ses, to->zoom);
-    to->center = SPFX_VEC2(focus.x - off.x * unit, focus.y + off.y * unit);
-    return true;
-  }
-  // Straight up or down, the top of the picture says which way it is turned.
-  bool upright = fabsf(game.forward.y) > 0.999f;
-  spfx_vec3 ahead = upright ? spfx_vec3_scale(game.up, game.forward.y < 0 ? 1.0f : -1.0f) : game.forward;
-  to->yaw = atan2f(-ahead.x, -ahead.z) * SPFX_RAD_TO_DEG;
-  to->pitch = spfx_clamp(asinf(spfx_clamp(game.forward.y, -1, 1)) * SPFX_RAD_TO_DEG, -STEEPEST, STEEPEST);
-  to->distance =
-      spfx_clamp(unit * usable(v->rect).h / (2 * tan_half(ses)), v->feel.distance_min, v->feel.distance_max);
-  ses_lens lens = lens_of(ses, to);
-  unit = lens.height / lens.rect.h;
-  to->focus = spfx_vec3_add(focus, spfx_vec3_add(spfx_vec3_scale(lens.right, -off.x * unit),
-                                                 spfx_vec3_scale(lens.up, off.y * unit)));
-  return true;
-}
-
-static void go_to(ses_session *ses, ses_pose to, float seconds) {
-  ses_camera_stop(ses);
+void ses_view_go(ses_session *ses, ses_pose to, float seconds) {
+  if (ses_playing(ses)) return;
   ses_view *v = &ses->view;
+  to.zoom = spfx_clamp(to.zoom, v->feel.zoom_min, v->feel.zoom_max);
+  to.distance = spfx_clamp(to.distance, v->feel.distance_min, v->feel.distance_max);
+  ses_camera_stop(ses);
   if (!(seconds > 0)) {
     v->pose = to;
     return;
@@ -549,32 +258,6 @@ static void go_to(ses_session *ses, ses_pose to, float seconds) {
   v->move_time = 0;
   v->move_seconds = seconds;
   v->moving = memcmp(&v->from, &v->to, sizeof(ses_pose)) != 0;
-}
-
-// The part of the view that something is to be shown in. False: there is nothing to show it in.
-static bool free_part(const ses_session *ses, spfx_rect *free) {
-  if (!ses->edit || ses_playing(ses)) return false;
-  if (!(free->w >= 1) || !(free->h >= 1)) *free = ses->view.rect;
-  return free->w >= 1 && free->h >= 1;
-}
-
-void ses_view_frame(ses_session *ses, spfx_rect free, bool zoom, float seconds) {
-  if (!free_part(ses, &free)) return;
-  size_t count;
-  ses_item *items = ses_chosen(ses, &count);
-  ses_box box = box_of(ses, items, count);
-  if (box.any) go_to(ses, framed(ses, free, zoom, &box), seconds);
-}
-
-void ses_view_frame_camera(ses_session *ses, spfx_rect free, float seconds) {
-  if (!free_part(ses, &free)) return;
-  ses_pose to = ses->view.pose;
-  if (!frame_camera(ses, free, &to)) {
-    ses_box box = box_of(ses, NULL, 0);
-    if (!box.any) return;
-    to = framed(ses, free, true, &box);
-  }
-  go_to(ses, to, seconds);
 }
 
 ses_pose ses_view_pose(const ses_session *ses) {
@@ -587,11 +270,7 @@ ses_pose ses_view_pose_now(const ses_session *ses) {
 }
 
 void ses_view_set_pose(ses_session *ses, ses_pose pose) {
-  if (ses_playing(ses)) return;
-  const ses_feel *feel = &ses->view.feel;
-  pose.zoom = spfx_clamp(pose.zoom, feel->zoom_min, feel->zoom_max);
-  pose.distance = spfx_clamp(pose.distance, feel->distance_min, feel->distance_max);
-  go_to(ses, pose, 0);
+  ses_view_go(ses, pose, 0);
 }
 
 // ---- Modes, zoom and grid ----
@@ -627,11 +306,6 @@ void ses_camera_reset(ses_session *ses) {
 static void first_look(ses_session *ses) {
   ses_view *v = &ses->view;
   if (v->shown || ses_playing(ses)) return;
-  // Framed anew after a change, what is being moved would move the frame, and run from the hand.
-  if (v->looked && (spfx_doc_step_open(ses->store) || spfx_store_dirty(ses->store, ses->scene))) {
-    v->shown = true;
-    return;
-  }
   ses_view_frame_camera(ses, v->rect, 0);
   if (v->seeking) ses_view_frame(ses, v->rect, false, 0);
   v->looked = v->rect.w >= 1 && v->rect.h >= 1;
@@ -651,37 +325,10 @@ ses_view_mode ses_view_get_mode(const ses_session *ses) {
   return ses->view.mode;
 }
 
-void ses_view_set_mode(ses_session *ses, ses_view_mode mode) {
-  ses_view *v = &ses->view;
-  if (v->mode == mode || ses_playing(ses)) return;
-  ses_settle(ses);
-  ses_camera_stop(ses);
-  ses_pose *pose = &v->pose;
-  // What was in the middle stays there, at the same size. With depth the pictures in layers lie flat before
-  // the camera itself, and all else around the point it looks at.
-  const spfx_rect r = usable(v->rect);
-  float pixels = r.h / (2 * tan_half(ses));
-  bool layer = ses_layer_at(ses, SPFX_VEC2(r.x + r.w * 0.5f, r.y + r.h * 0.5f));
-  if (mode == SES_VIEW_3D) {
-    pose->focus = SPFX_VEC3(pose->center.x, pose->center.y, 0);
-    pose->distance =
-        spfx_clamp(pixels / pixels_per_unit(ses, pose->zoom), v->feel.distance_min, v->feel.distance_max);
-    v->mode = mode;
-    spfx_vec3 eye = lens_of(ses, pose).position;
-    if (layer) pose->focus = SPFX_VEC3(2 * pose->focus.x - eye.x, 2 * pose->focus.y - eye.y, 0);
-  } else {
-    spfx_vec3 eye = lens_of(ses, pose).position;
-    pose->center = layer ? SPFX_VEC2(eye.x, eye.y) : SPFX_VEC2(pose->focus.x, pose->focus.y);
-    pose->zoom =
-        spfx_clamp(pixels / pose->distance / pixels_per_unit(ses, 1), v->feel.zoom_min, v->feel.zoom_max);
-    v->mode = mode;
-  }
-}
-
 float ses_view_zoom(const ses_session *ses) {
   const ses_view *v = &ses->view;
   if (v->mode == SES_VIEW_2D) return v->pose.zoom;
-  return usable(v->rect).h / (2 * tan_half(ses) * v->pose.distance) / pixels_per_unit(ses, 1);
+  return ses_usable(v->rect).h / (2 * ses_tan_half(ses) * v->pose.distance) / ses_pixels_per_unit(ses, 1);
 }
 
 void ses_view_set_zoom(ses_session *ses, float zoom) {

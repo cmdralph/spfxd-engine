@@ -179,3 +179,20 @@ Mockups don't count.
 | 2026-12-23 | All three, something chosen and then nothing, a narrower scene | The Fox was cut off | An older choice no longer counts |
 | 2026-12-24 | All three, close to the Fox, the group of coins chosen in the list | The view went halfway between the coins, where there is nothing | It zooms out until all of them are in view |
 | 2026-12-24 | With depth, F with the whole level chosen, or with nothing chosen | Half of it was outside the window, small and in a corner | Pictures and models are framed together, each as it is seen |
+| 2026-12-24 | All three, a click on the soil under the Fox, then another arrangement | The view jumped into the soil | Of what is partly in view somebody has seen where it is. The view stays with the Fox |
+| 2026-12-24 | With depth, the surroundings chosen, then another arrangement or a pinned card | The Fox was out of view | What has no place is nothing that the view could follow |
+| 2026-12-24 | With depth, the Fox moved to the side and nothing chosen, then a panel or arrangement seen before | The Fox was out of view | A view from before is taken back only if what it follows hasn't been moved |
+| 2026-12-24 | D with a model chosen | It got two or three times as large, or went to the other side of the window, because of the sky behind it | It keeps its place and its size, at any depth |
+| 2026-12-24 | D with a picture and a model chosen | The picture was out of view | The view steps back until both are in it |
+| 2026-12-24 | D, another arrangement, D, with the Fox at the edge of the view | Each round came closer | Only a movement by somebody ends the way back |
+| 2026-12-24 | F on pictures and a model that stands far in front of them | Most of the model was outside the window | The camera is placed by both, step by step, and the result is checked |
+| 2026-12-24 | With depth, a group of pictures and models chosen in the list | The camera flew closer, or very far away | It keeps its distance |
+| 2026-12-24 | Canvas, something chosen in the outline outside the view, then a smaller window | It came to where it would have been in the larger one, half outside | The view waits until the scene has its new size |
+| 2026-12-24 | With depth, something chosen that reaches behind the camera, moved, then an arrangement seen before | It was out of view | Whether something was moved is asked of the scene, not of the picture of it |
+| 2026-12-24 | With depth, a picture and a model chosen beside each other, then a narrower scene | A part of the picture stayed cut off | The view moves by the pictures, and steps back if both have no room |
+| 2026-12-24 | A narrow Canvas, something chosen in the outline, then D | D went back to a view from long before | The way back ends with every movement, also one that a sheet comes with |
+| 2026-12-24 | D with a model of which only a part was in view | It jumped across the window, to show one per cent more of it | What was cut off anyway stays in its place |
+| 2026-12-24 | D close to the Fox, who just fits | The view jumped by 54 points because six pixels were missing | A cut that nobody sees moves nothing |
+| 2026-12-24 | A small Canvas with depth, the soil clicked, another arrangement and back | The sheet that had come meanwhile lay over a quarter of the Fox | The old view gives way where a sheet lies over it now |
+| 2026-12-24 | With depth, two things chosen in the list, both behind the camera | They came into view almost twice as far away as needed | The old distance is tried again from in front of them |
+| 2026-12-24 | A window of 800 x 700, the soil under the Fox clicked | The sheet came, and the view ran down into black earth, without the Fox | What is too large for the room above the sheet comes up to its middle and no further |

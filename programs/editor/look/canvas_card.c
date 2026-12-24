@@ -466,8 +466,9 @@ static void sheet(look *l, uint64_t now) {
   l->sheet_high = l->card.read = high;
   l->sheet_open = open;
   l->low = high;
-  if (!still) {
-    spfx_ui_invalidate(l->ui, l->screen); // The pill stands on it.
+  // The pill stands on it, and in a window of another size the scene gets its new one only after this build.
+  if (!still || !canvas_scene_fits(l)) {
+    spfx_ui_invalidate(l->ui, l->screen);
     return;
   }
   // What was chosen may lie where the sheet is now. Once, not under a hand that still holds it, and once more
