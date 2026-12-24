@@ -82,6 +82,30 @@ TEST(what_is_in_view_of_things_far_apart_stays_there) {
   desk_close(&d);
 }
 
+// Both were in view in a wide scene. A narrow one can't show them even from as far away as it goes, and in
+// the middle between them there is nothing.
+TEST(of_two_things_that_have_no_room_any_more_one_stays_in_view) {
+  for (int i = 0; i < 2; i++) {
+    const char *first = i ? "Fox" : "Well", *last = i ? "Well" : "Fox";
+    desk d;
+    if (!desk_open_sized(&d, "no-room", LOOK_PAGES, 800, 700)) return;
+    put_thing(&d, "Fox", 37, 0, 0);
+    put_thing(&d, "Well", -37, 0, 0);
+    ses_pose pose = ses_view_pose(d.ses);
+    pose.center = (spfx_vec2){0, 0};
+    pose.zoom = 0.078f;
+    ses_view_set_pose(d.ses, pose);
+    desk_frames(&d, 4);
+    choose_both(&d, (const char *const[]){first, last}, 2);
+    check_whole(&d, first, "before");
+    check_whole(&d, last, "before");
+    switch_to(&d, LOOK_BENCH);
+    CHECK(d.look->scene.w < 400);
+    check_whole(&d, last, "chosen last");
+    desk_close(&d);
+  }
+}
+
 // Both have room together, but only from so far away that the Well is a speck.
 TEST(something_huge_chosen_too_makes_no_speck_of_the_one_chosen_last) {
   for (int deep = 0; deep < 2; deep++) {

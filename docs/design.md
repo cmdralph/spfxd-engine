@@ -151,9 +151,9 @@ A choice between them is a choice of structure. If someone can turn one into ano
   of it was in view, all of it stays, smaller if need be. Going back changes nothing.
 * Between 2D and 3D, what is chosen and in view, or else the one that is played, stays at the same place on the screen
   and keeps its size, wherever it stands and whatever is behind it. If it was in view as a whole, it is so afterwards;
-  if a part of it was cut off, it doesn't move for that.
-  Without either, what is in the middle of the view stays there. Back again before somebody moves the view is the old one
-  exactly, or the same stretch of it if the scene has another width by then.
+  if a part of it was cut off, it doesn't move for that. Without either, what is in the middle of the view stays there.
+  Back again before somebody moves the view is the old one exactly, or the same stretch of it if the scene has another
+  width by then, unless it shows less of what was chosen or moved since.
 * A thing whose file is gone keeps its place in the scene as a warning sign on a light disc, the other way round from the
   marks of cameras and lights.
 * Pointing at a row lights the thing up in the scene, and the other way round.

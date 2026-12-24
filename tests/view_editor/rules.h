@@ -87,4 +87,8 @@ tri is_large(sight s, unsigned *why); // Rule 1: more than twice as large as the
 tri is_large_when_shown(desk *d, unsigned *why);
 bool has_sheet(desk *d); // Only Canvas has one, and the others don't say so.
 
+// Any point of the thing that is really visible, also of one that is hardly in view. The soil is clicked just
+// under the Fox.
+bool point_on(walk *w, const char *name, spfx_vec2 *out);
+
 #endif

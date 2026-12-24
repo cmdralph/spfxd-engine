@@ -78,7 +78,8 @@ Common rules are in `../design.md`. This file says only what is different here.
     points and a hundredth of its size that are missing at an edge nothing moves.
   * What was in view as a whole and would be too high for the scene gets smaller, with its middle where it was. With
     depth, several chosen things that no longer fit get smaller together, from no further away than F would show them.
-    Where nothing shows all of it, the view that loses least is taken, but none from closer.
+    Where nothing shows all of it, the view that loses least is taken, but none from closer. Of several things without
+    room together at least the one chosen last is there.
   * Where none of several chosen things was in view, all of them come as a whole, unless they are too far apart for any
     view, or the one chosen last would be a speck in it: under 40 points large, and less than half as large as without
     the others. Then the view shows at least that one.

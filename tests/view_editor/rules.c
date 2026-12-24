@@ -204,3 +204,43 @@ tri is_large_when_shown(desk *d, unsigned *why) {
 bool has_sheet(desk *d) {
   return d->look->way == LOOK_CANVAS && d->look->sides.sheet;
 }
+
+// Whether a person can click the thing there: it, one of its parts, or for "Grass" a piece of soil is in the
+// free part, under no card, and lights up.
+static bool reachable(desk *d, const char *name, spfx_vec2 at) {
+  const spfx_rect f = look_free_pixels(d->look);
+  spfx_rect c = {0};
+  if (at.x < f.x + 2 || at.y < f.y + 2 || at.x > f.x + f.w - 2 || at.y > f.y + f.h - 2) return false;
+  if (desk_has(d, "card") && desk_find(d, "card", &c) && at.x >= c.x - 2 && at.y >= c.y - 2 &&
+      at.x <= c.x + c.w + 2 && at.y <= c.y + c.h + 2)
+    return false;
+  if (look_sign_at(d->look, at)) return false; // Like the list, a sign brings its thing into view.
+  desk_move(d, at.x, at.y);
+  desk_frames(d, 1);
+  const spfx_entity hit = ses_hovered(d->ses).entity;
+  const char *found = "";
+  for (size_t i = 1; hit.id && i < d->look->node_count; i++)
+    if (d->look->nodes[i].row.item.entity.id == hit.id) found = d->look->nodes[i].row.name;
+  if (!strcmp(name, "Grass")) return !strncmp(found, name, 5);
+  return *found && (!strcmp(found, name) || !strcmp(desk_parent(d, found), name));
+}
+
+bool point_on(walk *w, const char *name, spfx_vec2 *out) {
+  desk *d = &w->d;
+  desk_frames(d, 30); // A person clicks what stands still.
+  const bool soil = !strcmp(name, "Grass");
+  const sight s = see_named(d, soil ? "Fox" : name);
+  if (!s.placed) return false;
+  if (soil) {
+    *out = (spfx_vec2){s.bounds.x + s.bounds.w / 2, s.bounds.y + s.bounds.h + 25};
+    return reachable(d, name, *out);
+  }
+  const float x = fmaxf(s.bounds.x, s.free.x), y = fmaxf(s.bounds.y, s.free.y);
+  const float wide = fminf(s.bounds.x + s.bounds.w, s.free.x + s.free.w) - x;
+  const float h = fminf(s.bounds.y + s.bounds.h, s.free.y + s.free.h) - y;
+  for (int tries = 0; wide > 0 && h > 0 && tries < 12; tries++) {
+    *out = (spfx_vec2){x + wide * (float)(1 + draw(w, 9)) / 10, y + h * (float)(1 + draw(w, 9)) / 10};
+    if (reachable(d, name, *out)) return true;
+  }
+  return false;
+}

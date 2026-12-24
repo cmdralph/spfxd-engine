@@ -256,3 +256,5 @@ Mockups don't count.
 | 2026-12-24 | A right click while the left button drags the Fox | It stuck to the pointer after both were let go | Only the button that began a drag ends it |
 | 2026-12-24 | With depth, two things out of view, both chosen, then another arrangement | It stepped back a little, by up to 8 percent | The old distance is kept if both are in view from there, too |
 | 2026-12-24 | D, a smaller window, two things too wide for it, D again | They were a quarter larger than before the first D, and no more of them in view | The old view comes back unless another shows more |
+| 2026-12-24 | Two things 70 metres apart, then a narrow Workbench | It showed the empty middle between them | At least the one chosen last is in view |
+| 2026-12-24 | With depth, two things cut off at the top, then D | They got smaller, and one of them was cut off at the side | What gets smaller is there as a whole, and the old view is kept if it shows no less |

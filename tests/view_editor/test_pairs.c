@@ -567,3 +567,37 @@ TEST(d_again_shows_the_old_view_if_no_view_shows_all) {
   CHECK_NEAR(ses_view_pose(d.ses).distance, old.distance, 0.01f);
   desk_close(&d);
 }
+
+// They have another width without depth, so the first D may step back for them. Then both are in view, too.
+TEST(what_d_makes_smaller_is_not_cut_off_either) {
+  for (int back = 0; back < 2; back++) {
+    desk d;
+    if (!desk_open_sized(&d, "d-smaller", LOOK_BENCH, 1440, 900)) return;
+    ses_pose old = ses_view_pose(d.ses);
+    old.center = (spfx_vec2){-2, 2.6f};
+    old.zoom = 0.526f;
+    ses_view_set_pose(d.ses, old);
+    desk_frames(&d, 4);
+    put_thing(&d, "Fox", 3.07f, 2.11f, 0);
+    ses_select_none(d.ses);
+    desk_frames(&d, 4);
+    press(&d, LOOK_DO_MODE);
+    const ses_pose there = ses_view_pose(d.ses);
+    choose_both(&d, (const char *const[]){"Fox", "Well"}, 2);
+    if (!back) { // Moved by a hair, so that D leads to no old view.
+      ses_pose pose = there;
+      pose.focus.x += 0.001f;
+      ses_view_set_pose(d.ses, pose);
+      desk_frames(&d, 4);
+    }
+    CHECK(!whole(see(&d, NULL)));
+    press(&d, LOOK_DO_MODE);
+    if (back) { // The old view cuts off no more of them.
+      CHECK_NEAR(ses_view_pose(d.ses).zoom, old.zoom, 1e-4f);
+    } else {
+      CHECK(ses_view_pose(d.ses).zoom < old.zoom * 0.9f);
+      CHECK(whole(see(&d, NULL)));
+    }
+    desk_close(&d);
+  }
+}

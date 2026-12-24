@@ -153,15 +153,14 @@ static float longer_side(const look *l, const ses_item *about, const look_view *
   return fmaxf(r.w, r.h);
 }
 
-void look_need_last(const look *l, look_need *n, const ses_item *last, const look_view *start) {
-  const look_view near = look_posed(l, start, look_brought(l, last, start));
-  n->also = last;
-  n->least =
-      fminf(longer_side(l, last, &near) / 2, ses_view_feel(l->ses)->frame_least * look_pixels_per_point(l));
+void look_need_last(const look *l, look_need *n, const look_view *start) {
+  const look_view near = look_posed(l, start, look_brought(l, n->last, start));
+  n->least = fminf(longer_side(l, n->last, &near) / 2,
+                   ses_view_feel(l->ses)->frame_least * look_pixels_per_point(l));
 }
 
 static bool shows_last(const look *l, const look_need *n, const look_view *view) {
-  return !n->also || (look_sight_of(l, n->also, view).seen && longer_side(l, n->also, view) >= n->least);
+  return n->least <= 0 || (look_sight_of(l, n->last, view).seen && longer_side(l, n->last, view) >= n->least);
 }
 
 // Whether it has no room for what has to be in view of it.
@@ -255,6 +254,13 @@ static ses_pose made_smaller(const look *l, const look_need *n, const look_view 
   return is_too_large(l, n, &most) ? view->pose : most.pose;
 }
 
+// Its place is lost by that, so it isn't cut off there either, as it may be where it keeps its size.
+static ses_pose made_to_fit(const look *l, const look_need *n, const look_view *view) {
+  const look_view to = look_posed(l, view, made_smaller(l, n, view));
+  const look_sight is = look_sight_of(l, n->about, &to);
+  return n->part < ALL && is.fits && is.part < ALL ? moved_in(l, n->about, &to, 1) : to.pose;
+}
+
 float look_worth(const look *l, const look_need *n, const look_view *view) {
   ses_measure m = {0};
   if (!measure(l, n->about, view, &m)) return 0;
@@ -290,7 +296,7 @@ ses_pose look_nearest(const look *l, const look_need *n, const look_view *start)
   to = *start;
   if (is_too_large(l, n, &to)) {
     if (straight) return there.pose;
-    to.pose = made_smaller(l, n, &to);
+    to.pose = made_to_fit(l, n, &to);
   }
   if (!look_sight_of(l, n->about, &to).near) to.pose = look_brought(l, n->about, &to);
   for (int i = 0; i < 10; i++) { // With depth one step isn't exact, and in another place it may look larger.
@@ -303,8 +309,10 @@ ses_pose look_nearest(const look *l, const look_need *n, const look_view *start)
     // Of small things that just fit, a hair at both ends is a lot, wherever they stand.
     const bool smaller = is_too_large(l, n, &to) || (i == 6 && (n->wide || n->high));
     if (i < 7 && smaller && straight) break;
-    if (i < 7) to.pose = smaller ? made_smaller(l, n, &to) : moved_in(l, n->about, &to, 1);
+    if (i < 7) to.pose = smaller ? made_to_fit(l, n, &to) : moved_in(l, n->about, &to, 1);
   }
   if (straight) return there.pose;
-  return shows_last(l, n, &best) ? best.pose : look_brought(l, n->also, start);
+  // The middle between things that are far apart may show none of them.
+  const bool one = n->last && (!shows_last(l, n, &best) || !look_sight_of(l, n->about, &best).some);
+  return one ? look_brought(l, n->last, start) : best.pose;
 }

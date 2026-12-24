@@ -292,9 +292,9 @@ static void show_place(look *l, const look_view *left, bool other) {
   if (as_before) n.seen = look_sight_of(l, about(&f), &own).seen;
   if (under) n.part = 1, n.fits = n.seen = true;
   ses_item last;
-  const bool new = f.who == CHOSEN && !as_before && !look_sight_of(l, NULL, left).some;
-  if (new && l->chosen_count > 1 && find_last(l, &start, &last)) {
-    look_need_last(l, &n, &last, &start);
+  if (f.who == CHOSEN && !as_before && l->chosen_count > 1 && find_last(l, &start, &last)) n.last = &last;
+  if (n.last && !look_sight_of(l, NULL, left).some) { // None of them was in view.
+    look_need_last(l, &n, &start);
     look_need all = n;
     all.part = 1, all.fits = all.before = all.wide = all.high = true;
     const look_view shown = look_posed(l, &start, look_nearest(l, &all, &start));
@@ -513,20 +513,22 @@ void look_turn(look *l) {
   const followed f = followed_in(l, &before, false);
   look_need n = look_need_as_in(l, about(&f), &before, true);
   const look_sight had = look_sight_of(l, n.about, &before);
+  const float shown = look_worth(l, &n, &before);
   if (f.who == NOBODY || (had.large && !had.middle))
     ses_view_set_mode(l->ses, mode);
   else
     ses_view_turn(l->ses, mode, n.about);
-  look_view after = view_now(l), again = after;
-  const bool may = back;
+  look_view after = view_now(l);
   if (back) {
-    again = look_posed(l, &after, stretch_of(l, &old));
+    const look_view again = look_posed(l, &after, stretch_of(l, &old));
     // Under a sheet that came since, the thing isn't where somebody saw it. Then it stays where it is now.
     const float covers = after.scene_at.h - after.free.h, covered = old.scene_at.h - old.free.h;
     const bool sheet = l->way == LOOK_CANVAS && l->sides.sheet && look_chosen_now(l, NULL);
     const bool under = sheet && f.who != NOBODY && covers > covered + 0.01f;
     const bool as_before = is_as_in(l, &old, &f) && !under;
-    back = as_before || look_holds(l, &n, &again);
+    // What is cut off anyway may be so there as well, if no more of it is.
+    const bool no_less = n.part < 1 && look_worth(l, &n, &again) >= shown - 0.01f;
+    back = as_before || no_less || look_holds(l, &n, &again);
     if (back) ses_view_set_pose(l->ses, again.pose);
     if (as_before) { // What was cut off there may be so again.
       n = look_need_as_in(l, about(&f), &old, false);
@@ -536,13 +538,7 @@ void look_turn(look *l) {
   }
   // Nor may a sheet have come over it since.
   bool same = back && old.width == after.width && fabsf(old.free.h - after.free.h) < 0.01f;
-  if (!same && f.who != NOBODY) {
-    const look_view to = look_posed(l, &after, look_nearest(l, &n, &after));
-    // Where no view shows all that it should, the old one is as good as any that shows no more.
-    const bool old_one =
-        may && !back && !look_holds(l, &n, &to) && look_worth(l, &n, &again) >= look_worth(l, &n, &to);
-    ses_view_set_pose(l->ses, old_one ? again.pose : to.pose);
-  }
+  if (!same && f.who != NOBODY) ses_view_set_pose(l->ses, look_nearest(l, &n, &after));
   after = view_now(l);
   // The frame that comes shows it by the arrangement that is built by then, from the one of the last.
   before.way = after.way = l->shown.way;

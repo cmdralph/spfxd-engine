@@ -32,6 +32,7 @@ typedef struct place { // A view that somebody left: an arrangement with its pin
   ses_view_mode mode; // The one that D led to.
   ses_lens lens;
   ses_pose pose;
+  ses_box chosen_at, fox_at; // Where both were in the scene.
 } place;
 typedef struct moved {         // The step before this one, if it moved what is chosen.
   int step, chosen_at, fox_at; // The last two as they were until then.
@@ -45,6 +46,7 @@ typedef struct wander {
   uint32_t choice;                       // And look.choice.
   tri closed;                            // Whether nobody has moved the view since F.
   int step, chosen_at, fox_at, moved_at; // When it was chosen or moved, the Fox was, and a person moved.
+  int chose_at;                          // When it was chosen.
   float home, sized, found; // The stretch that a person last chose, one since a new size, and one
                             // that something chosen since needed.
   bool large;               // The ground, the sky and groups are chosen as well.
@@ -106,7 +108,7 @@ static void note(wander *v) { // A new choice is noted with the step it was made
   if (l->choice == v->choice) return;
   v->choice = l->choice;
   v->chosen = look_chosen_key(l);
-  v->chosen_at = v->step;
+  v->chosen_at = v->chose_at = v->step;
 }
 static void moved_by_a_person(wander *v) {
   v->moved_at = v->step;
@@ -148,52 +150,10 @@ static void check_unmoved(wander *v, const ses_lens *before, const char *what) {
     FAIL(v, "%s: %s moved the view", v->w.steps, what);
 }
 
-// Whether a person can click the thing there: it, one of its parts, or for "Grass" a piece of soil is in the
-// free part, under no card, and lights up.
-static bool reachable(desk *d, const char *name, spfx_vec2 at) {
-  const spfx_rect f = look_free_pixels(d->look);
-  spfx_rect c = {0};
-  if (at.x < f.x + 2 || at.y < f.y + 2 || at.x > f.x + f.w - 2 || at.y > f.y + f.h - 2) return false;
-  if (desk_has(d, "card") && desk_find(d, "card", &c) && at.x >= c.x - 2 && at.y >= c.y - 2 &&
-      at.x <= c.x + c.w + 2 && at.y <= c.y + c.h + 2)
-    return false;
-  if (look_sign_at(d->look, at)) return false; // Like the list, a sign brings its thing into view.
-  desk_move(d, at.x, at.y);
-  desk_frames(d, 1);
-  const spfx_entity hit = ses_hovered(d->ses).entity;
-  const char *found = "";
-  for (size_t i = 1; hit.id && i < d->look->node_count; i++)
-    if (d->look->nodes[i].row.item.entity.id == hit.id) found = d->look->nodes[i].row.name;
-  if (!strcmp(name, "Grass")) return !strncmp(found, name, 5);
-  return *found && (!strcmp(found, name) || !strcmp(desk_parent(d, found), name));
-}
-
-// Any point of the thing that is really visible, also of one that is hardly in view. The soil is clicked just
-// under the Fox.
-static bool point_on(wander *v, const char *name, spfx_vec2 *out) {
-  desk *d = &v->w.d;
-  desk_frames(d, 30); // A person clicks what stands still.
-  const bool soil = !strcmp(name, "Grass");
-  const sight s = see_named(d, soil ? "Fox" : name);
-  if (!s.placed) return false;
-  if (soil) {
-    *out = (spfx_vec2){s.bounds.x + s.bounds.w / 2, s.bounds.y + s.bounds.h + 25};
-    return reachable(d, name, *out);
-  }
-  const float x = fmaxf(s.bounds.x, s.free.x), y = fmaxf(s.bounds.y, s.free.y);
-  const float w = fminf(s.bounds.x + s.bounds.w, s.free.x + s.free.w) - x;
-  const float h = fminf(s.bounds.y + s.bounds.h, s.free.y + s.free.h) - y;
-  for (int tries = 0; w > 0 && h > 0 && tries < 12; tries++) {
-    *out = (spfx_vec2){x + w * (float)(1 + draw(&v->w, 9)) / 10, y + h * (float)(1 + draw(&v->w, 9)) / 10};
-    if (reachable(d, name, *out)) return true;
-  }
-  return false;
-}
-
 static void click(wander *v, const char *name) {
   desk *d = &v->w.d;
   spfx_vec2 at;
-  if (!point_on(v, name, &at)) return;
+  if (!point_on(&v->w, name, &at)) return;
   say_step(&v->w, "click on");
   say_step(&v->w, name);
   const ses_lens before = lens_to_be(d);
@@ -224,7 +184,7 @@ static void choose_in_the_list(wander *v, const char *name) {
     moved_by_a_person(v);
   // Else nobody knows whether this counts as a movement:
   for (int i = 0; (!moved || v->sliding) && i < KEYS; i++)
-    v->left[i].known = BOTH(v->left[i].known, MAYBE), v->left[i].why = EDGE_BY_LIST;
+    if (v->left[i].known == YES) v->left[i].known = MAYBE, v->left[i].why = EDGE_BY_LIST;
   // From under the sheet it comes out by itself, and D still leads back.
   const bool sheet = has_sheet(d) && seen_before >= 0.9f;
   v->turned.known = BOTH(sheet ? turned : v->turned.known, MAYBE);
@@ -315,7 +275,7 @@ static void move_thing(wander *v) {
 static void drag_the_fox_and_let_go(wander *v) {
   desk *d = &v->w.d;
   spfx_vec2 at;
-  if (!point_on(v, "Fox", &at)) return;
+  if (!point_on(&v->w, "Fox", &at)) return;
   const spfx_rect free = look_free_pixels(d->look);
   const float to = free.x + 90 + (float)draw(&v->w, (uint32_t)free.w - 180);
   say_step(&v->w, "drag the Fox");
@@ -327,7 +287,8 @@ static void drag_the_fox_and_let_go(wander *v) {
   const ses_lens after = lens_to_be(d);
   const bool pans = fills && !same_lens(&before, &after);
   pans ? moved_by_a_person(v) : check_unmoved(v, &before, "dragging a thing");
-  if (fabsf(see_named(d, "Fox").bounds.x - was.bounds.x) > 1) v->fox_at = v->chosen_at = v->step;
+  if (fabsf(see_named(d, "Fox").bounds.x - was.bounds.x) > 1)
+    v->fox_at = v->chosen_at = v->chose_at = v->step;
   let_go(v);
 }
 
@@ -335,6 +296,23 @@ static place *left_here(wander *v) { // Each arrangement, and Canvas with each s
   const look *l = v->w.d.look;
   const int pinned = l->way == LOOK_CANVAS ? (l->sides.left > 0 ? 2 : 0) + (l->sides.right > 0 ? 1 : 0) : 0;
   return &v->left[(int)l->way * 4 + pinned];
+}
+static place with_things(wander *v, place p) {
+  const ses_item player = desk_item(&v->w.d, "Fox");
+  p.chosen_at = box_in_scene(&v->w.d, NULL);
+  p.fox_at = box_in_scene(&v->w.d, &player);
+  return p;
+}
+// Whether something has been chosen since, or lies elsewhere than it did then. What was moved away and back
+// again doesn't.
+static bool chosen_since(wander *v, const place *p) {
+  const ses_box now = box_in_scene(&v->w.d, NULL);
+  return v->chose_at > p->step || (v->chosen_at > p->step && !same_box(&p->chosen_at, &now));
+}
+static bool fox_since(wander *v, const place *p) {
+  const ses_item player = desk_item(&v->w.d, "Fox");
+  const ses_box now = box_in_scene(&v->w.d, &player);
+  return v->fox_at > p->step && !same_box(&p->fox_at, &now);
 }
 // What is left here now, and what a change of the arrangement or of a panel starts from.
 static place remember(wander *v, tri known, bool arrangement) {
@@ -354,6 +332,7 @@ static place remember(wander *v, tri known, bool arrangement) {
   p.fox_part = measured(see_named(d, "Fox"));
   p.chosen_whole = d->look->chosen_count && quite_whole(see(d, NULL));
   p.fox_whole = quite_whole(see_named(d, "Fox"));
+  p = with_things(v, p);
   *left_here(v) = p;
   return p;
 }
@@ -362,11 +341,12 @@ static place remember(wander *v, tri known, bool arrangement) {
 // counts.
 static place on_the_way(wander *v) {
   desk *d = &v->w.d;
-  return (place){.why = EDGE_SLIDING,
-                 .step = v->step,
-                 .stretch = stretch_to_be(d),
-                 .lens = lens_to_be(d),
-                 .pose = d->look->slide.on ? d->look->slide.to.pose : ses_view_pose(d->ses)};
+  const ses_pose pose = d->look->slide.on ? d->look->slide.to.pose : ses_view_pose(d->ses);
+  return with_things(v, (place){.why = EDGE_SLIDING,
+                                .step = v->step,
+                                .stretch = stretch_to_be(d),
+                                .lens = lens_to_be(d),
+                                .pose = pose});
 }
 
 static bool is_where_it_went(desk *d, const place *p) {
@@ -426,8 +406,8 @@ static void arrive(wander *v, const place *from, bool twice) {
   }
   // An arrangement comes back with the same stretch in a window of another height, and with what it cut off.
   const bool back = p->known != NO && p->width == l->scene.w;
-  const bool chosen_as_left = back && v->chosen_at <= p->step;
-  const bool fox_as_left = back && v->fox_at <= p->step;
+  const bool chosen_as_left = back && !chosen_since(v, p);
+  const bool fox_as_left = back && !fox_since(v, p);
   bool chosen_there = (chosen_as_left && p->chosen_part < 1) ||
                       still_there(v, chosen, from->chosen_whole && !(chosen_as_left && !p->chosen_whole));
   // None of them was in view, and they have no room together.
@@ -441,7 +421,7 @@ static void arrive(wander *v, const place *from, bool twice) {
   const bool about_chosen = (from->who.who & CHOSEN) != 0, about_fox = (from->who.who & PLAYER) != 0;
   if (back && p->height == l->scene.h) {
     // Rule 2c: the reasons to show something else than what was left there.
-    const bool for_chosen = v->chosen_at > p->step, for_fox = v->fox_at > p->step;
+    const bool for_chosen = chosen_since(v, p), for_fox = fox_since(v, p);
     if (same_lens(&p->lens, &now)) { // Only what happened since then has a claim on it.
       if (verdict(v, from->who, chosen_there || !for_chosen, fox_there || !for_fox)) return;
       if (twice)
@@ -470,7 +450,7 @@ static void arrive(wander *v, const place *from, bool twice) {
   }
   // As above, only what happened since somebody left here has a claim on it, and it is where it went then.
   if (p->known == NO && p->why == EDGE_SLIDING && is_where_it_went(d, p) &&
-      verdict(v, from->who, chosen_there || v->chosen_at <= p->step, fox_there || v->fox_at <= p->step)) {
+      verdict(v, from->who, chosen_there || !chosen_since(v, p), fox_there || !fox_since(v, p))) {
     excuse(v, 1u << EDGE_SLIDING);
     return;
   }
@@ -606,6 +586,7 @@ static void turn(wander *v) {
                .stretch = stretch(d),
                .step = v->step,
                .pose = ses_view_pose(d->ses)};
+  now = with_things(v, now);
   const judged who = followed(v, false);
   ses_item only = {0};
   const ses_item player = desk_item(d, "Fox");
@@ -661,10 +642,10 @@ static void turn(wander *v) {
     const bool sheet = has_sheet(d) && d->look->chosen_count &&
                        l->scene.h - look_free_pixels(l).h > last.height - last.low + 1;
     const bool lacks =
-        ((sheet || v->chosen_at > last.step) &&
+        ((sheet || chosen_since(v, &last)) &&
          (!shows_as_much(chosen_then, had) || cut_above_or_below(chosen_then, had) ||
           measured(chosen_then) < 1)) ||
-        ((sheet || v->fox_at > last.step) && (!shows_as_much(fox_then, fox.sight) || measured(fox_then) < 1));
+        ((sheet || fox_since(v, &last)) && (!shows_as_much(fox_then, fox.sight) || measured(fox_then) < 1));
     const float grown = is / clamped(d, last.stretch);
     if (!sized && grown > 1 &&
         (((who.who & CHOSEN) && needed_the_room(d, NULL, grown)) ||

@@ -37,9 +37,10 @@ look_view look_moved_a_little(const look *l, const ses_item *thing, const look_v
 
 typedef struct look_need {
   const ses_item *about; // NULL: what is chosen.
-  // Of several things of which none was in view: the one chosen last. The others may be too far from it.
-  const ses_item *also;
-  float least; // Its longer side, in pixels: no speck beside something huge.
+  // Of several things: the one chosen last, in case there is no view of them all. The others may be too far
+  // from it.
+  const ses_item *last;
+  float least; // Its longer side, in pixels, if none was in view: no speck beside something huge. Or zero.
   bool seen;
   float part;      // At least so much of it is in view (sight.part), if it `fits`.
   bool wide, high; // It isn't cut off at the sides, or not at the top and bottom.
@@ -51,10 +52,10 @@ typedef struct look_need {
 // every arrangement, so there it gets no narrower. With another depth, what was cut off anyway may be so a
 // little more: it looks different then, and staying in its place matters more.
 look_need look_need_as_in(const look *l, const ses_item *about, const look_view *view, bool turns);
-// And the last one of them at least as large as F would have it, or half as large as it is without stepping
-// back from `start`: something small, as a coin, may get a little smaller to be seen together with the
-// others.
-void look_need_last(const look *l, look_need *n, const ses_item *last, const look_view *start);
+// And the last one of them (look_need.last) at least as large as F would have it, or half as large as it is
+// without stepping back from `start`: something small, as a coin, may get a little smaller to be seen
+// together with the others.
+void look_need_last(const look *l, look_need *n, const look_view *start);
 bool look_holds(const look *l, const look_need *n, const look_view *view);
 // How much of what has to be seen is, from 0 to 1, to choose between views of which none shows all of it.
 float look_worth(const look *l, const look_need *n, const look_view *view);
